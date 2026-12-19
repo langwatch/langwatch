@@ -1,12 +1,14 @@
 /**
  * A project's default topic evaluation and the move from the daily topic clustering that made
- * it: the evaluator, the online evaluation once created, the last backfilled trace, when the
- * move finished, and the version every write compares and bumps (ADR-266).
+ * it: the evaluator, the online evaluation's id (claimed before it is created), the last
+ * backfilled trace, when the move finished, and the version every write compares (ADR-266).
  */
 export type TopicDefaultEvaluationRow = Readonly<{
   projectId: string;
   evaluatorId: string;
   monitorId: string | null;
+  /** Whether the evaluation under `monitorId` was created; false while only its id is claimed. */
+  monitorCreated: boolean;
   /** The backfill's window and last sent trace (`backfillCheckpointOf`); null before it starts. */
   backfillAfter: string | null;
   movedAtMs: number | null;
@@ -27,7 +29,7 @@ export interface TopicDefaultEvaluationRepository {
   /** Creates the project's row at version 0; false when a row already exists. */
   create(row: TopicDefaultEvaluationDraft): Promise<boolean>;
   /**
-   * Writes `monitorId`, `backfillAfter` and `movedAtMs` only while the saved version is still
+   * Writes the row's fields except its evaluator only while the saved version is still
    * `row.version`, the one this pass last read, and bumps it. Every write to the row goes here.
    */
   save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave>;

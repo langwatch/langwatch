@@ -128,7 +128,11 @@ type HarnessState = {
   failReports: boolean;
   now: number;
   /** Runs inside the next monitor create, before it answers, as another pass at the same time. */
-  onMonitorCreate?: () => Promise<void> | void;
+  onMonitorCreate?: (input: MonitorCreateInput) => Promise<void> | void;
+  /** Runs once, right after the next online evaluation is stored. */
+  afterMonitorCreate?: () => Promise<void> | void;
+  /** Runs once, right after the move mints the id it claims next. */
+  onMonitorIdMinted?: () => void;
 };
 
 export type TopicMoveHarness = ReturnType<typeof harness>;
@@ -188,14 +192,27 @@ function tracesOf(setup: Setup, pageReads: TraceTopicAssignmentPageInput[]): Tra
   });
 }
 
-/** The monitor module over a list of created evaluations; a deleted one is no longer found. */
+/**
+ * The monitor module over a list of created evaluations; a deleted one is no longer found, and an
+ * id is taken once. Ids the move mints and ids given to a create share one sequence.
+ */
 function monitorsOf(state: HarnessState) {
   const stored: StoredMonitor[] = [];
+  let sequence = 0;
+  const nextId = () => `monitor_${++sequence}`;
   const live = () => stored.filter((monitor) => !monitor.deleted);
   const add = (input: MonitorCreateInput): Monitor => {
-    const id = `monitor_${stored.length + 1}`;
+    const id = input.id ?? nextId();
+    if (stored.some((monitor) => monitor.id === id)) throw new Error(`${id} already exists`);
     stored.push({ id, input, deleted: false });
     return monitorOf({ id, input });
+  };
+  const mint = () => {
+    const id = nextId();
+    const hook = state.onMonitorIdMinted;
+    state.onMonitorIdMinted = undefined;
+    hook?.();
+    return id;
   };
   const api = createApiFixture<MonitorApi>({
     findByEvaluator: async ({ evaluatorId }) =>
@@ -212,12 +229,12 @@ function monitorsOf(state: HarnessState) {
       if (state.refuseMonitor) throw new Error("The online evaluation was refused");
       const hook = state.onMonitorCreate;
       state.onMonitorCreate = undefined;
-      await hook?.();
-      return add(input);
-    },
-    delete: async ({ id }) => {
-      remove(id);
-      return { success: true };
+      await hook?.(input);
+      const created = add(input);
+      const after = state.afterMonitorCreate;
+      state.afterMonitorCreate = undefined;
+      await after?.();
+      return created;
     },
   });
   function remove(id: string) {
@@ -229,7 +246,7 @@ function monitorsOf(state: HarnessState) {
       if (monitor.id === id) monitor.input = { ...monitor.input, ...patch };
     }
   };
-  return { api, add, remove, update, stored };
+  return { api, add, remove, update, mint, stored };
 }
 
 /** The evaluator module over a list of created evaluators. */
@@ -265,6 +282,7 @@ function serviceOf({
   evaluationTopics,
   evaluators,
   monitors,
+  newMonitorId,
   traces,
   evaluations,
   state,
@@ -274,6 +292,7 @@ function serviceOf({
   evaluationTopics: MemoryEvaluationTopicRepository;
   evaluators: Evaluator[];
   monitors: MonitorApi;
+  newMonitorId: () => string;
   traces: TraceApi;
   evaluations: EvaluationApi;
   state: HarnessState;
@@ -292,6 +311,7 @@ function serviceOf({
       monitors,
       traces,
       now,
+      newMonitorId,
     }),
     flags: createApiFixture<FeatureFlagApi>({
       resolveEnabledState: async (key) =>
@@ -324,6 +344,7 @@ export function harness(setup: Setup = {}) {
     evaluationTopics,
     evaluators,
     monitors: monitors.api,
+    newMonitorId: monitors.mint,
     traces,
     evaluations: evaluations.api,
     state,
@@ -334,11 +355,11 @@ export function harness(setup: Setup = {}) {
     store,
     evaluationTopics,
     evaluators,
-    /** The online evaluations created, in order, deleted ones included. */
+    /** The online evaluations created, in order, ones a member deleted included. */
     get monitors(): MonitorCreateInput[] {
       return monitors.stored.map((monitor) => monitor.input);
     },
-    /** The ids of the online evaluations not deleted. */
+    /** The ids of the online evaluations no member deleted. */
     get liveMonitorIds(): string[] {
       return monitors.stored.filter((monitor) => !monitor.deleted).map((monitor) => monitor.id);
     },

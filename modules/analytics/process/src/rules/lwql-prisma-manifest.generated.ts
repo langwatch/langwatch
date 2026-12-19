@@ -839,6 +839,7 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly evaluatorId: "String";
     readonly monitorId: "String?";
+    readonly monitorCreated: "Boolean";
     readonly backfillAfter: "String?";
     readonly movedAt: "DateTime?";
     readonly version: "Int";

@@ -9107,7 +9107,16 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "Null while the move has created the evaluator but not yet the online evaluation."
+          "documentation": "Null until the move claims an online evaluation id; claimed before the evaluation is created."
+        },
+        {
+          "name": "monitorCreated",
+          "columnName": "monitorCreated",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Whether the claimed online evaluation was created; false while only its id is reserved."
         },
         {
           "name": "backfillAfter",

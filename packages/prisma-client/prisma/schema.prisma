@@ -2476,8 +2476,10 @@ model EvaluationTopic {
 model TopicDefaultEvaluation {
   projectId     String    @id
   evaluatorId   String
-  /// Null while the move has created the evaluator but not yet the online evaluation.
-  monitorId     String?
+  /// Null until the move claims an online evaluation id; claimed before the evaluation is created.
+  monitorId      String?
+  /// Whether the claimed online evaluation was created; false while only its id is reserved.
+  monitorCreated Boolean   @default(false)
   /// The last backfilled trace, as `<occurredAtMs>:<traceId>`; null before the first page.
   backfillAfter String?
   movedAt       DateTime?

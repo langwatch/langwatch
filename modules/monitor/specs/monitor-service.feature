@@ -25,6 +25,13 @@ Feature: Monitor service boundary
     Then the first reads back disabled and the second reads back enabled
 
   @unit
+  Scenario: A module caller creates a monitor under the id it reserved
+    Given a create command from another module that names an id
+    When the Monitor service creates it
+    Then the monitor is stored under that id, and a command without one gets a minted id
+    And the public create routes take no id
+
+  @unit
   Scenario: Monitor mappings are canonicalised
     Given a create or update command with empty mappings
     When the Monitor service persists it

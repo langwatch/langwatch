@@ -31,6 +31,7 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
       projectId: row.projectId,
       evaluatorId: row.evaluatorId,
       monitorId: row.monitorId,
+      monitorCreated: row.monitorCreated,
       backfillAfter: row.backfillAfter,
       movedAtMs: row.movedAt?.getTime() ?? null,
       version: row.version,
@@ -44,6 +45,7 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
           projectId: row.projectId,
           evaluatorId: row.evaluatorId,
           monitorId: row.monitorId,
+          monitorCreated: row.monitorCreated,
           backfillAfter: row.backfillAfter,
           movedAt: row.movedAtMs === null ? null : new Date(row.movedAtMs),
           version: 0,
@@ -60,7 +62,8 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     // Postgres re-checks this WHERE on the locked row, so of two writes on one version one lands.
     const updated = await this.prisma.$executeRaw`
       UPDATE "TopicDefaultEvaluation"
-      SET "monitorId" = ${row.monitorId}, "backfillAfter" = ${row.backfillAfter},
+      SET "monitorId" = ${row.monitorId}, "monitorCreated" = ${row.monitorCreated},
+        "backfillAfter" = ${row.backfillAfter},
         "movedAt" = ${movedAt}, "version" = "version" + 1, "updatedAt" = NOW()
       WHERE "projectId" = ${row.projectId}
         AND "version" = ${row.version}

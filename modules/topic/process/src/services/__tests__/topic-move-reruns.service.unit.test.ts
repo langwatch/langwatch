@@ -24,6 +24,21 @@ function otherPassWrites(h: TopicMoveHarness, patch: Partial<TopicDefaultEvaluat
   h.store.defaultEvaluations.set(PROJECT, { ...row, ...patch, version: row.version + 1 });
 }
 
+const MOVED_EVALUATOR = "evaluator_moved";
+
+/** A move row with its evaluation id claimed (or, as before claims, not) and not created. */
+function claimedRow(h: TopicMoveHarness, monitorId: string | null): void {
+  h.store.defaultEvaluations.set(PROJECT, {
+    projectId: PROJECT,
+    evaluatorId: MOVED_EVALUATOR,
+    monitorId,
+    monitorCreated: false,
+    backfillAfter: null,
+    movedAtMs: null,
+    version: 0,
+  });
+}
+
 function linkedMonitor(input: {
   evaluatorId: string;
   level: "trace" | "batch";
@@ -74,22 +89,16 @@ describe("TopicMoveService re-runs and holds", () => {
 
     /** @scenario "A re-run adopts only a batch-level topic clustering evaluation on the evaluator" */
     it("adopts a batch topic clustering evaluation and passes over any other", async () => {
-      const adopting = harness({ refuseMonitor: true });
-      await adopting.move();
-      const evaluatorId = adopting.evaluators[0]!.id;
+      const evaluatorId = MOVED_EVALUATOR;
+      const adopting = harness();
+      claimedRow(adopting, null);
       adopting.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
-      adopting.state.refuseMonitor = false;
-      const passing = harness({ refuseMonitor: true });
-      await passing.move();
-      passing.addMonitor(linkedMonitor({ evaluatorId: passing.evaluators[0]!.id, level: "trace" }));
-      passing.state.refuseMonitor = false;
-      const renamed = harness({ refuseMonitor: true });
-      await renamed.move();
-      const renamedEvaluatorId = renamed.evaluators[0]!.id;
-      renamed.addMonitor(
-        linkedMonitor({ evaluatorId: renamedEvaluatorId, level: "batch", name: "Topics 2" }),
-      );
-      renamed.state.refuseMonitor = false;
+      const passing = harness();
+      claimedRow(passing, null);
+      passing.addMonitor(linkedMonitor({ evaluatorId, level: "trace" }));
+      const renamed = harness();
+      claimedRow(renamed, null);
+      renamed.addMonitor(linkedMonitor({ evaluatorId, level: "batch", name: "Topics 2" }));
 
       await adopting.move();
       await passing.move();
@@ -183,32 +192,32 @@ describe("TopicMoveService re-runs and holds", () => {
   });
 
   describe("given another pass runs the same project at once", () => {
-    /** @scenario "A pass that loses the race for the online evaluation deletes the one it created" */
-    it("deletes the evaluation it created and goes on with the one saved first", async () => {
+    /** @scenario "A pass that loses the race for the online evaluation creates nothing" */
+    it("creates nothing and goes on with the evaluation the other pass claimed first", async () => {
       const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
-      h.state.onMonitorCreate = () => {
+      h.state.onMonitorIdMinted = () => {
         const evaluatorId = h.evaluators[0]!.id;
         const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
-        otherPassWrites(h, { monitorId: other.id });
+        otherPassWrites(h, { monitorId: other.id, monitorCreated: true });
       };
 
       const outcome = await h.move();
 
-      expect(outcome).toMatchObject({ status: "finalized", report: { monitorId: "monitor_1" } });
-      expect(h.monitors).toHaveLength(2);
-      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
-      expect(h.reported.map((result) => result.evaluatorId)).toEqual(["monitor_1"]);
+      expect(outcome).toMatchObject({ status: "finalized", report: { monitorId: "monitor_2" } });
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported.map((result) => result.evaluatorId)).toEqual(["monitor_2"]);
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toMatchObject(
-        [{ monitorId: "monitor_1" }],
+        [{ monitorId: "monitor_2" }],
       );
     });
 
-    it("deletes the evaluation it created and stops when the other pass finished the move", async () => {
+    /** @scenario "A pass that loses the race for the online evaluation creates nothing" */
+    it("creates nothing and stops when the other pass finished the move", async () => {
       const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
-      h.state.onMonitorCreate = () => {
+      h.state.onMonitorIdMinted = () => {
         const evaluatorId = h.evaluators[0]!.id;
         const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
-        otherPassWrites(h, { monitorId: other.id, movedAtMs: 1 });
+        otherPassWrites(h, { monitorId: other.id, monitorCreated: true, movedAtMs: 1 });
       };
 
       const outcome = await h.move();
@@ -218,7 +227,7 @@ describe("TopicMoveService re-runs and holds", () => {
         heldReason: "pending",
         report: { reason: "move_taken_over" },
       });
-      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+      expect(h.monitors).toHaveLength(1);
       expect(h.reported).toHaveLength(0);
     });
 
@@ -240,14 +249,66 @@ describe("TopicMoveService re-runs and holds", () => {
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
     });
 
-    /** @scenario "A pass that loses the race for the online evaluation deletes the one it created" */
-    it("keeps the evaluation it created when the saved row names it, even finished", async () => {
+    /** @scenario "A claimed online evaluation is created once, under the claimed id" */
+    it("creates a claimed evaluation that is missing under the claimed id", async () => {
       const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
-      h.state.onMonitorCreate = () => otherPassWrites(h, { monitorId: "monitor_1", movedAtMs: 1 });
+      claimedRow(h, "monitor_claimed");
 
       const outcome = await h.move();
 
-      expect(outcome).toMatchObject({ status: "migrated", report: { reason: "move_taken_over" } });
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { monitorId: "monitor_claimed" },
+      });
+      expect(h.liveMonitorIds).toEqual(["monitor_claimed"]);
+      expect(h.store.defaultEvaluations.get(PROJECT)).toMatchObject({ monitorCreated: true });
+    });
+
+    /** @scenario "A claimed online evaluation is created once, under the claimed id" */
+    it("marks a claimed evaluation that exists as created without a second one", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      const existing = h.addMonitor(
+        linkedMonitor({ evaluatorId: MOVED_EVALUATOR, level: "batch" }),
+      );
+      claimedRow(h, existing.id);
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({ status: "finalized", report: { monitorId: existing.id } });
+      expect(h.monitors).toHaveLength(1);
+    });
+
+    /** @scenario "A claimed online evaluation is created once, under the claimed id" */
+    it("goes on with the evaluation another pass created under the same id at once", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      claimedRow(h, "monitor_claimed");
+      h.state.onMonitorCreate = (input) => void h.addMonitor(input);
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { monitorId: "monitor_claimed" },
+      });
+      expect(h.monitors).toHaveLength(1);
+    });
+
+    /** @scenario "An evaluation a member edited while its creator was paused is never deleted" */
+    it("deletes nothing when its creator resumes after an adopt, a finish and an edit", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      let adopted: Awaited<ReturnType<TopicMoveHarness["move"]>> | undefined;
+      h.state.afterMonitorCreate = async () => {
+        adopted = await h.move();
+        h.updateMonitor("monitor_1", { checkType: "custom/edited" });
+      };
+
+      const resumed = await h.move();
+
+      expect(adopted).toMatchObject({ status: "finalized", report: { monitorId: "monitor_1" } });
+      expect(resumed).toMatchObject({ status: "migrated", report: { reason: "move_taken_over" } });
+      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+      expect(h.monitors).toMatchObject([{ checkType: "custom/edited" }]);
+      await expect(h.move()).resolves.toMatchObject({ report: { alreadyMoved: true } });
       expect(h.liveMonitorIds).toEqual(["monitor_1"]);
     });
 

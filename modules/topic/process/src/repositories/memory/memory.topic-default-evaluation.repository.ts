@@ -30,6 +30,7 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     const next = {
       ...current,
       monitorId: row.monitorId,
+      monitorCreated: row.monitorCreated,
       backfillAfter: row.backfillAfter,
       movedAtMs: row.movedAtMs,
       version: row.version + 1,

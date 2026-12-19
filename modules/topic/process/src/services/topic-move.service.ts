@@ -91,7 +91,7 @@ export class TopicMoveService {
     projectId: string;
   }): Promise<TopicDefaultEvaluation[]> {
     const row = await this.deps.defaults.find({ projectId });
-    if (!row?.monitorId) return [];
+    if (!row?.monitorId || !row.monitorCreated) return [];
     const { monitorId, evaluatorId } = row;
     const state = await this.deps.provisioning.monitorState({ projectId, monitorId, evaluatorId });
     return state === "live" ? [{ projectId, monitorId, evaluatorId }] : [];
@@ -210,7 +210,7 @@ export class TopicMoveService {
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
     }
-    if (!existing?.monitorId) return undefined;
+    if (!existing?.monitorId || !existing.monitorCreated) return undefined;
     const state = await this.deps.provisioning.monitorState({
       projectId,
       monitorId: existing.monitorId,

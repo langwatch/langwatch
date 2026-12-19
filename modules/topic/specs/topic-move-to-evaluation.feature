@@ -174,8 +174,8 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   @unit
   Scenario: A re-run adopts only a batch-level topic clustering evaluation on the evaluator
-    Given the step created the evaluator and stopped before the online evaluation
-    And another online evaluation runs that evaluator
+    Given a move row from before evaluation ids were claimed, with no online evaluation saved
+    And another online evaluation runs the move's evaluator
     When it runs again
     Then it adopts that evaluation only when it is a batch-level topic clustering one, whatever its name
     And otherwise it creates its own
@@ -202,15 +202,29 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   # Two passes can run the step for one project at once after a lease expiry. Every write to the
   # move's row lands only on the version its pass last read; a refused pass reloads the row and
-  # adopts what is saved; a pass deletes only what it created and the saved row does not name.
+  # adopts what is saved. The evaluation's id is claimed on the row before it is created, so the
+  # move never deletes an online evaluation.
 
   @unit
-  Scenario: A pass that loses the race for the online evaluation deletes the one it created
-    Given two passes run the step for the same project at once and each creates an online evaluation
-    When the other pass saves its evaluation first
-    Then this pass deletes the evaluation it created, so only one schedule runs
-    And it goes on with the saved evaluation, or stops when the other pass finished the move
-    But it keeps the evaluation it created when the saved row names it, finished or not
+  Scenario: A pass that loses the race for the online evaluation creates nothing
+    Given two passes run the step for the same project at once
+    When the other pass claims the online evaluation on the row first
+    Then this pass creates no online evaluation, so only one schedule runs
+    And it goes on with the claimed evaluation, or stops when the other pass finished the move
+
+  @unit
+  Scenario: A claimed online evaluation is created once, under the claimed id
+    Given the row claims an online evaluation id
+    When the evaluation under that id is missing, exists already, or another pass creates it at once
+    Then the step ends with one online evaluation under that id and marks it created
+
+  @unit
+  Scenario: An evaluation a member edited while its creator was paused is never deleted
+    Given a pass created the online evaluation and paused before marking it created
+    When another pass adopts it and finishes the move, and a member then edits it in place
+    And the paused pass resumes
+    Then the paused pass stops without deleting anything and the edited evaluation stays
+    And a later run reports the move as already done
 
   @unit
   Scenario: A pass whose write was refused adopts the saved window and position
@@ -272,9 +286,10 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   Scenario: Two passes moving one project at once leave one schedule, one window and the full history
     Given two passes run the step for the same project, interleaved at every write to its row
     When both have stopped
-    Then the project has one online evaluation, and the row names it and is finished
+    Then the project has one online evaluation, none was created and dropped, and the row names it and is finished
     And every page was read over one window
     And every assigned trace has a backfill result on that evaluation
+    And a pass paused after creating it, resumed once another pass adopted and finished it and a member edited it, deletes nothing
 
   @integration
   Scenario: The most the daily clustering spent in a day is read from its cost rows

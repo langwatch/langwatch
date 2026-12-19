@@ -3,6 +3,7 @@ import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { generate } from "@langwatch/ksuid";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -70,6 +71,8 @@ export interface TopicClusteringScheduleReader {
 }
 
 const triggerLogger = createLogger("langwatch:topic:clustering-trigger");
+/** The app's KSUID resource for a monitor id (`KSUID_RESOURCES.MONITOR`). */
+const MONITOR_KSUID_RESOURCE = "monitor";
 
 type TopicSetup = FeatureSetup<typeof TopicModule.dependencies, undefined, TopicRepositories>;
 
@@ -205,6 +208,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
           monitors: dependencies.monitors,
           traces: dependencies.traces,
           now: () => nowInstant().epochMilliseconds,
+          newMonitorId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
         }),
         flags: dependencies.flags,
         projects: dependencies.projects,

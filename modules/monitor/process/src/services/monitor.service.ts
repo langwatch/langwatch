@@ -256,7 +256,7 @@ export class MonitorService {
     await this.assertParametersWillRun({ evaluator, parameters: parsed.parameters });
 
     const name = await this.uniqueName(parsed.projectId, parsed.name);
-    const id = this.options.generateId();
+    const id = parsed.id ?? this.options.generateId();
 
     return this.options.repository.create({
       ...parsed,

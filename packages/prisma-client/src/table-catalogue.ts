@@ -1241,6 +1241,7 @@ export const prismaModelFieldCatalogue = {
     "projectId",
     "evaluatorId",
     "monitorId",
+    "monitorCreated",
     "backfillAfter",
     "movedAt",
     "version",

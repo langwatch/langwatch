@@ -52,8 +52,15 @@ daily clustering and langevals can be removed later (row 9.3).
    can move one project at once. One rule covers it. Every write to the row (its evaluation, the
    backfill window and position, finishing the move) lands only on the `version` this pass last
    read, and bumps it. A refused pass reloads the row and adopts what is saved: the evaluation,
-   the window and the position. It deletes an evaluation only when it created it and the saved
-   row does not name it.
+   the window and the position. The move never deletes an evaluation: it mints the evaluation's
+   id and claims it on the row (`monitorCreated` false) before creating anything, and only then
+   creates it under that id through `MonitorApi.create`, which takes a module caller's id. A pass
+   that loses the claim created nothing. A pass that finds a claimed id with no evaluation (its
+   creator crashed, or is still creating it) creates it under the same id; the id is unique, so
+   of two such creates one lands and the other finds it. The pass then marks the row created.
+   A row with no claim (written before claims existed) adopts a batch topic clustering
+   evaluation already on its evaluator. One window stays: a member who deletes the evaluation in
+   the moment between its create and the mark sees it created again under the same id.
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
    deleted the evaluation or changed it in place into another kind (check type, level or
    evaluator), checked again before seeding and before each backfill page. Such a move finishes

@@ -29,6 +29,7 @@ const draft = {
   projectId,
   evaluatorId: "evaluator_1",
   monitorId: null,
+  monitorCreated: false,
   backfillAfter: null,
   movedAtMs: null,
 };
@@ -170,6 +171,7 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
 
     await Promise.all([h.move().finally(gate.leave), h.move().finally(gate.leave)]);
 
+    expect(h.monitors).toHaveLength(1);
     expect(h.liveMonitorIds).toHaveLength(1);
     const [live] = h.liveMonitorIds;
     const saved = await defaults.find({ projectId });
@@ -183,6 +185,34 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
     expect(new Set(h.reported.map((result) => result.traceId))).toEqual(
       new Set(traces.map((trace) => trace.traceId)),
     );
+  });
+
+  /** @scenario "Two passes moving one project at once leave one schedule, one window and the full history" */
+  it("deletes nothing when a paused creator resumes after an adopt, a finish and an edit", async () => {
+    await connection.client.topicDefaultEvaluation.deleteMany({ where: { projectId } });
+    const h = harness({
+      project: projectId,
+      defaults,
+      traces: [assigned("trace_a", "topic_billing", 1)],
+    });
+    let adopted: Awaited<ReturnType<typeof h.move>> | undefined;
+    h.state.afterMonitorCreate = async () => {
+      adopted = await h.move();
+      h.updateMonitor("monitor_1", { checkType: "custom/edited" });
+    };
+
+    const resumed = await h.move();
+
+    expect(adopted).toMatchObject({ status: "finalized", report: { monitorId: "monitor_1" } });
+    expect(resumed).toMatchObject({ status: "migrated", report: { reason: "move_taken_over" } });
+    expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+    expect(h.monitors).toMatchObject([{ checkType: "custom/edited" }]);
+    await expect(defaults.find({ projectId })).resolves.toMatchObject({
+      monitorId: "monitor_1",
+      monitorCreated: true,
+    });
+    await expect(h.move()).resolves.toMatchObject({ report: { alreadyMoved: true } });
+    expect(h.liveMonitorIds).toEqual(["monitor_1"]);
   });
 
   /** @scenario "The most the daily clustering spent in a day is read from its cost rows" */
