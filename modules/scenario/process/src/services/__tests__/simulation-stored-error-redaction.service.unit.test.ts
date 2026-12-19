@@ -20,6 +20,7 @@ describe("SimulationStoredErrorRedactionService over the memory run fold", () =>
     await store.store(
       simulationRunState({
         ScenarioRunId: "run_1",
+        Status: "ERROR",
         Error: LEAKED,
         Reasoning: LEAKED,
         Evaluations: [

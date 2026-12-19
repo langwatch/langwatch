@@ -229,6 +229,47 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     });
     expect(await rows.json()).toEqual([{ n: "0" }]);
   });
+
+  /** @scenario "A run a newer writer replaced while the cleanup wrote it is read again" */
+  it("redacts the newer version another writer put after the copy", async () => {
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [run("run_raced", { Error: LEAKED })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    let raced = false;
+    // A metrics writer carries the stored error into a newer version just after the copy.
+    const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async (request) => {
+          await client.command(request);
+          if (raced || !request.sql.includes("INSERT INTO")) return;
+          raced = true;
+          await ch.insert({
+            table: "simulation_runs",
+            format: "JSONEachRow",
+            values: [run("run_raced", { Error: LEAKED, UpdatedAt: time(5) })],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: racing }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(raced).toBe(true);
+    expect((await latest("run_raced"))!.Error).toBe(REDACTED);
+  });
 });
 
 const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");

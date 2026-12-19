@@ -50,6 +50,23 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       expect(data.error).toMatch(SETUP_HINT);
       expect(JSON.stringify(data)).not.toMatch(KEY_FRAGMENT);
     });
+
+    /** @scenario "An online evaluation error is stored with its hint and no key text" */
+    it("reports a processed verdict's explanation unchanged", async () => {
+      const service = EvaluationReportedEventService.create({
+        inputsOffload: { offload: async ({ inputs }) => inputs },
+        erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+      });
+      const explanation = "token count: 1234, max_token: 1024. Secret sauce: tomato.";
+
+      const [event] = await service.emit(command, {
+        status: "processed",
+        passed: true,
+        details: explanation,
+      });
+
+      expect((event as EvaluationReportedEvent).data.details).toBe(explanation);
+    });
   });
 
   describe("when a stored run is folded from an event that still holds the key", () => {
@@ -77,6 +94,28 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       );
 
       expect(JSON.stringify(folded)).not.toMatch(KEY_FRAGMENT);
+      expect(folded.error).toMatch(SETUP_HINT);
+    });
+
+    /** @scenario "An online evaluation error is stored with its hint and no key text" */
+    it("keeps a processed verdict's explanation as the judge wrote it", () => {
+      const explanation = "token count: 1234, max_token: 1024. Secret sauce: tomato.";
+      const folded = projection.handleEvaluationReported(
+        {
+          occurredAt: 1,
+          data: {
+            evaluationId: "eval-1",
+            evaluatorId: "monitor-1",
+            evaluatorType: "langevals/llm_boolean",
+            status: "processed",
+            passed: true,
+            details: explanation,
+          },
+        } as EvaluationReportedEvent,
+        state,
+      );
+
+      expect(folded.details).toBe(explanation);
     });
 
     /** @scenario "An online evaluation error is stored with its hint and no key text" */
@@ -97,6 +136,7 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       );
 
       expect(folded.lastAttemptError).not.toMatch(KEY_FRAGMENT);
+      expect(folded.lastAttemptError).toMatch(SETUP_HINT);
     });
   });
 

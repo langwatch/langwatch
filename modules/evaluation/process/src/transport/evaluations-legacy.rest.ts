@@ -701,6 +701,26 @@ function detectMissingRequiredField({
   return null;
 }
 
+/** A run that threw, as the result the caller reads, logged at the level of whose fault it is. */
+function failedRunResult({
+  error,
+  projectId,
+}: {
+  error: unknown;
+  projectId: string;
+}): SingleEvaluationResult {
+  const result = internalErrorResult(detailOf(error));
+  const { kind } = evaluatorFailureOf(result.details);
+  const err = redactedErrorOf(error);
+  // A provider refusing the project's own key or limits is the project's to fix, not ours;
+  // our own evaluator runtime failing is ours, whatever its message reads like.
+  const ours = error instanceof HandledError && error.fault === "platform";
+  if (kind === "evaluator_error" || ours)
+    logger.error({ err, projectId, kind }, "error running evaluation");
+  else logger.warn({ err, projectId, kind }, "evaluator could not run");
+  return result;
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -752,12 +772,7 @@ async function runAndReport({
 
     if (timedOut(result)) result = await runEval();
   } catch (error) {
-    result = internalErrorResult(detailOf(error));
-    const { kind } = evaluatorFailureOf(result.details);
-    // A provider refusing the project's own key or limits is the project's to fix, not ours.
-    if (kind === "evaluator_error")
-      logger.error({ err: redactedErrorOf(error), projectId }, "error running evaluation");
-    else logger.warn({ projectId, kind }, "evaluator could not run");
+    result = failedRunResult({ error, projectId });
   }
 
   try {

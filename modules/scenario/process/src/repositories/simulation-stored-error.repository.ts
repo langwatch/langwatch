@@ -11,6 +11,8 @@ export interface SimulationStoredErrorRow {
   error: string | null;
   /** The verdict's reasoning, which a failed run fills with the provider's refusal. */
   reasoning: string | null;
+  /** The run's status: its reasoning is a judge's explanation unless the run errored. */
+  status: string;
   /** Each evaluation's status and details, in the stored order. */
   evaluationStatuses: string[];
   evaluationDetails: string[];

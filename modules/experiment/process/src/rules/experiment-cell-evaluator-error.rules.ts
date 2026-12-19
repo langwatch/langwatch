@@ -1,4 +1,8 @@
-import { evaluatorErrorTextOf, redactSecretFragments } from "@langwatch/evaluation-contract";
+import {
+  evaluatorErrorTextOf,
+  redactedErrorOf,
+  redactSecretFragments,
+} from "@langwatch/evaluation-contract";
 import type { EvaluationV3Event } from "@langwatch/experiment-contract";
 
 /** An evaluator's error stays an evaluator's (ARCHITECTURE §9), as evaluatorErrorResult has it. */
@@ -29,5 +33,23 @@ export function withSafeErrorText(event: EvaluationV3Event): EvaluationV3Event {
   return {
     ...event,
     result: { ...event.result, details: evaluatorErrorTextOf(event.result.details) },
+  };
+}
+
+/** What a log line holds about a cell, or one of its evaluators, that failed: no key text. */
+export function cellFailureLogOf({
+  error,
+  evaluatorId,
+  cell,
+}: {
+  error: unknown;
+  evaluatorId?: string;
+  cell: { rowIndex: number; targetId: string };
+}): Record<string, unknown> {
+  return {
+    error: redactedErrorOf(error),
+    ...(evaluatorId === undefined ? {} : { evaluatorId }),
+    rowIndex: cell.rowIndex,
+    targetId: cell.targetId,
   };
 }

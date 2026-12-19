@@ -158,6 +158,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
   }): Promise<StoredErrorRewrite> {
     const { rows: latest } = await this.client.query<{ version: string; inWeek: number }>({
       tenantId,
+      signal,
       sql: `
         SELECT toString(toUnixTimestamp64Milli(max(OccurredAt))) AS version,
           toYearWeek(max(OccurredAt) + toIntervalMillisecond(1)) = toYearWeek(max(OccurredAt))
@@ -176,6 +177,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     if (latest[0]?.inWeek !== 1) return "kept";
     await this.client.command({
       tenantId,
+      signal,
       sql: `
         INSERT INTO ${TABLE_NAME}
         SELECT * REPLACE (
@@ -204,19 +206,23 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    const { rows: written } = await this.client.query<{ n: string }>({
+    const { rows: written } = await this.client.query<{ n: string; latest: string }>({
       tenantId,
+      signal,
       sql: `
-        SELECT count() AS n
+        SELECT
+          countIf(
+            toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
+            AND isNull(TargetError) = isNull({targetError:Nullable(String)})
+            AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
+            AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
+            AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
+          ) AS n,
+          toString(max(toUnixTimestamp64Milli(OccurredAt))) AS latest
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
-          AND toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
-          AND isNull(TargetError) = isNull({targetError:Nullable(String)})
-          AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
-          AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
-          AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
       `,
       // The copy this call wrote: a newer version and the texts it carries.
       params: {
@@ -230,7 +236,9 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
       // One key's versions: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return Number(written[0]?.n ?? 0) > 0 ? "written" : "replaced";
+    // A writer that put a newer version meanwhile can carry the old text: read that one again.
+    const next = String(BigInt(row.version) + 1n);
+    return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
   }
 
   async eraseRows({

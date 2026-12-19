@@ -114,6 +114,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
           ScenarioRunId AS key,
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
           arrayDistinct(arrayFilter(t -> t != '', arrayConcat(TraceIds, \`Messages.TraceId\`))) AS traceIds,
+          Status AS status,
           Error AS error,
           Reasoning AS reasoning,
           \`Evaluations.Status\` AS evaluationStatuses,
@@ -156,6 +157,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
   }): Promise<StoredErrorRewrite> {
     const { rows: latest } = await this.client.query<{ version: string }>({
       tenantId,
+      signal,
       sql: `
         SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS version
         FROM ${TABLE_NAME}
@@ -170,6 +172,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
     signal.throwIfAborted();
     await this.client.command({
       tenantId,
+      signal,
       sql: `
         INSERT INTO ${TABLE_NAME}
         SELECT * REPLACE (
@@ -198,19 +201,23 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    const { rows: written } = await this.client.query<{ n: string }>({
+    const { rows: written } = await this.client.query<{ n: string; latest: string }>({
       tenantId,
+      signal,
       sql: `
-        SELECT count() AS n
+        SELECT
+          countIf(
+            toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
+            AND isNull(Error) = isNull({error:Nullable(String)})
+            AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
+            AND isNull(Reasoning) = isNull({reasoning:Nullable(String)})
+            AND ifNull(Reasoning, '') = ifNull({reasoning:Nullable(String)}, '')
+            AND \`Evaluations.Details\` = {evaluationDetails:Array(String)}
+          ) AS n,
+          toString(max(toUnixTimestamp64Milli(UpdatedAt))) AS latest
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND ScenarioRunId = {key:String}
-          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
-          AND isNull(Error) = isNull({error:Nullable(String)})
-          AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
-          AND isNull(Reasoning) = isNull({reasoning:Nullable(String)})
-          AND ifNull(Reasoning, '') = ifNull({reasoning:Nullable(String)}, '')
-          AND \`Evaluations.Details\` = {evaluationDetails:Array(String)}
       `,
       // The copy this call wrote: a newer version and the texts it carries.
       params: {
@@ -224,7 +231,9 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
       // One key's versions: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return Number(written[0]?.n ?? 0) > 0 ? "written" : "replaced";
+    // A writer that put a newer version meanwhile can carry the old text: read that one again.
+    const next = String(BigInt(row.version) + 1n);
+    return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
   }
 
   async eraseRows({

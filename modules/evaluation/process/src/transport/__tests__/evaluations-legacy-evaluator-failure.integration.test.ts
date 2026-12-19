@@ -4,7 +4,7 @@
  * and the evaluator's message with no key text in it.
  */
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { EvaluatorExecutionError, type EvaluationApi } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type * as observabilityModule from "@langwatch/observability";
@@ -137,6 +137,25 @@ describe("given an evaluator whose judge provider rejects its key", () => {
       expect(body).toMatchObject({ status: "error", kind: "evaluator_credential_invalid" });
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
       expect(loggerSpies.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when LangWatch's own evaluator service answers a server error", () => {
+    /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
+    it("logs the failure at error, since it is ours to fix", async () => {
+      const send = mountWith({
+        runEvaluator: () =>
+          Promise.reject(new EvaluatorExecutionError("500 Internal Server Error")),
+      });
+
+      const response = await send(
+        "/api/evaluations/langevals/valid_format/evaluate",
+        EVALUATE_BODY,
+      );
+
+      expect(response.status).toBe(200);
+      expect(loggerSpies.error).toHaveBeenCalled();
+      expect(loggerSpies.warn).not.toHaveBeenCalled();
     });
   });
 });

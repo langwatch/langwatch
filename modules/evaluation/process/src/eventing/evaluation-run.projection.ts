@@ -15,6 +15,8 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   redactedText,
+  safeEvaluatorDetails,
+  safeEvaluatorError,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
@@ -169,9 +171,12 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: redactedText(event.data.details ?? null),
+      details: safeEvaluatorDetails({
+        status: event.data.status,
+        details: event.data.details ?? null,
+      }),
       inputs: event.data.inputs ?? null,
-      error: redactedText(event.data.error ?? null),
+      error: safeEvaluatorError(event.data.error ?? null),
       errorDetails: redactedText(event.data.errorDetails ?? null),
       completedAt: event.occurredAt,
       costId: event.data.costId ?? null,
@@ -198,9 +203,12 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: redactedText(event.data.details ?? null),
+      details: safeEvaluatorDetails({
+        status: event.data.status,
+        details: event.data.details ?? null,
+      }),
       inputs: event.data.inputs ?? null,
-      error: redactedText(event.data.error ?? null),
+      error: safeEvaluatorError(event.data.error ?? null),
       errorDetails: redactedText(event.data.errorDetails ?? null),
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
@@ -229,7 +237,7 @@ export class EvaluationRunFoldProjection
       startedAt: state.startedAt ?? event.occurredAt,
       attempts: Math.max(state.attempts ?? 0, event.data.attempt),
       lastAttemptAt: event.occurredAt,
-      lastAttemptError: redactedText(event.data.error ?? null),
+      lastAttemptError: safeEvaluatorError(event.data.error ?? null),
       nextAttemptAt: event.data.nextAttemptAt,
     };
   }

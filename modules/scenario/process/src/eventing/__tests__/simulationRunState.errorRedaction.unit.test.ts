@@ -94,4 +94,21 @@ describe("simulationRunStateFoldProjection error redaction", () => {
     expect(state.Evaluations[0]!.details).toMatch(/^The evaluator's model provider rejected/);
     expect(state.Evaluations[1]!.details).toBe("token count: 1234, all fine");
   });
+
+  /** @scenario "A scenario run's judge error is stored with its hint and no key text" */
+  it("keeps a judged run's reasoning as the judge wrote it", () => {
+    const reasoning = "token count: 1234, max_token: 1024. Secret sauce: tomato.";
+    const judged: SimulationRunFinishedEvent = {
+      ...finished,
+      data: {
+        scenarioRunId: RUN_ID,
+        status: "FAILED",
+        results: { verdict: "failure", reasoning, metCriteria: [], unmetCriteria: [] },
+      },
+    };
+
+    const state = foldProjection.apply(foldProjection.init(), judged);
+
+    expect(state.Reasoning).toBe(reasoning);
+  });
 });

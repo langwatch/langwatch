@@ -20,11 +20,29 @@ describe("redactSecretFragments", () => {
     ["Authorization: Bearer sk-test/remainingSecret123= refused", "remainingSecret123"],
     [JSON.stringify({ message: 'API key: "abcdefgh" refused' }), "abcdefgh"],
     [`AZURE_OPENAI_API_KEY=${"0123456789abcdef".repeat(2)} is invalid`, "0123456789abcdef"],
+    [`GET /v1/models?key=${"abcd1234".repeat(3)} returned 400`, "abcd1234"],
+    [`{"key": "${"abcd1234".repeat(3)}"} refused`, "abcd1234"],
+    [`Authorization: Basic ${"dXNlcjpw"}YXNzd29yZA== refused`, "YXNzd29yZA"],
   ])("redacts the key in %j", (text, fragment) => {
     const redacted = redactSecretFragments(text);
 
     expect(redacted).not.toContain(fragment);
     expect(redacted).toContain("[redacted]");
+  });
+
+  it("leaves prose about Basic authentication as it was", () => {
+    const text = "Basic authentication failed for the evaluator";
+
+    expect(redactSecretFragments(text)).toBe(text);
+  });
+
+  it("redacts a megabyte of token-like text in linear time", () => {
+    const text = "eyJ-".repeat(250_000);
+    const started = performance.now();
+
+    redactSecretFragments(text);
+
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it("leaves a message with no key in it as it was", () => {

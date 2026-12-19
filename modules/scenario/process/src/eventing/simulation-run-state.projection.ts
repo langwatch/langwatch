@@ -757,7 +757,11 @@ export class SimulationRunStateFoldProjection
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
       Status: settled.status,
       Verdict: settled.verdict,
-      Reasoning: redactedText(results?.reasoning ?? null),
+      // An errored run's reasoning can quote a provider error; a judged run's is kept as written.
+      Reasoning:
+        settled.status === ScenarioRunStatus.ERROR
+          ? redactedText(results?.reasoning ?? null)
+          : (results?.reasoning ?? null),
       MetCriteria: lists.metCriteria,
       UnmetCriteria: lists.unmetCriteria,
       InconclusiveCriteria: lists.inconclusiveCriteria,

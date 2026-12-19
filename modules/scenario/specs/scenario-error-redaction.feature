@@ -11,6 +11,13 @@ Feature: Scenario runs keep no key text in their errors
     And the judge's error starts with the hint pointing at the model provider settings
     And a passing judge's explanation is stored as it was sent
 
+  @unit
+  Scenario: A key the scenario child prints is logged redacted, even when split across output chunks
+    Given a scenario child whose output quotes a provider key, split across two output chunks
+    When the supervisor logs the child's output by line
+    Then the logged line holds "[redacted]" in place of the key
+    And a line longer than the cap is logged in pieces, never held whole
+
   @integration
   Scenario: Scenario errors stored before the fix are redacted by a background step
     Given stored scenario runs whose error, reasoning or errored judge details quote a provider key
@@ -33,3 +40,10 @@ Feature: Scenario runs keep no key text in their errors
     When the background step "scenario:redact-stored-evaluator-errors" runs
     Then the cleanup finds the trace erased once the page is written, and deletes the run
     And no row of that run is left
+
+  @integration
+  Scenario: A run a newer writer replaced while the cleanup wrote it is read again
+    Given a leaked scenario run
+    And another writer stores a newer version still quoting the key just after the cleanup's copy
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then the cleanup reads the run again and redacts that newer version

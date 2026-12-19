@@ -281,6 +281,9 @@ describe("SECRET_SHAPED_TEXT_RE2", () => {
     "Authorization: Bearer abc.def.ghi",
     `AKIA${"ABCDEFGHIJKLMNOP"} is not authorised`,
     "password: hunter2hunter2",
+    `GET /v1/models?key=${"abcd1234".repeat(3)}`,
+    `{"key": "${"abcd1234".repeat(3)}"}`,
+    `Authorization: Basic ${"dXNlcjpw"}YXNzd29yZA==`,
   ])("finds every text the redaction changes: %s", (text) => {
     expect(redactSecretFragments(text)).not.toBe(text);
     expect(prefilter.test(text)).toBe(true);

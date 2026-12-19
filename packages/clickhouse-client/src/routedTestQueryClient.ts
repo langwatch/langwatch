@@ -48,11 +48,13 @@ export function routedTestQueryClient({
   privateUrls: Readonly<Record<string, string>>;
   directory: TenantDirectory;
 }): { client: ClickHouseQueryClient; close: () => Promise<void> } {
-  const unroutable = Object.keys(privateUrls).find((organizationId) =>
-    organizationId.includes("__"),
+  const unroutable = Object.keys(privateUrls).find(
+    (organizationId) => organizationId.includes("__") || organizationId.startsWith("_"),
   );
   if (unroutable !== undefined) {
-    throw new Error(`Organization id "${unroutable}" holds "__"; name it with privateRouteOrgId.`);
+    throw new Error(
+      `Organization id "${unroutable}" holds "__" or starts with "_"; name it with privateRouteOrgId.`,
+    );
   }
   const table = parseRoutingTable(
     Object.fromEntries(

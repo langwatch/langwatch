@@ -33,10 +33,18 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bAIza[0-9A-Za-z_-]{10,}/g,
   /\b(?:gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-][A-Za-z0-9_\-*.]{8,}/g,
   /\b(?:AKIA|ASIA)[0-9A-Z]{12,}/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g,
+  // Starts only where a run of token characters starts, so the scan stays linear.
+  /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g,
 ];
 const LABELLED_SECRET =
   /(?<![A-Za-z0-9])((?:api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)\b[^:=\n]{0,24}?[:=]\s*\\?["']?)([^\s"'\\,;)]{4,})/gi;
+
+/** A `key` query or JSON value, and the credentials of a Basic authorization header. */
+const KEYED_SECRETS: readonly RegExp[] = [
+  /([?&](?:api_?)?key=)([^\s"'&\\,;)]{4,})/gi,
+  /("key"\s*:\s*\\?")([^\s"\\]{4,})/gi,
+  /(authorization["']?\s*[:=]\s*["']?basic\s+)([A-Za-z0-9+/]+={0,2})/gi,
+];
 
 /** The text with every key-shaped string, and any value labelled as a key, replaced. */
 export function redactSecretFragments(text: string): string {
@@ -45,7 +53,11 @@ export function redactSecretFragments(text: string): string {
     text,
   );
 
-  return unlabelled.replace(LABELLED_SECRET, (_match, label: string) => `${label}${REDACTED}`);
+  return [LABELLED_SECRET, ...KEYED_SECRETS].reduce(
+    (redacted, pattern) =>
+      redacted.replace(pattern, (_match, label: string) => `${label}${REDACTED}`),
+    unlabelled,
+  );
 }
 
 const FAILURE_PATTERNS: readonly (readonly [EvaluatorFailureKind, RegExp])[] = [
@@ -135,7 +147,27 @@ export function redactedErrorOf(error: unknown): { message: string; stack?: stri
  * stored rows to rewrite. It matches more than the redaction does, never less.
  */
 export const SECRET_SHAPED_TEXT_RE2 =
-  "(?i)(bearer|\\b(sk|pk|rk)-|aiza|\\b(gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-]|akia|asia|eyj|api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)";
+  '(?i)(bearer|\\b(sk|pk|rk)-|aiza|\\b(gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-]|akia|asia|eyj|api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key|[?&](api_?)?key=|"key"|authorization)';
+
+/**
+ * An evaluator's details as stored: an error's as its safe text, a skip's redacted, and a
+ * verdict's explanation as it was written. Absent details stay absent.
+ */
+export function safeEvaluatorDetails<T extends string | null>({
+  status,
+  details,
+}: {
+  status: string;
+  details: T;
+}): T {
+  if (details === null || status === "error") return safeEvaluatorError(details);
+  return (status === "skipped" ? redactSecretFragments(details) : details) as T;
+}
+
+/** An evaluator error as stored: its safe text with the hint, or absent when there is none. */
+export function safeEvaluatorError<T extends string | null>(error: T): T {
+  return (error === null ? error : evaluatorErrorTextOf(error)) as T;
+}
 
 /** An optional stored text with its key-shaped strings redacted; an absent one stays absent. */
 export function redactedText<T extends string | null>(text: T): T {

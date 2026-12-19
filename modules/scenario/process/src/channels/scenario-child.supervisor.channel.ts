@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 
 import type { ScenarioChildExecutionSession } from "../app/scenario.app.ts";
+import { childLineLog } from "../rules/scenario-child-line-log.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
 import type { ScenarioChildRunPool } from "./scenario-child.channel.ts";
 
@@ -203,31 +204,6 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Logs one output stream of the child by whole lines, redacted: a provider error it prints can
- * quote a key, and a key split across two chunks is only matched once its line is whole.
- */
-export function childLineLog({ level, log }: { level: "info" | "warn"; log: ChildLog }): {
-  write: (chunk: string) => void;
-  flush: () => void;
-} {
-  let partial = "";
-  const emit = (line: string) => {
-    if (line.trim()) log(level, redactSecretFragments(line.trim()));
-  };
-  return {
-    write: (chunk) => {
-      const lines = (partial + chunk).split("\n");
-      partial = lines.pop() ?? "";
-      lines.forEach(emit);
-    },
-    flush: () => {
-      emit(partial);
-      partial = "";
-    },
-  };
 }
 
 function childExitResult({

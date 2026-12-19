@@ -4,6 +4,7 @@ import {
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
   redactedText,
+  safeEvaluatorDetails,
   type EvaluationProcessingEvent,
   type EvaluationResultColumns,
   type EvaluationReportedEvent,
@@ -79,8 +80,8 @@ export class EvaluationReportedEventService {
       score: result.score ?? null,
       passed: result.passed ?? null,
       label: result.label ?? null,
-      // A provider error can quote the key it refused, so no key text is ever stored.
-      details: redactedText(result.details ?? null),
+      // A provider error can quote the key it refused; a verdict's explanation is kept.
+      details: safeEvaluatorDetails({ status: result.status, details: result.details ?? null }),
       inputs,
       error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
       errorDetails: redactedText(result.errorDetails ?? null),

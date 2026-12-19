@@ -25,6 +25,7 @@ function byKey(left: SimulationStoredErrorRow, right: SimulationStoredErrorRow):
 const rowOf = (run: SimulationRunState): SimulationStoredErrorRow => ({
   key: run.aggregateId,
   traceIds: run.data.TraceIds,
+  status: run.data.Status,
   version: String(run.data.UpdatedAt),
   error: run.data.Error,
   reasoning: run.data.Reasoning,
