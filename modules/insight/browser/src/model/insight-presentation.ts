@@ -1,6 +1,7 @@
 /**
- * How an insight reads on screen: the written verdict, the date line, the validity line and
- * the markdown-lite body. Pure, so the page, the bell and the sidebar print the same words.
+ * How an insight reads on screen: the written verdict, the date line, the validity line (or a
+ * feed card's one warning) and the markdown-lite body. Pure, so the page, the bell and the
+ * sidebar print the same words.
  */
 
 import {
@@ -128,9 +129,39 @@ export function insightValidity({
   }
   const daysLeft = differenceInCalendarDays(expiry, now);
   const through = `Valid through ${format(expiry, "MMM d")}`;
-  return daysLeft <= 3
-    ? { text: `${through} · ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`, tone: "warn" }
+  return daysLeft <= LAST_DAYS
+    ? { text: `${through} · ${daysLeftWords(daysLeft)}`, tone: "warn" }
     : { text: through, tone: "muted" };
+}
+
+/** From here on an insight in the Inbox warns that it is about to drop to Stale. */
+const LAST_DAYS = 3;
+
+function daysLeftWords(daysLeft: number): string {
+  return `${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`;
+}
+
+/**
+ * The one line a feed card's header keeps, where the row printed a validity line: days left
+ * near the end, the day it expired, or the day a postponed insight comes back. Null otherwise.
+ */
+export function insightHeaderWarning({
+  entry,
+  folder,
+  now,
+}: {
+  entry: InsightEntry;
+  folder: InsightFolder;
+  now: number;
+}): ValidityLine | null {
+  const expiry = insightExpiresAt(entry);
+  if (folder === "stale") return { text: `Expired ${format(expiry, "MMM d")}`, tone: "warn" };
+  if (folder === "postponed" && entry.postponedUntil !== null) {
+    return { text: `Back in your Inbox ${format(entry.postponedUntil, "MMM d")}`, tone: "muted" };
+  }
+  if (folder !== "inbox" || entry.keptAt !== null) return null;
+  const daysLeft = differenceInCalendarDays(expiry, now);
+  return daysLeft <= LAST_DAYS ? { text: daysLeftWords(daysLeft), tone: "warn" } : null;
 }
 
 export type InsightBodyBlock = { kind: "header" | "paragraph"; text: string };

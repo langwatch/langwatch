@@ -23,7 +23,7 @@ None.
 ## Calls
 
 - `withApi(insightApi)`, tRPC contracts: `insights.*`.
-- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/langy-client`.
+- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/langy-client`, `@langwatch/trace-client`.
 - Lends: `InsightsBellToken`, `InsightsNavCountToken`, `BoardHeaderActionToken`.
 - Host APIs it requires: `InsightHostApi`.
 

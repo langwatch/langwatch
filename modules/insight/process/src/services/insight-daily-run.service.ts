@@ -10,13 +10,13 @@ import type { ProcessStore } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import {
   INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS,
+  INSIGHT_DAILY_RUN_TURN_WAIT_MS,
   type InsightEntry,
   type InsightRunBoard,
   type InsightRunFailureReason,
   type InsightRunOutcome,
   type InsightRunReason,
   type InsightScheduleOffReason,
-  type InsightSource,
 } from "@langwatch/insight-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -32,24 +32,22 @@ import {
   insightDailyRunStateSchema,
 } from "../eventing/insight-daily-run.process.ts";
 import type { InsightRepository } from "../repositories/insight.repository.ts";
-import { type CheckedFinding, checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
+import { checkRunAnswer } from "../rules/insight-daily-run-answer.rules.ts";
 import { buildDailyRunBrief } from "../rules/insight-daily-run-brief.rules.ts";
 import {
   type DailyRunWindows,
   dailyRunConversationTitle,
-  dailyRunReplay,
   dailyRunWindows,
-  decideRunFindings,
   insightBoardPointerId,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
-  runFindingPointer,
-  runInsightId,
 } from "../rules/insight-daily-run.rules.ts";
 import { turnsScheduleOff } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightCommandsService } from "./insight-commands.service.ts";
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
+import { InsightDailyRunFilingService } from "./insight-daily-run-filing.service.ts";
 import type { InsightDailyRunMetricsService } from "./insight-daily-run-metrics.service.ts";
+import type { InsightRolloutService } from "./insight-rollout.service.ts";
 import type { InsightRunGateService, RunGateResult } from "./insight-run-gate.service.ts";
 import type { InsightRunQueryService } from "./insight-run-query.service.ts";
 
@@ -57,9 +55,6 @@ const logger = createLogger("langwatch:insight:daily-run");
 
 /** A run reads calendar days in UTC until a schedule carries the person's own timezone. */
 const RUN_TIMEZONE = "UTC";
-
-/** How long a run waits for Langy; shorter than the outbox lease, so the run ends first. */
-const TURN_DEADLINE_MS = 10 * 60_000;
 
 /** As many of the person's newest insights as their inbox reads. */
 const OPEN_INSIGHTS_READ_LIMIT = 500;
@@ -91,9 +86,6 @@ type SettleInput = Readonly<{ input: RunInput; end: RunEnd; startedAt: number }>
 
 /** What a run that wrote nothing counts, whatever ended it. */
 const NOTHING_WRITTEN = { filedCount: 0, renewedCount: 0 } as const;
-
-/** The run a write belongs to, and the answer it is taken from. */
-type RunWrite = Readonly<{ input: RunInput; ready: ReadyRun; source: InsightSource }>;
 
 /** Langy's refusals that no retry changes: each ends the run with its own reason. */
 const START_REFUSALS: Readonly<Record<string, Pick<RunEnd, "outcome" | "reason">>> = {
@@ -129,14 +121,23 @@ type InsightDailyRunMembers = Readonly<{
     "recordRunStarted" | "settleRun" | "turnOffSchedule"
   >;
   metrics: Pick<InsightDailyRunMetricsService, "settled">;
-  /** Injected by tests that cannot wait ten minutes. */
+  /** Whether the brief asks for actions and a draft, and whether the run stores them. */
+  rollout: Pick<InsightRolloutService, "isActionsEnabled">;
+  /**
+   * How long a run waits for Langy, from `INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS`; always shorter
+   * than the outbox lease, so the run ends first. Absent takes the contract's default.
+   */
   turnDeadlineMs?: number;
 }>;
 
 export class InsightDailyRunService implements InsightDailyRunExecutor {
   #instances: Pick<ProcessStore, "findByRef"> | undefined;
 
-  private constructor(private readonly members: InsightDailyRunMembers) {}
+  readonly #filing: InsightDailyRunFilingService;
+
+  private constructor(private readonly members: InsightDailyRunMembers) {
+    this.#filing = InsightDailyRunFilingService.create({ commands: members.insightCommands });
+  }
 
   static create(members: InsightDailyRunMembers): InsightDailyRunService {
     return new InsightDailyRunService(members);
@@ -233,9 +234,10 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   }
 
   private async askLangy(input: RunInput, { gate, windows }: ReadyRun) {
-    const { projectId, userId, scheduleId, runId, slot, maxInsights } = input;
+    const { projectId, userId, scheduleId, runId, slot, maxInsights, instructions } = input;
     const entries = await this.insightsOf(input);
     const boardId = insightBoardPointerId(input.board);
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     try {
       return await this.members.langy.startUnattendedTurn({
         projectId,
@@ -250,6 +252,8 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           windows,
           maxInsights,
           openInsights: openInsightsOfBoard({ entries, boardId, slot }),
+          actionsEnabled,
+          instructions: instructions ?? null,
         }),
         title: dailyRunConversationTitle({
           boardName: gate.board.name,
@@ -279,7 +283,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       projectId,
       userId,
       ...turn,
-      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? TURN_DEADLINE_MS),
+      signal: AbortSignal.timeout(this.members.turnDeadlineMs ?? INSIGHT_DAILY_RUN_TURN_WAIT_MS),
       // Nobody is there to answer: a question ends the run instead of holding it open.
       shouldSettleOnUserWait: true,
     });
@@ -315,81 +319,20 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       boardId: insightBoardPointerId(input.board),
       slot,
     });
-    const acts = decideRunFindings({ findings, insights });
     // Taken over during the turn: its replacement files for the board, and its outcome is not
     // recorded either (settle asks the same). An unread owner files nothing, as one may have.
     const owner = await this.ownerOf(input);
     if (owner === "handed_on") return failed("timeout", conversationId);
     if (owner === "unread") return failed("error", conversationId);
-    const write = { input, ready, source: { conversationId, messageId: settlement.messageId } };
-    for (const act of acts) {
-      if (act.kind === "renew") await this.renew({ ...write, ...act });
-      else await this.file({ ...write, ...act });
-    }
-    const filedCount = acts.filter((act) => act.kind === "file").length;
-    return {
-      // Seen again is not news: a run that only renewed found nothing new.
-      outcome: filedCount > 0 ? "filed" : "nothing",
-      reason: null,
-      filedCount,
-      renewedCount: acts.length - filedCount,
-      conversationId,
-    };
-  }
-
-  /**
-   * Files a finding as a new insight. The owner, the project and the board come from the run
-   * and never from the answer; the id and the instant are the run's, so a repeat files nothing new.
-   */
-  private async file({
-    input,
-    ready,
-    finding,
-    position,
-    source,
-  }: RunWrite & { finding: CheckedFinding; position: number }): Promise<void> {
-    const { projectId, userId, scheduleId, runId, slot } = input;
-    const { widget, renews: _renews, ...words } = finding;
-    await this.members.insightCommands.fileInsight({
-      tenantId: projectId,
-      occurredAt: slot,
-      insightId: runInsightId({ scheduleId, runId, position }),
-      ...words,
-      replay: words.lwql === null ? null : dailyRunReplay({ window: ready.windows.window }),
-      source,
-      board: runFindingPointer({ board: input.board, name: ready.gate.board.name, widget }),
-      filedVia: "run",
-      ownerUserId: userId,
-      filedByUserId: null,
-    });
-  }
-
-  /**
-   * Renews the insight a finding repeats: the run's words, validity, window and answer, on the
-   * same id. Stamped with the run's slot, so a repeat is the same renewal. The insight keeps
-   * its own query and that query's values; nothing here names a reader, so seen stays as it is.
-   */
-  private async renew({
-    input,
-    ready,
-    finding,
-    insight,
-    source,
-  }: RunWrite & { finding: CheckedFinding; insight: InsightEntry }): Promise<void> {
+    // Asked again: the flag may have turned off while Langy read, and then nothing is stored.
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
+    const source = { conversationId, messageId: settlement.messageId };
     const { window } = ready.windows;
-    await this.members.insightCommands.renewInsight({
-      tenantId: input.projectId,
-      occurredAt: input.slot,
-      insightId: insight.id,
-      body: finding.body,
-      tone: finding.tone,
-      validDays: finding.validDays,
-      replay:
-        insight.lwql === null
-          ? null
-          : dailyRunReplay({ window, parameters: insight.replay?.parameters ?? {} }),
-      source,
-    });
+    const run = { ...input, boardName: ready.gate.board.name, window, source, actionsEnabled };
+    const written = await this.#filing.write({ run, findings, insights });
+    // Seen again is not news: a run that only renewed found nothing new.
+    const outcome = written.filedCount > 0 ? "filed" : "nothing";
+    return { outcome, reason: null, ...written, conversationId };
   }
 
   /**
@@ -428,7 +371,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
   /**
    * The run this one replaces is recorded as lost first, with its own start. A repeat once the
    * process folded this run's outcome is skipped; one before is an older run's, which the run in
-   * flight row drops. Rare trade: a takeover after the 60-minute expiry leaves it unrecorded.
+   * flight row drops. Rare trade: a takeover after the run's expiry leaves it unrecorded.
    */
   private async settleSuperseded(input: RunInput): Promise<void> {
     const { projectId, scheduleId, userId, board, supersedes } = input;

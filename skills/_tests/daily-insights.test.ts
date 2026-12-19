@@ -8,8 +8,8 @@ import { listNativeSkills, listPublishedSkills, renderSkill } from "../_compiler
 import { splitFrontmatter } from "../_lib/frontmatter.ts";
 
 // Backs modules/langy/specs/langy-daily-insights-skill.feature: the method of a daily
-// insights run lives in this skill, which ships with Langy only, and the run's brief
-// carries the facts alone.
+// insights run lives in this skill, which ships with Langy only. The brief asks for actions
+// and a draft behind their flag: modules/insight/specs/insight-feed-card-actions.feature.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(__dirname, "..");
@@ -118,6 +118,27 @@ describe("the daily-insights skill", () => {
       );
     });
 
+    /** @scenario "The skill leaves a finding's actions and its draft to the run's brief" */
+    it("asks for actions or a draft only when the brief does, and teaches neither itself", () => {
+      expect(rendered).toContain(
+        "Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither.",
+      );
+      expect(rendered).not.toContain("A finding may propose up to three actions");
+      expect(rendered).not.toContain("An empty `prompt` marks the card done");
+      expect(rendered).not.toContain('"actions": [');
+    });
+
+    /** @scenario "The daily-insights skill leaves the actions and the draft to the brief" */
+    it("names the action, prompt and draft limits the run checks, and its example proposes no action", () => {
+      expect(rendered).toContain(
+        "`actions` (optional, at most three): each a `label` (at most 40 characters) and a `prompt` (at most 1,000 characters), the primary one first. Only when the brief asks for them",
+      );
+      expect(rendered).toContain(
+        "`draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters): only when the brief asks for them.",
+      );
+      expect(rendered).not.toContain('"label"');
+    });
+
     /** @scenario "The skill asks for no link in a finding" */
     it("tells Langy to write no link or web address in a finding", () => {
       expect(rendered).toContain(
@@ -136,6 +157,28 @@ describe("the daily-insights skill", () => {
       expect(rendered).toContain('"kind": "insights"');
       expect(rendered).toContain('With nothing to report, the card holds `"findings": []`.');
       expect(rendered).toContain("Use no other field: a card that holds one is discarded whole.");
+    });
+
+    /** @scenario "The skill ends with no card when it cannot read the data" */
+    it("asks for one line naming the failed command and no card when the data cannot be read", () => {
+      expect(rendered).toContain(
+        "When a `langwatch` command fails, read its error and fix the command.",
+      );
+      expect(rendered).toContain(
+        "End the answer with one line that names the command that failed and its error, and write no card",
+      );
+    });
+
+    /** @scenario "The daily-insights skill gives the writing rules for a card" */
+    it("holds the rules for writing a card, bans the em dash and asks for a widget's name", () => {
+      expect(rendered).toContain("## How to write a card");
+      expect(rendered).toContain("The person reads the card cold");
+      expect(rendered).toContain("Write no em dash: use a full stop or a colon.");
+      expect(rendered).not.toContain("\u2014");
+      expect(rendered).toContain(
+        "Name a widget by its name, never by its id, its query text or a field name",
+      );
+      expect(rendered).toContain("a field name such as `p95_seconds` or `bucket`.");
     });
   });
 });

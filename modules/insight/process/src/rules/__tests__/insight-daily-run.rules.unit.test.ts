@@ -45,11 +45,14 @@ const entry = (overrides: Partial<InsightEntry> = {}): InsightEntry => ({
   ownerUserId: "user-1",
   filedByUserId: null,
   findingKey: null,
+  actions: [],
+  draft: null,
   filedAt: SLOT - DAY_MS,
   renewedAt: null,
   seenAt: null,
   archivedAt: null,
   keptAt: null,
+  postponedUntil: null,
   ...overrides,
 });
 

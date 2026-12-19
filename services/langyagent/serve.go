@@ -58,6 +58,7 @@ func Serve(ctx context.Context, application *app.App, deps *Deps, cfg Config) er
 		InternalSecret:      cfg.InternalSecret,
 		InternalSecretPrev:  cfg.InternalSecretPrev,
 		MaxRequestBodyBytes: cfg.Server.MaxRequestBodyBytes,
+		MaxTurnDuration:     cfg.MaxTurnDuration(),
 	})
 
 	srv := &http.Server{

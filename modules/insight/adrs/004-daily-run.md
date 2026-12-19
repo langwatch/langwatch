@@ -152,6 +152,14 @@ skills package, and its front matter says `internal: true`, so the composer's pa
 never offers it. No skill chip can name it. An unattended turn withholds only the
 flag-gated chart skills, so the skill reaches a run.
 
+**The ask for actions is the brief's.** A card's actions and draft sit behind
+`release_insight_actions`, and the skill ships in the image, so no flag can gate its text.
+The skill only defines the two fields and says to propose them when the brief asks. The
+brief carries the ask while the flag is on for the project. The run asks the flag again
+before it writes: while it is off a filing stores no action and no draft, whatever the
+answer held, and a renewal passes `actions: null`, so the card a renewed insight already
+holds is kept rather than wiped by a flag flip.
+
 **The answer is untrusted.** Langy ends its answer with one insights card: a fenced
 `langy-card` block of kind `insights` in its reply, which Langy's relay validates
 against the card's schema and stamps as a typed part of the turn (Langy's ADR-060). The
@@ -221,10 +229,28 @@ nobody's seen, done or kept state.
 with a reason where one applies. The outcome counts what was filed and what was renewed
 apart; a run that only renewed is `nothing`, since seen again is not news. A failure is thrown for the outbox to retry; the
 last (fourth) attempt records `failed` first. One run is in flight per person and board. A
-run that recorded no outcome within every attempt's lease stops holding the board. A
-request is answered with a request id, never a run id: whether it starts a run is the
-worker's call, made after the answer. An event is taken only on the schedule its own
+run that recorded no outcome within `INSIGHT_DAILY_RUN_EXPIRY_MS` of its start stops holding
+the board. A request is answered with a request id, never a run id: whether it starts a run
+is the worker's call, made after the answer. An event is taken only on the schedule its own
 project, person and board derive.
+
+**A run's limits keep an order.** A run waits 25 minutes for Langy's turn
+(`INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS` changes it, capped five minutes inside the lease), its
+outbox lease is 35 minutes, and Langy's own turn ceiling is 45 (`LANGY_MAX_TURN_DURATION_MS`),
+so a run stops its own turn first and is never handed to a second pod while it waits. A run
+with no outcome 80 minutes after it started is lost: room for two full turns and the retries'
+waits rather than every attempt's whole lease, since a later attempt of a lost run finds
+itself handed on and files nothing. The held key outlives the lease by five minutes.
+
+**A run that failed says why.** The board's last run line names a failed run's cause
+("Timed out 09:37 after 25 min · nothing was filed, the next run tries again"), and keeps
+"nothing new" for a run that read the board and found nothing. The Insights inbox shows one
+quiet notice per board whose run is on and whose newest run failed or never finished, gone
+once a later run ends well. The skill ends its answer with no card when its commands fail
+and it read nothing, which the answer check refuses as `bad_output`; an empty card stays a
+quiet day. A run past its expiry with no outcome reads as `lostRun` on the board's read
+until the next run records it as `failed` with `timeout`. A run whose last attempt dies
+before it records anything is not recorded sooner than that: the lost run notice covers it.
 
 **The run's conversation is the person's own.** It shows in their Langy history
 under a title that names the board and the day, with the origin `run`, and it sends
@@ -279,8 +305,8 @@ more after its slot starts nothing and waits for the next day. Off cancels the w
 
 **A wake and a request start a run the same way.** Both write the one `runBoard` intent
 the outbox carries to the run. While a run for the board is in flight neither starts a
-second, and for a wake the run in flight stands for that date. A run that outlived every
-attempt's lease is superseded: the new run is handed its id, and records it as `failed`
+second, and for a wake the run in flight stands for that date. A run that outlived
+`INSIGHT_DAILY_RUN_EXPIRY_MS` is superseded: the new run is handed its id, and records it as `failed`
 with `timeout` before its own outcome. Before it records its start, before it files and
 before it records its outcome, a run asks its schedule's process whether it still waits on
 it. An attempt of a superseded run that is still alive records neither and files nothing,
@@ -516,7 +542,8 @@ contract; insight knows nothing of ops.
   nullable `findingKey` (migration `20261012210111`).
 - A brief written before renewal differs from one written after it, so a run in flight
   across that deploy that is retried ends `failed` with `brief_changed`, once. The same
-  holds across the deploy that moved the method into the skill.
+  holds across the deploy that moved the method into the skill, and for a run retried
+  after `release_insight_actions` flipped, since the flag adds or drops the ask.
 - The fenced block is still read for one release. It settles a run whose answer ends
   with the block and carries no card: a model that kept the older shape, or a turn a
   worker of the older release is still waiting on. Remove it, with
