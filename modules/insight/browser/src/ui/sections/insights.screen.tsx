@@ -1,8 +1,8 @@
 /**
- * The Insights inbox, one person's own. What they read is timeline-shaped, what they act on is
- * inbox-shaped: a few insights, judged good or bad, that drop to Stale once they stop being
- * true and to Archived once marked done. Nobody else reads them; Copy is how one is shared.
- * @see modules/insight/specs/insight-inbox.feature
+ * The Insights inbox: a few insights, judged good or bad, that drop to Stale once they stop being
+ * true and to Archived once marked done. Mine are the person's own, shared only by Copy; Team is
+ * the project's, read by every member, with each member's done and postponed their own.
+ * @see modules/insight/specs/insight-inbox.feature and insight-team-feed.feature
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -30,20 +30,27 @@ import { AgentActionsMenu } from "../../behavior/lent-peers.tsx";
 import { useDailyRunNotices } from "../../behavior/use-daily-run-notices.ts";
 import { useInsightActions, useMarkShownSeen } from "../../behavior/use-insight-actions.ts";
 import { useInsightInbox } from "../../behavior/use-insight-inbox.ts";
+import { useInsightTeamReactions } from "../../behavior/use-insight-team-reactions.ts";
 import {
   INSIGHT_AGENT_DOCS_URL,
   insightAgentDirections,
 } from "../../model/insight-agent-directions.ts";
 import { useInsightHost } from "../../model/insight-host.ts";
+import { type InsightFeed, insightFeedOf } from "../../model/insight-team-feed.ts";
 import { DailyRunNotices } from "../blocks/daily-run-notices.tsx";
 import { type FolderCount, FolderRail } from "../blocks/folder-rail.tsx";
+import { InsightFeedSwitch } from "../blocks/insight-feed-switch.tsx";
 import { type InsightDensity, InsightRow } from "../blocks/insight-row.tsx";
 import { InsightBoardTrail } from "./insight-board-trail.tsx";
 import { InsightEvidence } from "./insight-evidence.tsx";
 import { InsightFeedCard } from "./insight-feed-card.tsx";
 
 const HINT = "Langy's brief: a few things worth acting on, kept fresh, never a feed.";
-const ONLY_YOU = "Only you see your insights.";
+const WHO_READS: Record<InsightFeed, string> = {
+  mine: "Only you see your insights.",
+  team: "Everyone on the project's team sees these insights. Done and postponed stay yours.",
+};
+const NO_TEAM_INSIGHTS = "No team insights yet. They come from this project's team schedule.";
 
 const EMPTY_FOLDER_COPY: Record<InsightFolder, string> = {
   inbox: "Inbox zero. Langy files only what deserves attention.",
@@ -71,17 +78,29 @@ function apiEndpoint(): string {
 
 export default function InsightsScreen() {
   const host = useInsightHost();
-  const reading = useInsightInbox();
   const notices = useDailyRunNotices();
   const actionsOn = host.isActionsEnabled() === true;
-  // The folder asked for is kept; the flag, which may answer after the first draw, decides.
+  // What the address asked for is kept; the flag, which may answer after the first draw, decides.
   const [chosenFolder, setFolder] = useState<string | undefined>(() => host.query().folder);
   const folder = folderOf({ value: chosenFolder, actionsOn });
+  const [chosenFeed, setFeed] = useState<InsightFeed>(() => insightFeedOf(host.query().feed));
+  // A team insight is a feed card (ADR-006 decision 5), so the Team feed comes with the cards.
+  const feed: InsightFeed = actionsOn ? chosenFeed : "mine";
+  const reading = useInsightInbox({ feed });
   const [density, setDensity] = useState<InsightDensity>("expanded");
 
+  const address = (next: { feed: InsightFeed; folder: InsightFolder }) =>
+    host.setQuery({
+      feed: next.feed === "team" ? "team" : undefined,
+      folder: next.folder === "inbox" ? undefined : next.folder,
+    });
   const selectFolder = (next: InsightFolder) => {
     setFolder(next);
-    host.setQuery({ folder: next === "inbox" ? undefined : next });
+    address({ feed, folder: next });
+  };
+  const selectFeed = (next: InsightFeed) => {
+    setFeed(next);
+    address({ feed: next, folder });
   };
 
   return (
@@ -123,13 +142,20 @@ export default function InsightsScreen() {
             {HINT}
           </Text>
           <Text textStyle="caption" color="fg.subtle">
-            {ONLY_YOU}
+            {WHO_READS[feed]}
           </Text>
         </VStack>
         {/* Over the list and the empty state alike: a run that failed filed nothing to list. */}
-        {folder === "inbox" && <DailyRunNotices notices={notices} />}
+        {/* They name the reader's own runs, so the Team feed goes without them. */}
+        {feed === "mine" && folder === "inbox" && <DailyRunNotices notices={notices} />}
+        {/* Outside the keyed body, so loading, day zero and a feed change never remount it. */}
+        {actionsOn && reading.unavailable !== "aggregate" && (
+          <InsightFeedSwitch feed={feed} onSelect={selectFeed} />
+        )}
         <InboxBody
+          key={feed}
           reading={reading}
+          feed={feed}
           folder={folder}
           density={density}
           onSelectFolder={selectFolder}
@@ -141,11 +167,13 @@ export default function InsightsScreen() {
 
 function InboxBody({
   reading,
+  feed,
   folder,
   density,
   onSelectFolder,
 }: {
   reading: ReturnType<typeof useInsightInbox>;
+  feed: InsightFeed;
   folder: InsightFolder;
   density: InsightDensity;
   onSelectFolder: (folder: InsightFolder) => void;
@@ -181,7 +209,8 @@ function InboxBody({
   const project = reading.project;
   const total =
     inbox.inbox.length + inbox.postponed.length + inbox.stale.length + inbox.archived.length;
-  if (total === 0) {
+  // Day zero is the reader's own; an empty Team feed keeps its folders and names its source.
+  if (total === 0 && feed === "mine") {
     return (
       <NoDataInfoBlock
         title="Langy writes your brief here"
@@ -210,6 +239,7 @@ function InboxBody({
       inbox={inbox}
       projectId={project.id}
       now={reading.now}
+      feed={feed}
       folder={folder}
       density={density}
       actionsOn={actionsOn}
@@ -222,6 +252,7 @@ function FolderView({
   inbox,
   projectId,
   now,
+  feed,
   folder,
   density,
   actionsOn,
@@ -230,6 +261,7 @@ function FolderView({
   inbox: InsightInbox;
   projectId: string;
   now: number;
+  feed: InsightFeed;
   folder: InsightFolder;
   density: InsightDensity;
   /** `release_insight_actions`: feed cards and the Postponed folder; off, rows as before. */
@@ -244,6 +276,14 @@ function FolderView({
   );
   const shown = inbox[folder];
   useMarkShownSeen({ projectId, insightIds: shown.filter(isUnseen).map((entry) => entry.id) });
+  const actedCounts = useInsightTeamReactions({
+    projectId,
+    insightIds: shown.map((entry) => entry.id),
+    enabled: feed === "team",
+  });
+  const total =
+    inbox.inbox.length + inbox.postponed.length + inbox.stale.length + inbox.archived.length;
+  const emptyCopy = feed === "team" && total === 0 ? NO_TEAM_INSIGHTS : EMPTY_FOLDER_COPY[folder];
 
   const counts: Record<InsightFolder, FolderCount> = {
     inbox: { count: inbox.inbox.length, hot: inbox.unseen.length > 0 },
@@ -263,7 +303,7 @@ function FolderView({
       <Box flex={1} minWidth={0}>
         {shown.length === 0 ? (
           <Text paddingX={4} paddingY={14} textAlign="center" textStyle="bodySm" color="fg.subtle">
-            {EMPTY_FOLDER_COPY[folder]}
+            {emptyCopy}
           </Text>
         ) : (
           <VStack
@@ -296,6 +336,7 @@ function FolderView({
                   unread={unreadThisVisit.has(entry.id)}
                   now={now}
                   evidence={<InsightEvidence entry={entry} />}
+                  actedCount={actedCounts.get(entry.id)}
                   actions={{
                     ...shared,
                     onDismiss: (action) =>

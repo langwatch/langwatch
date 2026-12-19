@@ -1,6 +1,7 @@
 /**
- * The owner's acts on their insight. Each write lands optimistically in the cached inbox, since
- * the worker folds the event a moment later; the read hint then brings the folded row back.
+ * A reader's acts on an insight, their own or the team's. Each write lands optimistically in the
+ * cached feed that holds it, since the worker folds the event a moment later; the read hint then
+ * brings the folded row back.
  */
 
 import type { InsightEntry, PostponeInsightInput } from "@langwatch/insight-contract";
@@ -28,14 +29,9 @@ export function useInsightActions({ projectId }: { projectId: string }) {
   const host = useInsightHost();
   const utils = insightApi.useUtils();
 
-  const patch = ({ insightIds, apply }: { insightIds: readonly string[]; apply: Patch }) => {
-    const ids = new Set(insightIds);
-    const now = nowInstant().epochMilliseconds;
-    utils.insights.getAll.setData({ projectId }, (entries: InsightEntry[] | undefined) =>
-      entries?.map((entry) => (ids.has(entry.id) ? apply(entry, now) : entry)),
-    );
-  };
-  const reload = () => void utils.insights.getAll.invalidate({ projectId });
+  const patch = ({ insightIds, apply }: { insightIds: readonly string[]; apply: Patch }) =>
+    patchFeeds({ utils, projectId, insightIds, apply });
+  const reload = () => reloadFeeds({ utils, projectId });
 
   const archive = insightApi.insights.archive.useMutation();
   const keep = insightApi.insights.keep.useMutation();
@@ -176,19 +172,46 @@ export function useMarkShownSeen({
 }) {
   const utils = insightApi.useUtils();
   const { mutate } = insightApi.insights.markSeen.useMutation({
-    onError: () => void utils.insights.getAll.invalidate({ projectId }),
+    onError: () => reloadFeeds({ utils, projectId }),
   });
   const key = insightIds.join(",");
 
   useEffect(() => {
     if (!key) return;
-    const ids = new Set(key.split(","));
-    const now = nowInstant().epochMilliseconds;
-    utils.insights.getAll.setData({ projectId }, (entries: InsightEntry[] | undefined) =>
-      entries?.map((entry) =>
-        ids.has(entry.id) ? { ...entry, seenAt: entry.seenAt ?? now } : entry,
-      ),
-    );
-    mutate({ projectId, insightIds: [...ids] });
+    const ids = key.split(",");
+    patchFeeds({
+      utils,
+      projectId,
+      insightIds: ids,
+      apply: (entry, now) => ({ ...entry, seenAt: entry.seenAt ?? now }),
+    });
+    mutate({ projectId, insightIds: ids });
   }, [key, projectId, mutate, utils]);
+}
+
+type InsightUtils = ReturnType<typeof insightApi.useUtils>;
+
+/** An id is in one feed only, so patching both lands it wherever the page shows it. */
+function patchFeeds({
+  utils,
+  projectId,
+  insightIds,
+  apply,
+}: {
+  utils: InsightUtils;
+  projectId: string;
+  insightIds: readonly string[];
+  apply: Patch;
+}) {
+  const ids = new Set(insightIds);
+  const now = nowInstant().epochMilliseconds;
+  const update = (entries: InsightEntry[] | undefined) =>
+    entries?.map((entry) => (ids.has(entry.id) ? apply(entry, now) : entry));
+  utils.insights.getAll.setData({ projectId }, update);
+  utils.insights.getTeam.setData({ projectId }, update);
+}
+
+function reloadFeeds({ utils, projectId }: { utils: InsightUtils; projectId: string }) {
+  void utils.insights.getAll.invalidate({ projectId });
+  void utils.insights.getTeam.invalidate({ projectId });
 }

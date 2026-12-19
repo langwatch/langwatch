@@ -1,11 +1,11 @@
 /**
  * The row every card ends with, right-aligned as a feed card's: Comment and Postpone as icons
- * named by tooltips, then Done in words. A comment opens a box under the row and goes to Langy
- * as the person; an archived card offers Restore where Done was.
+ * named by tooltips, then Done in words, after what `lead` puts at its start. A comment opens a
+ * box under the row and goes to Langy as the person; an archived card offers Restore for Done.
  */
 
 import { Menu } from "@langwatch/design-system/menu";
-import { Button, HStack, IconButton, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, IconButton, VStack } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
 import {
@@ -14,9 +14,10 @@ import {
   type PostponeInsightInput,
 } from "@langwatch/insight-contract";
 import { Check, Clock3, MessageCircle, RotateCcw } from "lucide-react";
-import { type Ref, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 
 import { useInsightReturnFocus } from "../../behavior/use-insight-return-focus.ts";
+import { HeldReason } from "../elements/held-reason.tsx";
 import { InsightCommentComposer } from "./insight-comment-composer.tsx";
 
 type PostponeDays = PostponeInsightInput["days"];
@@ -27,11 +28,10 @@ const POSTPONE_WORDS: Record<PostponeDays, string> = {
   7: "For a week",
 };
 
-const NO_LANGY_ACCESS = "You need access to Langy to do this";
-
 export function InsightCardControls({
   folder,
-  canComment,
+  lead,
+  commentHeldBy,
   isCommenting,
   onComment,
   onPostpone,
@@ -39,8 +39,10 @@ export function InsightCardControls({
   onRestore,
 }: {
   folder: InsightFolder;
-  /** False for a member who may read the insight but not talk to Langy. */
-  canComment: boolean;
+  /** A line at the row's start, such as who acted on a team card. */
+  lead?: ReactNode;
+  /** Why Comment is greyed for this reader on this card, if it is. */
+  commentHeldBy: string | undefined;
   isCommenting: boolean;
   /** Sends the text; `onSent` closes the box once Langy has it. */
   onComment: (input: { text: string; onSent: () => void }) => void;
@@ -61,10 +63,11 @@ export function InsightCardControls({
   return (
     <VStack align="stretch" gap={0} marginTop={3}>
       <HStack gap={1} justify="flex-end" marginRight={-1.5}>
+        {lead && <Box marginRight="auto">{lead}</Box>}
         <CommentButton
           ref={comment.targetRef}
           open={commentOpen}
-          canComment={canComment}
+          heldBy={commentHeldBy}
           isSending={isCommenting}
           onToggle={() => setCommentOpen((open) => !open)}
         />
@@ -88,33 +91,35 @@ export function InsightCardControls({
 function CommentButton({
   ref,
   open,
-  canComment,
+  heldBy,
   isSending,
   onToggle,
 }: {
   ref: Ref<HTMLButtonElement>;
   open: boolean;
-  canComment: boolean;
+  heldBy: string | undefined;
   /** An open box holds a comment Langy does not have yet; once closed, focus can come back here. */
   isSending: boolean;
   onToggle: () => void;
 }) {
-  return (
-    <Tooltip content="Comment" disabled={!canComment}>
-      <IconButton
-        ref={ref}
-        size="sm"
-        variant="ghost"
-        color="fg.muted"
-        aria-label="Comment"
-        aria-expanded={open}
-        disabled={!canComment || (open && isSending)}
-        title={canComment ? undefined : NO_LANGY_ACCESS}
-        onClick={onToggle}
-      >
-        <MessageCircle size={17} aria-hidden />
-      </IconButton>
-    </Tooltip>
+  const button = (
+    <IconButton
+      ref={ref}
+      size="sm"
+      variant="ghost"
+      color="fg.muted"
+      aria-label="Comment"
+      aria-expanded={open}
+      disabled={heldBy !== undefined || (open && isSending)}
+      onClick={onToggle}
+    >
+      <MessageCircle size={17} aria-hidden />
+    </IconButton>
+  );
+  return heldBy === undefined ? (
+    <Tooltip content="Comment">{button}</Tooltip>
+  ) : (
+    <HeldReason reason={heldBy}>{button}</HeldReason>
   );
 }
 
