@@ -33,7 +33,7 @@ Feature: Insights team feed
       And member B reads it in neither feed
       And member B asking for it by id is answered as an unknown insight
 
-    @unit @unimplemented
+    @unit
     Scenario: An insight filed before the team feed stays personal
       Given an lw.insight.filed event stored before the audience field, owned by member A
       When it is folded into the projection
@@ -46,7 +46,7 @@ Feature: Insights team feed
       When its data is read
       Then its audience is "person", member A still owns it, and it has no turn source
 
-    @unit @unimplemented
+    @unit
     Scenario: A null owner on a person row still means its filer's
       Given a person row with no owner, filed by member A
       When member B reads their feeds
@@ -54,7 +54,7 @@ Feature: Insights team feed
 
   Rule: Each member's state on a team insight is their own
 
-    @integration @unimplemented
+    @integration
     Scenario: Seen, kept, done and postponed on a team insight are per member
       Given a team insight in the project
       When member A marks it seen, then keeps it
