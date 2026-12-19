@@ -143,11 +143,12 @@ export function DefaultModelsSection({
 
   const data = dataQuery.data;
 
-  // Fresh accounts (no providers + no configs) hide the section entirely; an
+  // Fresh accounts (no providers + no configs) hide the section entirely, unless LangWatch
+  // Instant (preview) is offered: that account has a default to see and change with no key; an
   // account that nuked its providers but kept orphan configs still sees the
   // table (red "Update needed" badges) to rebuild from there. Hidden via
   // display:none, not an early return, so the query observer stays mounted.
-  const isHidden = noProvidersConfigured && data.configs.length === 0;
+  const isHidden = noProvidersConfigured && data.configs.length === 0 && !isHostedOffered;
 
   const openAdd = () => host.openPlatformDrawer({ drawer: "defaultModelOverride" });
   const openEdit = (config: ConfigRow) =>

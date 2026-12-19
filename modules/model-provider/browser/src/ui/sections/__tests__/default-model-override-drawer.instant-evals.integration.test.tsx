@@ -164,6 +164,15 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(within(listbox).queryByText(/key in Model Providers/)).not.toBeInTheDocument();
     });
 
+    /** @scenario "The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole" */
+    it("gives the picker room for the whole name, not a clipped 'LangWatch Instant (...'", () => {
+      renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
+
+      const picker = screen.getByTestId("role-row-instant_evals-picker");
+      expect(picker).toHaveTextContent("LangWatch Instant (preview)");
+      expect(getComputedStyle(picker).width).toBe("280px");
+    });
+
     it("reads LangWatch Instant (preview) as the value when nothing is set", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
 

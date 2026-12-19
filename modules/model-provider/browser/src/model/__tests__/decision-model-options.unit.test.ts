@@ -184,7 +184,11 @@ describe("hostedDecisionModelUnavailableNote", () => {
 
   /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
   it.each([
-    ["not_in_license", /part of LangWatch Enterprise/, /Settings, License/],
+    [
+      "not_in_license",
+      /comes with a LangWatch Enterprise licence that includes it/,
+      /check the licence in Settings, License/,
+    ],
     ["switched_off", /switched off for your organization/, /Settings, Connect/],
     ["not_connected", /connected to LangWatch/, /whoever runs the install/i],
     ["ask_operator", /off on this install/, /whoever runs it/],
