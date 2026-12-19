@@ -113,13 +113,10 @@ describe("a whole surname through the model's answers", () => {
 
   describe("when one uncut text is evaluated", () => {
     /** @scenario "A single evaluated text with a whole surname added gets a masked text that matches its findings" */
-    it("answers the whole surname and masks it", () => {
+    it("answers the whole surname once and masks it", () => {
       const evaluated = singleEvaluationOf({ text, answer });
 
-      expect(namesOf({ text, findings: evaluated.findings })).toEqual([
-        "DE LA CRUZ, Ana",
-        "CRUZ, Ana",
-      ]);
+      expect(namesOf({ text, findings: evaluated.findings })).toEqual(["DE LA CRUZ, Ana"]);
       expect(evaluated.anonymized).toBe("Ticket from <PERSON> about the late refund.");
     });
 

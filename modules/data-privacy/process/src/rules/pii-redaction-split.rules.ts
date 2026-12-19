@@ -495,7 +495,10 @@ export function singleEvaluationOf({
   const isAdded = placed.length > found.placed.length;
   const modelMasked = typeof answer.anonymized === "string" ? answer.anonymized : undefined;
   return {
-    findings: inCodePoints({ text, findings: [...placed, ...found.unplaced] }),
+    findings: inCodePoints({
+      text,
+      findings: [...(isAdded ? mergedPerEntity(placed) : placed), ...found.unplaced],
+    }),
     anonymized: isAdded
       ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
       : modelMasked,

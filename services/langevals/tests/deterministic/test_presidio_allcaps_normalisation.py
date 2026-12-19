@@ -20,7 +20,7 @@ from langevals_presidio.pii_detection import (
     PresidioPIIDetectionEntry,
     PresidioPIIDetectionEvaluator,
 )
-from langevals_presidio.surname_first import surname_start
+from langevals_presidio.surname_first import surname_start, with_whole_surnames
 from presidio_analyzer import RecognizerResult
 from presidio_person_name_support import (
     MIN_THRESHOLD,
@@ -643,3 +643,29 @@ def test_surname_start_takes_the_whole_surname(text: str, surname: str):
 )
 def test_surname_start_leaves_one_plain_word_to_the_name_passes(text: str):
     assert surname_start(text, text.index(",")) is None
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+def test_whole_surnames_add_each_surname_once_and_keep_covered_ones():
+    text = "DE LA CRUZ, Ana; VAN DER BERG, Jo; O'BRIEN, Sean"
+    at = lambda needle: text.index(needle)
+    person = lambda needle, end=None: RecognizerResult(
+        "PERSON", at(needle), end or at(needle) + len(needle), 0.85
+    )
+    results = [
+        RecognizerResult("LOCATION", at("DE"), at("DE") + 2, 0.85),
+        person("Ana"),
+        person("Ana", at("Ana") + 2),
+        person("Jo"),
+        person("O'BRIEN"),
+        person("Sean"),
+    ]
+
+    found = with_whole_surnames(
+        content=text, results=results, case_sensitive=("PERSON", "LOCATION")
+    )
+
+    names = sorted(text[result.start : result.end] for result in found)
+    assert names == sorted(
+        ["Ana", "An", "Jo", "O'BRIEN", "Sean", "DE LA CRUZ", "VAN DER BERG"]
+    )

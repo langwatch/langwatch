@@ -6,6 +6,7 @@ specs/evaluators/langevals-presidio-allcaps-person-names.feature
 """
 
 import re
+from bisect import bisect_right
 from typing import Any
 
 from presidio_analyzer import RecognizerResult
@@ -101,6 +102,33 @@ def surname_start(text: str, comma_at: int) -> int | None:
     return surname[0][1] if whole else None
 
 
+class _PersonSpans:
+    """The PERSON spans of `results`, sorted, to ask in log time whether one covers a range."""
+
+    def __init__(self, results: list[Any]):
+        spans = sorted(
+            (result.start, result.end)
+            for result in results
+            if result.entity_type == PERSON_ENTITY
+        )
+        self.starts = [start for start, _ in spans]
+        self.reach: list[int] = []
+        for _, end in spans:
+            self.reach.append(max(end, self.reach[-1]) if self.reach else end)
+
+    def covers(self, start: int, end: int) -> bool:
+        at = bisect_right(self.starts, start)
+        return at > 0 and self.reach[at - 1] >= end
+
+
+def _inside_a_surname(
+    result: Any, *, starts: list[int], surnames: list[RecognizerResult]
+) -> bool:
+    """Whether `result` sits inside one of `surnames`, sorted by `starts` and never overlapping."""
+    at = bisect_right(starts, result.start)
+    return at > 0 and surnames[at - 1].end >= result.end
+
+
 def with_whole_surnames(
     *, content: str, results: list[Any], case_sensitive: tuple[str, ...]
 ) -> list[Any]:
@@ -109,7 +137,8 @@ def with_whole_surnames(
     A case-sensitive span inside that surname (DE and LA read as places) gives
     way to it, so the score counts the name once.
     """
-    surnames: list[RecognizerResult] = []
+    found = _PersonSpans(results)
+    surnames: dict[tuple[int, int], RecognizerResult] = {}
     for result in results:
         if result.entity_type != PERSON_ENTITY:
             continue
@@ -119,32 +148,24 @@ def with_whole_surnames(
             continue
         comma_at = result.start - len(gap.group(0))
         start = surname_start(content, comma_at)
-        if start is None:
+        if start is None or (start, comma_at) in surnames:
             continue
-        if any(
-            other.entity_type == PERSON_ENTITY
-            and other.start <= start
-            and other.end >= comma_at
-            for other in results + surnames
-        ):
+        if found.covers(start, comma_at):
             continue
-        surnames.append(
-            RecognizerResult(
-                entity_type=PERSON_ENTITY,
-                start=start,
-                end=comma_at,
-                score=result.score,
-            )
+        surnames[(start, comma_at)] = RecognizerResult(
+            entity_type=PERSON_ENTITY,
+            start=start,
+            end=comma_at,
+            score=result.score,
         )
     if not surnames:
         return results
+    by_start = sorted(surnames.values(), key=lambda surname: surname.start)
+    starts = [surname.start for surname in by_start]
     kept = [
         result
         for result in results
         if result.entity_type not in case_sensitive
-        or not any(
-            surname.start <= result.start and surname.end >= result.end
-            for surname in surnames
-        )
+        or not _inside_a_surname(result, starts=starts, surnames=by_start)
     ]
-    return kept + surnames
+    return kept + list(surnames.values())
