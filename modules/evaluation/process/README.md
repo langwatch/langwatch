@@ -490,20 +490,20 @@ interface Input {
 type Output = Record<string, unknown> | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:278
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:279
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
   query: string;
   sample?: number;
   engine: {
-    kind: "llm_judge" | "decision" | "agent" | "code" | "query" | "specialised";
+    kind: "llm_judge" | "decision" | "agent" | "code" | "query" | "specialised" | "pii";
     model?: string;
     prompt?: string;
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:331
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:332
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:163
