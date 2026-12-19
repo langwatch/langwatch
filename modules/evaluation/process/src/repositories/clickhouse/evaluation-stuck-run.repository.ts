@@ -2,10 +2,14 @@ import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 import { z } from "zod";
 
-import { UNFINISHED_RUN_STATUSES } from "../../rules/evaluation-stuck-run.rules.ts";
+import {
+  compareStuckRuns,
+  UNFINISHED_RUN_STATUSES,
+} from "../../rules/evaluation-stuck-run.rules.ts";
 import type {
   EvaluationStuckRunRepository,
   StuckEvaluationRun,
+  StuckRunCursor,
 } from "../evaluation-stuck-run.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
 
@@ -49,6 +53,7 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
   async findStuck(input: {
     updatedAfterMs: number;
     updatedBeforeMs: number;
+    after?: StuckRunCursor;
     limit: number;
   }): Promise<StuckEvaluationRun[]> {
     const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
@@ -69,17 +74,23 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
         "The stuck evaluation sweep could not read one ClickHouse server",
       );
     });
-    return runs.slice(0, input.limit);
+    return runs.toSorted(compareStuckRuns).slice(0, input.limit);
   }
 
   private async findStuckOn({
     input,
     organizationId,
   }: {
-    input: { updatedAfterMs: number; updatedBeforeMs: number; limit: number };
+    input: {
+      updatedAfterMs: number;
+      updatedBeforeMs: number;
+      after?: StuckRunCursor;
+      limit: number;
+    };
     organizationId: string | undefined;
   }): Promise<StuckEvaluationRun[]> {
     const client = await this.options.resolveClient("");
+    const fromMs = Math.max(input.updatedAfterMs, input.after?.updatedAtMs ?? input.updatedAfterMs);
     const result = await client.query({
       ...(organizationId === undefined ? {} : { organizationId }),
       // Each run at its latest revision; only those still unfinished and quiet since the cut.
@@ -104,13 +115,19 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
   )
   WHERE LatestStatus IN {statuses:Array(String)}
     AND LatestUpdatedAt < {updatedBefore:DateTime64(3)}
-  ORDER BY LatestUpdatedAt
+    AND (LatestUpdatedAt, TenantId, EvaluationId)
+      > ({afterUpdatedAt:DateTime64(3)}, {afterTenantId:String}, {afterEvaluationId:String})
+  ORDER BY LatestUpdatedAt, TenantId, EvaluationId
   LIMIT {limit:UInt32}
 `,
       query_params: {
         // A run is scheduled before it changes, so its schedule is never after its update.
-        scheduledAfter: momentOf(input.updatedAfterMs - 24 * 60 * 60 * 1000),
-        updatedAfter: momentOf(input.updatedAfterMs),
+        scheduledAfter: momentOf(fromMs - 24 * 60 * 60 * 1000),
+        updatedAfter: momentOf(fromMs),
+        // Without a cursor, every run at the window's start sorts after the empty ids.
+        afterUpdatedAt: momentOf(input.after?.updatedAtMs ?? input.updatedAfterMs),
+        afterTenantId: input.after?.tenantId ?? "",
+        afterEvaluationId: input.after?.evaluationId ?? "",
         updatedBefore: momentOf(input.updatedBeforeMs),
         statuses: [...UNFINISHED_RUN_STATUSES],
         limit: input.limit,

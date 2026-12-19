@@ -7,14 +7,23 @@ export type StuckEvaluationRun = Readonly<{
   updatedAtMs: number;
 }>;
 
+/** A place in the oldest-change-first order: runs after it sort strictly later. */
+export type StuckRunCursor = Readonly<{
+  updatedAtMs: number;
+  tenantId: string;
+  evaluationId: string;
+}>;
+
 /**
  * Finds runs across every tenant whose latest state is not final and has not changed since
- * `updatedBeforeMs`. Spec: modules/evaluation/specs/evaluation-stuck-run-sweep.feature
+ * `updatedBeforeMs`, oldest change first (then tenant, then evaluation), strictly after `after`
+ * when given. Spec: modules/evaluation/specs/evaluation-stuck-run-sweep.feature
  */
 export interface EvaluationStuckRunRepository {
   findStuck(input: {
     updatedAfterMs: number;
     updatedBeforeMs: number;
+    after?: StuckRunCursor;
     limit: number;
   }): Promise<StuckEvaluationRun[]>;
 }

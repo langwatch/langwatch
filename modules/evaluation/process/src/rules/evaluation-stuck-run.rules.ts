@@ -30,3 +30,14 @@ export const UNFINISHED_RUN_STATUSES = ["scheduled", "in_progress"] as const;
 export function isFinishedRunStatus(status: string): boolean {
   return status === "processed" || status === "error" || status === "skipped";
 }
+
+/** A run's place in the sweep's reading order. */
+type StuckRunPlace = Readonly<{ updatedAtMs: number; tenantId: string; evaluationId: string }>;
+
+/** Orders runs by last change, then tenant, then evaluation, so every run has one place. */
+export function compareStuckRuns(a: StuckRunPlace, b: StuckRunPlace): number {
+  if (a.updatedAtMs !== b.updatedAtMs) return a.updatedAtMs - b.updatedAtMs;
+  if (a.tenantId !== b.tenantId) return a.tenantId < b.tenantId ? -1 : 1;
+  if (a.evaluationId !== b.evaluationId) return a.evaluationId < b.evaluationId ? -1 : 1;
+  return 0;
+}

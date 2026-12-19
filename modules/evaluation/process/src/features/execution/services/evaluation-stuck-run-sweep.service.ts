@@ -3,6 +3,7 @@ import { createLogger } from "@langwatch/observability";
 import type {
   EvaluationStuckRunRepository,
   StuckEvaluationRun,
+  StuckRunCursor,
 } from "../../../repositories/evaluation-stuck-run.repository.ts";
 import {
   STUCK_RUN_AFTER_MS,
@@ -38,29 +39,36 @@ export class EvaluationStuckRunSweepService {
     },
   ) {}
 
+  /** Where the last sweep stopped reading when only skipped runs held it back. */
+  private resumeAfter: StuckRunCursor | undefined;
+
   /**
    * Stuck runs, oldest change first, without those of a trace deleted forever (never written
-   * again, not even as an error). Pages past such runs so they cannot hold back the rest.
+   * again, not even as an error). Pages past such runs, and the next sweep resumes where this
+   * one stopped, so any number of them cannot hold back the rest.
    */
   private async findEndable({ nowMs }: { nowMs: number }): Promise<StuckEvaluationRun[]> {
     const endable = new Map<string, StuckEvaluationRun>();
-    let updatedAfterMs = nowMs - STUCK_RUN_LOOKBACK_MS;
+    const updatedAfterMs = nowMs - STUCK_RUN_LOOKBACK_MS;
+    let after = this.resumeAfter;
+    this.resumeAfter = undefined;
     for (let page = 0; page < STUCK_RUN_SWEEP_PAGES; page++) {
       const found = await this.deps.stuckRuns.findStuck({
         updatedAfterMs,
         updatedBeforeMs: nowMs - STUCK_RUN_AFTER_MS,
+        ...(after === undefined ? {} : { after }),
         limit: STUCK_RUN_SWEEP_LIMIT,
       });
       for (const run of await this.deps.erasedTraces.withoutErased(found, (one) => one)) {
         endable.set(`${run.tenantId}\u0000${run.evaluationId}`, run);
       }
-      const last = found.at(-1);
-      if (found.length < STUCK_RUN_SWEEP_LIMIT || !last || endable.size >= STUCK_RUN_SWEEP_LIMIT) {
-        break;
+      after = found.at(-1);
+      if (found.length < STUCK_RUN_SWEEP_LIMIT || endable.size >= STUCK_RUN_SWEEP_LIMIT) {
+        return [...endable.values()].slice(0, STUCK_RUN_SWEEP_LIMIT);
       }
-      updatedAfterMs = last.updatedAtMs;
     }
-    return [...endable.values()].slice(0, STUCK_RUN_SWEEP_LIMIT);
+    this.resumeAfter = after;
+    return [...endable.values()];
   }
 
   /** Answers how many runs it ended; throws when any could not be, so the outbox retries. */
@@ -86,6 +94,7 @@ export class EvaluationStuckRunSweepService {
       );
     }
     if (failed > 0) {
+      this.resumeAfter = undefined;
       throw new Error(`The stuck-run sweep could not end ${failed} of ${stuck.length} runs`);
     }
     return stuck.length;

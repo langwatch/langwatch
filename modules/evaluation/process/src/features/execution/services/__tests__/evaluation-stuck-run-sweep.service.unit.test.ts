@@ -13,6 +13,7 @@ import { MemoryEvaluationStuckRunRepository } from "../../../../repositories/mem
 import {
   STUCK_RUN_REASON,
   STUCK_RUN_SWEEP_LIMIT,
+  STUCK_RUN_SWEEP_PAGES,
 } from "../../../../rules/evaluation-stuck-run.rules.ts";
 import { EvaluationCommandService } from "../../../../services/evaluation-command.service.ts";
 import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
@@ -48,6 +49,16 @@ function run(overrides: Partial<EvaluationRunData>): EvaluationRunData {
     costId: null,
     ...overrides,
   };
+}
+
+function erasedRuns({ count }: { count: number }): EvaluationRunData[] {
+  return Array.from({ length: count }, (_, index) =>
+    run({
+      evaluationId: `evaluation-erased-${String(index).padStart(5, "0")}`,
+      traceId: `trace-erased-${index}`,
+      updatedAt: NOW - 30 * HOUR_MS,
+    }),
+  );
 }
 
 async function sweepOver({
@@ -173,6 +184,35 @@ describe("the stuck-run sweep", () => {
       });
 
       await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(1);
+      expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-live"]);
+    });
+  });
+
+  describe("given more stuck runs of deleted traces than one sweep ends, all changed at once", () => {
+    /** @scenario "Runs of deleted traces that changed at the same moment are each read once" */
+    it("pages past them and ends the stuck run behind them", async () => {
+      const erased = erasedRuns({ count: 2 * STUCK_RUN_SWEEP_LIMIT });
+      const { sweep, completions } = await sweepOver({
+        runs: [...erased, run({ evaluationId: "evaluation-live" })],
+        erasedTraceIds: erased.flatMap((one) => (one.traceId ? [one.traceId] : [])),
+      });
+
+      await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(1);
+      expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-live"]);
+    });
+  });
+
+  describe("given more stuck runs of deleted traces than one sweep reads", () => {
+    /** @scenario "The next sweep reads on from where a sweep stopped" */
+    it("ends the stuck run behind them on a later sweep", async () => {
+      const erased = erasedRuns({ count: STUCK_RUN_SWEEP_PAGES * STUCK_RUN_SWEEP_LIMIT + 1 });
+      const { sweep, completions } = await sweepOver({
+        runs: [...erased, run({ evaluationId: "evaluation-live" })],
+        erasedTraceIds: erased.flatMap((one) => (one.traceId ? [one.traceId] : [])),
+      });
+
+      await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(0);
+      await expect(sweep.sweep({ nowMs: NOW + 60_000 })).resolves.toBe(1);
       expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-live"]);
     });
   });

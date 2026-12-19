@@ -56,6 +56,20 @@ Feature: Evaluation runs that stop making progress end as a visible error
     Then it reads past them and ends the other stuck run
 
   @unit
+  Scenario: Runs of deleted traces that changed at the same moment are each read once
+    Given more stuck runs of deleted traces than one sweep ends, all changed at the same moment
+    When the stuck-run sweep runs
+    Then it reads each of them once, ordered by tenant and evaluation within that moment
+    And it ends the stuck run behind them
+
+  @unit
+  Scenario: The next sweep reads on from where a sweep stopped
+    Given more stuck runs of deleted traces than one sweep reads
+    When the stuck-run sweep runs twice
+    Then the first sweep ends nothing
+    And the second sweep reads on from where the first stopped and ends the stuck run behind them
+
+  @unit
   Scenario: A result recorded just before the sweep's error is kept
     Given a run the sweep found unfinished
     And a real result for that run recorded before the sweep's error

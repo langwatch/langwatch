@@ -1,7 +1,11 @@
-import { UNFINISHED_RUN_STATUSES } from "../../rules/evaluation-stuck-run.rules.ts";
+import {
+  compareStuckRuns,
+  UNFINISHED_RUN_STATUSES,
+} from "../../rules/evaluation-stuck-run.rules.ts";
 import type {
   EvaluationStuckRunRepository,
   StuckEvaluationRun,
+  StuckRunCursor,
 } from "../evaluation-stuck-run.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
@@ -22,6 +26,7 @@ export class MemoryEvaluationStuckRunRepository implements EvaluationStuckRunRep
   async findStuck(input: {
     updatedAfterMs: number;
     updatedBeforeMs: number;
+    after?: StuckRunCursor;
     limit: number;
   }): Promise<StuckEvaluationRun[]> {
     return [...this.runs.findEveryRun()]
@@ -38,7 +43,8 @@ export class MemoryEvaluationStuckRunRepository implements EvaluationStuckRunRep
         status: run.status,
         updatedAtMs: run.updatedAt,
       }))
-      .toSorted((a, b) => a.updatedAtMs - b.updatedAtMs)
+      .filter((run) => input.after === undefined || compareStuckRuns(run, input.after) > 0)
+      .toSorted(compareStuckRuns)
       .slice(0, input.limit);
   }
 }

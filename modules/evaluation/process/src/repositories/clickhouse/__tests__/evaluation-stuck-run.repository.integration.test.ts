@@ -74,6 +74,8 @@ const SEEDS = [
       { status: "in_progress", updatedAgoMs: 2 * HOUR_MS },
     ],
   },
+  { evaluationId: "tie-a", revisions: [{ status: "scheduled", updatedAgoMs: 10 * HOUR_MS }] },
+  { evaluationId: "tie-b", revisions: [{ status: "scheduled", updatedAgoMs: 10 * HOUR_MS }] },
   { evaluationId: "ancient", revisions: [{ status: "scheduled", updatedAgoMs: 5 * 24 * HOUR_MS }] },
 ];
 
@@ -133,6 +135,21 @@ describe.skipIf(!clickHouseUrl)("unfinished evaluation runs on ClickHouse", () =
     expect(ours).toEqual([
       { evaluationId: "quiet", status: "scheduled", updatedAtMs: NOW_MS - 7 * HOUR_MS },
       { evaluationId: "quiet-retried", status: "in_progress", updatedAtMs: NOW_MS - 8 * HOUR_MS },
+      { evaluationId: "tie-a", status: "scheduled", updatedAtMs: NOW_MS - 10 * HOUR_MS },
+      { evaluationId: "tie-b", status: "scheduled", updatedAtMs: NOW_MS - 10 * HOUR_MS },
     ]);
+  });
+
+  /** @scenario "The unfinished-run read runs on ClickHouse" */
+  it("reads strictly after a cursor, even within one moment", async () => {
+    const runs = await repositoryOver().findStuck({
+      updatedAfterMs: NOW_MS - STUCK_RUN_LOOKBACK_MS,
+      updatedBeforeMs: NOW_MS - STUCK_RUN_AFTER_MS,
+      after: { updatedAtMs: NOW_MS - 10 * HOUR_MS, tenantId, evaluationId: "tie-a" },
+      limit: 10_000,
+    });
+
+    const ours = runs.filter((run) => run.tenantId === tenantId).map((run) => run.evaluationId);
+    expect(ours).toEqual(["tie-b", "quiet-retried", "quiet"]);
   });
 });
