@@ -512,6 +512,31 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway or the API runs a PII guardrail check
       Then the model answers the check and the call is billed
 
+  Rule: A national ID proven by its check digit is found even when the model misses it
+
+    The model may not know an Indian Aadhaar number or a Brazilian CPF. The native recognizers
+    Strict redaction runs as its floor find them by check digit, so a check that asks for them
+    finds them too, and the guardrail blocks on them.
+
+    @unit
+    Scenario: A check-digit-valid Aadhaar number and CPF the model missed are findings
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid Aadhaar number and a valid CPF, asking for both
+      Then each is a finding of score 1 at its place in the text
+      And the anonymized text masks each with its entity
+
+    @unit
+    Scenario: A national ID the check did not ask for is not added
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding a valid CPF, asking only for email addresses
+      Then the answer holds only the model's findings
+
+    @unit
+    Scenario: A number that fails its check digit is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks a text holding an Aadhaar-shaped number with a wrong check digit
+      Then the answer holds only the model's findings
+
   Rule: Every Presidio PII call that remains is logged at error and counted
 
     @unit

@@ -14,6 +14,7 @@ import {
   evaluationScopeOf,
   piiEvaluationRecordKey,
 } from "../rules/pii-evaluation-on-model.rules.ts";
+import { withNationalIdFindings } from "../rules/pii-national-id-findings.rules.ts";
 import {
   batchCharactersOf,
   failureName,
@@ -208,7 +209,14 @@ export class PiiEvaluationModelService {
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
     });
-    return { kind: "answered", findings: answered.findings, anonymized: answered.anonymized };
+    // The model may not know a national ID that its check digit proves; Strict's floor does.
+    const merged = withNationalIdFindings({
+      text,
+      entities: input.entities,
+      findings: answered.findings,
+      anonymized: answered.anonymized,
+    });
+    return { kind: "answered", ...merged };
   }
 
   /** Whether the project's organization can run the PII evaluator, as `evaluate` would route it. */

@@ -93,6 +93,33 @@ Feature: Redacting personal data from traces
     Then the stored input has the CPF redacted
     And the invalid number is left intact
 
+  # An Indian Aadhaar number is twelve digits, the first 2 to 9, the last a Verhoeff
+  # check digit. Printed in 4-4-4 groups it is redacted on the check digit alone; a
+  # bare twelve-digit run, or any number near the word "Aadhaar", needs that word.
+  @unit
+  Scenario: An Aadhaar number in its printed groups is redacted on its check digit alone
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "2345 6789 0124" with no context word
+    Then the stored input has the number redacted as an Aadhaar number
+
+  @unit
+  Scenario: A grouped twelve-digit number that fails the Aadhaar check digit is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "2345 6789 0125" with no context word
+    Then the stored input still contains the number
+
+  @unit
+  Scenario: A CPF made of one repeated digit is left intact
+    Given the resolved PII level for "web-app" is essential
+    When a trace is ingested whose input holds "111.111.111-11"
+    Then the stored input still contains the number
+
+  @unit
+  Scenario: Strict redacts an Aadhaar number and a CPF with typed markers before the model runs
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested whose input holds a valid Aadhaar number, a valid CPF, a card number and a medical licence number
+    Then the native floor writes [IN_AADHAAR], [BR_CPF], [CREDIT_CARD] and [MEDICAL_LICENSE] in their places
+
   # The custom level redacts exactly the identifiers a team selects. The
   # pattern-based selections run natively; selections that need the analysis
   # service are sent there only when chosen, so a custom level made entirely of

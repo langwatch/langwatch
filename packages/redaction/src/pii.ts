@@ -3,6 +3,8 @@
 export {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
+  type EssentialPiiFinding,
+  findEssentialPii,
   matchesPiiException,
   type PiiRedactionResult,
   type ProtectedRange,

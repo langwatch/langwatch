@@ -5,6 +5,7 @@ import { findPhoneNumbersInText as findPhoneNumbersInTextStrict } from "libphone
 import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import { formatPiiMarker } from "./markers.ts";
+import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 
 /**
  * Native, lightweight redaction for the "essential" PII level (emails, phones, cards, IPs,
@@ -143,28 +144,6 @@ function ipv6Plausible(raw: string): boolean {
   if (raw.includes("::")) return true;
   if (/[a-fA-F]/.test(raw)) return true;
   return raw.split(":").length === 8;
-}
-
-/**
- * Validates a Brazilian CPF by its two check digits (mod 11). Rejects repeated-digit
- * sequences (000.000.000-00, 111..., etc.) that pass the arithmetic but are never issued,
- * so a random eleven-digit run isn't mistaken for a taxpayer id.
- */
-function cpfValid(raw: string): boolean {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length !== 11) return false;
-  if (/^(\d)\1{10}$/.test(digits)) return false;
-  const checkDigit = (length: number): number => {
-    let sum = 0;
-    for (let i = 0; i < length; i++) {
-      sum += (digits.charCodeAt(i) - 48) * (length + 1 - i);
-    }
-    const remainder = (sum * 10) % 11;
-    return remainder === 10 ? 0 : remainder;
-  };
-  return (
-    checkDigit(9) === digits.charCodeAt(9) - 48 && checkDigit(10) === digits.charCodeAt(10) - 48
-  );
 }
 
 /** `[A-Za-z0-9._%+-]`, the characters an address's local part may hold; `@` is not one. */
@@ -328,6 +307,13 @@ const RECOGNIZERS: Recognizer[] = [
     regex: /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/g,
     contextRequired: true,
     contextWords: ["aadhaar", "aadhar", "uidai"],
+  },
+  // Aadhaar as it is printed, in 4-4-4 groups, fires on its Verhoeff check digit alone; a
+  // bare twelve-digit run stays behind the context word above (too many ids share its shape).
+  {
+    entity: "IN_AADHAAR",
+    regex: /(?<!\d[ -])\b[2-9]\d{3}([ -])\d{4}\1\d{4}\b(?![ -]\d)/g,
+    validate: aadhaarValid,
   },
   // Brazilian CPF: 11 digits, written `123.456.789-09` or bare. The two check
   // digits make it self-validating, so it fires on the checksum alone.
@@ -953,6 +939,70 @@ function maskSpans({
 }
 
 /**
+ * The candidate spans that survive the AWS ARN carve-out, overlaps merged so the earlier and
+ * longer span wins. Vetoed spans land in `protectedRanges`, as in `collectCandidateSpans`.
+ */
+function keptSpansOf({
+  text,
+  allowed,
+  exceptPatterns,
+  protectedRanges,
+  isIdentifierShaped,
+}: {
+  text: string;
+  allowed: ReadonlySet<string> | null;
+  exceptPatterns: readonly RegExp[] | undefined;
+  protectedRanges: ProtectedRange[];
+  isIdentifierShaped: boolean;
+}): Span[] {
+  const spans = collectCandidateSpans({
+    text,
+    allowed,
+    exceptPatterns,
+    protectedRanges,
+    isIdentifierShaped,
+  });
+  const arnRanges = findAwsArnRanges(text);
+  const scannable = spans.filter(
+    (span) => span.entity !== "IP_ADDRESS" || !isArnFieldMatch(span, arnRanges),
+  );
+  scannable.sort((a, b) => a.start - b.start || b.end - a.end);
+  const kept: Span[] = [];
+  let lastEnd = -1;
+  for (const span of scannable) {
+    if (span.start >= lastEnd) {
+      kept.push(span);
+      lastEnd = span.end;
+    }
+  }
+  return kept;
+}
+
+/** One identifier the native engine found: `[start, end)` in UTF-16 and its entity. */
+export type EssentialPiiFinding = Readonly<{ start: number; end: number; entity: string }>;
+
+/**
+ * Where the native engine finds the given entities in free text (all of them when omitted),
+ * without masking: for a caller that reports findings beside another detector's.
+ */
+export function findEssentialPii({
+  text,
+  entities,
+}: {
+  text: string;
+  entities?: readonly string[];
+}): EssentialPiiFinding[] {
+  if (typeof text !== "string" || text.length === 0 || text.length > MAX_SCAN_LENGTH) return [];
+  return keptSpansOf({
+    text,
+    allowed: entities ? new Set(entities) : null,
+    exceptPatterns: undefined,
+    protectedRanges: [],
+    isIdentifierShaped: false,
+  }).map(({ start, end, entity }) => ({ start, end, entity }));
+}
+
+/**
  * Redacts essential PII in `text`, returning the replaced-span count. `isAttributeValue` and
  * `shouldTreatAsIdentifier` exempt a value that is (or is claimed to be) a single
  * identifier-shaped token from all but the self-proving recognizers; free text never qualifies.
@@ -975,7 +1025,7 @@ export function redactEssentialPiiInText({
   }
 
   const protectedRanges: ProtectedRange[] = [];
-  const spans = collectCandidateSpans({
+  const kept = keptSpansOf({
     text,
     allowed: entities ? new Set(entities) : null,
     exceptPatterns,
@@ -983,22 +1033,7 @@ export function redactEssentialPiiInText({
     isIdentifierShaped:
       isAttributeValue && (shouldTreatAsIdentifier || isIdentifierShapedValue(text)),
   });
-  const arnRanges = findAwsArnRanges(text);
-  const scannable = spans.filter(
-    (span) => span.entity !== "IP_ADDRESS" || !isArnFieldMatch(span, arnRanges),
-  );
-  if (scannable.length === 0) return { text, redactedCount: 0 };
-
-  // Merge overlaps, preferring earlier-and-longer spans.
-  scannable.sort((a, b) => a.start - b.start || b.end - a.end);
-  const kept: Span[] = [];
-  let lastEnd = -1;
-  for (const span of scannable) {
-    if (span.start >= lastEnd) {
-      kept.push(span);
-      lastEnd = span.end;
-    }
-  }
+  if (kept.length === 0) return { text, redactedCount: 0 };
 
   return maskSpans({ text, spans: kept, protectedRanges });
 }
