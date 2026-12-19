@@ -18,6 +18,7 @@ const stuckRowsSchema = z.array(
   z.object({
     TenantId: z.string(),
     EvaluationId: z.string(),
+    TraceId: z.string().nullable(),
     Status: z.string(),
     UpdatedAtMs: z.union([z.number(), z.string()]),
   }),
@@ -83,21 +84,27 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
       ...(organizationId === undefined ? {} : { organizationId }),
       // Each run at its latest revision; only those still unfinished and quiet since the cut.
       query: `
-  SELECT TenantId, EvaluationId, Status, toUnixTimestamp64Milli(UpdatedAt) AS UpdatedAtMs
+  SELECT
+    TenantId,
+    EvaluationId,
+    LatestTraceId AS TraceId,
+    LatestStatus AS Status,
+    toUnixTimestamp64Milli(LatestUpdatedAt) AS UpdatedAtMs
   FROM (
     SELECT
       TenantId,
       EvaluationId,
-      argMax(Status, UpdatedAt) AS Status,
-      max(UpdatedAt) AS UpdatedAt
+      argMax(TraceId, UpdatedAt) AS LatestTraceId,
+      argMax(Status, UpdatedAt) AS LatestStatus,
+      max(UpdatedAt) AS LatestUpdatedAt
     FROM evaluation_runs
     WHERE ScheduledAt >= {scheduledAfter:DateTime64(3)}
       AND UpdatedAt >= {updatedAfter:DateTime64(3)}
     GROUP BY TenantId, EvaluationId
   )
-  WHERE Status IN {statuses:Array(String)}
-    AND UpdatedAt < {updatedBefore:DateTime64(3)}
-  ORDER BY UpdatedAt
+  WHERE LatestStatus IN {statuses:Array(String)}
+    AND LatestUpdatedAt < {updatedBefore:DateTime64(3)}
+  ORDER BY LatestUpdatedAt
   LIMIT {limit:UInt32}
 `,
       query_params: {
@@ -117,6 +124,7 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
     return stuckRowsSchema.parse(await result.json()).map((row) => ({
       tenantId: row.TenantId,
       evaluationId: row.EvaluationId,
+      traceId: row.TraceId,
       status: row.Status,
       updatedAtMs: Number(row.UpdatedAtMs),
     }));

@@ -1,3 +1,4 @@
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -14,8 +15,7 @@ function serverRefusingPrivate(): {
   reads: EvaluationClickHouseQuery[];
 } {
   const reads: EvaluationClickHouseQuery[] = [];
-  const client: EvaluationClickHouseClient = {
-    insert: async () => undefined,
+  const client = createApiFixture<EvaluationClickHouseClient>({
     query: async (input) => {
       reads.push(input);
       if (input.organizationId !== undefined) throw new Error("private server unreachable");
@@ -25,13 +25,14 @@ function serverRefusingPrivate(): {
             {
               TenantId: "project-shared",
               EvaluationId: "evaluation-1",
+              TraceId: "trace-1",
               Status: "in_progress",
               UpdatedAtMs: String(NOW - 7 * 3_600_000),
             },
           ] as T[],
       };
     },
-  };
+  });
   return { client, reads };
 }
 
@@ -55,6 +56,7 @@ describe("the ClickHouse stuck-run read", () => {
         {
           tenantId: "project-shared",
           evaluationId: "evaluation-1",
+          traceId: "trace-1",
           status: "in_progress",
           updatedAtMs: NOW - 7 * 3_600_000,
         },

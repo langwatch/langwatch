@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { isQueueStagingClosed } from "@langwatch/group-queue";
 import { z } from "zod";
@@ -39,22 +39,25 @@ function refusedSendOf({
   command,
   payload,
   options,
+  defaultDelayMs,
   now,
 }: {
   pipeline: string;
   command: string;
   payload: Record<string, unknown>;
   options: QueueSendOptions<Record<string, unknown>> | undefined;
+  defaultDelayMs: number | undefined;
   now: number;
 }): CommandHandoffPayload {
   const json = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>;
   const dedup = options?.deduplication;
+  const delayMs = options?.delay ?? defaultDelayMs;
   return {
     pipeline,
     command,
     payload: json,
     refusedAt: now,
-    ...(options?.delay === undefined ? {} : { delayMs: options.delay }),
+    ...(delayMs === undefined ? {} : { delayMs }),
     ...(dedup
       ? {
           deduplication: {
@@ -81,12 +84,15 @@ export function withCommandHandoff({
   pipeline,
   command,
   record,
+  defaultDelayMs,
   now,
 }: {
   sender: EventSourcedQueueProcessor<Record<string, unknown>>;
   pipeline: string;
   command: string;
   record: RecordRefusedCommands;
+  /** The lane's delay, recorded when a send names none so the re-send keeps only what is left. */
+  defaultDelayMs: number | undefined;
   now: () => number;
 }): EventSourcedQueueProcessor<Record<string, unknown>> {
   const handOff = async (
@@ -98,7 +104,9 @@ export function withCommandHandoff({
     const at = now();
     try {
       await record(
-        payloads.map((payload) => refusedSendOf({ pipeline, command, payload, options, now: at })),
+        payloads.map((payload) =>
+          refusedSendOf({ pipeline, command, payload, options, defaultDelayMs, now: at }),
+        ),
       );
     } catch {
       throw error;
@@ -115,7 +123,10 @@ export function withCommandHandoff({
   };
 }
 
-/** Deterministic per payload, so a double record of the same refusal converges on one row. */
+/**
+ * Every refused send gets a row of its own; the queue applies the send's dedup when the row is
+ * re-sent, so a collapse happens where it would have, under the queue's own rules.
+ */
 export function commandHandoffMessage({
   refused,
   traceCarrier,
@@ -123,13 +134,8 @@ export function commandHandoffMessage({
   refused: CommandHandoffPayload;
   traceCarrier: Record<string, string>;
 }): NewOutboxMessage {
-  const digest = createHash("sha256")
-    .update(JSON.stringify(refused.payload))
-    .digest("hex")
-    .slice(0, 32);
-  const dedupId = refused.deduplication?.id ?? "-";
   return {
-    messageKey: `${refused.pipeline}:command:${refused.command}:${dedupId}:${digest}`,
+    messageKey: `${refused.pipeline}:command:${refused.command}:${randomUUID()}`,
     intentType: HANDOFF_COMMAND_INTENT,
     payload: ensureJsonSafe(JSON.parse(JSON.stringify(refused))),
     traceCarrier,

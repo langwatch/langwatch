@@ -8,6 +8,7 @@ import {
   STUCK_RUN_SWEEP_LIMIT,
 } from "../../../rules/evaluation-stuck-run.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
+import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 
 const logger = createLogger("langwatch:evaluation:stuck-run-sweep");
 
@@ -20,6 +21,7 @@ export class EvaluationStuckRunSweepService {
   static create(deps: {
     stuckRuns: EvaluationStuckRunRepository;
     commands: Pick<EvaluationCommandDispatcherService, "completeEvaluation">;
+    erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">;
   }): EvaluationStuckRunSweepService {
     return new EvaluationStuckRunSweepService(deps);
   }
@@ -28,16 +30,19 @@ export class EvaluationStuckRunSweepService {
     private readonly deps: {
       stuckRuns: EvaluationStuckRunRepository;
       commands: Pick<EvaluationCommandDispatcherService, "completeEvaluation">;
+      erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">;
     },
   ) {}
 
   /** Answers how many runs it ended; throws when any could not be, so the outbox retries. */
   async sweep({ nowMs }: { nowMs: number }): Promise<number> {
-    const stuck = await this.deps.stuckRuns.findStuck({
+    const found = await this.deps.stuckRuns.findStuck({
       updatedAfterMs: nowMs - STUCK_RUN_LOOKBACK_MS,
       updatedBeforeMs: nowMs - STUCK_RUN_AFTER_MS,
       limit: STUCK_RUN_SWEEP_LIMIT,
     });
+    // A run of a trace deleted forever is never written again, not even as an error.
+    const stuck = await this.deps.erasedTraces.withoutErased(found, (run) => run);
     const sent = await Promise.allSettled(
       stuck.map((run) =>
         this.deps.commands.completeEvaluation({

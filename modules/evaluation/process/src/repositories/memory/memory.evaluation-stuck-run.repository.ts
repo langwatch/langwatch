@@ -34,6 +34,7 @@ export class MemoryEvaluationStuckRunRepository implements EvaluationStuckRunRep
       .map(({ tenantId, run }) => ({
         tenantId,
         evaluationId: run.evaluationId,
+        traceId: run.traceId,
         status: run.status,
         updatedAtMs: run.updatedAt,
       }))

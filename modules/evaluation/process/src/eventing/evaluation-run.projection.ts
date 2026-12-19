@@ -21,6 +21,8 @@ import {
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
+
 /** The result columns a terminal event carries; an event written before them records none. */
 function resultColumnsOf(data: EvaluationResultColumns) {
   return {
@@ -154,6 +156,9 @@ export class EvaluationRunFoldProjection
     event: EvaluationCompletedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    // A run is completed at most once; a completion after a reported result is the stuck-run sweep
+    // racing that result, which keeps it (evaluation-stuck-run-sweep.feature).
+    if (isFinishedRunStatus(state.status)) return state;
     return {
       ...state,
       evaluationId: state.evaluationId || event.data.evaluationId,

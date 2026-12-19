@@ -70,9 +70,11 @@ const drainFinished = () => new QueueStagingClosedError({ queueName: "global", o
 function processWith({
   queue,
   handoffStore,
+  laneDelayMs,
 }: {
   queue: SharedQueue;
   handoffStore: InMemoryProcessStore;
+  laneDelayMs?: number;
 }) {
   const service = new EventSourcingService<Event>({
     parseEvent: parseTestEvent,
@@ -86,6 +88,7 @@ function processWith({
       sealCommandClass({
         name: COMMAND,
         handlerClass: ExecuteHandler,
+        options: laneDelayMs === undefined ? undefined : { delay: laneDelayMs },
       }),
     ],
     handoffStore,
@@ -218,6 +221,77 @@ describe("a command sent after the queue drain has finished", () => {
       await expect(sender.send({ tenantId, aggregateId: "eval-4" })).rejects.toMatchObject({
         name: "QueueStagingClosedError",
       });
+    });
+  });
+
+  describe("when the command's lane delays every send by default", () => {
+    /** @scenario "A refused command keeps only what is left of its lane's default delay" */
+    it("records the lane delay and re-sends only the rest of it", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const closed = sharedQueue();
+      closed.send.mockRejectedValue(drainFinished());
+      const refusedAt = Date.now();
+      vi.useFakeTimers({ now: refusedAt, toFake: ["Date"] });
+      try {
+        await processWith({ queue: closed, handoffStore, laneDelayMs: 30_000 }).sender.send({
+          tenantId,
+          aggregateId: "eval-5",
+        });
+        const recorded = await rows(handoffStore);
+        expect(recorded[0]?.payload).toMatchObject({ delayMs: 30_000, refusedAt });
+
+        const open = sharedQueue();
+        vi.setSystemTime(refusedAt + 10_000);
+        await processWith({ queue: open, handoffStore, laneDelayMs: 30_000 }).drain(
+          refusedAt + 10_000,
+        );
+
+        expect(open.send).toHaveBeenCalledTimes(1);
+        const [, options] = open.send.mock.calls[0] as [unknown, { delay?: number }];
+        expect(options.delay).toBe(20_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("re-sends with no delay once the delay has run out in the outbox", async () => {
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const closed = sharedQueue();
+      closed.send.mockRejectedValue(drainFinished());
+      const refusedAt = Date.now();
+      vi.useFakeTimers({ now: refusedAt, toFake: ["Date"] });
+      try {
+        await processWith({ queue: closed, handoffStore, laneDelayMs: 30_000 }).sender.send({
+          tenantId,
+          aggregateId: "eval-7",
+        });
+
+        const open = sharedQueue();
+        vi.setSystemTime(refusedAt + 45_000);
+        await processWith({ queue: open, handoffStore, laneDelayMs: 30_000 }).drain(
+          refusedAt + 45_000,
+        );
+
+        const [, options] = open.send.mock.calls[0] as [unknown, { delay?: number }];
+        expect(options.delay).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("when the same command without deduplication is refused twice", () => {
+    /** @scenario "Identical commands without deduplication each keep their own row" */
+    it("records a row for each send", async () => {
+      const queue = sharedQueue();
+      queue.send.mockRejectedValue(drainFinished());
+      const handoffStore = InMemoryProcessStore.createForTesting();
+      const { sender } = processWith({ queue, handoffStore });
+
+      await sender.send({ tenantId, aggregateId: "eval-6" });
+      await sender.send({ tenantId, aggregateId: "eval-6" });
+
+      expect(await rows(handoffStore)).toHaveLength(2);
     });
   });
 });

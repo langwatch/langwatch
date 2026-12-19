@@ -9,8 +9,9 @@ Feature: Evaluation runs that stop making progress end as a visible error
 
   A sweep on the evaluation_batch pipeline's clock runs every fifteen
   minutes as a scheduled process manager, one at a time across workers. It
-  finds runs left unfinished past the bound, across every tenant and
-  placement, and completes each as an error that says why. The completion is
+  finds runs left unfinished past the bound that changed within the last
+  three days, across every tenant and placement, and completes each as an
+  error that says why. Earlier sweeps already ended anything older. The completion is
   keyed by its run, so a second sweep, or a late real result, never records
   two endings; a real result arriving later still replaces the error.
 
@@ -33,15 +34,39 @@ Feature: Evaluation runs that stop making progress end as a visible error
     Given a run unfinished past the bound
     When the stuck-run sweep runs twice
     Then both sweeps send the same completion for the run
-    And the run's completion is keyed by the run, so it is recorded once
+    And both completions carry the run's job id and event key, so it is recorded once
 
   @unit
-  Scenario: A sweep that cannot end a run fails so the outbox retries it
+  Scenario: A sweep that cannot end a run fails
     Given a run unfinished past the bound
     And a queue that refuses the completion
     When the stuck-run sweep runs
-    Then the sweep fails
-    So that the outbox runs it again
+    Then the sweep fails rather than counting the run as ended
+
+  @unit
+  Scenario: A stuck run of a deleted trace is left unwritten
+    Given a stuck run whose trace was deleted forever
+    When the stuck-run sweep runs
+    Then no completion is sent for that run
+
+  @unit
+  Scenario: A result recorded just before the sweep's error is kept
+    Given a run the sweep found unfinished
+    And a real result for that run recorded before the sweep's error
+    When the sweep's error completion is folded into the run
+    Then the run keeps the real result
+
+  @unit
+  Scenario: A result recorded just after the sweep's error replaces it
+    Given a run the sweep ended with an error
+    When a real result for that run is recorded
+    Then the run holds the real result
+
+  @integration
+  Scenario: The unfinished-run read runs on ClickHouse
+    Given runs on ClickHouse that are quiet and unfinished, recently changed, finished, or older than the lookback
+    When the stuck-run sweep reads the unfinished runs
+    Then only the quiet unfinished runs are returned, each at its latest status
 
   @unit
   Scenario: One ClickHouse server that cannot be read does not stop the sweep

@@ -196,3 +196,17 @@ Feature: A queue drain accepts the work it is producing
     And a hand-off outbox that refuses the write
     When a command is sent on it
     Then the send fails with the drain refusal, so the caller can still answer retryable
+
+  @unit @regression @drain-send-gate
+  Scenario: A refused command keeps only what is left of its lane's default delay
+    Given a command whose lane delays every send by default
+    And a queue whose drain has finished
+    When the command is sent on it without naming a delay
+    Then the hand-off row records the lane's delay
+    And the next process stages it with only the rest of that delay
+
+  @unit @regression @drain-send-gate
+  Scenario: Identical commands without deduplication each keep their own row
+    Given a queue whose drain has finished
+    When the same command without deduplication is sent on it twice
+    Then each send has its own hand-off row

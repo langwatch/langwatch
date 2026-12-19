@@ -685,6 +685,7 @@ export class EventSourcingService<
           pipeline: this.pipelineName,
           command,
           record: (refused) => this.recordRefusedCommands(refused),
+          defaultDelayMs: this.queueManager.getCommandDefaultDelay(command),
           now: nowEpochMs,
         }),
       ]),

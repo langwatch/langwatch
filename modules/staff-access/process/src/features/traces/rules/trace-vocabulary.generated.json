@@ -5151,6 +5151,8 @@
     "process digestWeeklyPlan evolve",
     "process entitlementUsageWarningSweep dispatch sweep",
     "process entitlementUsageWarningSweep evolve",
+    "process evaluationStuckRunSweep dispatch sweep",
+    "process evaluationStuckRunSweep evolve",
     "process experimentRunExecution dispatch complete",
     "process experimentRunExecution dispatch executeCell",
     "process experimentRunExecution dispatch failCell",

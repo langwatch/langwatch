@@ -22,3 +22,8 @@ export const STUCK_RUN_REASON =
 
 /** The run statuses that are not final. */
 export const UNFINISHED_RUN_STATUSES = ["scheduled", "in_progress"] as const;
+
+/** Whether a run already holds its ending: a result, a skip or an error. */
+export function isFinishedRunStatus(status: string): boolean {
+  return status === "processed" || status === "error" || status === "skipped";
+}

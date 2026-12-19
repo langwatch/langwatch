@@ -1,13 +1,18 @@
-import type {
-  CompleteEvaluationCommandData,
-  EvaluationRunData,
+import {
+  type CompleteEvaluationCommandData,
+  EVALUATION_COMMAND_TYPES,
+  type EvaluationRunData,
 } from "@langwatch/evaluation-contract";
+import { createTenantId } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStuckRunRepository } from "../../../../repositories/memory/memory.evaluation-stuck-run.repository.ts";
 import { STUCK_RUN_REASON } from "../../../../rules/evaluation-stuck-run.rules.ts";
 import { EvaluationCommandService } from "../../../../services/evaluation-command.service.ts";
+import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationStuckRunSweepService } from "../evaluation-stuck-run-sweep.service.ts";
 
 const TENANT = "project-stuck";
@@ -45,9 +50,11 @@ function run(overrides: Partial<EvaluationRunData>): EvaluationRunData {
 async function sweepOver({
   runs,
   refuse = false,
+  erasedTraceIds = [],
 }: {
   runs: EvaluationRunData[];
   refuse?: boolean;
+  erasedTraceIds?: string[];
 }) {
   const stored = MemoryEvaluationRunRepository.create();
   for (const data of runs) await stored.upsert({ tenantId: TENANT, data });
@@ -60,6 +67,12 @@ async function sweepOver({
         completions.push(data);
       },
     },
+    erasedTraces: EvaluationErasedTraceService.create({
+      traces: createApiFixture<TraceApi>({
+        findErasedTraceIds: async ({ traceIds }) =>
+          traceIds.filter((traceId) => erasedTraceIds.includes(traceId)),
+      }),
+    }),
   });
   return { sweep, completions };
 }
@@ -109,14 +122,40 @@ describe("the stuck-run sweep", () => {
       await sweep.sweep({ nowMs: NOW + HOUR_MS });
 
       expect(completions).toHaveLength(2);
-      const complete = EvaluationCommandService.create().complete;
-      const jobIds = new Set(completions.map((c) => complete.makeJobId?.(c)));
+      const Complete = EvaluationCommandService.create().complete;
+      const jobIds = new Set(completions.map((c) => Complete.makeJobId?.(c)));
       expect(jobIds).toEqual(new Set([`${TENANT}:evaluation-1:complete`]));
+      const events = await Promise.all(
+        completions.map(async (data) => {
+          const [event] = await new Complete().handle({
+            tenantId: createTenantId(TENANT),
+            aggregateId: data.evaluationId,
+            type: EVALUATION_COMMAND_TYPES.COMPLETE,
+            data,
+          });
+          return event;
+        }),
+      );
+      const keys = new Set(events.map((event) => event?.idempotencyKey));
+      expect(keys).toEqual(new Set([`${TENANT}:evaluation-1:completed`]));
+    });
+  });
+
+  describe("given a stuck run of a trace deleted forever", () => {
+    /** @scenario "A stuck run of a deleted trace is left unwritten" */
+    it("sends no completion for it", async () => {
+      const { sweep, completions } = await sweepOver({
+        runs: [run({}), run({ evaluationId: "evaluation-erased", traceId: "trace-erased" })],
+        erasedTraceIds: ["trace-erased"],
+      });
+
+      await expect(sweep.sweep({ nowMs: NOW })).resolves.toBe(1);
+      expect(completions.map((c) => c.evaluationId)).toEqual(["evaluation-1"]);
     });
   });
 
   describe("when the completion cannot be sent", () => {
-    /** @scenario "A sweep that cannot end a run fails so the outbox retries it" */
+    /** @scenario "A sweep that cannot end a run fails" */
     it("fails the sweep", async () => {
       const { sweep } = await sweepOver({ runs: [run({})], refuse: true });
 

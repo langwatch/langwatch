@@ -2,6 +2,7 @@
 export type StuckEvaluationRun = Readonly<{
   tenantId: string;
   evaluationId: string;
+  traceId: string | null;
   status: string;
   updatedAtMs: number;
 }>;

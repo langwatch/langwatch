@@ -591,6 +591,7 @@ export class EvaluationModule implements EvaluationApiContract {
         stuckRuns: EvaluationStuckRunSweepService.create({
           stuckRuns: repositories.stuckRuns,
           commands,
+          erasedTraces,
         }),
       }),
     };
