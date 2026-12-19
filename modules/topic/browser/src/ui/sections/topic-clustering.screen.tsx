@@ -15,6 +15,7 @@ import {
   Button,
   Heading,
   HStack,
+  Link,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
@@ -35,7 +36,7 @@ import type {
 
 import { topicApi } from "../../behavior/topic-api.ts";
 import { useClusteringStatus } from "../../behavior/use-topic-clustering.ts";
-import { useTopicHost } from "../../model/topic-host.ts";
+import { type TopicHostProject, useTopicHost } from "../../model/topic-host.ts";
 
 /**
  * The server sends bare strings for codes/reasons/modes; these lookups narrow them back onto
@@ -106,7 +107,51 @@ export default function TopicClusteringScreen() {
   );
 }
 
-function TopicClusteringCard({ project }: { project: { id: string } }) {
+function TopicClusteringCard({ project }: { project: TopicHostProject }) {
+  const status = useClusteringStatus({ projectId: project.id });
+  const monitorId = status.data?.topicsEvaluationId;
+
+  return (
+    <VStack gap={6} width="full" align="stretch" paddingBottom={12}>
+      <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />
+      {monitorId ? (
+        <TopicsFromEvaluationCard project={project} monitorId={monitorId} />
+      ) : (
+        <ManualClusteringCard project={project} />
+      )}
+      <RunHistoryCard projectId={project.id} />
+    </VStack>
+  );
+}
+
+/** Where a moved project's topics come from (ADR-266): its topic clustering evaluation. */
+function TopicsFromEvaluationCard({
+  project,
+  monitorId,
+}: {
+  project: TopicHostProject;
+  monitorId: string;
+}) {
+  const href = project.slug ? `/${project.slug}/online-evaluations/${monitorId}` : void 0;
+  return (
+    <Card title="Topics now come from an online evaluation" padding="lg">
+      <VStack align="start" gap={3}>
+        <Text>
+          This project's topics are found by its <strong>Topics</strong> online evaluation, which
+          groups your new traces on the same daily schedule. The runs below are from before the
+          switch.
+        </Text>
+        {href && (
+          <Link href={href} color="blue.fg" data-testid="topics-evaluation-link">
+            Open the Topics evaluation
+          </Link>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+function ManualClusteringCard({ project }: { project: TopicHostProject }) {
   const host = useTopicHost();
   const utils = topicApi.useUtils();
   const accent = useProductAccent();
@@ -117,6 +162,11 @@ function TopicClusteringCard({ project }: { project: { id: string } }) {
         host.succeeded({
           title: "Topic clustering started",
           description: "This can take several minutes.",
+        });
+      } else if (result.reason === "topics_from_evaluation") {
+        host.informed({
+          title: "Topics now come from an online evaluation",
+          description: "No run was started. Open the Topics online evaluation to see its runs.",
         });
       } else {
         // Not a failure: a run was already underway, and its results land here.
@@ -144,37 +194,33 @@ function TopicClusteringCard({ project }: { project: { id: string } }) {
   });
 
   return (
-    <VStack gap={6} width="full" align="stretch" paddingBottom={12}>
-      <ClusteringStatusCard projectId={project.id} />
-      <Card title="Manual topic clustering" padding="lg">
-        <VStack align="start" gap={4}>
-          <Text>
-            Group your recent traces into topics and subtopics without waiting for the next
-            scheduled run. Choose the model and embeddings it uses in{" "}
-            <strong>Settings → Model Providers → Default Models</strong>.
-          </Text>
+    <Card title="Manual topic clustering" padding="lg">
+      <VStack align="start" gap={4}>
+        <Text>
+          Group your recent traces into topics and subtopics without waiting for the next scheduled
+          run. Choose the model and embeddings it uses in{" "}
+          <strong>Settings → Model Providers → Default Models</strong>.
+        </Text>
 
-          <Alert.Root>
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Description>
-                Topic clustering needs at least 10 traces to group anything, and can take several
-                minutes.
-              </Alert.Description>
-            </Alert.Content>
-          </Alert.Root>
+        <Alert.Root>
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>
+              Topic clustering needs at least 10 traces to group anything, and can take several
+              minutes.
+            </Alert.Description>
+          </Alert.Content>
+        </Alert.Root>
 
-          <Button
-            colorPalette={accent.colorPalette}
-            onClick={() => triggerClustering.mutate({ projectId: project.id })}
-            loading={triggerClustering.isPending}
-          >
-            Run topic clustering
-          </Button>
-        </VStack>
-      </Card>
-      <RunHistoryCard projectId={project.id} />
-    </VStack>
+        <Button
+          colorPalette={accent.colorPalette}
+          onClick={() => triggerClustering.mutate({ projectId: project.id })}
+          loading={triggerClustering.isPending}
+        >
+          Run topic clustering
+        </Button>
+      </VStack>
+    </Card>
   );
 }
 
@@ -289,12 +335,6 @@ function ClusteringStatusBody({
         })()}
     </VStack>
   );
-}
-
-function ClusteringStatusCard({ projectId }: { projectId: string }) {
-  const status = useClusteringStatus({ projectId });
-
-  return <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />;
 }
 
 /**

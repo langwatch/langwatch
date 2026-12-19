@@ -4,7 +4,7 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
   Topic table and on the trace's TopicId. The topics page, the trace filters and list column,
   analytics, exports and LWQL read the evaluation's topics through it, and traces labelled before
   the switch keep their daily clustering topics. The daily clustering writes nothing for such a
-  project. Nothing is dropped, so the previous release still reads every topic.
+  project while its evaluation exists and is enabled. Nothing is dropped, so the previous release still reads every topic.
 
   Background:
     Given a project the move gave a topic clustering evaluation, marked created on its row
@@ -30,6 +30,19 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
     Then the project's topic model merges "Refunds" as a top-level topic with the evaluation's centroid
     And the trace is labelled under that topic's id
     And every worker derives the same id for "Refunds" on this evaluation
+
+  @unit
+  Scenario: A topic the evaluation no longer keeps is never added without its centroid
+    Given the evaluation does not keep the topic "Refunds"
+    When the evaluation reports "Refunds" for a trace
+    Then no topic is added to the project's topics
+    And no trace is labelled
+
+  @unit
+  Scenario: A burst of results reads the project's move row and topics once
+    When the evaluation reports topics for many traces within a minute
+    Then the project's move row and topics are read once
+    And they are read again once the minute has passed
 
   @unit
   Scenario: A new topic already in the project's topics is not added again
@@ -60,6 +73,23 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
     Given the project's move row has no created evaluation
     When the daily clustering's run intent fires for the project
     Then the page runs as before
+
+  @unit
+  Scenario: The daily clustering resumes when a member deletes or pauses the project's topic evaluation
+    Given a member deleted the project's topic clustering evaluation, or disabled it
+    Then the project's topics no longer come from its evaluation
+    And the daily clustering's run intent runs the page as before
+
+  @unit
+  Scenario: Run topic clustering points a moved project to its evaluation instead of starting a run
+    When a member asks for a topic clustering run on the project
+    Then no clustering run is requested
+    And the answer names the topic clustering evaluation the project's topics come from
+
+  @unit
+  Scenario: The topic settings show where a moved project's topics come from
+    Given the project's clustering status names its topic clustering evaluation
+    Then the settings page links to that evaluation instead of offering a manual run
 
   @unit
   Scenario: A manual clustering run skips a project whose topics come from its evaluation

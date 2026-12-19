@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The project's conversation topics, and what the last clustering run did.
 
-Peers call these through the token, declared at `../contract/src/topic.ts:298`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/topic.ts:308`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -115,36 +115,28 @@ type Output = {
 
 // topics.getTopicCounts
 type Input = z.infer<typeof traceFilterInputSchema>; // ../../trace/contract/src/traces.trpc.ts:139
-type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:250
+type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:260
 
 // topics.getClusteringStatus
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:154
+type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:156
 
 // topics.getClusteringRunHistory
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
 // Output: topicClusteringRunHistoryEntrySchema.array() (inline, ../contract/src/topic.trpc.ts:43)
 
 // topics.getClusteringRunHistoryPage
-// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:197
+// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:199
 interface Input {
   projectId: string;
   cursor?: string;
   limit?: number;
 }
-type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:222
+type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:224
 
 // topics.triggerTopicClustering
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-// Output: topicClusteringTriggerResultSchema, ../contract/src/topic.ts:234
-type Output =
-  | {
-      started: true;
-    }
-  | {
-      started: false;
-      reason: "already_running";
-    };
+type Output = z.infer<typeof topicClusteringTriggerResultSchema>; // ../contract/src/topic.ts:244
 ```
 
 ## Sockets

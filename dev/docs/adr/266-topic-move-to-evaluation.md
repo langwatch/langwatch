@@ -156,18 +156,26 @@ daily clustering and langevals can be removed later (row 9.3).
       charts and history stay continuous. Otherwise it is a KSUID derived from the project, the
       evaluation and the normalised name, the same on every worker. A new id is merged into the
       project's topic model (`topics_recorded`, mode `merge`, source `clustering`, after the
-      pre-ownership seed) with the evaluation's centroid, p95 and embeddings model.
+      pre-ownership seed) with the evaluation's centroid, p95 and embeddings model. A label the
+      evaluation no longer keeps (a later window replaced it) has no centroid, so it is neither
+      recorded nor assigned: a `Topic` row never carries an empty centroid.
+    - The subscriber reads the project's move row and topics once per project per minute, in
+      process, so a burst of results costs one read instead of one per result.
     - Trace gets a new operation, `TraceApi.assignEvaluationTopic`. It looks up the trace's
       OccurredAt near the report (the anchor read the evaluation outcomes use) and sends the
       existing `assignTopic` command at it, with an empty subtopic: the evaluation keeps no
       subtopics, and a null would keep the old one. A trace not stored within reach is skipped.
     - At conversation level the result sits on the conversation's end trace, so the topic lands
       there only; the conversation's earlier traces keep what the daily clustering gave them.
-    - The daily clustering stops per project at the same moment: once the row marks the
-      evaluation created, its run intent and the manual clustering task run no page and record
-      no run event. A project not moved yet (its organization's flag off, or no topics) keeps the
-      daily clustering and its readers read it as before. A member who deletes the evaluation
-      afterwards does not bring the daily clustering back.
+    - The daily clustering stops per project at the same moment: while the row marks the
+      evaluation created and that evaluation still exists, enabled, as the move's kind, its run
+      intent and the manual clustering task run no page and record no run event. A member who
+      deletes or disables the evaluation brings the daily clustering back at its next slot, so
+      topics never stop silently. A project not moved yet (its organization's flag off, or no
+      topics) keeps the daily clustering and its readers read it as before.
+    - **Run topic clustering** on such a project starts nothing. It answers
+      `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
+      topics come from the evaluation, with a link to it, in place of the manual run card.
 
     Rewriting every reader against `evaluation_runs` was weighed and not taken: about a dozen
     readers across trace, analytics, automation, evaluation preconditions and LWQL, each needing
@@ -197,9 +205,8 @@ Nothing is dropped or rewritten: `Topic` rows the daily clustering wrote stay, t
 before the switch keep their topic and subtopic, and only traces the evaluation labels get a new
 `TopicId` with an empty subtopic. The previous release has no peer subscriber, so results reported
 while it serves are not projected, and its daily clustering resumes for moved projects, clustering
-over a model that now also holds the evaluation's topics. A topic whose evaluation row a later
-window replaced before its result arrived is recorded with an empty centroid; the previous
-release's incremental clustering would send it to langevals as is.
+over a model that now also holds the evaluation's topics. Every topic the evaluation added carries
+its centroid, so the previous release's incremental clustering can use it.
 
 ## Consequences
 

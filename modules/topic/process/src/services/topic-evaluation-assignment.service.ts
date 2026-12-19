@@ -2,14 +2,17 @@
  * Projects the results of a project's default topic evaluation into the topic read model the
  * readers already use: the topic's name into the Topic table, the topic onto the trace's TopicId.
  * ADR-266, decision 10.
- * @see modules/topic/specs/topic-move-to-evaluation.feature
+ * @see modules/topic/specs/topic-readers-switch.feature
  */
 import { getEnvironment } from "@langwatch/ksuid";
 import type { Topic } from "@langwatch/topic-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationTopicRepository } from "../repositories/evaluation-topic.repository.ts";
-import type { TopicDefaultEvaluationRepository } from "../repositories/topic-default-evaluation.repository.ts";
+import type {
+  TopicDefaultEvaluationRepository,
+  TopicDefaultEvaluationRow,
+} from "../repositories/topic-default-evaluation.repository.ts";
 import {
   evaluationTopicIdOf,
   readsEvaluationTopics,
@@ -31,6 +34,12 @@ type TopicEvaluationAssignmentDeps = Readonly<{
   environment?: () => string;
 }>;
 
+/** How long one project's move row and topics are reused across its results. */
+export const TOPIC_ASSIGNMENT_CACHE_MS = 60_000;
+
+/** What a window's results share: the project's move row and topics, read once. */
+type ProjectTopics = { readAtMs: number; row: TopicDefaultEvaluationRow | null; topics: Topic[] };
+
 /** The evaluation event a result arrived on. */
 export type TopicResultEvent = Readonly<{
   projectId: string;
@@ -40,25 +49,22 @@ export type TopicResultEvent = Readonly<{
 }>;
 
 export class TopicEvaluationAssignmentService {
+  private readonly projects = new Map<string, ProjectTopics>();
+
   private constructor(private readonly deps: TopicEvaluationAssignmentDeps) {}
 
   static create(deps: TopicEvaluationAssignmentDeps): TopicEvaluationAssignmentService {
     return new TopicEvaluationAssignmentService(deps);
   }
 
-  /** Whether the project's topics come from its evaluation, so the daily clustering writes none. */
-  async readsFromEvaluation({ projectId }: { projectId: string }): Promise<boolean> {
-    return readsEvaluationTopics(await this.deps.defaults.find({ projectId }));
-  }
-
   async assign({ projectId, eventId, occurredAt, result }: TopicResultEvent): Promise<void> {
     const label = topicResultLabelOf(result);
     if (label.kind === "none") return;
-    const row = await this.deps.defaults.find({ projectId });
+    const project = await this.projectTopics({ projectId });
+    const { row, topics } = project;
     if (!readsEvaluationTopics(row) || row.monitorId !== result.evaluatorId) return;
     const monitorId = row.monitorId;
 
-    const topics = await this.deps.topics.findAll({ projectId });
     const { id, carriedOver } = evaluationTopicIdOf({
       name: label.name,
       monitorId,
@@ -67,7 +73,9 @@ export class TopicEvaluationAssignmentService {
       topLevelTopics: topics.filter((topic) => topic.parentId === null),
     });
     if (!carriedOver && !topics.some((topic) => topic.id === id)) {
-      await this.recordTopic({ projectId, monitorId, id, name: label.name });
+      const recorded = await this.recordTopic({ projectId, monitorId, id, name: label.name });
+      if (recorded.kind === "not_kept") return;
+      project.topics = [...topics, recorded.topic];
     }
 
     await this.deps.traces.assignEvaluationTopic({
@@ -80,7 +88,27 @@ export class TopicEvaluationAssignmentService {
     });
   }
 
-  /** Merges a topic the evaluation found into the project's topic model, under its derived id. */
+  /** The project's move row and topics, read again once they are older than the cache. */
+  private async projectTopics({ projectId }: { projectId: string }): Promise<ProjectTopics> {
+    const nowMs = this.deps.now();
+    const cached = this.projects.get(projectId);
+    if (cached && nowMs - cached.readAtMs < TOPIC_ASSIGNMENT_CACHE_MS) return cached;
+    const [row, topics] = await Promise.all([
+      this.deps.defaults.find({ projectId }),
+      this.deps.topics.findAll({ projectId }),
+    ]);
+    for (const [key, entry] of this.projects) {
+      if (nowMs - entry.readAtMs >= TOPIC_ASSIGNMENT_CACHE_MS) this.projects.delete(key);
+    }
+    const read = { readAtMs: nowMs, row, topics };
+    this.projects.set(projectId, read);
+    return read;
+  }
+
+  /**
+   * Merges a topic the evaluation keeps into the project's topic model, under its derived id. A
+   * name the evaluation no longer keeps has no centroid to give it, so nothing is recorded.
+   */
   private async recordTopic({
     projectId,
     monitorId,
@@ -91,9 +119,10 @@ export class TopicEvaluationAssignmentService {
     monitorId: string;
     id: string;
     name: string;
-  }): Promise<void> {
+  }): Promise<{ kind: "recorded"; topic: Topic } | { kind: "not_kept" }> {
     const kept = await this.deps.evaluationTopics.findForEvaluation({ projectId, monitorId });
     const topic = kept.find((each) => isSameTopicName(each.name, name));
+    if (!topic || topic.centroid.length === 0) return { kind: "not_kept" };
     await this.deps.seed.seedProjectTopicModel(projectId);
     await this.deps.commands.recordTopics({
       tenantId: projectId,
@@ -104,14 +133,18 @@ export class TopicEvaluationAssignmentService {
       topics: [
         {
           id,
-          name: topic?.name ?? name,
+          name: topic.name,
           parentId: null,
-          embeddingsModel: topic?.embeddingsModel ?? "",
-          centroid: topic?.centroid ?? [],
-          p95Distance: topic?.p95Distance ?? 0,
+          embeddingsModel: topic.embeddingsModel,
+          centroid: topic.centroid,
+          p95Distance: topic.p95Distance,
           automaticallyGenerated: true,
         },
       ],
     });
+    return {
+      kind: "recorded",
+      topic: { id, name: topic.name, parentId: null, automaticallyGenerated: true },
+    };
   }
 }

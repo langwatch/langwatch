@@ -115,6 +115,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
   }) {
     this.#trigger = TopicClusteringTriggerService.create({
       clustering: this,
+      activeEvaluations: (input) => parts.move.findActiveDefaultEvaluations(input),
       reportFailure: (error, { projectId }) =>
         triggerLogger.error({ error, projectId }, "Topic clustering request failed."),
       now: () => nowInstant().epochMilliseconds,
@@ -178,8 +179,29 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       traces: dependencies.traces,
       now: () => nowInstant().epochMilliseconds,
     });
-    const readsFromEvaluation = (input: { projectId: string }) =>
-      evaluationTopics.readsFromEvaluation(input);
+    const move = TopicMoveService.create({
+      clustering: repositories.clustering,
+      evaluationTopics: repositories.evaluationTopics,
+      defaults: repositories.defaultEvaluations,
+      provisioning: TopicMoveProvisioningService.create({
+        clustering: repositories.clustering,
+        defaults: repositories.defaultEvaluations,
+        evaluators: dependencies.evaluators,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+        now: () => nowInstant().epochMilliseconds,
+      }),
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+      backfill: TopicMoveBackfillService.create({
+        traces: dependencies.traces,
+        evaluations: dependencies.evaluations,
+      }),
+    });
+    const activeEvaluations = (input: { projectId: string }) =>
+      move.findActiveDefaultEvaluations(input);
+    const readsFromEvaluation = async (input: { projectId: string }) =>
+      (await activeEvaluations(input)).length > 0;
     const runner = TopicClusteringRunner.create({
       traces: dependencies.traces,
       models: ModelProviderTopicClusteringModelsService.create({
@@ -192,7 +214,11 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       observePayloadSize: (kind, sizeBytes) => metrics.observePayloadSize(kind, sizeBytes),
     });
 
-    const topics = TopicService.create({ repository: repositories.topics, schedule });
+    const topics = TopicService.create({
+      repository: repositories.topics,
+      schedule,
+      activeEvaluations,
+    });
 
     return new TopicModule({
       topics,
@@ -206,25 +232,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         models: dependencies.modelProviders,
         topics: repositories.evaluationTopics,
       }),
-      move: TopicMoveService.create({
-        clustering: repositories.clustering,
-        evaluationTopics: repositories.evaluationTopics,
-        defaults: repositories.defaultEvaluations,
-        provisioning: TopicMoveProvisioningService.create({
-          clustering: repositories.clustering,
-          defaults: repositories.defaultEvaluations,
-          evaluators: dependencies.evaluators,
-          monitors: dependencies.monitors,
-          traces: dependencies.traces,
-          now: () => nowInstant().epochMilliseconds,
-        }),
-        flags: dependencies.flags,
-        projects: dependencies.projects,
-        backfill: TopicMoveBackfillService.create({
-          traces: dependencies.traces,
-          evaluations: dependencies.evaluations,
-        }),
-      }),
+      move,
       pipeline: createTopicClusteringProcessingPipeline({
         retention: {
           resolve: (tenantId) =>

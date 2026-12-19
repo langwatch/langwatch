@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     status: void 0 as Record<string, unknown> | undefined,
-    triggerResult: { started: true } as { started: boolean },
+    triggerResult: { started: true } as { started: boolean; reason?: string },
     pages: [{ outcome: "page", entries: [], hasMore: false, nextCursor: null }] as Record<
       string,
       unknown
@@ -77,6 +77,7 @@ const settledStatus = (overrides: Record<string, unknown>) => ({
   lastRunTopicsCount: 0,
   lastRunSubtopicsCount: 0,
   nextRunAt: null,
+  topicsEvaluationId: null,
   ...overrides,
 });
 
@@ -154,6 +155,33 @@ describe("when a run is asked for while one is already underway", () => {
     expect(host.failures).toHaveLength(0);
     expect(host.successes).toHaveLength(0);
     expect(host.infos.at(-1)?.title).toBe("A run is already in progress");
+  });
+});
+
+describe("given the project's topics come from its topic clustering evaluation", () => {
+  /** @scenario "The topic settings show where a moved project's topics come from" */
+  it("links to the evaluation instead of offering a manual run", () => {
+    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
+
+    renderWithTopicHost(
+      <TopicClusteringScreen />,
+      new FakeTopicHost({ project: { id: "project-1", slug: "acme" } }),
+    );
+
+    expect(screen.queryByRole("button", { name: /run topic clustering/i })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open the Topics evaluation" }).getAttribute("href"),
+    ).toBe("/acme/online-evaluations/monitor_topics");
+  });
+
+  it("says no run started when a page opened before the switch asks for one", () => {
+    state.triggerResult = { started: false, reason: "topics_from_evaluation" };
+    const { host } = renderWithTopicHost(<TopicClusteringScreen />);
+
+    fireEvent.click(screen.getByRole("button", { name: /run topic clustering/i }));
+
+    expect(host.successes).toHaveLength(0);
+    expect(host.infos.at(-1)?.title).toBe("Topics now come from an online evaluation");
   });
 });
 

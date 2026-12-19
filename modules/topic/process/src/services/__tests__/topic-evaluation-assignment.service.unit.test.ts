@@ -19,6 +19,7 @@ import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.t
 import { evaluationTopicIdOf } from "../../rules/topic-evaluation-assignment.rules.ts";
 import type { EventingTopicClusteringCommandsService } from "../topic-clustering-commands.service.ts";
 import {
+  TOPIC_ASSIGNMENT_CACHE_MS,
   TopicEvaluationAssignmentService,
   type TopicResultEvent,
 } from "../topic-evaluation-assignment.service.ts";
@@ -34,10 +35,12 @@ async function harness({
   topics = [],
   monitorCreated = true,
   kept = [],
+  centroid = [0.1, 0.2],
 }: {
   topics?: Topic[];
   monitorCreated?: boolean;
   kept?: string[];
+  centroid?: number[];
 } = {}) {
   const defaults = MemoryTopicDefaultEvaluationRepository.create(TopicMemoryStore.create());
   await defaults.create({
@@ -54,7 +57,7 @@ async function harness({
     monitorId: MONITOR,
     topics: kept.map((name) => ({
       name,
-      centroid: [0.1, 0.2],
+      centroid,
       p95Distance: 0.3,
       embeddingsModel: "openai/text-embedding-3-small",
     })),
@@ -62,9 +65,21 @@ async function harness({
   const assigned: AssignEvaluationTopicInput[] = [];
   const recorded: RecordedTopics[] = [];
   const seeded: string[] = [];
+  const reads = { rows: 0, topics: 0 };
+  let nowMs = NOW;
   const service = TopicEvaluationAssignmentService.create({
-    defaults,
-    topics: { findAll: () => Promise.resolve(topics) },
+    defaults: {
+      find: (input) => {
+        reads.rows += 1;
+        return defaults.find(input);
+      },
+    },
+    topics: {
+      findAll: () => {
+        reads.topics += 1;
+        return Promise.resolve(topics);
+      },
+    },
     evaluationTopics,
     seed: {
       seedProjectTopicModel: (projectId) => {
@@ -84,10 +99,13 @@ async function harness({
         return Promise.resolve();
       },
     }),
-    now: () => NOW,
+    now: () => nowMs,
     environment: () => ENVIRONMENT,
   });
-  return { service, assigned, recorded, seeded };
+  const advance = (ms: number) => {
+    nowMs += ms;
+  };
+  return { service, assigned, recorded, seeded, reads, advance };
 }
 
 function result(overrides: Partial<TopicResultEvent["result"]> = {}): TopicResultEvent {
@@ -223,14 +241,42 @@ describe("TopicEvaluationAssignmentService", () => {
 
   describe("when the move created no evaluation for the project", () => {
     /** @scenario "A project the move has not created an evaluation for keeps its readers on the daily clustering" */
-    it("labels no trace and reads the project as not moved", async () => {
+    it("labels no trace", async () => {
       const h = await harness({ monitorCreated: false });
 
       await h.service.assign(result());
+      await h.service.assign({ ...result(), projectId: "project_unmoved" });
 
       expect(h.assigned).toEqual([]);
-      expect(await h.service.readsFromEvaluation({ projectId: PROJECT })).toBe(false);
-      expect(await h.service.readsFromEvaluation({ projectId: "project_unmoved" })).toBe(false);
+    });
+  });
+
+  describe("given a topic the evaluation does not keep", () => {
+    /** @scenario "A topic the evaluation no longer keeps is never added without its centroid" */
+    it("adds no topic and labels no trace", async () => {
+      for (const h of [await harness(), await harness({ kept: ["Refunds"], centroid: [] })]) {
+        await h.service.assign(result({ label: "Refunds" }));
+
+        expect(h.recorded).toEqual([]);
+        expect(h.assigned).toEqual([]);
+      }
+    });
+  });
+
+  describe("given a burst of results", () => {
+    /** @scenario "A burst of results reads the project's move row and topics once" */
+    it("reads the move row and topics once per minute", async () => {
+      const h = await harness({ topics: [topic("topic_old", "Billing")] });
+
+      for (const traceId of ["trace_1", "trace_2", "trace_3"]) {
+        await h.service.assign(result({ traceId }));
+      }
+      expect(h.reads).toEqual({ rows: 1, topics: 1 });
+      expect(h.assigned).toHaveLength(3);
+
+      h.advance(TOPIC_ASSIGNMENT_CACHE_MS);
+      await h.service.assign(result({ traceId: "trace_4" }));
+      expect(h.reads).toEqual({ rows: 2, topics: 2 });
     });
   });
 

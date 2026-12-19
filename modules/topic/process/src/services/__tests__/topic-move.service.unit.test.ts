@@ -1,7 +1,7 @@
 /**
- * The move from the daily topic clustering to a topic clustering online evaluation: what it
- * creates, its cap, its seeded topics and what the previous release reads of it.
- * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
+ * The move to a topic clustering online evaluation: what it creates, its cap, its seeded topics.
+ * Spec: modules/topic/specs/topic-move-to-evaluation.feature,
+ * modules/topic/specs/topic-readers-switch.feature.
  */
 import { reportEvaluationCommandDataSchema } from "@langwatch/evaluation-contract";
 import {
@@ -80,6 +80,27 @@ describe("TopicMoveService", () => {
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([
         { projectId: PROJECT, monitorId: MOVE_MONITOR, evaluatorId: h.evaluators[0]?.id },
       ]);
+    });
+
+    /** @scenario "The daily clustering resumes when a member deletes or pauses the project's topic evaluation" */
+    it("answers no active topic evaluation once a member deleted or disabled it", async () => {
+      const deleted = harness();
+      const paused = harness();
+      for (const h of [deleted, paused]) {
+        await h.move();
+        await expect(
+          h.service.findActiveDefaultEvaluations({ projectId: PROJECT }),
+        ).resolves.toHaveLength(1);
+      }
+
+      deleted.deleteMonitor(MOVE_MONITOR);
+      paused.updateMonitor(MOVE_MONITOR, { enabled: false });
+
+      for (const h of [deleted, paused]) {
+        await expect(
+          h.service.findActiveDefaultEvaluations({ projectId: PROJECT }),
+        ).resolves.toEqual([]);
+      }
     });
 
     /** @scenario "A project the step has not moved has no default topic evaluation" */
