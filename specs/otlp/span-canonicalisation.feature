@@ -68,6 +68,12 @@ Feature: Every supported instrumentation canonicalises to the same span shape
     When the attributes are normalized
     Then they reconstruct into the same array of objects
 
+  @unit
+  Scenario: An attribute holding an array of objects
+    Given a span with attribute items = [{ sku: "x" }]
+    When the span is ingested over OTLP
+    Then the stored attribute contains sku "x" and no OTLP wrapper keys
+
   @unit @unimplemented
   Scenario: A span with an error status carries that status into the trace summary
     Given a span reporting an error status with a message
