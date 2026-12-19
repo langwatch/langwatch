@@ -12,6 +12,7 @@ import {
   experimentRunLookupSchema,
   experimentRunPageInputSchema,
   experimentRunSlugPageInputSchema,
+  experimentRunSummaryListInputSchema,
   findOrCreateWorkflowExperimentInputSchema,
   recordEvaluatorResultInputSchema,
   recordTargetResultInputSchema,
@@ -34,6 +35,8 @@ import {
   type ExperimentRunLookup,
   type ExperimentRunPageInput,
   type ExperimentRunSlugPageInput,
+  type ExperimentRunListingSummary,
+  type ExperimentRunSummaryListInput,
   type ExperimentRunWithItems,
   type CompleteExperimentRunInput,
   type FindOrCreateWorkflowExperimentInput,
@@ -75,6 +78,7 @@ import type { ExperimentDspyRepository } from "../repositories/experiment-dspy.r
 import type { ExperimentRunRepository } from "../repositories/experiment-run.repository.ts";
 import {
   ArchivedExperimentWriteError,
+  type EvaluationsListPageQuery,
   type ExperimentRepository,
 } from "../repositories/experiment.repository.ts";
 import { isPostgresUniqueConflict } from "../rules/postgres-unique-conflict.rules.ts";
@@ -203,6 +207,11 @@ export class ExperimentService {
     ]);
 
     return { experiments, totalHits };
+  }
+
+  /** One page of the evaluations list, narrowed in storage before the page is cut. */
+  listEvaluationsPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+    return this.options.repository.findEvaluationsListPage(input);
   }
 
   async findLatest(input: { projectId: string }): Promise<Experiment | null> {
@@ -451,6 +460,14 @@ export class ExperimentService {
 
   listRuns(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>> {
     return this.options.runRepository.findAll(experimentRunListInputSchema.parse(input));
+  }
+
+  listRunSummaries(
+    input: ExperimentRunSummaryListInput,
+  ): Promise<Record<string, ExperimentRunListingSummary>> {
+    return this.options.runRepository.findSummaries(
+      experimentRunSummaryListInputSchema.parse(input),
+    );
   }
 
   getRunAggregates = (

@@ -72,6 +72,7 @@ const notReached = (): never => {
 const unusedRunRepository: ExperimentRunRepository = {
   findAll: notReached,
   findAggregates: notReached,
+  findSummaries: notReached,
   listPage: notReached,
   findRun: notReached,
   findWorkflowVersions: notReached,

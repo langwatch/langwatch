@@ -127,6 +127,33 @@ export const experimentRunAggregateSchema: ExperimentRunAggregateSchema =
   experimentRunAggregateSchemaDefinition;
 export type ExperimentRunAggregate = z.infer<typeof experimentRunAggregateSchema>;
 
+/** One experiment's run count and latest run, for the evaluations list. */
+const experimentRunListingSummarySchemaDefinition = z
+  .object({
+    runsCount: z.number().int().nonnegative(),
+    latestRun: z.object({ timestamps: experimentRunTimestampsSchema }).nullable(),
+  })
+  .strict();
+export interface ExperimentRunListingSummarySchema extends Named<
+  typeof experimentRunListingSummarySchemaDefinition
+> {}
+export const experimentRunListingSummarySchema: ExperimentRunListingSummarySchema =
+  experimentRunListingSummarySchemaDefinition;
+export type ExperimentRunListingSummary = z.infer<typeof experimentRunListingSummarySchema>;
+
+const experimentRunSummaryListInputSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    experimentIds: z.array(z.string()).optional(),
+  })
+  .strict();
+export interface ExperimentRunSummaryListInputSchema extends Named<
+  typeof experimentRunSummaryListInputSchemaDefinition
+> {}
+export const experimentRunSummaryListInputSchema: ExperimentRunSummaryListInputSchema =
+  experimentRunSummaryListInputSchemaDefinition;
+export type ExperimentRunSummaryListInput = z.infer<typeof experimentRunSummaryListInputSchema>;
+
 export const serializedHandledErrorSchema = canonicalSerializedHandledErrorSchema;
 
 /**

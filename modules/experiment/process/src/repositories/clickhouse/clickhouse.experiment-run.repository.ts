@@ -6,6 +6,8 @@ import type {
   ExperimentRunListInput,
   ExperimentRunLookup,
   ExperimentRunPageInput,
+  ExperimentRunListingSummary,
+  ExperimentRunSummaryListInput,
   ExperimentRunWithItems,
   ExperimentRunWorkflowVersion,
 } from "@langwatch/experiment-contract";
@@ -394,6 +396,101 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
               lastRunAt: row.lastRunAt === null ? null : Number(row.lastRunAt),
             },
           ]),
+        );
+      },
+    );
+  }
+
+  async findSummaries(
+    input: ExperimentRunSummaryListInput,
+  ): Promise<Record<string, ExperimentRunListingSummary>> {
+    return this.options.telemetry.trace(
+      {
+        name: "ExperimentRunService.listRunSummaries",
+        attributes: {
+          "tenant.id": input.projectId,
+          "experiment.count": input.experimentIds?.length ?? 0,
+        },
+      },
+      async () => {
+        if (input.experimentIds?.length === 0) return {};
+        const client = await this.requireClient(input.projectId);
+        const scopedExperiments =
+          input.experimentIds === undefined
+            ? ""
+            : "AND ExperimentId IN ({experimentIds:Array(String)})\n              {{idBound:experiment_runs.ExperimentId:experimentIds}}";
+        const result = await client.query({
+          query: `
+            SELECT
+              ExperimentId,
+              count() AS runsCount,
+              argMax(
+                toUnixTimestamp64Milli(CreatedAt),
+                tuple(CreatedAt, RunId)
+              ) AS latestCreatedAt,
+              argMax(
+                toUnixTimestamp64Milli(UpdatedAt),
+                tuple(CreatedAt, RunId)
+              ) AS latestUpdatedAt,
+              argMax(
+                if(FinishedAt IS NULL, toInt64(0), toUnixTimestamp64Milli(FinishedAt)),
+                tuple(CreatedAt, RunId)
+              ) AS latestFinishedAt,
+              argMax(
+                if(StoppedAt IS NULL, toInt64(0), toUnixTimestamp64Milli(StoppedAt)),
+                tuple(CreatedAt, RunId)
+              ) AS latestStoppedAt
+            FROM (
+              SELECT
+                ExperimentId,
+                RunId,
+                argMax(CreatedAt, UpdatedAt) AS CreatedAt,
+                max(UpdatedAt) AS UpdatedAt,
+                argMax(FinishedAt, UpdatedAt) AS FinishedAt,
+                argMax(StoppedAt, UpdatedAt) AS StoppedAt
+              FROM experiment_runs
+              WHERE TenantId = {tenantId:String}
+                ${scopedExperiments}
+              GROUP BY ExperimentId, RunId
+            )
+            GROUP BY ExperimentId
+          `,
+          query_params: {
+            tenantId: input.projectId,
+            ...(input.experimentIds === undefined
+              ? {}
+              : { experimentIds: [...input.experimentIds] }),
+          },
+          format: "JSONEachRow",
+          idBound: { fallback: "unbounded" },
+        });
+        const rows = await result.json<{
+          ExperimentId: string;
+          runsCount: number | string;
+          latestCreatedAt: number | string;
+          latestUpdatedAt: number | string;
+          latestFinishedAt: number | string;
+          latestStoppedAt: number | string;
+        }>();
+        return Object.fromEntries(
+          rows.map((row) => {
+            const finishedAt = Number(row.latestFinishedAt);
+            const stoppedAt = Number(row.latestStoppedAt);
+            return [
+              row.ExperimentId,
+              {
+                runsCount: Number(row.runsCount),
+                latestRun: {
+                  timestamps: {
+                    createdAt: Number(row.latestCreatedAt),
+                    updatedAt: Number(row.latestUpdatedAt),
+                    finishedAt: finishedAt > 0 ? finishedAt : null,
+                    stoppedAt: stoppedAt > 0 ? stoppedAt : null,
+                  },
+                },
+              },
+            ];
+          }),
         );
       },
     );
@@ -913,18 +1010,21 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
     });
   }
 }
+function instantOf(value: string): number {
+  return toEpochMs(`${value.replace(" ", "T")}Z`);
+}
+
 function timestamps(row: RunRow): {
   createdAt: number;
   updatedAt: number;
   finishedAt: number | null;
   stoppedAt: number | null;
 } {
-  const parse = (value: string): number => toEpochMs(`${value.replace(" ", "T")}Z`);
   return {
-    createdAt: parse(row.CreatedAt),
-    updatedAt: parse(row.UpdatedAt),
-    finishedAt: row.FinishedAt ? parse(row.FinishedAt) : null,
-    stoppedAt: row.StoppedAt ? parse(row.StoppedAt) : null,
+    createdAt: instantOf(row.CreatedAt),
+    updatedAt: instantOf(row.UpdatedAt),
+    finishedAt: row.FinishedAt ? instantOf(row.FinishedAt) : null,
+    stoppedAt: row.StoppedAt ? instantOf(row.StoppedAt) : null,
   };
 }
 

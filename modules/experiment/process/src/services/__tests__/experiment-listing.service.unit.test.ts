@@ -1,8 +1,17 @@
 import type { Dataset } from "@langwatch/dataset-contract";
-import type { Experiment, ExperimentRun } from "@langwatch/experiment-contract";
+import {
+  isLegacyOnlineEvaluationWorkbenchState,
+  type Experiment,
+  type ExperimentRun,
+  type ExperimentRunListingSummary,
+} from "@langwatch/experiment-contract";
 import type { WorkflowWithVersion } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  experimentListKindOf,
+  matchesExperimentListSearch,
+} from "../../rules/experiment-evaluations-list.rules.ts";
 import {
   ExperimentListingService,
   type ExperimentListingServiceOptions,
@@ -12,6 +21,8 @@ type Options = ExperimentListingServiceOptions;
 type ExperimentReads = Options["experiments"];
 type WorkflowLinks = Options["links"];
 type DatasetReads = Options["dataset"];
+type PageQuery = Parameters<ExperimentReads["listEvaluationsPage"]>[0];
+type SummaryQuery = Parameters<ExperimentReads["listRunSummaries"]>[0];
 
 class NoExperiments implements ExperimentReads {
   getById(): Promise<Experiment> {
@@ -20,10 +31,17 @@ class NoExperiments implements ExperimentReads {
   getBySlug(): Promise<Experiment> {
     return Promise.reject(new Error("no experiment is read by slug here"));
   }
-  list(): Promise<Experiment[]> {
-    return Promise.resolve([]);
+  listEvaluationsPage(
+    _input: PageQuery,
+  ): Promise<{ experiments: Experiment[]; totalHits: number }> {
+    return Promise.resolve({ experiments: [], totalHits: 0 });
   }
-  listRuns(): Promise<Record<string, ExperimentRun[]>> {
+  listRunSummaries(_input: SummaryQuery): Promise<Record<string, ExperimentRunListingSummary>> {
+    return Promise.resolve({});
+  }
+  listRuns(
+    _input: Parameters<ExperimentReads["listRuns"]>[0],
+  ): Promise<Record<string, ExperimentRun[]>> {
     return Promise.resolve({});
   }
 }
@@ -87,25 +105,86 @@ const experimentOf = ({
   workbenchVersion: 3,
 });
 
+const summaryOfRuns = (runs: ExperimentRun[]): ExperimentRunListingSummary => {
+  const latest = runs
+    .slice()
+    .toSorted((a, b) => b.timestamps.createdAt - a.timestamps.createdAt)[0];
+  return {
+    runsCount: runs.length,
+    latestRun: latest ? { timestamps: latest.timestamps } : null,
+  };
+};
+
 class StoredExperiments extends NoExperiments {
-  constructor(private readonly experiments: Experiment[]) {
+  readonly pageQueries: PageQuery[] = [];
+  readonly summaryQueries: SummaryQuery[] = [];
+  readonly runQueries: SummaryQuery[] = [];
+
+  constructor(
+    private readonly experiments: Experiment[],
+    private readonly options: {
+      runs?: Record<string, ExperimentRun[]>;
+      summaries?: Record<string, ExperimentRunListingSummary>;
+    } = {},
+  ) {
     super();
   }
-  override list(): Promise<Experiment[]> {
-    return Promise.resolve(this.experiments);
-  }
-  override listRuns(): Promise<Record<string, ExperimentRun[]>> {
+
+  override listEvaluationsPage(
+    input: PageQuery,
+  ): Promise<{ experiments: Experiment[]; totalHits: number }> {
+    this.pageQueries.push(input);
+    const matched = this.experiments
+      .filter(
+        (experiment) =>
+          experiment.projectId === input.projectId &&
+          !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
+          (input.experimentIds === undefined || input.experimentIds.includes(experiment.id)) &&
+          (input.kinds === undefined || input.kinds.includes(experimentListKindOf(experiment))) &&
+          (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
+      )
+      .toSorted(
+        (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id),
+      );
+    const skip = Math.max(0, Math.trunc(input.skip));
+    const take = Math.max(0, Math.trunc(input.take));
     return Promise.resolve({
-      "experiment-0": [
-        {
-          experimentId: "experiment-0",
-          runId: "run-1",
-          workflowVersion: null,
-          timestamps: { createdAt: 5_000, updatedAt: 6_000, finishedAt: 6_000 },
-          summary: { evaluations: { exact: { name: "Exact match", averageScore: 0.8 } } },
-        },
-      ],
+      experiments: matched.slice(skip, skip + take),
+      totalHits: matched.length,
     });
+  }
+
+  override listRunSummaries(
+    input: SummaryQuery,
+  ): Promise<Record<string, ExperimentRunListingSummary>> {
+    this.summaryQueries.push(input);
+    const runs = this.options.runs ?? {};
+    const summaries: Record<string, ExperimentRunListingSummary> = {
+      ...Object.fromEntries(
+        Object.entries(runs).map(([experimentId, list]) => [experimentId, summaryOfRuns(list)]),
+      ),
+      ...this.options.summaries,
+    };
+    return Promise.resolve(
+      Object.fromEntries(
+        Object.entries(summaries).filter(
+          ([experimentId]) =>
+            input.experimentIds === undefined || input.experimentIds.includes(experimentId),
+        ),
+      ),
+    );
+  }
+
+  override listRuns(
+    input: Parameters<ExperimentReads["listRuns"]>[0],
+  ): Promise<Record<string, ExperimentRun[]>> {
+    this.runQueries.push(input);
+    const runs = this.options.runs ?? {};
+    return Promise.resolve(
+      Object.fromEntries(
+        Object.entries(runs).filter(([experimentId]) => input.experimentIds.includes(experimentId)),
+      ),
+    );
   }
 }
 
@@ -153,15 +232,45 @@ class OneDataset implements DatasetReads {
   }
 }
 
+const runOf = ({
+  experimentId = "experiment-0",
+  runId = "run-1",
+  createdAt = 5_000,
+  finishedAt,
+  stoppedAt,
+  updatedAt = createdAt + 1_000,
+}: {
+  experimentId?: string;
+  runId?: string;
+  createdAt?: number;
+  finishedAt?: number | null;
+  stoppedAt?: number | null;
+  updatedAt?: number;
+}): ExperimentRun => ({
+  experimentId,
+  runId,
+  workflowVersion: null,
+  timestamps: {
+    createdAt,
+    updatedAt,
+    finishedAt: finishedAt ?? null,
+    stoppedAt: stoppedAt ?? null,
+  },
+  summary: { evaluations: { exact: { name: "Exact match", averageScore: 0.8 } } },
+});
+
 describe("ExperimentListingService.listForEvaluations", () => {
   describe("given experiments whose saved workbench and workflow are large", () => {
     /** @scenario "The experiments list carries only what its table draws" */
     it("answers rows of a few hundred bytes with no saved state", async () => {
       const listing = ExperimentListingService.create({
-        experiments: new StoredExperiments([
-          experimentOf({ index: 0, workbenchState: { task: "llm_app", ...largeBlob() } }),
-          experimentOf({ index: 1, workflowId: "workflow-1" }),
-        ]),
+        experiments: new StoredExperiments(
+          [
+            experimentOf({ index: 0, workbenchState: { task: "llm_app", ...largeBlob() } }),
+            experimentOf({ index: 1, workflowId: "workflow-1" }),
+          ],
+          { runs: { "experiment-0": [runOf({})] } },
+        ),
         links: new LargeWorkflows(),
         dataset: new OneDataset(),
       });
@@ -207,6 +316,229 @@ describe("ExperimentListingService.listForEvaluations", () => {
       expect(page.totalHits).toBe(30);
       expect(page.experiments).toHaveLength(25);
       expect(workflows.read).toHaveLength(25);
+    });
+
+    /** @scenario "A page of the experiments list reads only the experiments on it" */
+    it("asks storage for the requested page and no other", async () => {
+      const stored = new StoredExperiments(
+        Array.from({ length: 30 }, (_, index) =>
+          experimentOf({ index, workflowId: `workflow-${index}` }),
+        ),
+      );
+      const workflows = new LargeWorkflows();
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: workflows,
+        dataset: new OneDataset(),
+      });
+
+      const page = await listing.listForEvaluations({
+        projectId: "project-1",
+        pageOffset: 25,
+        pageSize: 25,
+      });
+
+      expect(stored.pageQueries).toEqual([{ projectId: "project-1", skip: 25, take: 25 }]);
+      expect(page.experiments).toHaveLength(5);
+      expect(page.totalHits).toBe(30);
+      expect(workflows.read).toHaveLength(5);
+    });
+
+    /** @scenario "A page past the last matching experiment is empty" */
+    it("answers an empty page with the total still reported", async () => {
+      const stored = new StoredExperiments(
+        Array.from({ length: 30 }, (_, index) =>
+          experimentOf({ index, workflowId: `workflow-${index}` }),
+        ),
+      );
+      const workflows = new LargeWorkflows();
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: workflows,
+        dataset: new OneDataset(),
+      });
+
+      const page = await listing.listForEvaluations({
+        projectId: "project-1",
+        pageOffset: 30,
+        pageSize: 25,
+      });
+
+      expect(page).toEqual({ experiments: [], totalHits: 30 });
+      expect(workflows.read).toEqual([]);
+      expect(stored.summaryQueries).toEqual([]);
+    });
+  });
+
+  describe("given a project with several experiment kinds", () => {
+    const kinds = [
+      experimentOf({ index: 0, workflowId: "workflow-0" }),
+      experimentOf({ index: 1, workbenchState: { task: "llm_app" } }),
+      experimentOf({ index: 2 }),
+      experimentOf({ index: 3, workbenchState: { task: "real_time" } }),
+    ];
+
+    /** @scenario "The experiments list narrows on the server before it cuts a page" */
+    it("passes the search and kind filters to storage and counts only matches", async () => {
+      const stored = new StoredExperiments(kinds);
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: new NoWorkflows(),
+        dataset: new NoDatasets(),
+      });
+
+      const page = await listing.listForEvaluations({
+        projectId: "project-1",
+        search: "llm",
+        kinds: ["LLM app experiment"],
+        pageSize: 1,
+      });
+
+      expect(stored.pageQueries).toEqual([
+        {
+          projectId: "project-1",
+          skip: 0,
+          take: 1,
+          search: "llm",
+          kinds: ["LLM app experiment"],
+        },
+      ]);
+      expect(page.totalHits).toBe(1);
+      expect(page.experiments.map((row) => row.id)).toEqual(["experiment-1"]);
+    });
+
+    /** @scenario "A search matches an experiment by its name, slug or kind label" */
+    it("matches the search text against each experiment's name, slug and kind", async () => {
+      const stored = new StoredExperiments(kinds);
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: new NoWorkflows(),
+        dataset: new NoDatasets(),
+      });
+
+      const bySlug = await listing.listForEvaluations({
+        projectId: "project-1",
+        search: "EXPERIMENT-2",
+      });
+      const byKind = await listing.listForEvaluations({
+        projectId: "project-1",
+        search: "workbench",
+      });
+
+      expect(bySlug.experiments.map((row) => row.id)).toEqual(["experiment-2"]);
+      expect(byKind.experiments.map((row) => row.id)).toEqual(["experiment-2"]);
+    });
+
+    /** @scenario "The server filters by the latest run's state before paging" */
+    it("keeps only experiments whose latest run is in the asked states", async () => {
+      const nowMs = 100_000;
+      const stored = new StoredExperiments(
+        [experimentOf({ index: 0 }), experimentOf({ index: 1 }), experimentOf({ index: 2 })],
+        {
+          summaries: {
+            "experiment-0": {
+              runsCount: 1,
+              latestRun: {
+                timestamps: { createdAt: 1_000, updatedAt: nowMs - 1_000, finishedAt: null },
+              },
+            },
+            "experiment-1": {
+              runsCount: 1,
+              latestRun: {
+                timestamps: { createdAt: 2_000, updatedAt: 2_000, finishedAt: 3_000 },
+              },
+            },
+            "experiment-2": {
+              runsCount: 1,
+              latestRun: {
+                timestamps: { createdAt: 3_000, updatedAt: nowMs - 10 * 60 * 1000 },
+              },
+            },
+          },
+        },
+      );
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: new NoWorkflows(),
+        dataset: new NoDatasets(),
+        nowMs: () => nowMs,
+      });
+
+      const page = await listing.listForEvaluations({
+        projectId: "project-1",
+        statuses: ["running", "completed"],
+      });
+
+      expect(stored.summaryQueries).toEqual([{ projectId: "project-1" }]);
+      expect(stored.pageQueries).toEqual([
+        {
+          projectId: "project-1",
+          skip: 0,
+          take: 25,
+          experimentIds: ["experiment-0", "experiment-1"],
+        },
+      ]);
+      expect(page.experiments.map((row) => row.id)).toEqual(["experiment-1", "experiment-0"]);
+      expect(page.totalHits).toBe(2);
+    });
+  });
+
+  describe("given a row whose runs are older than the runs the server read", () => {
+    /** @scenario "A row whose runs are older than the run read still shows its runs" */
+    it("takes the count and latest run from the run summary", async () => {
+      const oldRun = runOf({ createdAt: 5_000, finishedAt: 6_000 });
+      const listing = ExperimentListingService.create({
+        experiments: new StoredExperiments([experimentOf({ index: 0 })], {
+          runs: {},
+          summaries: {
+            "experiment-0": {
+              runsCount: 2,
+              latestRun: { timestamps: oldRun.timestamps },
+            },
+          },
+        }),
+        links: new NoWorkflows(),
+        dataset: new NoDatasets(),
+      });
+
+      const page = await listing.listForEvaluations({ projectId: "project-1" });
+
+      expect(page.experiments[0]).toMatchObject({
+        runsSummary: {
+          count: 2,
+          latestRun: { timestamps: oldRun.timestamps },
+        },
+        updatedAt: 5_000,
+      });
+    });
+  });
+
+  describe("given the latest run of every experiment", () => {
+    /** @scenario "The server filters by the latest run's state before paging" */
+    it("reads an empty page without asking for runs when no run has the asked state", async () => {
+      const stored = new StoredExperiments([experimentOf({ index: 0 })], {
+        summaries: {
+          "experiment-0": {
+            runsCount: 1,
+            latestRun: { timestamps: { createdAt: 1_000, updatedAt: 1_000, finishedAt: 2_000 } },
+          },
+        },
+      });
+      const listing = ExperimentListingService.create({
+        experiments: stored,
+        links: new NoWorkflows(),
+        dataset: new NoDatasets(),
+        nowMs: () => 100_000,
+      });
+
+      const page = await listing.listForEvaluations({
+        projectId: "project-1",
+        statuses: ["running"],
+      });
+
+      expect(page).toEqual({ experiments: [], totalHits: 0 });
+      expect(stored.pageQueries).toEqual([]);
+      expect(stored.runQueries).toEqual([]);
     });
   });
 });
