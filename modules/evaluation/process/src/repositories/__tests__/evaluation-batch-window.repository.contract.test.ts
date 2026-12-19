@@ -102,6 +102,41 @@ function contractCases(backend: Backend): void {
       error: "The window stopped before it finished",
     });
   });
+
+  /** @scenario "The memory and Postgres batch window stores list the finished windows not reported yet" */
+  it("lists finished windows not reported since a time, oldest first, until marked", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    const finishAt = async (periodEndMs: number, nowMs: number) => {
+      await claim(periodEndMs, monitor);
+      await backend.repository().finish({
+        ...keyOf(periodEndMs, monitor),
+        status: "judged",
+        matched: 2,
+        sent: 2,
+        error: null,
+        nowMs,
+      });
+    };
+    await finishAt(END - 2 * HOUR_MS, END - HOUR_MS);
+    await finishAt(END - HOUR_MS, END);
+    await finishAt(END, END + HOUR_MS);
+    await claim(END + HOUR_MS, monitor);
+
+    const unreported = () =>
+      backend.repository().findUnreported({ monitorIds: [monitor], finishedSinceMs: END });
+    expect((await unreported()).map((window) => window.periodEndMs)).toEqual([END - HOUR_MS, END]);
+    expect((await unreported())[0]).toMatchObject({
+      projectId: backend.projectId,
+      monitorId: monitor,
+      status: "judged",
+      sent: 2,
+      finishedAtMs: END,
+    });
+
+    await backend.repository().markReported({ ...keyOf(END - HOUR_MS, monitor), nowMs: END });
+
+    expect((await unreported()).map((window) => window.periodEndMs)).toEqual([END]);
+  });
 }
 
 describe("given the memory batch window store", () => {

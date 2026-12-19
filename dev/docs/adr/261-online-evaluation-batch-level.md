@@ -112,7 +112,7 @@ scoping every view, keeps a statement free to read before its window (a 4-week b
 - A window row per evaluation and window (`OnlineEvaluationBatchWindow`), owned by evaluation.
 - One nullable column, `evaluation_runs.BatchPeriodEnd`, written only on batch items' runs.
 - A rollback leaves batch monitors unrun again; the window rows stay and are read again on return.
-- Plan row 5.3 (batch results as an automation subject) is not part of this decision.
+- Plan row 5.3 (batch results as an automation subject) is ADR-263.
 
 ## References
 
