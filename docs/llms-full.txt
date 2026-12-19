@@ -45952,7 +45952,11 @@ There is no public REST, CLI or MCP endpoint to start a run or change the schedu
 
 ## Topics as an online evaluation
 
-Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id. A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation then reads only traces that carry one: traces without a conversation id get no topic. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it. When the move reaches your project:
+Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
+
+A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation then reads only traces that carry one: traces without a conversation id get no topic. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
+
+When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run embeds them again with the new model.

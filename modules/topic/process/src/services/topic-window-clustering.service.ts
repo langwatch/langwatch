@@ -30,7 +30,6 @@ import {
   meanP95Of,
   MINIMUM_UNASSIGNED_FOR_NEW_TOPICS,
   nearestTopicOf,
-  rebasedTopicsOf,
   repeatedTopicOf,
   topicHierarchyOf,
 } from "../rules/topic-hierarchy.rules.ts";
@@ -48,9 +47,13 @@ import {
   topicSamplesOf,
 } from "../rules/topic-naming.rules.ts";
 import { fixedSizeEmbedding } from "../rules/topic-vectors.rules.ts";
+import {
+  TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
+  TopicWindowRebaseService,
+} from "./topic-window-rebase.service.ts";
 
+export { TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY };
 export const TOPIC_WINDOW_NAMING_FEATURE_KEY = "analytics.topic_clustering_llm";
-export const TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY = "analytics.topic_clustering_embeddings";
 /** Attempts per naming split, and how long one naming call may take. */
 const NAMING_ATTEMPTS = 2;
 const NAMING_TIMEOUT_MS = 60_000;
@@ -115,12 +118,14 @@ export class TopicWindowClusteringService {
     models: WindowModels;
     topics: EvaluationTopicRepository;
   }): TopicWindowClusteringService {
-    return new TopicWindowClusteringService(deps.models, deps.topics);
+    const rebase = TopicWindowRebaseService.create({ models: deps.models });
+    return new TopicWindowClusteringService(deps.models, deps.topics, rebase);
   }
 
   private constructor(
     private readonly models: WindowModels,
     private readonly topics: EvaluationTopicRepository,
+    private readonly rebase: TopicWindowRebaseService,
   ) {}
 
   async cluster(input: WindowInput): Promise<TopicWindowClusteringResult> {
@@ -181,7 +186,15 @@ export class TopicWindowClusteringService {
 
     if (!sameModel) {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
-      const rebased = await this.rebased({ input, stored, items, model, cost });
+      const { projectId, signal } = input;
+      const { topics: rebased, costUsd } = await this.rebase.rebase({
+        projectId,
+        ...(signal ? { signal } : {}),
+        stored,
+        items,
+        model,
+      });
+      if (costUsd !== undefined) cost.add(costUsd);
       if (rebased.length > 0) {
         await this.topics.replaceForEvaluation({ ...scope, topics: rebased });
         return this.clusterStable({ input, stored: rebased, items, model, random, cost });
@@ -206,46 +219,6 @@ export class TopicWindowClusteringService {
     }
 
     return this.clusterStable({ input, stored, items, model, random, cost });
-  }
-
-  /**
-   * Kept topics made with another embeddings model, moved to this one: their names re-embedded
-   * start their centroids, so the names survive a model change. None when nothing is kept, or the
-   * names come back from another model. ADR-262 decision 5.
-   */
-  private async rebased({
-    input,
-    stored,
-    items,
-    model,
-    cost,
-  }: {
-    input: WindowInput;
-    stored: readonly EvaluationTopicRow[];
-    items: readonly ClusterItem[];
-    model: string;
-    cost: CostTally;
-  }): Promise<NewEvaluationTopic[]> {
-    if (stored.length === 0) return [];
-    const embedded = await this.models.embedTexts({
-      projectId: input.projectId,
-      featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
-      texts: stored.map((row) => row.name),
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
-    cost.add(embedded.costUsd);
-    if (embedded.model !== model) return [];
-    const names = stored.map((row, index) => ({
-      name: row.name,
-      vector: fixedSizeEmbedding(embedded.embeddings[index] ?? []),
-      p95: row.p95Distance,
-    }));
-    return rebasedTopicsOf({ items, names }).map((topic) => ({
-      name: topic.name,
-      centroid: Array.from(topic.centroid),
-      p95Distance: topic.p95,
-      embeddingsModel: model,
-    }));
   }
 
   /** A window over stored topics: each item joins its nearest, and enough misfits make new ones. */

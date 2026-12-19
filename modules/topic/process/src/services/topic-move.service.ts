@@ -119,42 +119,14 @@ export class TopicMoveService {
     });
     if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
-    if (existing?.movedAtMs != null) {
-      return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
-    }
-    if (existing?.monitorId) {
-      const monitor = await this.deps.monitors.findById({ id: existing.monitorId, projectId });
-      // A member deleted the evaluation before the move finished: it stays deleted.
-      if (!monitor) {
-        await this.deps.defaults.save({ ...existing, monitorId: null, movedAtMs: this.deps.now() });
-        return { status: "finalized", report: { skipped: "evaluation_deleted" } };
-      }
-    }
+    const settled = await this.settledOutcome({ projectId, existing });
+    if (settled) return settled;
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
-    const evaluatorId = existing?.evaluatorId ?? (await this.evaluatorFor(projectId));
-    let row: TopicDefaultEvaluationRow = existing ?? {
-      projectId,
-      evaluatorId,
-      monitorId: null,
-      backfillAfter: null,
-      movedAtMs: null,
-    };
-    await this.deps.defaults.save(row);
-    if (!row.monitorId) {
-      const monitorId = await this.monitorFor({ projectId, evaluatorId }).catch(
-        (error: unknown) => error as Error,
-      );
-      if (monitorId instanceof Error) {
-        return {
-          status: "migrated",
-          heldReason: "proof",
-          report: { reason: "online_evaluation_not_saved", error: monitorId.message },
-        };
-      }
-      row = { ...row, monitorId };
-      await this.deps.defaults.save(row);
-    }
-    const monitorId = row.monitorId!;
+    const saved = await this.savedRow({ projectId, existing });
+    if ("status" in saved) return saved;
+    let row = saved.row;
+    const { evaluatorId } = row;
+    const { monitorId } = saved;
     const seeded = await this.seed({ projectId, monitorId, topics });
     const backfillHold = await this.flagHold({
       ...scope,
@@ -189,6 +161,58 @@ export class TopicMoveService {
     }
     await this.deps.defaults.save({ ...row, movedAtMs: this.deps.now() });
     return { status: "finalized", report };
+  }
+
+  /** The outcome when an earlier pass already finished, or the evaluation was deleted meanwhile. */
+  private async settledOutcome({
+    projectId,
+    existing,
+  }: {
+    projectId: string;
+    existing: TopicDefaultEvaluationRow | null;
+  }): Promise<TenantMigrationOutcome | undefined> {
+    if (existing?.movedAtMs != null) {
+      return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
+    }
+    if (!existing?.monitorId) return undefined;
+    const monitor = await this.deps.monitors.findById({ id: existing.monitorId, projectId });
+    if (monitor) return undefined;
+    // A member deleted the evaluation before the move finished: it stays deleted.
+    await this.deps.defaults.save({ ...existing, monitorId: null, movedAtMs: this.deps.now() });
+    return { status: "finalized", report: { skipped: "evaluation_deleted" } };
+  }
+
+  /** The move's row saved with its evaluator and evaluation, or the hold when saving it failed. */
+  private async savedRow({
+    projectId,
+    existing,
+  }: {
+    projectId: string;
+    existing: TopicDefaultEvaluationRow | null;
+  }): Promise<{ row: TopicDefaultEvaluationRow; monitorId: string } | TenantMigrationOutcome> {
+    const evaluatorId = existing?.evaluatorId ?? (await this.evaluatorFor(projectId));
+    const row: TopicDefaultEvaluationRow = existing ?? {
+      projectId,
+      evaluatorId,
+      monitorId: null,
+      backfillAfter: null,
+      movedAtMs: null,
+    };
+    await this.deps.defaults.save(row);
+    if (row.monitorId) return { row, monitorId: row.monitorId };
+    const monitorId = await this.monitorFor({ projectId, evaluatorId }).catch(
+      (error: unknown) => error as Error,
+    );
+    if (monitorId instanceof Error) {
+      return {
+        status: "migrated",
+        heldReason: "proof",
+        report: { reason: "online_evaluation_not_saved", error: monitorId.message },
+      };
+    }
+    const withMonitor = { ...row, monitorId };
+    await this.deps.defaults.save(withMonitor);
+    return { row: withMonitor, monitorId };
   }
 
   /** The hold while a flag is off (a person turns it on) or unreadable, or nothing when on. */
