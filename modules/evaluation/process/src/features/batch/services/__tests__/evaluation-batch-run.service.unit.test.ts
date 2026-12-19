@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
@@ -86,6 +87,8 @@ describe("a batch window's run", () => {
   let waits: number[];
   /** The keys pass, 1-based, that fails. */
   let failKeysPass: number | undefined;
+  /** Each trace's conversation, as trace_metrics holds it; an Error fails the read. */
+  let conversationsOf: Record<string, string> | Error;
 
   function service() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -124,6 +127,15 @@ describe("a batch window's run", () => {
         rows: ids.map((TraceId) => ({ TraceId, question: `question of ${TraceId}` })),
         isComplete: true,
       }),
+      executeLangWatchQL: async ({ parameters }) => {
+        if (conversationsOf instanceof Error) throw conversationsOf;
+        const known = conversationsOf;
+        const ids = (parameters?.batch_page_trace_ids ?? []) as string[];
+        const rows = ids.flatMap((TraceId) =>
+          known[TraceId] ? [{ TraceId, ConversationId: known[TraceId] }] : [],
+        );
+        return { columns: [], rows } as never;
+      },
     });
     let pagesSent = 0;
     return EvaluationBatchRunService.create({
@@ -137,7 +149,15 @@ describe("a batch window's run", () => {
           pagesSent += 1;
           return spent;
         },
+        hold: async () => {
+          throw new Error("only a topic clustering window holds the cap itself");
+        },
+        settle: async () => undefined,
+        release: async () => undefined,
       },
+      costs: { recordCost: async () => "cost" },
+      confirmedOrganization: { allowsUnattendedSpend: async () => true },
+      topics: MemoryEvaluationTopicsChannel.create(),
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -166,15 +186,63 @@ describe("a batch window's run", () => {
     admissions = 0;
     waits = [];
     failKeysPass = undefined;
+    conversationsOf = {};
   });
 
-  /** @scenario "A window pages its items with keys passes" */
-  it("counts every count, keys and page pass against the project's LangWatchQL limit", async () => {
+  /** @scenario "A trace-level batch item carries the conversation its trace belongs to" */
+  it("sends a trace in a conversation with its conversation id, and one without none", async () => {
+    matching = traceIds(2);
+    conversationsOf = { [matching[0]!]: "conversation-1" };
+
+    await run();
+
+    expect(sent.find((item) => item.traceId === matching[0])?.threadId).toBe("conversation-1");
+    expect(sent.find((item) => item.traceId === matching[1])).not.toHaveProperty("threadId");
+  });
+
+  /** @scenario "A page whose conversations cannot be read still judges its traces" */
+  it("still sends each trace of a page whose conversations fail to read", async () => {
+    matching = traceIds(2);
+    conversationsOf = new Error("trace_metrics unavailable");
+
+    await run();
+
+    expect(sent).toHaveLength(2);
+    expect(sent.every((item) => item.threadId === undefined)).toBe(true);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 2 })]);
+  });
+
+  /** @scenario "A page refused by the LangWatchQL limit while reading its conversations sends nothing keyed by trace" */
+  it("sends no item of a page whose conversations read was refused by the limit", async () => {
+    matching = traceIds(2);
+    conversationsOf = new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+
+    await run();
+
+    expect(sent).toHaveLength(0);
+    const [window] = await recorded();
+    expect(window).toMatchObject({ status: "failed" });
+    expect(window?.error).toBe((conversationsOf as Error).message);
+  });
+
+  /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+  it("asks every keys pass for the spread order, paging after the last key", async () => {
     matching = traceIds(2_500);
 
     await run();
 
-    expect(admissions).toBe(1 + 3 + 3);
+    const keys = passes.filter((pass) => pass.kind === "keys");
+    expect(keys.map((pass) => pass.order)).toEqual(["spread", "spread", "spread"]);
+    expect(keys[1]).toMatchObject({ after: { traceId: "trace-000999" } });
+  });
+
+  /** @scenario "A window pages its items with keys passes" */
+  it("counts every count, keys, conversations and page read against the LangWatchQL limit", async () => {
+    matching = traceIds(2_500);
+
+    await run();
+
+    expect(admissions).toBe(1 + 3 + 3 + 3);
   });
 
   /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */

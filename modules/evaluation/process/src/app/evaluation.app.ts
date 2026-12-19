@@ -560,6 +560,11 @@ export class EvaluationModule implements EvaluationApiContract {
       monitors: dependencies.monitors,
       editorFlag,
     });
+    const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      mail: dependencies.notifications,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       clock: EvaluationBatchClockService.create({
@@ -569,6 +574,9 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           dailyCap,
+          costs,
+          confirmedOrganization,
+          topics: channels.topics,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
@@ -727,11 +735,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        confirmedOrganization: EvaluationConfirmedOrganizationService.create({
-          projects: dependencies.projects,
-          organizations: dependencies.organizations,
-          mail: dependencies.notifications,
-        }),
+        confirmedOrganization,
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
@@ -965,6 +969,8 @@ export class EvaluationModule implements EvaluationApiContract {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
   };
+  listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
+    this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

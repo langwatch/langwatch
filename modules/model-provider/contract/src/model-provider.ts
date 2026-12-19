@@ -182,6 +182,24 @@ export type ModelProviderTextGenerationInput = Readonly<{
   reasoningEffort?: "low" | "medium" | "high";
 }>;
 
+/** Texts to embed with a feature's configured embeddings model (ADR-262). */
+export type ModelProviderEmbeddingInput = Readonly<{
+  projectId: string;
+  featureKey: string;
+  texts: readonly string[];
+  signal?: JudgeCallSignal;
+}>;
+
+/** One vector per text, in order; the model that ran, the tokens it read and what they cost. */
+export type ModelProviderEmbeddingResult = Readonly<{
+  embeddings: number[][];
+  /** The model that ran, provider prefixed. */
+  model: string;
+  tokens: number;
+  /** Null when no project rule and no catalogue rate prices the model. */
+  costUsd: number | null;
+}>;
+
 const modelProviderTenantInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1).optional(),

@@ -15,14 +15,9 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
-import {
-  DETERMINISTIC_COST,
-  deterministicResultOf,
-  isQueryEngine,
-} from "../../../rules/evaluation-deterministic.rules.ts";
-import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   promptCacheTtlOf,
@@ -150,16 +145,10 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
-    // A query engine's result is a column the micro-batch already read: no call, no cap (ADR-247).
-    if (isQueryEngine(prepared.engine)) {
-      const { engine, variables } = prepared;
-      const answer = deterministicResultOf({ engine, variables });
-      const inputs = { ...variables };
-      const result = {
-        ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
-        cost: DETERMINISTIC_COST,
-      };
-      return this.report({ data, prepared, result, costId: null });
+    const { engine, variables } = prepared;
+    const callFree = callFreeExecutionResultOf({ data, engine, variables });
+    if (callFree.kind === "answered") {
+      return this.report({ data, prepared, result: callFree.result, costId: null });
     }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
     const hold: DailyCapHold = (await this.deps.dailyCap?.hold({

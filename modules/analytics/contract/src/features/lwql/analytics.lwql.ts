@@ -402,6 +402,8 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       keyColumns: passKeyColumnsSchema,
       limit: passRowCountSchema,
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
+      /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
+      order: z.literal("spread").optional(),
     })
     .strict(),
   z

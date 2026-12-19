@@ -73,6 +73,7 @@ const PRICED_AS = {
   decision: "priced as the Decision model",
   code: "code calls no model",
   query: "the query's own result calls no model",
+  specialised: "topic clustering uses the project's topic models",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {
