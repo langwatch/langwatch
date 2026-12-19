@@ -1,23 +1,32 @@
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   workflowRunAnswerSchema,
   WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
   type StudioClientEvent,
   type WorkflowRunAnswer,
   type WorkflowRunOrigin,
 } from "@langwatch/workflow-contract";
 
 import type { WorkflowNlpRuntime } from "../app/workflow.app.ts";
+import { NlpInvokeTimeoutError } from "../channels/workflow-nlp-lambda.channel.ts";
+import { STUDIO_SYNC_TIMEOUT_DEFAULT_MS } from "../rules/studio-sync.rules.ts";
+import { WorkflowNlpExecutionService } from "./workflow-nlp-execution.service.ts";
 
-const logger = createLogger("langwatch:workflows:studio-sync");
+const defaultLogger = createLogger("langwatch:workflows:studio-sync");
+
+type StudioSyncOptions = { runtime: WorkflowNlpRuntime; logger: Pick<Logger, "error"> };
 
 /** A peer's prepared Studio event run to completion on its project's own engine. */
 export class WorkflowStudioSyncService {
-  static create(options: { runtime: WorkflowNlpRuntime }): WorkflowStudioSyncService {
-    return new WorkflowStudioSyncService(options);
+  static create(options: {
+    runtime: WorkflowNlpRuntime;
+    logger?: Pick<Logger, "error">;
+  }): WorkflowStudioSyncService {
+    return new WorkflowStudioSyncService({ logger: defaultLogger, ...options });
   }
 
-  private constructor(private readonly options: { runtime: WorkflowNlpRuntime }) {}
+  private constructor(private readonly options: StudioSyncOptions) {}
 
   async execute(input: {
     projectId: string;
@@ -25,26 +34,49 @@ export class WorkflowStudioSyncService {
     origin: WorkflowRunOrigin;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    /** Absent, the engine call gets the default deadline: never an unbounded wait. */
+    timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
-    const response = await this.options.runtime.dispatch({
-      projectId: input.projectId,
-      body: input.event,
-      origin: input.origin,
-      ...(input.causalityDepth === undefined ? {} : { causalityDepth: input.causalityDepth }),
-      ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
-    });
+    const { logger } = this.options;
+    const timeoutMs = input.timeoutMs ?? STUDIO_SYNC_TIMEOUT_DEFAULT_MS;
+    const response = await this.options.runtime
+      .dispatch({
+        projectId: input.projectId,
+        body: input.event,
+        origin: input.origin,
+        ...(input.causalityDepth === undefined ? {} : { causalityDepth: input.causalityDepth }),
+        ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
+        timeoutMs,
+        ...(input.signal ? { signal: input.signal } : {}),
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof NlpInvokeTimeoutError)) throw error;
+        logger.error(
+          { projectId: input.projectId, origin: input.origin, timeoutMs },
+          "nlpgo execute_sync did not answer in time",
+        );
+        throw new WorkflowExecutionTimedOutError({ timeoutMs, reasons: [error] });
+      });
     if (!response.ok) {
+      const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
       logger.error(
         {
-          status: response.status,
+          upstreamStatus: response.status,
           statusText: response.statusText,
+          ...failure,
           projectId: input.projectId,
           origin: input.origin,
         },
         "nlpgo execute_sync returned a non-OK response",
       );
 
-      throw new WorkflowExecutionFailedError();
+      throw new WorkflowExecutionFailedError({
+        meta: {
+          upstreamStatus: response.status,
+          ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
+        },
+      });
     }
 
     return workflowRunAnswerSchema.parse(await response.json());

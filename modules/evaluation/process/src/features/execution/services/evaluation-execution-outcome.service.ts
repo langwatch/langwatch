@@ -12,9 +12,13 @@ import {
   isEvaluationReportedEvent,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
+import {
+  evaluatorFailureLogFieldsOf,
+  type EvaluatorFailureLogFields,
+} from "@langwatch/evaluator-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
@@ -44,7 +48,9 @@ import type { EvaluationExecutionReceiptService } from "./evaluation-execution-r
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 
-const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
+const defaultLogger = createLogger("langwatch:evaluation-processing:execute-evaluation");
+
+type OutcomeLogger = Pick<Logger, "info" | "warn" | "error">;
 
 /** The next attempt of an evaluation whose evaluator service was not up. */
 type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
@@ -73,8 +79,9 @@ export class EvaluationExecutionOutcomeService {
     dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
     /** Counts a batch item's outcome toward its window (ADR-261); absent, none counts. */
     batches?: Pick<EvaluationBatchResultsService, "observe">;
+    logger?: OutcomeLogger;
   }): EvaluationExecutionOutcomeService {
-    return new EvaluationExecutionOutcomeService(input);
+    return new EvaluationExecutionOutcomeService({ logger: defaultLogger, ...input });
   }
 
   private constructor(
@@ -88,6 +95,7 @@ export class EvaluationExecutionOutcomeService {
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
       batches?: Pick<EvaluationBatchResultsService, "observe">;
+      logger: OutcomeLogger;
     },
   ) {}
 
@@ -365,10 +373,17 @@ export class EvaluationExecutionOutcomeService {
     evaluatorVersion: number | null;
     engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
+    const failure = evaluatorFailureLogFieldsOf({
+      error,
+      projectId: data.tenantId,
+      evaluatorId: data.evaluatorId,
+      evaluatorType: data.evaluatorType,
+      engine,
+    });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isEvaluatorUnavailable(error)) throw error;
       const retry = this.planRetry({ data, error });
-      if (retry) return this.retryLater({ data, error, retry });
+      if (retry) return this.retryLater({ data, error, retry, failure });
     }
 
     const columns = await this.deps.resultColumns?.forOnlineRun({
@@ -379,13 +394,12 @@ export class EvaluationExecutionOutcomeService {
       judged: false,
     });
     if (isCustomerFixable(error)) {
-      logger.info(
+      this.deps.logger.info(
         {
           ...error.meta,
-          code: error.code,
+          ...failure,
           tenantId: data.tenantId,
           evaluationId: data.evaluationId,
-          evaluatorId: data.evaluatorId,
           traceId: data.traceId,
           error: redactSecretFragments(error.message),
         },
@@ -401,11 +415,11 @@ export class EvaluationExecutionOutcomeService {
     }
 
     const message = error instanceof Error ? error.message : String(error);
-    logger.error(
+    this.deps.logger.error(
       {
+        ...failure,
         tenantId: data.tenantId,
         evaluationId: data.evaluationId,
-        evaluatorId: data.evaluatorId,
         traceId: data.traceId,
         error: redactSecretFragments(message),
       },
@@ -447,17 +461,19 @@ export class EvaluationExecutionOutcomeService {
     data,
     error,
     retry,
+    failure,
   }: {
     data: ExecuteEvaluationCommandData;
     error: HandledError;
     retry: PlannedRetry;
+    failure: EvaluatorFailureLogFields;
   }): Promise<EvaluationProcessingEvent[]> {
     if (await this.deps.erasedTraces.isErased(data)) return [];
-    logger.warn(
+    this.deps.logger.warn(
       {
+        ...failure,
         tenantId: data.tenantId,
         evaluationId: data.evaluationId,
-        evaluatorId: data.evaluatorId,
         attempt: retry.attempt,
         nextAttemptAt: retry.nextAttemptAt,
         error: redactSecretFragments(error.message),
