@@ -18,6 +18,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
@@ -89,6 +90,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     "UNION ALL SELECT TraceId FROM conversations WHERE TenantId = {tenant:String})";
 
   const analytics = createApiFixture<AnalyticsApi>({
+    executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
     resolveProjectProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
@@ -138,7 +140,15 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       analytics,
-      dailyCap: { isSpent: async () => false },
+      dailyCap: {
+        isSpent: async () => false,
+        hold: async () => ({ kind: "uncapped", day: "2026-12-18" }),
+        settle: async () => undefined,
+        release: async () => undefined,
+      },
+      costs: { recordCost: async () => "cost" },
+      confirmedOrganization: { allowsUnattendedSpend: async () => true },
+      topics: MemoryEvaluationTopicsChannel.create(),
       dispatch: async (data) => {
         sent.push(data);
       },

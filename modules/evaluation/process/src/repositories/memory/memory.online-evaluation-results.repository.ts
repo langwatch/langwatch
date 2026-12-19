@@ -1,4 +1,4 @@
-import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
 import {
   type BatchWindowRunCounts,
@@ -13,6 +13,11 @@ import {
   type OnlineEvaluationResultBucketQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
+  type OnlineEvaluationTopicCountsQuery,
+  type OnlineEvaluationTopicOutcomeQuery,
+  type OnlineEvaluationTopicOverlap,
+  type OnlineEvaluationTopicWindow,
+  type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
@@ -114,6 +119,78 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     });
   }
 
+  async findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]> {
+    const topics = this.topicItems(input);
+    return input.candidateMonitorIds.flatMap((monitorId) => {
+      if (monitorId === input.monitorId) return [];
+      const verdicts = this.verdictItems({ ...input, outcomeMonitorId: monitorId });
+      const sharedItems = [...verdicts.keys()].filter((key) => topics.has(key)).length;
+      return sharedItems > 0 ? [{ monitorId, sharedItems }] : [];
+    });
+  }
+
+  async findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]> {
+    const verdicts =
+      input.outcomeMonitorId && input.outcomeMonitorId !== input.monitorId
+        ? this.verdictItems({ ...input, outcomeMonitorId: input.outcomeMonitorId })
+        : new Map<string, boolean>();
+    const counts = new Map<string, TopicItemCounts>();
+    for (const [key, topic] of this.topicItems(input)) {
+      const known = counts.get(topic) ?? {
+        topic,
+        items: 0,
+        conversations: 0,
+        judged: 0,
+        passed: 0,
+      };
+      const verdict = verdicts.get(key);
+      counts.set(topic, {
+        topic,
+        items: known.items + 1,
+        conversations: known.conversations + (key.startsWith("conversation:") ? 1 : 0),
+        judged: known.judged + (verdict === undefined ? 0 : 1),
+        passed: known.passed + (verdict === true ? 1 : 0),
+      });
+    }
+    return [...counts.values()];
+  }
+
+  /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
+  private latestPerItem(
+    input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
+  ): Map<string, EvaluationRunData> {
+    const latest = new Map<string, EvaluationRunData>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const key = itemKeyOf(run);
+      if (run.status !== "processed" || key === "") continue;
+      if (input.withVerdict && run.passed == null) continue;
+      const known = latest.get(key);
+      if (!known || compareLatest(run, known) > 0) latest.set(key, run);
+    }
+    return latest;
+  }
+
+  private topicItems(input: OnlineEvaluationTopicWindow): Map<string, string> {
+    return new Map(
+      [...this.latestPerItem(input)].map(([key, run]) => [key, run.label ?? OTHER_TOPIC_LABEL]),
+    );
+  }
+
+  private verdictItems(
+    input: OnlineEvaluationTopicWindow & { outcomeMonitorId: string },
+  ): Map<string, boolean> {
+    const runs = this.latestPerItem({
+      ...input,
+      monitorId: input.outcomeMonitorId,
+      withVerdict: true,
+    });
+    return new Map(
+      [...runs].flatMap(([key, run]) => (run.passed == null ? [] : [[key, run.passed] as const])),
+    );
+  }
+
   private windowRuns(input: {
     tenantId: string;
     monitorIds: readonly string[];
@@ -155,6 +232,12 @@ function countedRuns({
   }
   for (const run of latest.values()) counted.add(run);
   return counted;
+}
+
+/** An item is its conversation, or its trace when it has none, the kind kept apart. */
+function itemKeyOf(run: EvaluationRunData): string {
+  if (run.conversationId) return `conversation:${run.conversationId}`;
+  return run.traceId ? `trace:${run.traceId}` : "";
 }
 
 /** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */

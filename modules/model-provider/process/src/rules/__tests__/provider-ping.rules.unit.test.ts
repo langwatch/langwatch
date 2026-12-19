@@ -34,6 +34,30 @@ describe("given a chat provider", () => {
       expect(findPingModels(row(`openai/${bare}`))).toEqual([bare]);
     });
 
+    /** @scenario "The connection test never pings a model that answers in audio or images" */
+    it("skips catalogue models that answer in audio or images", () => {
+      const byId = new Map(
+        getModelsForProvider("gemini").map((model) => [
+          model.id.split("/").slice(1).join("/"),
+          model,
+        ]),
+      );
+      const picked = findPingModels({ provider: "gemini", customModels: [] });
+      expect(picked.length).toBeGreaterThan(0);
+      for (const id of picked) {
+        expect(byId.get(id)?.supportsAudioOutput ?? false).toBe(false);
+        expect(byId.get(id)?.supportsImageOutput ?? false).toBe(false);
+      }
+    });
+
+    it("leaves out a model the row names that answers in audio, keeping its unknown models", () => {
+      const row = {
+        provider: "gemini",
+        customModels: [chatModel("lyria-3-clip-preview"), chatModel("my-tuned-model")],
+      };
+      expect(findPingModels(row)).toEqual(["my-tuned-model"]);
+    });
+
     it("falls to the row's own custom model when the catalogue knows none", () => {
       const row = { provider: "custom", customModels: [chatModel("my-model")] };
       expect(findPingModels(row)).toEqual(["my-model"]);

@@ -13,6 +13,7 @@ import {
 import {
   engineRunsCode,
   readEvaluatorEngine,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
@@ -57,6 +58,9 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 
 export type EngineBadge = { name: string; palette: string };
 
+/** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
+const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
+
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
   checkType,
@@ -73,6 +77,12 @@ export function engineBadgeOf({
     isDecisionModel: isDecisionModelId,
   });
   if (read.kind !== "engine") return null;
+  if (
+    read.engine.kind === "specialised" &&
+    read.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  ) {
+    return TOPIC_CLUSTERING_BADGE;
+  }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }

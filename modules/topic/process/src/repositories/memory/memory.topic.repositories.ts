@@ -1,6 +1,7 @@
 import type { InMemoryProcessStore } from "@langwatch/eventing";
 
 import type { TopicRepositories } from "../topic.repositories.ts";
+import { MemoryEvaluationTopicRepository } from "./memory.evaluation-topic.repository.ts";
 import { MemoryTopicClusteringClaimRepository } from "./memory.topic-clustering-claim.repository.ts";
 import { MemoryTopicClusteringRunHistoryProjectionRepository } from "./memory.topic-clustering-run-history-projection.repository.ts";
 import { MemoryTopicClusteringRunProjectionRepository } from "./memory.topic-clustering-run-projection.repository.ts";
@@ -29,6 +30,7 @@ export class MemoryTopicRepositories {
       runHistory: MemoryTopicClusteringRunHistoryProjectionRepository.create(),
       topicModel: MemoryTopicModelProjectionRepository.create(store),
       claims: MemoryTopicClusteringClaimRepository.create(),
+      evaluationTopics: MemoryEvaluationTopicRepository.create(),
     };
   }
 }

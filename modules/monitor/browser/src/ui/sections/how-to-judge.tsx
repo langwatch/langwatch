@@ -341,6 +341,26 @@ function CodeBody({
   );
 }
 
+/** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
+function TopicsBody({ error }: { error?: string | undefined }) {
+  return (
+    <VStack align="stretch" gap={2} data-testid="topics-body">
+      <Text textStyle="sm">
+        Each window, the conversations it matched are grouped into topics, and each one is labelled
+        with its topic. Topics found once keep their names, so one window compares with the next.
+      </Text>
+      <Text textStyle="xs" color="fg.muted">
+        It uses the embeddings and topic models set in Settings, so there is no model to pick here.
+      </Text>
+      {error && (
+        <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
+          {error}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
 /** The draft with the engine picked, its body seeded from the query where it reads one. */
 function withEngine({
   judge,
@@ -368,11 +388,14 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
+  isBatch = false,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
+  isBatch?: boolean;
   /** Shown once Save was pressed. */
   issues: readonly JudgeIssue[];
   /** Why the saved evaluator cannot be edited here; the section then shows only that. */
@@ -399,6 +422,7 @@ export function HowToJudgeSection({
             <EnginePicker
               value={judge.engine}
               isMicrobatchEnabled={isMicrobatchEnabled}
+              isBatch={isBatch}
               onOpenDrawer={() => host.openOverlay({ drawer: "onlineEvaluation" })}
               onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
             />
@@ -436,6 +460,7 @@ export function HowToJudgeSection({
                 error={issueOf(issues, "column")}
               />
             )}
+            {judge.engine === "topics" && <TopicsBody error={engineError} />}
             {judge.engine === "code" && (
               <CodeBody
                 judge={judge}

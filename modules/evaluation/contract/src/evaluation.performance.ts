@@ -304,3 +304,94 @@ export interface OnlineEvaluationBatchesSchema extends Named<
 export const onlineEvaluationBatchesSchema: OnlineEvaluationBatchesSchema =
   onlineEvaluationBatchesSchemaDefinition;
 export type OnlineEvaluationBatches = z.infer<typeof onlineEvaluationBatchesSchema>;
+
+/** The label a topic clustering result carries when its item fits no topic (ADR-262). */
+export const OTHER_TOPIC_LABEL = "Other";
+
+/** One topic clustering evaluation's topics over a window, and the outcome they join (ADR-262). */
+const onlineEvaluationTopicsInputSchemaDefinition = z
+  .object({
+    projectId: z.string(),
+    monitorId: z.string().min(1),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().nonnegative(),
+    /** The evaluation whose verdict reads as Resolved; the one sharing most items when unset. */
+    outcomeMonitorId: z.string().min(1).optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.end <= input.start) {
+      ctx.addIssue({ code: "custom", path: ["end"], message: "The window ends before it starts." });
+      return;
+    }
+    if (input.end - input.start > ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS * DAY_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["start"],
+        message: `The window is longer than ${ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS} days.`,
+      });
+    }
+  });
+export interface OnlineEvaluationTopicsInputSchema extends Named<
+  typeof onlineEvaluationTopicsInputSchemaDefinition
+> {}
+export const onlineEvaluationTopicsInputSchema: OnlineEvaluationTopicsInputSchema =
+  onlineEvaluationTopicsInputSchemaDefinition;
+export type OnlineEvaluationTopicsInput = z.infer<typeof onlineEvaluationTopicsInputSchema>;
+
+/** An evaluation with a verdict that judged some of the topics' items. */
+const onlineEvaluationTopicOutcomeSchemaDefinition = z.object({
+  monitorId: z.string(),
+  name: z.string(),
+  /** The topics' items this evaluation has a verdict on. */
+  sharedItems: z.number().int().nonnegative(),
+});
+export interface OnlineEvaluationTopicOutcomeSchema extends Named<
+  typeof onlineEvaluationTopicOutcomeSchemaDefinition
+> {}
+export const onlineEvaluationTopicOutcomeSchema: OnlineEvaluationTopicOutcomeSchema =
+  onlineEvaluationTopicOutcomeSchemaDefinition;
+export type OnlineEvaluationTopicOutcome = z.infer<typeof onlineEvaluationTopicOutcomeSchema>;
+
+/** One topic: its items, its share of the window's items, and how many of them resolved. */
+const onlineEvaluationTopicSchemaDefinition = z.object({
+  name: z.string(),
+  /** Conversations, or traces where an item has no conversation, at this topic last. */
+  items: z.number().int().nonnegative(),
+  /** Fraction of the window's items, 0 to 1. */
+  share: z.number(),
+  /** Null when no outcome is named or none of the topic's items has its verdict. */
+  resolved: z
+    .object({
+      /** Items whose latest outcome passed, over the items it judged, 0 to 1. */
+      share: z.number(),
+      passed: z.number().int().nonnegative(),
+      judged: z.number().int().nonnegative(),
+    })
+    .nullable(),
+});
+export interface OnlineEvaluationTopicSchema extends Named<
+  typeof onlineEvaluationTopicSchemaDefinition
+> {}
+export const onlineEvaluationTopicSchema: OnlineEvaluationTopicSchema =
+  onlineEvaluationTopicSchemaDefinition;
+export type OnlineEvaluationTopic = z.infer<typeof onlineEvaluationTopicSchema>;
+
+const onlineEvaluationTopicsSchemaDefinition = z.object({
+  monitorId: z.string(),
+  /** Every item counted once, at its latest topic. */
+  totalItems: z.number().int().nonnegative(),
+  /** Of those, the items that are conversations; the rest are traces outside any. */
+  conversationItems: z.number().int().nonnegative(),
+  /** Largest first, Other last. */
+  topics: z.array(onlineEvaluationTopicSchemaDefinition),
+  /** The evaluation Resolved reads; null when none shares an item with the topics. */
+  outcome: onlineEvaluationTopicOutcomeSchemaDefinition.nullable(),
+  /** Every evaluation with a verdict sharing items, most shared first. */
+  outcomes: z.array(onlineEvaluationTopicOutcomeSchemaDefinition),
+});
+export interface OnlineEvaluationTopicsSchema extends Named<
+  typeof onlineEvaluationTopicsSchemaDefinition
+> {}
+export const onlineEvaluationTopicsSchema: OnlineEvaluationTopicsSchema =
+  onlineEvaluationTopicsSchemaDefinition;
+export type OnlineEvaluationTopics = z.infer<typeof onlineEvaluationTopicsSchema>;

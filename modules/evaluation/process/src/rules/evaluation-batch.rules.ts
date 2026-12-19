@@ -4,12 +4,20 @@
  */
 import {
   LangWatchQLRateLimitedError,
+  LWQL_PERIOD_END_PARAMETER,
+  LWQL_PERIOD_START_PARAMETER,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
-import { evaluatorRunsQueryEngine, QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import {
+  evaluatorRunsQueryEngine,
+  evaluatorRunsTopicClustering,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
+import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
 
@@ -125,6 +133,25 @@ export function batchTimeWindowOf(window: BatchWindow): LangWatchQLTimeWindow {
   };
 }
 
+const BATCH_PAGE_TRACE_IDS = "batch_page_trace_ids";
+
+/**
+ * Each page trace's conversation, so a trace-level item keys as its conversation (ADR-262). The
+ * lookup reaches as far back as a statement may (ADR-261: a baseline of the start minus 28 days).
+ */
+export function batchTraceConversationsQueryOf(traceIds: readonly string[]): {
+  sql: string;
+  parameters: Record<string, unknown>;
+} {
+  return {
+    sql: `SELECT DISTINCT TraceId, ConversationId FROM trace_metrics
+WHERE TraceId IN {${BATCH_PAGE_TRACE_IDS}:Array(String)} AND ConversationId != ''
+  AND OccurredAt >= {${LWQL_PERIOD_START_PARAMETER}:DateTime64(3)} - INTERVAL 28 DAY
+  AND OccurredAt < {${LWQL_PERIOD_END_PARAMETER}:DateTime64(3)} + INTERVAL 1 DAY`,
+    parameters: { [BATCH_PAGE_TRACE_IDS]: traceIds },
+  };
+}
+
 /** One run per evaluation, due window and tick: a window released for the next tick runs again. */
 export function batchRunDedupId(data: {
   monitorId: string;
@@ -144,18 +171,20 @@ export function batchItemJobId(data: {
   return `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
 }
 
-/** The status a window ends with, from how its paging stopped. */
+/** The status a window ends with, from how its paging stopped and the items it may read. */
 export function batchWindowStatusOf({
   capped,
   sent,
   matched,
+  limit = BATCH_MAX_ITEMS,
 }: {
   capped: boolean;
   sent: number;
   matched: number;
+  limit?: number;
 }): Exclude<BatchWindowStatus, "running" | "failed"> {
   if (capped) return "capped";
-  if (sent >= BATCH_MAX_ITEMS && matched > sent) return "limited";
+  if (sent >= limit && matched > sent) return "limited";
   return "judged";
 }
 
@@ -215,6 +244,35 @@ export function batchRunsQueryEngine(
       config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
     },
   );
+}
+
+/** Whether a batch-level evaluation runs topic clustering over its whole window (ADR-262). */
+export function batchRunsTopicClustering(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE) return true;
+  return evaluatorRunsTopicClustering(
+    monitor.evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    },
+  );
+}
+
+function textOfValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return "";
+  return JSON.stringify(value);
+}
+
+/** An item's text to group: its variables in order, joined by lines, cut to 2,000 characters. */
+export function topicTextOf(variables: Readonly<Record<string, unknown>>): string {
+  return Object.values(variables)
+    .map(textOfValue)
+    .map((text) => text.trim())
+    .filter((text) => text.length > 0)
+    .join("\n")
+    .slice(0, TOPIC_TEXT_MAX_CHARACTERS);
 }
 
 /** How many times a batch item's tally write is tried before it is given up. */

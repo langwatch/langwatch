@@ -18,6 +18,7 @@ describe("given the evaluations tRPC declaration", () => {
       "getOnlineEvaluationResults",
       "listOnlineEvaluationBatches",
       "listOnlineEvaluationSummaries",
+      "listOnlineEvaluationTopics",
       "previewOnlineEvaluationTest",
       "runEvaluation",
       "testOnlineEvaluation",

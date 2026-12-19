@@ -2,6 +2,7 @@ import type { EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type { BoundApis } from "@langwatch/process";
+import { TopicApi } from "@langwatch/topic-contract";
 
 import type { EvaluationChannels } from "../evaluation.channels.ts";
 import { NullLangevalsChannel } from "../null.langevals.channel.ts";
@@ -9,12 +10,16 @@ import { HttpLangevalsChannel } from "./http.langevals.channel.ts";
 
 /**
  * langevals is posted to over HTTP when the deployment names its endpoint. The spend ledger and
- * kept Instant Evals results are bound to gateway and instant-eval, not peers, so each may keep
- * depending on evaluation, directly or through gateway (record §5).
+ * kept Instant Evals results and topic clustering are bound to gateway, instant-eval and topic, not
+ * peers, so each may keep depending on evaluation, directly or through gateway (record §5).
  */
 export class HttpEvaluationChannels {
   static readonly requires = [] as const;
-  static readonly binds = { spend: GatewayApi, instantEvalResults: InstantEvalApi } as const;
+  static readonly binds = {
+    spend: GatewayApi,
+    instantEvalResults: InstantEvalApi,
+    topics: TopicApi,
+  } as const;
 
   static create({
     config,
@@ -29,6 +34,7 @@ export class HttpEvaluationChannels {
         : NullLangevalsChannel.create(),
       spend: bound.spend,
       instantEvalResults: bound.instantEvalResults,
+      topics: bound.topics,
     };
   }
 }

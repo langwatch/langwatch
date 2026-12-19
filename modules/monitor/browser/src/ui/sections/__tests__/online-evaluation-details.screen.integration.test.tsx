@@ -54,7 +54,7 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
-  evaluations: { getOnlineEvaluationResults: Query };
+  evaluations: { getOnlineEvaluationResults: Query; listOnlineEvaluationTopics: Query };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
@@ -117,6 +117,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       evaluations: createApiFixture<DetailsClient["evaluations"]>(
         {
+          listOnlineEvaluationTopics: {
+            useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
               if (options.enabled) calls.resultsQuery(input);

@@ -485,6 +485,7 @@ export function OnlineEvaluationEditor({
                 variables={form.variables}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
+                isBatch={what.isBatch}
                 modelPrice={
                   estimate.status === "estimated" &&
                   estimate.engine === form.judge.engine &&

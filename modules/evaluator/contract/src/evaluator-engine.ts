@@ -100,6 +100,8 @@ export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
 
 /** The legacy type a deterministic evaluator's config names; also its monitor's check type. */
 export const QUERY_EVALUATOR_TYPE = "langwatch/query";
+/** Topic clustering: a batch-level specialised evaluator labelling each item's topic (ADR-262). */
+export const TOPIC_CLUSTERING_EVALUATOR_TYPE = "langwatch/topic_clustering";
 /** How a deterministic evaluator reads its column: Matched or No match, or a number. */
 export const QUERY_RESULT_TYPES = ["matched", "score"] as const;
 export const queryResultTypeSchema = z.enum(QUERY_RESULT_TYPES);

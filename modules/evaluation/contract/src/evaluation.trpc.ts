@@ -28,6 +28,8 @@ import {
   onlineEvaluationResultsSchema,
   onlineEvaluationSummariesInputSchema,
   onlineEvaluationSummariesSchema,
+  onlineEvaluationTopicsInputSchema,
+  onlineEvaluationTopicsSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
@@ -119,4 +121,9 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("listOnlineEvaluationBatches")
   .withInput(onlineEvaluationBatchesInputSchema)
   .withOutput(onlineEvaluationBatchesSchema)
+
+  /** A topic clustering evaluation's topics, with the share another evaluation passed (ADR-262). */
+  .query("listOnlineEvaluationTopics")
+  .withInput(onlineEvaluationTopicsInputSchema)
+  .withOutput(onlineEvaluationTopicsSchema)
   .build();
