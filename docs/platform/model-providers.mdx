@@ -75,7 +75,9 @@ Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked pl
 
 An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
-Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value while the endpoint stays the same.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and nothing changes. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 

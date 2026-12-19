@@ -79,9 +79,9 @@ export class ModelProviderCredentialWriteService {
   }
 
   /**
-   * A stored secret never follows the endpoint to a new address. A save that moves the endpoint
-   * while still showing a stored key or header value masked is refused rather than quietly
-   * dropping it. A field the save leaves out (an Azure gateway switch) is still dropped.
+   * A stored secret never follows the endpoint: a move that leaves a stored key or header value
+   * masked (or the headers out) is refused instead of dropping it; sending [] removes headers.
+   * A key field the save leaves out (an Azure gateway switch) is still dropped.
    */
   assertEndpointMoveRetypesSecrets({
     input,
@@ -90,11 +90,11 @@ export class ModelProviderCredentialWriteService {
     input: ModelProviderWriteInput;
     existing: ModelProvider | null;
   }): void {
-    if (!existing?.customKeys || input.customKeys === undefined) return;
+    if (!existing || input.customKeys === undefined) return;
 
     const policy = this.options.credentialPolicy;
     const incoming = policy.normalizeKeys(input.provider, input.customKeys) ?? {};
-    const stored = existing.customKeys;
+    const stored = existing.customKeys ?? {};
     if (!policy.endpointMoved({ incoming, stored })) return;
 
     const keyLeftMasked = Object.entries(stored).some(
@@ -107,7 +107,8 @@ export class ModelProviderCredentialWriteService {
     );
     const headerLeftMasked =
       existing.extraHeaders.length > 0 &&
-      (input.extraHeaders ?? []).some(({ value }) => value === MASKED_KEY_PLACEHOLDER);
+      (input.extraHeaders == null ||
+        input.extraHeaders.some(({ value }) => value === MASKED_KEY_PLACEHOLDER));
     if (keyLeftMasked || headerLeftMasked) {
       throw new ModelProviderKeyRequiredForNewEndpointError({ provider: input.provider });
     }

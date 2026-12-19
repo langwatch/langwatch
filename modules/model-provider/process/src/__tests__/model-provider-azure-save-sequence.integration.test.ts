@@ -142,6 +142,8 @@ describe.skipIf(!DB_URL)("Azure provider drawer save sequence (real Postgres)", 
     describe("when only the endpoint changes and the key is left masked", () => {
       /** @scenario Moving an Azure provider to a new endpoint asks for the key again instead of dropping it */
       it("refuses the save and keeps the stored key, endpoint and header", async () => {
+        await save({ id: providerId, extraHeaders: [{ key: "x-acme", value: HEADER_SECRET }] });
+
         await expect(
           save({
             id: providerId,
@@ -154,6 +156,22 @@ describe.skipIf(!DB_URL)("Azure provider drawer save sequence (real Postgres)", 
         expect(after.customKeys?.AZURE_OPENAI_API_KEY).toBe(STORED_KEY);
         expect(after.customKeys?.AZURE_OPENAI_ENDPOINT).toBe(ENDPOINT_A);
         expect(after.extraHeaders).toEqual([{ key: "x-acme", value: HEADER_SECRET }]);
+      });
+    });
+
+    describe("when the endpoint changes with the key typed again and the headers left out", () => {
+      /** @scenario Moving an Azure provider to a new endpoint asks for the key again instead of dropping it */
+      it("refuses the save rather than dropping the stored header", async () => {
+        await save({ id: providerId, extraHeaders: [{ key: "x-acme", value: HEADER_SECRET }] });
+
+        await expect(
+          save({
+            id: providerId,
+            customKeys: drawerKeys({ apiKey: `${STORED_KEY}-b`, endpoint: ENDPOINT_B }),
+          }),
+        ).rejects.toMatchObject({ code: "model_provider_key_required_for_new_endpoint" });
+
+        expect((await stored()).extraHeaders).toEqual([{ key: "x-acme", value: HEADER_SECRET }]);
       });
     });
 
