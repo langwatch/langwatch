@@ -29,6 +29,32 @@ export const INSIGHT_FILED_VIA = ["chat", "run"] as const;
 export const insightFiledViaSchema = z.enum(INSIGHT_FILED_VIA);
 export type InsightFiledVia = z.infer<typeof insightFiledViaSchema>;
 
+/** Who reads an insight: its one owner, or every reader of the project (ADR-006, decision 11). */
+export const INSIGHT_AUDIENCES = ["person", "team"] as const;
+export const insightAudienceSchema = z.enum(INSIGHT_AUDIENCES);
+export type InsightAudience = z.infer<typeof insightAudienceSchema>;
+
+const turnSourceRefValueSchema = z.string().min(1).max(256);
+
+/**
+ * The source of the Langy turn that filed an insight, stamped by the server, never by the model.
+ * A ref is strict: a key dropped while parsing would make two sources one and renew the wrong
+ * insight. @see modules/insight/adrs/006-team-feed.md decision 15
+ */
+const insightTurnSourceSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("evaluation_investigation"),
+    ref: z.strictObject({
+      monitorId: turnSourceRefValueSchema,
+      idempotencyKey: turnSourceRefValueSchema,
+    }),
+  }),
+]);
+export interface InsightTurnSourceSchema extends Named<typeof insightTurnSourceSchemaDefinition> {}
+export const insightTurnSourceSchema: InsightTurnSourceSchema = insightTurnSourceSchemaDefinition;
+export type InsightTurnSource = z.infer<typeof insightTurnSourceSchema>;
+export type InsightTurnSourceKind = InsightTurnSource["kind"];
+
 const pointerIdSchema = z.string().min(1).max(200);
 const pointerNameSchema = z.string().trim().min(1).max(200);
 
@@ -283,9 +309,13 @@ const insightEntrySchemaDefinition = z.object({
   /** The fixed window and values `lwql` replays with; null when it was filed without one. */
   replay: insightReplaySchema.nullable(),
   source: insightSourceSchema.nullable(),
+  /** The source of the turn that filed it; null when that turn had none. */
+  turnSource: insightTurnSourceSchema.nullable(),
   board: insightBoardSchema.nullable(),
   filedVia: insightFiledViaSchema,
-  /** Whose insight it is: the one person who reads it. Null only where nobody can. */
+  /** "team": every reader of the project reads it, and `ownerUserId` is null. */
+  audience: insightAudienceSchema,
+  /** The one person who reads it; null on a team insight, or where nobody can. */
   ownerUserId: z.string().nullable(),
   filedByUserId: z.string().nullable(),
   /** The key a daily run matches a repeated finding by; null when it was saved from a chat. */
@@ -307,12 +337,86 @@ export interface InsightEntrySchema extends Named<typeof insightEntrySchemaDefin
 export const insightEntrySchema: InsightEntrySchema = insightEntrySchemaDefinition;
 export type InsightEntry = z.infer<typeof insightEntrySchema>;
 
+/** The insight itself with nobody's state on it: what a read standing for no person answers. */
+const insightRecordSchemaDefinition = insightEntrySchemaDefinition.omit({
+  seenAt: true,
+  archivedAt: true,
+  keptAt: true,
+  postponedUntil: true,
+});
+export interface InsightRecordSchema extends Named<typeof insightRecordSchemaDefinition> {}
+export const insightRecordSchema: InsightRecordSchema = insightRecordSchemaDefinition;
+export type InsightRecord = z.infer<typeof insightRecordSchema>;
+
 const insightProjectScopeSchemaDefinition = z.object({ projectId: z.string().min(1) });
 export interface InsightProjectScopeSchema extends Named<
   typeof insightProjectScopeSchemaDefinition
 > {}
 export const insightProjectScopeSchema: InsightProjectScopeSchema =
   insightProjectScopeSchemaDefinition;
+
+/** What a member's press records: a card's action, or a comment, which names no action. */
+export const INSIGHT_ACTED_KINDS = ["action", "comment"] as const;
+export const insightActedKindSchema = z.enum(INSIGHT_ACTED_KINDS);
+export type InsightActedKind = z.infer<typeof insightActedKindSchema>;
+
+/** A member's reaction to a team insight, whichever of the three they did last. */
+export const INSIGHT_REACTIONS = ["kept", "done", "postponed"] as const;
+export const insightReactionKindSchema = z.enum(INSIGHT_REACTIONS);
+export type InsightReactionKind = z.infer<typeof insightReactionKindSchema>;
+
+/** One member's opened, reacted and acted on one team insight (ADR-006, decision 14). */
+const insightReactionSchemaDefinition = z.object({
+  userId: z.string(),
+  /** When they first opened it, epoch milliseconds; null until they did. */
+  openedAt: epochMillisecondsSchema.nullable(),
+  reaction: insightReactionKindSchema.nullable(),
+  reactedAt: epochMillisecondsSchema.nullable(),
+  /** While `reaction` is "postponed": out of their feed until then. */
+  postponedUntil: epochMillisecondsSchema.nullable(),
+  /** Their last press or comment; null until they made one. */
+  actedAt: epochMillisecondsSchema.nullable(),
+  actionKind: insightActedKindSchema.nullable(),
+  /** The action their last press named; null for a comment. */
+  actionId: z.string().nullable(),
+});
+export interface InsightReactionSchema extends Named<typeof insightReactionSchemaDefinition> {}
+export const insightReactionSchema: InsightReactionSchema = insightReactionSchemaDefinition;
+export type InsightReaction = z.infer<typeof insightReactionSchema>;
+
+/** A team insight and its members' reactions; a member who did nothing on it is not listed. */
+const insightReactionsSchemaDefinition = z.object({
+  insightId: z.string(),
+  members: z.array(insightReactionSchema),
+});
+export interface InsightReactionsSchema extends Named<typeof insightReactionsSchemaDefinition> {}
+export const insightReactionsSchema: InsightReactionsSchema = insightReactionsSchemaDefinition;
+export type InsightReactions = z.infer<typeof insightReactionsSchema>;
+
+/** Each filter narrows; with neither, every team insight of the project is read. */
+const getInsightReactionsInputSchemaDefinition = z.object({
+  ...insightProjectScopeSchema.shape,
+  insightIds: z.array(z.string().min(1)).min(1).max(200).optional(),
+  source: insightTurnSourceSchema.optional(),
+});
+export interface GetInsightReactionsInputSchema extends Named<
+  typeof getInsightReactionsInputSchemaDefinition
+> {}
+export const getInsightReactionsInputSchema: GetInsightReactionsInputSchema =
+  getInsightReactionsInputSchemaDefinition;
+export type GetInsightReactionsInput = z.infer<typeof getInsightReactionsInputSchema>;
+
+/** `source` is a turn source; the name `source` on an insight is the chat answer it came from. */
+const findInsightsBySourceInputSchemaDefinition = z.object({
+  ...insightProjectScopeSchema.shape,
+  source: insightTurnSourceSchema,
+});
+export interface FindInsightsBySourceInputSchema extends Named<
+  typeof findInsightsBySourceInputSchemaDefinition
+> {}
+export const findInsightsBySourceInputSchema: FindInsightsBySourceInputSchema =
+  findInsightsBySourceInputSchemaDefinition;
+export type FindInsightsBySourceInput = z.infer<typeof findInsightsBySourceInputSchema>;
 
 const fileInsightInputSchemaDefinition = z
   .object({

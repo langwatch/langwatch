@@ -1,7 +1,7 @@
 /**
  * Every `insights.*` procedure, declared once. Reads refetch on any insight event in the
  * project, so a filing or the owner's own act in another tab shows up without a timer. The
- * hint carries no data: the refetch answers the caller's own insights and nobody else's.
+ * hint carries no data: the refetch answers only what the caller may read.
  */
 
 import { defineTrpcContract } from "@langwatch/module";
@@ -19,14 +19,17 @@ import {
 import {
   INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES,
   INSIGHT_PROCESSING_EVENT_TYPES,
+  INSIGHT_REACTION_EVENT_TYPES,
 } from "./insight.constants.ts";
 import {
   commentOnInsightInputSchema,
   fileInsightInputSchema,
+  getInsightReactionsInputSchema,
   insightActionRunSchema,
   insightCommentSentSchema,
   insightEntrySchema,
   insightProjectScopeSchema,
+  insightReactionsSchema,
   insightScopeSchema,
   markInsightsSeenInputSchema,
   postponeInsightInputSchema,
@@ -66,6 +69,11 @@ export const insightTrpc = defineTrpcContract("insights")
   .mutation("postpone")
   .withInput(postponeInsightInputSchema)
   .withOutput(z.void())
+
+  // Each member's reactions to team insights; refetched on a filing, an act or a press.
+  .query("getReactions", { invalidatedBy: INSIGHT_REACTION_EVENT_TYPES })
+  .withInput(getInsightReactionsInputSchema)
+  .withOutput(insightReactionsSchema.array())
 
   // The caller's own daily run on one board; refetched when it is set, or a run starts or settles.
   .query("getBoardDailyRun", { invalidatedBy: INSIGHT_DAILY_RUN_SETTING_EVENT_TYPES })
