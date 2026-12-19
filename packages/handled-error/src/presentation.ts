@@ -1270,6 +1270,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>

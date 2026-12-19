@@ -30,6 +30,25 @@ export class MonitorEvaluatorRequiredError extends HandledError {
   }
 }
 
+/** A workflow or code evaluator input the monitor leaves unmapped, which would read empty. */
+export class MonitorEvaluatorInputsUnmappedError extends HandledError {
+  declare readonly code: "monitor_evaluator_inputs_unmapped";
+
+  constructor(readonly fields: readonly string[]) {
+    super(
+      "monitor_evaluator_inputs_unmapped",
+      `This evaluator reads ${fields.join(", ")}, which the online evaluation does not map, so it would run on empty values. Map each input, then save.`,
+      {
+        meta: { fields: [...fields] },
+        httpStatus: 422,
+        fault: "customer",
+        ...remediation("monitor_evaluator_inputs_unmapped"),
+      },
+    );
+    this.name = "MonitorEvaluatorInputsUnmappedError";
+  }
+}
+
 /**
  * The evaluator's own settings win at run time, so `parameters` that disagree
  * with them would save cleanly and never run. Refused instead.
