@@ -113358,8 +113358,7 @@
                             },
                             "required": [
                               "cron",
-                              "timezone",
-                              "windowDays"
+                              "timezone"
                             ],
                             "additionalProperties": false
                           },
@@ -113886,8 +113885,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -114422,8 +114420,7 @@
                         },
                         "required": [
                           "cron",
-                          "timezone",
-                          "windowDays"
+                          "timezone"
                         ],
                         "additionalProperties": false
                       },
@@ -114640,8 +114637,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -115201,8 +115197,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -115748,8 +115743,7 @@
                         },
                         "required": [
                           "cron",
-                          "timezone",
-                          "windowDays"
+                          "timezone"
                         ],
                         "additionalProperties": false
                       },

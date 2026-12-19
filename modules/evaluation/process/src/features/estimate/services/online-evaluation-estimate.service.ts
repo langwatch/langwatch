@@ -427,12 +427,11 @@ export class OnlineEvaluationEstimateService {
   }): Promise<number> {
     const result = await this.#pass({ ...input, pass: { kind: "count", limit: input.limit } });
     const total = result.rows[0]?.total;
-    // ClickHouse renders a UInt64 as a decimal string in JSON.
     const parsed = typeof total === "number" ? total : Number.parseInt(String(total), 10);
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
-  /** One execution, counted against the project's LangWatchQL rate limit like a member's run. */
+  /** One execution under the project LangWatchQL rate limit, binding batch periods (ADR-261). */
   async #pass({
     run,
     sql,
@@ -450,7 +449,6 @@ export class OnlineEvaluationEstimateService {
       protections: run.caller.protections,
       sql,
       parameters: windowParameters(window),
-      // A batch statement reads the period parameters; the estimate's window binds them (ADR-261).
       timeWindow: { start: window.start.toString(), end: window.end.toString() },
       pass,
       isInstantEvalsEnabled: false,

@@ -1,9 +1,4 @@
-import {
-  type AnalyticsApi,
-  type LangWatchQLPassWindow,
-  type LangWatchQLRunCaller,
-  type LangWatchQLTimeWindow,
-} from "@langwatch/analytics-contract";
+import { type AnalyticsApi, type LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import {
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
@@ -15,19 +10,12 @@ import {
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   MonitorQueryInvalidError,
-  monitorScheduleSchema,
   type MonitorApi,
   type MonitorMatchPlan,
-  type MonitorSchedule,
 } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
-import {
-  batchTimeWindowOf,
-  getLatestClosedBatchWindow,
-} from "../../../rules/evaluation-batch.rules.ts";
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   deterministicResultOf,
   isQueryEngine,
@@ -46,7 +34,11 @@ import {
   TIMED_OUT,
   TOO_LARGE,
   DRAFT_CONVERSATION_KEY,
+  draftBatchReadOf,
+  draftBatchScheduleOf,
   draftPageConversationIdsOf,
+  draftReadsByConversation,
+  type DraftReadBounds,
   draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
@@ -85,22 +77,11 @@ type EvaluationDraftTestDeps = Readonly<{
 type DraftRead = Readonly<{
   caller: LangWatchQLRunCaller;
   plan: MonitorMatchPlan;
-  /** What the passes read: a scoping window, or at batch level the period parameters. */
-  bound: Readonly<{ window: LangWatchQLPassWindow } | { timeWindow: LangWatchQLTimeWindow }>;
-  /** The window the member is shown as read. */
-  shown: Readonly<{ fromMs: number; toMs: number }>;
-}>;
-
-/** A batch draft with no schedule yet reads its latest closed day (ADR-261). */
-const DRAFT_BATCH_SCHEDULE: MonitorSchedule = { cron: "0 0 * * *", timezone: "UTC" };
+}> &
+  DraftReadBounds;
 
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
-
-/** A conversation-level draft, or a batch one over the conversations view, keys by conversation. */
-function readsByConversation({ level, query }: { level: Draft["level"]; query: string }): boolean {
-  return level === "conversation" || (level === "batch" && readsConversationsView(query));
-}
 
 /**
  * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
@@ -234,7 +215,7 @@ export class EvaluationDraftTestService {
               sql,
               want: limit + 1,
               signal,
-              byConversation: readsByConversation({ level, query }),
+              byConversation: draftReadsByConversation({ level, query }),
             }),
           )
         : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
@@ -351,7 +332,13 @@ export class EvaluationDraftTestService {
     schedule: Draft["schedule"];
     userId: string;
   }): Promise<DraftRead> {
-    const described = await this.deps.monitors.describeQuery({ projectId, level, query });
+    const batchSchedule = level === "batch" ? draftBatchScheduleOf(schedule) : undefined;
+    const described = await this.deps.monitors.describeQuery({
+      projectId,
+      level,
+      query,
+      ...(batchSchedule ? { schedule: batchSchedule } : {}),
+    });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
@@ -363,18 +350,9 @@ export class EvaluationDraftTestService {
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
     const nowMs = this.now();
-    if (level === "batch") {
-      const parsed = monitorScheduleSchema.safeParse(schedule);
-      const period = getLatestClosedBatchWindow({
-        schedule: parsed.success ? parsed.data : DRAFT_BATCH_SCHEDULE,
-        nowMs,
-      });
-      return {
-        caller,
-        plan: described.matchPlan,
-        bound: { timeWindow: batchTimeWindowOf(period) },
-        shown: { fromMs: period.startMs, toMs: period.endMs },
-      };
+    if (batchSchedule) {
+      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs });
+      return { caller, plan: described.matchPlan, ...bounds };
     }
     const fromMs = nowMs - DRAFT_TEST_WINDOW_MS;
     return {

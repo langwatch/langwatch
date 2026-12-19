@@ -6,7 +6,7 @@ import {
   type LangWatchQLPassInput,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import { HandledError } from "@langwatch/handled-error";
+import { ValidationError } from "@langwatch/handled-error";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -109,7 +109,7 @@ describe("a batch window's run", () => {
     return EvaluationBatchRunService.create({
       windows,
       flag: { isOnStrictly: async () => flag },
-      monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
       analytics,
       dailyCap: {
         isSpent: async () => {
@@ -211,8 +211,7 @@ describe("a batch window's run", () => {
 
   /** @scenario "A statement that fails is recorded as a failed window and not retried" */
   it("records the refusal's message and does not run the window again", async () => {
-    failCount = new HandledError("lwql_unparseable", "The submitted SQL could not be parsed.", {
-      httpStatus: 400,
+    failCount = new ValidationError("The submitted SQL could not be parsed.", {
       fault: "customer",
     });
 

@@ -164,9 +164,11 @@ function harness({
     },
   });
   const described: string[] = [];
+  const describedSchedules: unknown[] = [];
   const monitors = createApiFixture<MonitorApi>({
-    describeQuery: async ({ level }) => {
+    describeQuery: async ({ level, schedule }) => {
       described.push(level);
+      describedSchedules.push(schedule);
       return description;
     },
   });
@@ -192,7 +194,7 @@ function harness({
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted, described };
+  return { service, keyPasses, pages, runs, costs, counted, described, describedSchedules };
 }
 
 function previewOf(limit = 5, at: { level?: string; query?: string } = {}) {
@@ -737,7 +739,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
     /** @scenario "A batch-level draft is judged on the latest closed window of its schedule" */
     it("binds a batch draft's period to its schedule's latest closed window", async () => {
-      const { service, keyPasses, pages } = harness();
+      const { service, keyPasses, pages, describedSchedules } = harness();
       const schedule = { cron: "0 0 * * *", timezone: "UTC" };
 
       const result = await service.test({
@@ -750,14 +752,16 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses[0]?.window).toBeUndefined();
       expect(pages[0]?.timeWindow).toEqual(day);
       expect(result.window).toEqual({ from: "2026-12-12T00:00:00Z", to: "2026-12-13T00:00:00Z" });
+      expect(describedSchedules).toEqual([schedule]);
     });
 
     /** @scenario "A batch-level draft with no schedule reads the latest closed day" */
     it("binds a batch draft without a schedule to the latest closed UTC day", async () => {
-      const { service, keyPasses } = harness();
+      const { service, keyPasses, describedSchedules } = harness();
 
       await service.test({ input: inputOf({ level: "batch" }), by: USER });
 
+      expect(describedSchedules).toEqual([{ cron: "0 0 * * *", timezone: "UTC" }]);
       expect(keyPasses[0]?.timeWindow).toEqual({
         start: "2026-12-12T00:00:00.000Z",
         end: "2026-12-13T00:00:00.000Z",

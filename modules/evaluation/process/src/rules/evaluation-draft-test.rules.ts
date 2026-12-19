@@ -2,13 +2,26 @@
  * What testing an unsaved online evaluation reads and answers, pure: the window, the checks on
  * the draft's statement, a trace's variables and the answer row a verdict becomes. ADR-244.
  */
-import type { LangWatchQLPassKeyColumn, LangWatchQLSelection } from "@langwatch/analytics-contract";
+import type {
+  LangWatchQLPassKeyColumn,
+  LangWatchQLPassWindow,
+  LangWatchQLSelection,
+  LangWatchQLTimeWindow,
+} from "@langwatch/analytics-contract";
 import type {
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import type { MonitorMatchPlan, MonitorQueryIssue } from "@langwatch/monitor-contract";
+import {
+  monitorScheduleSchema,
+  type MonitorMatchPlan,
+  type MonitorQueryIssue,
+  type MonitorSchedule,
+} from "@langwatch/monitor-contract";
+
+import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
+import { readsConversationsView } from "./evaluation-conversation.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -181,4 +194,46 @@ export function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluatio
     totalCostUsd: null,
     traces: result.traces.map((trace) => ({ ...trace, costUsd: null })),
   };
+}
+
+/** What a draft's passes read, and the window the member is shown as read. */
+export type DraftReadBounds = Readonly<{
+  /** A scoping window, or at batch level the period parameters. */
+  bound: Readonly<{ window: LangWatchQLPassWindow } | { timeWindow: LangWatchQLTimeWindow }>;
+  shown: Readonly<{ fromMs: number; toMs: number }>;
+}>;
+
+/** A batch draft with no schedule yet reads its latest closed day (ADR-261). */
+const DRAFT_BATCH_SCHEDULE: MonitorSchedule = { cron: "0 0 * * *", timezone: "UTC" };
+
+/** The schedule a batch draft is tested on: its own, or the UTC day when it has none yet. */
+export function draftBatchScheduleOf(schedule: unknown): MonitorSchedule {
+  const parsed = monitorScheduleSchema.safeParse(schedule);
+  return parsed.success ? parsed.data : DRAFT_BATCH_SCHEDULE;
+}
+
+/** A batch draft reads the latest closed window of its schedule, bound as the period parameters. */
+export function draftBatchReadOf({
+  schedule,
+  nowMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+}): DraftReadBounds {
+  const period = getLatestClosedBatchWindow({ schedule, nowMs });
+  return {
+    bound: { timeWindow: batchTimeWindowOf(period) },
+    shown: { fromMs: period.startMs, toMs: period.endMs },
+  };
+}
+
+/** A conversation-level draft, or a batch one over the conversations view, keys by conversation. */
+export function draftReadsByConversation({
+  level,
+  query,
+}: {
+  level: string;
+  query: string;
+}): boolean {
+  return level === "conversation" || (level === "batch" && readsConversationsView(query));
 }

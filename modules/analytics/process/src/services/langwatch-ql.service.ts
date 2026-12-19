@@ -386,13 +386,8 @@ export class LangWatchQLService {
         })
       : sql;
     if (!window) assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
-    const executor = this.route.getExecutor({
-      executor: routed,
-      tenantIds: [project.id],
-      kind: "pass",
-    });
     return lwqlPassRun.runAs({
-      executor,
+      executor: this.route.getExecutor({ executor: routed, tenantIds: [project.id], kind: "pass" }),
       sql: runSql,
       pass: wrapper,
       database,

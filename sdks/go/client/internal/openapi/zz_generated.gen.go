@@ -62226,7 +62226,7 @@ type PostApiMonitorsJSONBody_Query struct {
 type PostApiMonitorsJSONBodySchedule0 struct {
 	Cron       string `json:"cron"`
 	Timezone   string `json:"timezone"`
-	WindowDays int    `json:"windowDays"`
+	WindowDays *int   `json:"windowDays,omitempty"`
 }
 
 // PostApiMonitorsJSONBody_Schedule defines parameters for PostApiMonitors.
@@ -62475,7 +62475,7 @@ type PatchApiMonitorsByIdJSONBody_Query struct {
 type PatchApiMonitorsByIdJSONBodySchedule0 struct {
 	Cron       string `json:"cron"`
 	Timezone   string `json:"timezone"`
-	WindowDays int    `json:"windowDays"`
+	WindowDays *int   `json:"windowDays,omitempty"`
 }
 
 // PatchApiMonitorsByIdJSONBody_Schedule defines parameters for PatchApiMonitorsById.
@@ -207619,7 +207619,7 @@ type GetApiMonitorsResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207700,7 +207700,7 @@ type PostApiMonitorsResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207818,7 +207818,7 @@ type GetApiMonitorsByIdResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207903,7 +207903,7 @@ type PatchApiMonitorsByIdResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248334,7 +248334,7 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248411,7 +248411,7 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248527,7 +248527,7 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248614,7 +248614,7 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`

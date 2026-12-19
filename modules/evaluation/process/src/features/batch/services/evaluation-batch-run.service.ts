@@ -218,7 +218,7 @@ export class EvaluationBatchRunService {
     const passCaller = {
       project: first.project,
       protections: first.protections,
-      isInstantEvalsEnabled: false,
+      isInstantEvalsEnabled: false as const,
     };
     const counted = await this.deps.analytics.executeLangWatchQLPass({
       ...passCaller,
@@ -326,7 +326,7 @@ export class EvaluationBatchRunService {
       }
       pending = missing;
     }
-    return traceIds.flatMap((id) => byTrace.get(id) ?? []);
+    return traceIds.flatMap((id) => [byTrace.get(id)].filter((row) => row !== undefined));
   }
 
   private itemOf({
