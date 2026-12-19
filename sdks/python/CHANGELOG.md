@@ -1,5 +1,45 @@
 # Changelog
 
+## [2.3.0](https://github.com/langwatch/langwatch/compare/python-sdk@v2.2.0...python-sdk@v2.3.0) (2026-12-19)
+
+
+### Features
+
+* **agent:** declare setup inputs once in SDK code (ADR-226 slice 1) ([#10421](https://github.com/langwatch/langwatch/issues/10421)) ([15440fb](https://github.com/langwatch/langwatch/commit/15440fb1e458ac523f59480319e8462bf5226379))
+* **automation:** follow-up actions, Automations page and trace labels for online evaluations ([#10693](https://github.com/langwatch/langwatch/issues/10693)) ([58518d5](https://github.com/langwatch/langwatch/commit/58518d5e65febeb1dc53fb723038d736726ca98e))
+* **automation:** triggers as LangWatchQL statements, micro-batch, value alerts and silent migration ([#10681](https://github.com/langwatch/langwatch/issues/10681)) ([8c9bb55](https://github.com/langwatch/langwatch/commit/8c9bb55f23bcb1125048d0f1969a52d0a75b7b59))
+* **evaluation:** a trace-level online evaluation's match plan decides which traces it judges ([#10554](https://github.com/langwatch/langwatch/issues/10554)) ([c6c2ee4](https://github.com/langwatch/langwatch/commit/c6c2ee4ebe369ff627ce96f244dd016e91abdde3))
+* **evaluation:** alert on batch results of online evaluations ([#10721](https://github.com/langwatch/langwatch/issues/10721)) ([8c3fa2b](https://github.com/langwatch/langwatch/commit/8c3fa2b14b9d81c4271d2229681c006b9085078a))
+* **evaluation:** judge online evaluations at conversation level ([#10714](https://github.com/langwatch/langwatch/issues/10714)) ([a889802](https://github.com/langwatch/langwatch/commit/a8898026cff902a5101dd3aaea7c73a736bbb532))
+* **evaluation:** make gen_ai.evaluation.result the one evaluation shape ([#10496](https://github.com/langwatch/langwatch/issues/10496)) ([00c765a](https://github.com/langwatch/langwatch/commit/00c765ac30aba08643573d596578538855c6967c))
+* **evaluation:** run online evaluations after another evaluation's result ([#10574](https://github.com/langwatch/langwatch/issues/10574)) ([bdcb6aa](https://github.com/langwatch/langwatch/commit/bdcb6aabb4cb39f34aea9a3a3f8ea9e0b7d56fe0))
+* **evaluation:** run online evaluations at batch level on a schedule ([#10719](https://github.com/langwatch/langwatch/issues/10719)) ([c1b45c1](https://github.com/langwatch/langwatch/commit/c1b45c1202bc92062fc31ede834a6e1de3da83b5))
+* **experiment:** put a category on a result's feedback ([#10652](https://github.com/langwatch/langwatch/issues/10652)) ([a8726e5](https://github.com/langwatch/langwatch/commit/a8726e5f065e04cc7165d7f046a50ad864275db8))
+* **experiment:** thumbs and comments on experiment results ([#10551](https://github.com/langwatch/langwatch/issues/10551)) ([374a265](https://github.com/langwatch/langwatch/commit/374a2651271d54a09201f9b8fd985c0ed3597813))
+* **instant-evals:** route Instant's yes/no calls through the judge routes behind a flag ([#10592](https://github.com/langwatch/langwatch/issues/10592)) ([381b8ca](https://github.com/langwatch/langwatch/commit/381b8ca50162e0871393815c72e6e9294157f856))
+* **monitor:** store an LWQL query on online evaluations behind release_online_evaluations_foundations ([#10539](https://github.com/langwatch/langwatch/issues/10539)) ([7eddb69](https://github.com/langwatch/langwatch/commit/7eddb6994047a04c2b876de5bdc26c97114296b7))
+* **monitor:** turn on online evaluations from templates ([#10734](https://github.com/langwatch/langwatch/issues/10734)) ([453cd81](https://github.com/langwatch/langwatch/commit/453cd818795f16a5108cd97a410f098068b44c41))
+* **organization:** new directory members can start on a Lite seat, and members with no team wait for access ([#10641](https://github.com/langwatch/langwatch/issues/10641)) ([91c0a12](https://github.com/langwatch/langwatch/commit/91c0a120e3d1e85a4d408786aed062621c0c5b45))
+* **scenario:** drop fixtures, parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483)) ([d27ae3f](https://github.com/langwatch/langwatch/commit/d27ae3fb9e2de97c36fba56c131a47e480c9ee24))
+* **suite:** run a suite's scenarios one at a time ([#10469](https://github.com/langwatch/langwatch/issues/10469)) ([d8b9ded](https://github.com/langwatch/langwatch/commit/d8b9dedfea7bb27054f900676452e2c36acfe86f))
+* walkthrough feedback for navigation, experiments, results, datasets, annotations and Langy entry points ([#10654](https://github.com/langwatch/langwatch/issues/10654)) ([12083da](https://github.com/langwatch/langwatch/commit/12083da2f82c066f92a66fb766a789253d34975e))
+
+
+### Bug Fixes
+
+* **langy:** renew the folder sharing request while its card is on screen ([#10658](https://github.com/langwatch/langwatch/issues/10658)) ([87232d8](https://github.com/langwatch/langwatch/commit/87232d8d98476780511703909440c1dc1ed04a06))
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+* **monitor:** the online evaluation editor flag gives the query fields on its own ([#10679](https://github.com/langwatch/langwatch/issues/10679)) ([b220051](https://github.com/langwatch/langwatch/commit/b220051d56e30b382acfe1d74ac5a6fdbaa2060a))
+* **online-evaluations:** phase 2 follow-ups for cap, estimate, retry and run filing ([#10566](https://github.com/langwatch/langwatch/issues/10566)) ([3f2ef4b](https://github.com/langwatch/langwatch/commit/3f2ef4b2ac03525058552857e43cb86d5488ec1d))
+* **security:** fix 4 urllib3 advisories (urllib3 2.8.1) ([#10649](https://github.com/langwatch/langwatch/issues/10649)) ([7c3f14b](https://github.com/langwatch/langwatch/commit/7c3f14b3e1c63d38f9e3cf2ba0fbc30f3c7ad06d))
+* **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
+* **tests:** move test models from retired gpt-5-mini/nano to gpt-6-luna ([#10527](https://github.com/langwatch/langwatch/issues/10527)) ([de81fdd](https://github.com/langwatch/langwatch/commit/de81fddc8bebc59af87e156036bad2924ecc9af9))
+
+
+### Documentation
+
+* **scenarios:** choose-your-path, parallel runs and privacy for the judge ([#10528](https://github.com/langwatch/langwatch/issues/10528)) ([9272409](https://github.com/langwatch/langwatch/commit/927240976d4cb8f654fde22587b0daced512522f))
+
 ## [2.2.0](https://github.com/langwatch/langwatch/compare/python-sdk@v2.1.0...python-sdk@v2.2.0) (2026-12-07)
 
 
