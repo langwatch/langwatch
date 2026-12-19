@@ -17,6 +17,7 @@ Feature: Experiment runs keep no key text in their errors
     Then each leaked result gets a newer version with "[redacted]" in place of the key
     And its retention is copied unchanged, and a judge's explanation is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
+    And a result on its week's last millisecond, which no newer version can replace, is counted as kept
 
   @integration
   Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
@@ -32,3 +33,4 @@ Feature: Experiment runs keep no key text in their errors
     When the background step "experiment:redact-stored-evaluator-errors" runs
     Then the cleanup finds the trace erased once the page is written, and deletes the result
     And no row of that result is left
+    And a judge's result, which has no trace of its own, goes with the trace of its cell's target

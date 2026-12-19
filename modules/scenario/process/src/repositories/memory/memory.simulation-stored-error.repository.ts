@@ -1,4 +1,8 @@
-import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
 
 import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
@@ -24,7 +28,10 @@ function byKey(left: SimulationStoredErrorRow, right: SimulationStoredErrorRow):
 
 const rowOf = (run: SimulationRunState): SimulationStoredErrorRow => ({
   key: run.aggregateId,
-  traceIds: run.data.TraceIds,
+  // The run's traces and each message's, as the ClickHouse read unions them.
+  traceIds: [
+    ...new Set([...run.data.TraceIds, ...run.data.Messages.map((message) => message.TraceId)]),
+  ].filter((traceId) => traceId !== ""),
   status: run.data.Status,
   version: String(run.data.UpdatedAt),
   error: run.data.Error,
@@ -112,13 +119,7 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     return "written";
   }
 
-  async eraseRows({
-    tenantId,
-    rows,
-  }: {
-    tenantId: string;
-    rows: SimulationStoredErrorRow[];
-  }): Promise<void> {
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     this.runs.forgetRuns({ tenantId, aggregateIds: rows.map((row) => row.key) });
   }
 }

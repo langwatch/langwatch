@@ -15,8 +15,6 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   redactedText,
-  safeEvaluatorDetails,
-  safeEvaluatorError,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
@@ -48,6 +46,20 @@ const evaluationRunEvents = [
   evaluationReportedEventSchema,
   evaluationAttemptFailedEventSchema,
 ] as const;
+
+/**
+ * Details as folded: a verdict's explanation as the judge wrote it, anything else with its
+ * key-shaped strings redacted. A folded error keeps its own words, SDK-reported ones included.
+ */
+function keptOrRedactedDetails<T extends string | null>({
+  status,
+  details,
+}: {
+  status: string;
+  details: T;
+}): T {
+  return status === "processed" ? details : redactedText(details);
+}
 
 /**
  * Type-safe fold projection for evaluation run state. Implements FoldEventHandlers;
@@ -171,12 +183,12 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: safeEvaluatorDetails({
+      details: keptOrRedactedDetails({
         status: event.data.status,
         details: event.data.details ?? null,
       }),
       inputs: event.data.inputs ?? null,
-      error: safeEvaluatorError(event.data.error ?? null),
+      error: redactedText(event.data.error ?? null),
       errorDetails: redactedText(event.data.errorDetails ?? null),
       completedAt: event.occurredAt,
       costId: event.data.costId ?? null,
@@ -203,12 +215,12 @@ export class EvaluationRunFoldProjection
       score: deriveVerdictScore(event.data),
       passed: deriveVerdictPassed(event.data),
       label: event.data.label ?? null,
-      details: safeEvaluatorDetails({
+      details: keptOrRedactedDetails({
         status: event.data.status,
         details: event.data.details ?? null,
       }),
       inputs: event.data.inputs ?? null,
-      error: safeEvaluatorError(event.data.error ?? null),
+      error: redactedText(event.data.error ?? null),
       errorDetails: redactedText(event.data.errorDetails ?? null),
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
@@ -237,7 +249,7 @@ export class EvaluationRunFoldProjection
       startedAt: state.startedAt ?? event.occurredAt,
       attempts: Math.max(state.attempts ?? 0, event.data.attempt),
       lastAttemptAt: event.occurredAt,
-      lastAttemptError: safeEvaluatorError(event.data.error ?? null),
+      lastAttemptError: redactedText(event.data.error ?? null),
       nextAttemptAt: event.data.nextAttemptAt,
     };
   }

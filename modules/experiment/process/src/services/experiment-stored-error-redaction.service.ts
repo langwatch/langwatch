@@ -33,7 +33,7 @@ export class ExperimentStoredErrorRedactionService {
     return redactStoredErrorTexts({
       rows: this.storedErrors,
       findErasedTraceIds: ({ tenantId, traceIds }) =>
-        this.traces.findErasedTraceIds({ projectId: tenantId, traceIds }),
+        this.traces.findErasedTraceIds({ projectId: tenantId, traceIds, strict: true }),
       redact: redactedExperimentResult,
       ...params,
     });

@@ -1,4 +1,8 @@
-import type { StoredErrorRewrite, StoredErrorRows } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorRewrite,
+  StoredErrorRows,
+  StoredErrorRow,
+} from "@langwatch/evaluation-contract";
 
 /** The latest version of one experiment result row, with the texts an error is stored in. */
 export interface ExperimentStoredErrorRow {
@@ -34,5 +38,5 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
 
-  abstract eraseRows(params: { tenantId: string; rows: ExperimentStoredErrorRow[] }): Promise<void>;
+  abstract eraseRows(params: { tenantId: string; rows: StoredErrorRow[] }): Promise<void>;
 }

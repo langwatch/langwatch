@@ -11,6 +11,7 @@ import {
   type ScenarioEvaluationResult,
   type SimulationRunEvaluatedEvent,
   type SimulationRunFinishedEvent,
+  type SimulationRunMetricsComputedEvent,
 } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
@@ -110,5 +111,36 @@ describe("simulationRunStateFoldProjection error redaction", () => {
     const state = foldProjection.apply(foldProjection.init(), judged);
 
     expect(state.Reasoning).toBe(reasoning);
+  });
+
+  /** @scenario "A run folded from a state read before the cleanup stores no key text" */
+  it("redacts an error a cached state carries on when a later event folds onto it", () => {
+    const cached: SimulationRunStateData = {
+      ...foldProjection.init(),
+      ScenarioRunId: RUN_ID,
+      Status: "ERROR",
+      Error: LEAKED,
+      Reasoning: LEAKED,
+    };
+    const metrics: SimulationRunMetricsComputedEvent = {
+      ...base,
+      id: "event-metrics",
+      createdAt: 4000,
+      occurredAt: 4000,
+      type: SIMULATION_RUN_EVENT_TYPES.METRICS_COMPUTED,
+      version: SIMULATION_EVENT_VERSIONS.METRICS_COMPUTED,
+      data: {
+        scenarioRunId: RUN_ID,
+        traceId: "trace-1",
+        totalCost: 0.01,
+        roleCosts: { agent: 0.01 },
+        roleLatencies: { agent: 120 },
+      },
+    };
+
+    const state = foldProjection.apply(cached, metrics);
+
+    expect(JSON.stringify(state)).not.toMatch(/sk-proj|abcd1234/);
+    expect(state.TotalCost).toBe(0.01);
   });
 });

@@ -2,8 +2,14 @@ import { redactSecretFragments } from "@langwatch/evaluation-contract";
 
 import type { ChildLog } from "../channels/scenario-child.supervisor.channel.ts";
 
-/** The longest line kept whole: a longer one is logged in pieces of this size. */
+/** The longest line logged; the rest of a longer one is dropped up to its newline. */
 const MAX_LINE = 65_536;
+
+/** The head of an over-long line, cut before its last word so no key is logged in part. */
+const headOf = (line: string): string => {
+  const cut = line.slice(0, MAX_LINE).search(/\S*$/);
+  return `${line.slice(0, cut)}[line cut]`;
+};
 
 /**
  * Logs one output stream of the child by whole lines, redacted: a provider error it prints can
@@ -14,6 +20,7 @@ export function childLineLog({ level, log }: { level: "info" | "warn"; log: Chil
   flush: () => void;
 } {
   let partial = "";
+  let dropping = false;
   const emit = (line: string) => {
     if (line.trim()) log(level, redactSecretFragments(line.trim()));
   };
@@ -21,15 +28,21 @@ export function childLineLog({ level, log }: { level: "info" | "warn"; log: Chil
     write: (chunk) => {
       const lines = (partial + chunk).split("\n");
       partial = lines.pop() ?? "";
-      lines.forEach(emit);
-      if (partial.length > MAX_LINE) {
-        emit(partial);
+      for (const line of lines) {
+        if (dropping) dropping = false;
+        else emit(line);
+      }
+      if (dropping) partial = "";
+      else if (partial.length > MAX_LINE) {
+        emit(headOf(partial));
         partial = "";
+        dropping = true;
       }
     },
     flush: () => {
-      emit(partial);
+      if (!dropping) emit(partial);
       partial = "";
+      dropping = false;
     },
   };
 }

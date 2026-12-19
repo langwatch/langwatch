@@ -2,7 +2,11 @@ import {
   ClickHouseNotConfiguredError,
   type ClickHouseQueryClient,
 } from "@langwatch/clickhouse-client";
-import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
 
 import {
   SimulationStoredErrorRepository,
@@ -236,13 +240,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
     return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
   }
 
-  async eraseRows({
-    tenantId,
-    rows,
-  }: {
-    tenantId: string;
-    rows: SimulationStoredErrorRow[];
-  }): Promise<void> {
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     const params = { tenantId, runIds: rows.map((row) => row.key) };
     for (const table of ["simulation_runs_id_index", "simulation_runs"]) {
       await this.client.command({

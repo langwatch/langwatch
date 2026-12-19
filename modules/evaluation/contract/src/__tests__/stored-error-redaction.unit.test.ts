@@ -184,6 +184,7 @@ describe("redactStoredErrorTexts", () => {
     expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
     expect(report.rowsRewritten).toBe(1);
+    expect(report.rowsKept).toBe(1);
   });
 
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {
@@ -266,6 +267,42 @@ describe("redactStoredErrorTexts", () => {
 
     expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+  });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("fails with the page's erasure check pending when the lookup fails, and runs it on retry", async () => {
+    const rows = rowsOf(seed);
+    const erased = ["trace_a1"];
+    let lookupFails = true;
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: async ({ traceIds }) => {
+          if (lookupFails) throw new Error("the removal store cannot answer");
+          return traceIds.filter((id) => erased.includes(id));
+        },
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toThrow("the removal store cannot answer");
+    const stopped = saved.at(-1)!;
+    expect(stopped.pendingErasureCheck).toMatchObject({
+      tenantId: "tenant_a",
+      writtenKeys: ["a1"],
+    });
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a1", "a2"]);
+
+    lookupFails = false;
+    const report = await run(stopped);
+
+    expect(rows.tables.tenant_a!.map((row) => row.key)).toEqual(["a2"]);
+    expect(report.pendingErasureCheck).toBeNull();
     expect(report.rowsRewritten).toBe(1);
   });
 });

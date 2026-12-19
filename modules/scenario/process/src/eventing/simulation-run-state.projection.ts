@@ -1,4 +1,4 @@
-import { redactedText } from "@langwatch/evaluation-contract";
+import { redactedText, redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
   type Projection,
@@ -357,6 +357,21 @@ const simulationRunEvents = [
   SimulationRunDeletedEventSchema,
 ] as const;
 
+/** The run's error, an errored run's reasoning and each errored judge's details, redacted. */
+function withErrorTextsRedacted(state: SimulationRunStateData): SimulationRunStateData {
+  return {
+    ...state,
+    Error: redactedText(state.Error),
+    Reasoning:
+      state.Status === ScenarioRunStatus.ERROR ? redactedText(state.Reasoning) : state.Reasoning,
+    Evaluations: state.Evaluations.map((evaluation) =>
+      evaluation.status === "error" && typeof evaluation.details === "string"
+        ? { ...evaluation, details: redactSecretFragments(evaluation.details) }
+        : evaluation,
+    ),
+  };
+}
+
 /**
  * Type-safe fold projection for simulation run state: `implements
  * FoldEventHandlers` enforces a handler per event schema, handler names
@@ -495,6 +510,14 @@ export class SimulationRunStateFoldProjection
       CancellationRequestedAt: null,
       LastSnapshotOccurredAt: 0,
     };
+  }
+
+  /**
+   * Every version this fold stores keeps no key text, also when an event folds onto a state
+   * read before the stored-error cleanup redacted it (a cached state carries its old error on).
+   */
+  override apply(state: SimulationRunStateData, event: { type: string }): SimulationRunStateData {
+    return withErrorTextsRedacted(super.apply(state, event));
   }
 
   handleSimulationRunQueued(

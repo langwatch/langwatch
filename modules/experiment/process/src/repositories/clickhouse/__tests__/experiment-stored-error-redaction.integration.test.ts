@@ -152,6 +152,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
       format: "JSONEachRow",
     });
     expect(report.rowsRewritten).toBe(0);
+    expect(report.rowsKept).toBe(1);
     expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
   });
 
@@ -213,6 +214,75 @@ describe("given stored experiment results whose errors quote a provider key", ()
       query: `
         SELECT toString(count()) AS n FROM experiment_run_items
         WHERE TenantId = {tenantId:String} AND ProjectionId = 'judge_erased'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([{ n: "0" }]);
+  });
+
+  /** @scenario "A result erased while the cleanup rewrites it stays erased" */
+  it("leaves nothing of a judge's result whose cell's trace is erased while its copy is inserted", async () => {
+    const cell = { RowIndex: 7, TargetId: "target_cell" };
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [
+        item("target_cell", {
+          ...cell,
+          ResultType: "target",
+          EvaluationStatus: "",
+          TraceId: "trace_cell",
+        }),
+        item("judge_cell", { ...cell, EvaluationDetails: LEAKED }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    let erased = false;
+    // The cell's trace is erased while the copy is inserted, as eraseVerdicts deletes by cell.
+    const racing: Parameters<typeof ClickHouseExperimentStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async (request) => {
+          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+          erased = true;
+          await ch.command({
+            query:
+              "ALTER TABLE experiment_run_items DELETE WHERE TenantId = {tenantId:String} " +
+              "AND (TraceId = 'trace_cell' OR (RowIndex = 7 AND TargetId = 'target_cell'))",
+            query_params: { tenantId: TENANT },
+            clickhouse_settings: { mutations_sync: "2" },
+          });
+          await ch.insert({
+            table: "experiment_run_items",
+            format: "JSONEachRow",
+            values: [
+              item("judge_cell", { ...cell, EvaluationDetails: REDACTED, OccurredAt: time(1) }),
+            ],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+
+    await ExperimentStoredErrorRedactionService.create({
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: racing }),
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          erased ? traceIds.filter((traceId) => traceId === "trace_cell") : [],
+      },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(erased).toBe(true);
+    const rows = await ch.query({
+      query: `
+        SELECT toString(count()) AS n FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND ProjectionId = 'judge_cell'
       `,
       query_params: { tenantId: TENANT },
       format: "JSONEachRow",

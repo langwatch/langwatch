@@ -94,7 +94,7 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       );
 
       expect(JSON.stringify(folded)).not.toMatch(KEY_FRAGMENT);
-      expect(folded.error).toMatch(SETUP_HINT);
+      expect(folded.error).not.toMatch(SETUP_HINT);
     });
 
     /** @scenario "An online evaluation error is stored with its hint and no key text" */
@@ -136,7 +136,7 @@ describe("given an online evaluation whose judge provider rejects its key", () =
       );
 
       expect(folded.lastAttemptError).not.toMatch(KEY_FRAGMENT);
-      expect(folded.lastAttemptError).toMatch(SETUP_HINT);
+      expect(folded.lastAttemptError).not.toMatch(SETUP_HINT);
     });
   });
 

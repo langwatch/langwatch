@@ -1,4 +1,8 @@
-import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
 
 import {
   EvaluationStoredErrorRepository,
@@ -100,13 +104,7 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
     return "written";
   }
 
-  async eraseRows({
-    tenantId,
-    rows,
-  }: {
-    tenantId: string;
-    rows: EvaluationStoredErrorRow[];
-  }): Promise<void> {
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     const keys = new Set(rows.map((row) => row.key));
     const kept = this.versions.filter(
       (entry) => entry.tenantId !== tenantId || !keys.has(entry.row.key),

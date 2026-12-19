@@ -2,8 +2,13 @@ import {
   ClickHouseNotConfiguredError,
   type ClickHouseQueryClient,
 } from "@langwatch/clickhouse-client";
-import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
 
+import { COMPARISON_INPUT_FIELDS } from "../../rules/experiment-run-erasure.rules.ts";
 import {
   ExperimentStoredErrorRepository,
   type ExperimentStoredErrorRow,
@@ -13,12 +18,40 @@ const TABLE_NAME = "experiment_run_items" as const;
 
 const ROW_KEY = "concat(RunId, char(0), ProjectionId)";
 
+/** A dataset row of a run, as the trace erasure keys a verdict's cell. */
+const CELL_ROW_KEY = "concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex))";
+
 const CANDIDATE = `(
   match(ifNull(TargetError, ''), {pattern:String})
   OR (EvaluationStatus = 'error' AND match(ifNull(EvaluationDetails, ''), {pattern:String}))
 )`;
 
 type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command">;
+
+/** A stored result as read, with the cell a verdict belongs to: its trace is its target's. */
+type ResultRead = ExperimentStoredErrorRow & {
+  rowKey: string;
+  targetId: string;
+  /** A comparison verdict judges every target of its dataset row. */
+  comparesTargets: number;
+};
+
+/** The traces of each verdict's cell, as the trace erasure finds them (`eraseVerdicts`). */
+function withVerdictTraces({
+  reads,
+  targets,
+}: {
+  reads: readonly ResultRead[];
+  targets: readonly { rowKey: string; targetId: string; traceId: string }[];
+}): ExperimentStoredErrorRow[] {
+  return reads.map(({ rowKey, targetId, comparesTargets, ...row }) => {
+    if (row.traceIds.length > 0) return row;
+    const traceIds = targets
+      .filter((t) => t.rowKey === rowKey && (comparesTargets === 1 || t.targetId === targetId))
+      .map((t) => t.traceId);
+    return { ...row, traceIds: [...new Set(traceIds)] };
+  });
+}
 
 export interface StoredErrorClickHouseOptions {
   client: StoredErrorClient;
@@ -104,7 +137,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     afterKey: string;
     limit: number;
   }): Promise<ExperimentStoredErrorRow[]> {
-    const { rows } = await this.client.query<ExperimentStoredErrorRow>({
+    const { rows } = await this.client.query<ResultRead>({
       tenantId,
       sql: `
         SELECT
@@ -113,6 +146,12 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           ProjectionId AS projectionId,
           toString(toUnixTimestamp64Milli(OccurredAt)) AS version,
           arrayFilter(t -> t != '', [ifNull(TraceId, '')]) AS traceIds,
+          ${CELL_ROW_KEY} AS rowKey,
+          TargetId AS targetId,
+          arrayExists(
+            field -> JSONHas(ifNull(EvaluationInputs, ''), field),
+            {comparisonFields:Array(String)}
+          ) AS comparesTargets,
           EvaluationStatus AS evaluationStatus,
           TargetError AS targetError,
           EvaluationDetails AS evaluationDetails
@@ -136,11 +175,43 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         ORDER BY key
         LIMIT 1 BY key
       `,
-      params: { tenantId, afterKey, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      params: {
+        tenantId,
+        afterKey,
+        limit,
+        pattern: SECRET_SHAPED_TEXT_RE2,
+        comparisonFields: [...COMPARISON_INPUT_FIELDS],
+      },
       // A result of any week may hold a stored error, so the sweep has no time bound.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return rows;
+    const verdictRows = [
+      ...new Set(rows.filter((row) => row.traceIds.length === 0).map((row) => row.rowKey)),
+    ];
+    if (verdictRows.length === 0) return withVerdictTraces({ reads: rows, targets: [] });
+    const { rows: targets } = await this.client.query<{
+      rowKey: string;
+      targetId: string;
+      traceId: string;
+    }>({
+      tenantId,
+      sql: `
+        SELECT DISTINCT ${CELL_ROW_KEY} AS rowKey, TargetId AS targetId, TraceId AS traceId
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND RunId IN {runIds:Array(String)}
+          AND ${CELL_ROW_KEY} IN {rowKeys:Array(String)}
+          AND ifNull(TraceId, '') != ''
+      `,
+      params: {
+        tenantId,
+        runIds: [...new Set(rows.map((row) => row.runId))],
+        rowKeys: verdictRows,
+      },
+      // The dataset rows the page names: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return withVerdictTraces({ reads: rows, targets });
   }
 
   /**
@@ -241,23 +312,15 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
   }
 
-  async eraseRows({
-    tenantId,
-    rows,
-  }: {
-    tenantId: string;
-    rows: ExperimentStoredErrorRow[];
-  }): Promise<void> {
-    const params = { tenantId, traceIds: [...new Set(rows.flatMap((row) => row.traceIds))] };
-    for (const table of ["experiment_run_items"]) {
-      await this.client.command({
-        tenantId,
-        table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-        params,
-        settings: { mutations_sync: 2 },
-      });
-    }
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
+    // Each row by its key: a verdict has no trace of its own, so it goes by its cell's.
+    await this.client.command({
+      tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND ${ROW_KEY} IN {keys:Array(String)}`,
+      params: { tenantId, keys: rows.map((row) => row.key) },
+      settings: { mutations_sync: 2 },
+    });
   }
 }

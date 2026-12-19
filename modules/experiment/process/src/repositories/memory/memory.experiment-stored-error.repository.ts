@@ -1,4 +1,9 @@
-import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
+import { Temporal } from "@langwatch/time";
 
 import {
   ExperimentStoredErrorRepository,
@@ -18,6 +23,13 @@ const isCandidate = (row: ExperimentStoredErrorRow): boolean =>
   (row.evaluationStatus === "error" &&
     row.evaluationDetails !== null &&
     SECRET_SHAPED.test(row.evaluationDetails));
+
+const DAY_MS = 86_400_000;
+
+/** A week starts on Sunday, UTC, as ClickHouse's `toYearWeek` partitions results. */
+const isWeeksLastMillisecond = (version: number): boolean =>
+  (version + 1) % DAY_MS === 0 &&
+  Temporal.Instant.fromEpochMilliseconds(version + 1).toZonedDateTimeISO("UTC").dayOfWeek === 7;
 
 /** Stored experiment result versions in memory; the latest version of a key is the highest. */
 export class MemoryExperimentStoredErrorRepository extends ExperimentStoredErrorRepository {
@@ -96,17 +108,12 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
     signal.throwIfAborted();
     const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
+    if (isWeeksLastMillisecond(Number(row.version))) return "kept";
     this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
     return "written";
   }
 
-  async eraseRows({
-    tenantId,
-    rows,
-  }: {
-    tenantId: string;
-    rows: ExperimentStoredErrorRow[];
-  }): Promise<void> {
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     const keys = new Set(rows.map((row) => row.key));
     const kept = this.versions.filter(
       (entry) => entry.tenantId !== tenantId || !keys.has(entry.row.key),

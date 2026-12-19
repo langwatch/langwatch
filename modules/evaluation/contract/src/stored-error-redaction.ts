@@ -1,9 +1,12 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+const storedErrorRowSchema = z.object({ key: z.string(), traceIds: z.array(z.string()) });
+
 /**
- * Where a sweep over stored error texts stopped: the last tenant it finished, and the tenant and
- * row key it was inside of when it saved last. Counts add up across runs.
+ * Where a sweep over stored error texts stopped: the last tenant it finished, the tenant and row
+ * key it was inside of when it saved last, and the rows written whose erasure check could not run
+ * yet. Counts add up across runs; `rowsKept` are rows no copy can replace, left as they are.
  */
 const storedErrorRedactionReportSchemaDefinition = z.object({
   afterTenantId: z.string(),
@@ -11,6 +14,15 @@ const storedErrorRedactionReportSchemaDefinition = z.object({
   tenants: z.number(),
   rowsSeen: z.number(),
   rowsRewritten: z.number(),
+  rowsKept: z.number().default(0),
+  pendingErasureCheck: z
+    .object({
+      tenantId: z.string(),
+      rows: z.array(storedErrorRowSchema),
+      writtenKeys: z.array(z.string()),
+    })
+    .nullable()
+    .default(null),
 });
 export interface StoredErrorRedactionReportSchema extends Named<
   typeof storedErrorRedactionReportSchemaDefinition
@@ -43,7 +55,7 @@ export interface StoredErrorRows<Row extends StoredErrorRow> {
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
   /** Deletes every version of the rows, as the erasure of their traces does (ADR-217). */
-  eraseRows(params: { tenantId: string; rows: Row[] }): Promise<void>;
+  eraseRows(params: { tenantId: string; rows: StoredErrorRow[] }): Promise<void>;
 }
 
 /**
@@ -63,13 +75,15 @@ const EMPTY_REPORT: StoredErrorRedactionReport = {
   tenants: 0,
   rowsSeen: 0,
   rowsRewritten: 0,
+  rowsKept: 0,
+  pendingErasureCheck: null,
 };
 
 interface Sweep<Row extends StoredErrorRow> {
   rows: StoredErrorRows<Row>;
   /** The row with its error texts redacted; equal to it when none held a key. */
   redact: (row: Row) => Row;
-  /** The asked traces deleted forever: the lookup the projections use before they store. */
+  /** The asked traces deleted forever, from the removal store itself; a failed lookup throws. */
   findErasedTraceIds: (params: { tenantId: string; traceIds: string[] }) => Promise<string[]>;
   dryRun: boolean;
   signal: AbortSignal;
@@ -90,16 +104,18 @@ async function rewriteAll<Row extends StoredErrorRow>({
   tenantId: string;
   changed: Row[];
   signal: AbortSignal;
-}): Promise<{ written: Set<string>; firstStaleKey: string | null }> {
+}): Promise<{ written: Set<string>; kept: number; firstStaleKey: string | null }> {
   const written = new Set<string>();
+  let kept = 0;
   let firstStaleKey: string | null = null;
   for (const row of changed) {
     signal.throwIfAborted();
     const outcome = await rows.rewriteErrorTexts({ tenantId, row, signal });
     if (outcome === "written") written.add(row.key);
+    if (outcome === "kept") kept += 1;
     if (outcome === "replaced") firstStaleKey ??= row.key;
   }
-  return { written, firstStaleKey };
+  return { written, kept, firstStaleKey };
 }
 
 /**
@@ -114,7 +130,7 @@ async function eraseCopiesOfErasedTraces<Row extends StoredErrorRow>({
 }: {
   rows: StoredErrorRows<Row>;
   tenantId: string;
-  changed: Row[];
+  changed: readonly StoredErrorRow[];
   findErasedTraceIds: Sweep<Row>["findErasedTraceIds"];
 }): Promise<Set<string>> {
   const traceIds = [...new Set(changed.flatMap((row) => row.traceIds))];
@@ -123,6 +139,34 @@ async function eraseCopiesOfErasedTraces<Row extends StoredErrorRow>({
   const ofErased = changed.filter((row) => row.traceIds.some((traceId) => erased.has(traceId)));
   if (ofErased.length > 0) await rows.eraseRows({ tenantId, rows: ofErased });
   return new Set(ofErased.map((row) => row.key));
+}
+
+/**
+ * Runs the erasure check of rows just written and answers how many stay written. When the lookup
+ * fails, the page is saved as done with its check pending, and the step fails: a retry runs the
+ * check first, so a copy of an erased trace never outlives the step.
+ */
+async function checkErasures<Row extends StoredErrorRow>({
+  sweep: { rows, findErasedTraceIds, save },
+  pending,
+  afterPage,
+}: {
+  sweep: Pick<Sweep<Row>, "rows" | "findErasedTraceIds" | "save">;
+  pending: NonNullable<StoredErrorRedactionReport["pendingErasureCheck"]>;
+  afterPage: StoredErrorRedactionReport;
+}): Promise<number> {
+  try {
+    const erased = await eraseCopiesOfErasedTraces({
+      rows,
+      tenantId: pending.tenantId,
+      changed: pending.rows,
+      findErasedTraceIds,
+    });
+    return pending.writtenKeys.filter((key) => !erased.has(key)).length;
+  } catch (error) {
+    await save({ ...afterPage, pendingErasureCheck: pending });
+    throw error;
+  }
 }
 
 /** Where the next page starts: just before a replaced row, so its newest version is read again. */
@@ -167,16 +211,27 @@ async function sweepTenant<Row extends StoredErrorRow>({
     const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
     let written = changed.length;
     let firstStaleKey: string | null = null;
+    let kept = 0;
     if (!dryRun) {
       const rewrite = await rewriteAll({ rows, tenantId, changed, signal });
-      const erased = await eraseCopiesOfErasedTraces({
-        rows,
-        tenantId,
-        changed,
-        findErasedTraceIds,
-      });
-      written = [...rewrite.written].filter((key) => !erased.has(key)).length;
       firstStaleKey = rewrite.firstStaleKey;
+      kept = rewrite.kept;
+      const afterPage = {
+        ...current,
+        inTenant: { tenantId, afterKey: nextCursor({ page, cursor, staleKey: firstStaleKey }) },
+        rowsSeen: current.rowsSeen + page.length,
+        rowsKept: current.rowsKept + kept,
+      };
+      const pending = {
+        tenantId,
+        rows: changed.map(({ key, traceIds }) => ({ key, traceIds: [...traceIds] })),
+        writtenKeys: [...rewrite.written],
+      };
+      written = await checkErasures({
+        sweep: { rows, findErasedTraceIds, save },
+        pending,
+        afterPage,
+      });
     }
     rereads = firstStaleKey !== null && firstStaleKey === lastStaleKey ? rereads + 1 : 1;
     lastStaleKey = firstStaleKey;
@@ -186,6 +241,7 @@ async function sweepTenant<Row extends StoredErrorRow>({
       inTenant: { tenantId, afterKey: cursor },
       rowsSeen: current.rowsSeen + page.length,
       rowsRewritten: current.rowsRewritten + written,
+      rowsKept: current.rowsKept + kept,
     };
     if (!dryRun) await save(current);
     if (firstStaleKey !== null && rereads > STALE_REREADS) {
@@ -216,6 +272,17 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
 }: Sweep<Row> & { resumeFrom: unknown }): Promise<StoredErrorRedactionReport> {
   const resumed = storedErrorRedactionReportSchema.safeParse(resumeFrom);
   let report = resumed.success ? resumed.data : EMPTY_REPORT;
+
+  if (report.pendingErasureCheck !== null && !sweep.dryRun) {
+    const pending = report.pendingErasureCheck;
+    const written = await checkErasures({ sweep, pending, afterPage: report });
+    report = {
+      ...report,
+      rowsRewritten: report.rowsRewritten + written,
+      pendingErasureCheck: null,
+    };
+    await sweep.save(report);
+  }
 
   if (report.inTenant !== null) {
     const { tenantId, afterKey } = report.inTenant;

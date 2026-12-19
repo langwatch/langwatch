@@ -54,4 +54,27 @@ describe("ExperimentStoredErrorRedactionService over the memory results", () => 
     expect(explained!.evaluationDetails).toBe("token: 1234 used");
     expect([first.rowsRewritten, second.rowsRewritten]).toEqual([2, 0]);
   });
+
+  /** @scenario "Batch evaluation errors stored before the fix are redacted by a background step" */
+  it("keeps a result on its week's last millisecond, as the ClickHouse results do", async () => {
+    const storedErrors = MemoryExperimentStoredErrorRepository.create();
+    const lastMillisecond = String(Date.UTC(2026, 11, 20) - 1);
+    storedErrors.store({
+      tenantId: "p1",
+      row: result("a", { targetError: LEAKED, version: lastMillisecond }),
+    });
+
+    const report = await ExperimentStoredErrorRedactionService.create({
+      storedErrors,
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => {},
+    });
+
+    expect(report.rowsKept).toBe(1);
+    expect(storedErrors.findLatest({ tenantId: "p1" })[0]!.targetError).toBe(LEAKED);
+  });
 });

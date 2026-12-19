@@ -16,7 +16,7 @@ Feature: Scenario runs keep no key text in their errors
     Given a scenario child whose output quotes a provider key, split across two output chunks
     When the supervisor logs the child's output by line
     Then the logged line holds "[redacted]" in place of the key
-    And a line longer than the cap is logged in pieces, never held whole
+    And a line longer than the cap is logged cut before its last word, and the rest of it is dropped
 
   @integration
   Scenario: Scenario errors stored before the fix are redacted by a background step
@@ -40,6 +40,12 @@ Feature: Scenario runs keep no key text in their errors
     When the background step "scenario:redact-stored-evaluator-errors" runs
     Then the cleanup finds the trace erased once the page is written, and deletes the run
     And no row of that run is left
+
+  @unit
+  Scenario: A run folded from a state read before the cleanup stores no key text
+    Given a scenario run state read before the cleanup, whose error quotes a provider key
+    When a later event of the run folds onto that state
+    Then the version it stores holds "[redacted]" in place of the key
 
   @integration
   Scenario: A run a newer writer replaced while the cleanup wrote it is read again
