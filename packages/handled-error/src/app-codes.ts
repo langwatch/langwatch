@@ -709,6 +709,7 @@ export const APP_ERROR_CODES = [
   "model_restricted_for_feature",
   "monitor_check_settings_invalid",
   "monitor_check_type_unknown",
+  "monitor_evaluator_inputs_unmapped",
   "monitor_evaluator_required",
   "monitor_not_found",
   "monitor_parameters_unused",

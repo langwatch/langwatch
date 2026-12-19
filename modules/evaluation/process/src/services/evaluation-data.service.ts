@@ -123,6 +123,11 @@ export class EvaluationDataService {
       renderBudgetTokens,
     } = params;
     if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
+    assertCustomInputsMapped({
+      evaluatorType,
+      mappings: params.mappings,
+      upstream: params.upstream,
+    });
     const mappings = effectiveMappings({
       evaluatorType,
       mappings: params.mappings,
@@ -350,6 +355,28 @@ export class EvaluationDataService {
 function digestBudget({ judgeBudget, mapping }: { judgeBudget: number; mapping: object }): number {
   const own = "maxTokens" in mapping ? mapping.maxTokens : undefined;
   return typeof own === "number" && own > 0 ? Math.min(judgeBudget, own) : judgeBudget;
+}
+
+/**
+ * A workflow or code evaluator reads its inputs by its own names, which no default fills. An
+ * empty stored mapping would hand it nothing and store a zero score, so the run is refused.
+ * Spec: modules/monitor/specs/monitor-custom-evaluator-inputs.feature
+ */
+function assertCustomInputsMapped({
+  evaluatorType,
+  mappings,
+  upstream,
+}: {
+  evaluatorType: string;
+  mappings: MappingState | null;
+  upstream: Record<string, unknown> | undefined;
+}): void {
+  if (mappings === null || upstream || !passesEvaluatorDataThrough(evaluatorType)) return;
+  if (hasMappingEntries(mappings)) return;
+  throw new EvaluatorConfigError(
+    "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation.",
+    { meta: { evaluatorType, reason: "inputs_unmapped" } },
+  );
 }
 
 /**
