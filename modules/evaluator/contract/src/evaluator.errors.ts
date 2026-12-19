@@ -240,3 +240,25 @@ export class EvaluatorDeployedLabelProtectedError extends HandledError {
     this.name = "EvaluatorDeployedLabelProtectedError";
   }
 }
+
+/** A template id no shipped evaluator template carries. ADR-265. */
+export class EvaluatorTemplateNotFoundError extends NotFoundError {
+  declare readonly code: "evaluator_template_not_found";
+  constructor(templateId: string) {
+    super("evaluator_template_not_found", { resource: "EvaluatorTemplate", id: templateId });
+    this.name = "EvaluatorTemplateNotFoundError";
+  }
+}
+
+/** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
+export class EvaluatorIdTakenError extends HandledError {
+  declare readonly code: "evaluator_id_taken";
+  constructor(id: string) {
+    super("evaluator_id_taken", "Another evaluator already holds this id.", {
+      httpStatus: 409,
+      meta: { id },
+      fault: "customer",
+    });
+    this.name = "EvaluatorIdTakenError";
+  }
+}

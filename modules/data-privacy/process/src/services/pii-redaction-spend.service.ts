@@ -15,6 +15,33 @@ import {
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 
+/** A priced fact is written up to three times, with these waits between (ADR-250 decision 10). */
+const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
+
+/** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
+const WRITE_DEADLINE_MS = 500;
+
+/** A write that did not answer within its deadline; it may still land, as the same one fact. */
+class SpendWriteDeadlineError extends Error {
+  override readonly name = "SpendWriteDeadlineError";
+}
+
+/** The write, or a refusal once the deadline passes; the timer never outlives the write. */
+async function withinDeadline(write: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new SpendWriteDeadlineError(`no answer within ${WRITE_DEADLINE_MS} ms`)),
+      WRITE_DEADLINE_MS,
+    );
+  });
+  try {
+    await Promise.race([write, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type SpendLogger = {
   error(fields: Record<string, unknown>, message: string): void;
   warn(fields: Record<string, unknown>, message: string): void;
@@ -45,6 +72,7 @@ type PiiRedactionSpendDeps = Readonly<{
   recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
   log: SpendLogger;
   now: () => number;
+  sleep: (ms: number) => Promise<void>;
 }>;
 
 /** Records a call at the price its routing decided; it reads no flag of its own (ADR-201). */
@@ -54,18 +82,24 @@ export class PiiRedactionSpendService {
     recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
     log?: SpendLogger;
     now?: () => number;
+    /** The wait before a retried write; a test passes one that resolves at once. */
+    sleep?: (ms: number) => Promise<void>;
   }): PiiRedactionSpendService {
     return new PiiRedactionSpendService({
       ...input,
       log: input.log ?? logger,
       now: input.now ?? (() => nowInstant().epochMilliseconds),
+      sleep: input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     });
   }
 
   private constructor(private readonly deps: PiiRedactionSpendDeps) {}
 
-  /** Never throws: a call that cannot be billed is logged with its amounts, not failed. */
-  async record(call: PiiRedactionAnsweredCall): Promise<void> {
+  /**
+   * Never throws: a call that cannot be billed is logged with its amounts, not failed.
+   * Says whether its fact was written, so a caller reports a price only when it was billed.
+   */
+  async record(call: PiiRedactionAnsweredCall): Promise<{ billed: boolean }> {
     const key = this.deps.requestIdKey;
     if (key === void 0) {
       this.deps.log.error(
@@ -79,7 +113,7 @@ export class PiiRedactionSpendService {
         },
         "PII redaction model call not billed: no key pepper to derive its request id from",
       );
-      return;
+      return { billed: false };
     }
     const fact = piiRedactionSpendFact({
       organizationId: call.organizationId,
@@ -93,7 +127,8 @@ export class PiiRedactionSpendService {
     });
 
     try {
-      await this.deps.recordSpendPriced(fact);
+      await this.#write(fact);
+      return { billed: true };
     } catch (error) {
       const fields = {
         organizationId: fact.organizationId,
@@ -108,12 +143,30 @@ export class PiiRedactionSpendService {
           fields,
           "Free PII redaction call not recorded: shutdown closed queue staging",
         );
-        return;
+        return { billed: false };
       }
       this.deps.log.error(
         { ...fields, errorName: error instanceof Error ? error.name : typeof error },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
+      return { billed: false };
     }
+  }
+
+  /**
+   * Writes the fact; a priced one is written again after a short wait under the same request id,
+   * so a write that did land is still one fact. A free one, and a shutdown's closed staging,
+   * are written once. Each write has a deadline, so the whole wait is bounded.
+   */
+  async #write(fact: PiiRedactionSpendPricedEventData): Promise<void> {
+    for (const waitMs of PRICED_WRITE_RETRY_WAITS_MS) {
+      try {
+        return await withinDeadline(this.deps.recordSpendPriced(fact));
+      } catch (error) {
+        if (fact.priceNanoUsd === 0 || isQueueStagingClosed(error)) throw error;
+        await this.deps.sleep(waitMs);
+      }
+    }
+    await withinDeadline(this.deps.recordSpendPriced(fact));
   }
 }

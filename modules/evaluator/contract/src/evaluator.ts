@@ -2,7 +2,7 @@ import { generate } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { evaluatorEngineSchema } from "./evaluator-engine.ts";
+import { storedEvaluatorEngineSchema } from "./evaluator-engine.ts";
 
 export const EVALUATOR_FEATURE_ID = "evaluator" as const;
 
@@ -50,9 +50,12 @@ const evaluatorSchemaDefinition = z
     type: evaluatorTypeSchema,
     config: z.json().nullable(),
     /** How this version judges; null until a write records it, read with readEvaluatorEngine. */
-    engine: evaluatorEngineSchema.nullable().optional(),
+    engine: storedEvaluatorEngineSchema,
     workflowId: z.string().nullable(),
     copiedFromEvaluatorId: z.string().nullable(),
+    /** The template this evaluator was made from and its version, never re-synced (ADR-265). */
+    templateId: z.string().nullable().optional(),
+    templateVersion: z.number().int().positive().nullable().optional(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),

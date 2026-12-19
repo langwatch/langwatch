@@ -44,6 +44,20 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it."
   },
   {
+    "id": "analytics:reprovision-lwql-conversations-view",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them."
+  },
+  {
+    "id": "analytics:reprovision-lwql-evaluator-template-columns",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -415,6 +429,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "nurturing:replay-evaluation-reported-days",
+    "kind": "data",
+    "mode": "background",
+    "owner": "nurturing",
+    "description": "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "nurturing:replay-organization-plans",
     "kind": "data",
     "mode": "background",
@@ -704,6 +726,13 @@
     "owner": "topic",
     "description": "Schedules daily topic clustering for every eligible project that has none yet.",
     "needsOldWritersGone": true
+  },
+  {
+    "id": "topic:move-daily-to-evaluation",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "topic",
+    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history."
   },
   {
     "id": "trace:link-unowned-trace-media",

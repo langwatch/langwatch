@@ -5,6 +5,7 @@ import type { RedisConnection } from "@langwatch/redis-client";
 
 import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
+import { ClickHouseEvaluationStuckRunRepository } from "../clickhouse/evaluation-stuck-run.repository.ts";
 import { ClickHouseEvaluationRepository } from "../clickhouse/evaluation.repository.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-performance.repository.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
@@ -13,6 +14,8 @@ import { ObjectStorageEvaluationInputRepository } from "../object-storage/object
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
+import { RedisEvaluationBatchTallyRepository } from "../redis/redis.evaluation-batch-tally.repository.ts";
+import { RedisEvaluationConversationMarkRepository } from "../redis/redis.evaluation-conversation-mark.repository.ts";
 import { RedisEvaluationDailySpendRepository } from "../redis/redis.evaluation-daily-spend.repository.ts";
 import { RedisEvaluationMicrobatchQueueRepository } from "../redis/redis.evaluation-microbatch-queue.repository.ts";
 import { RedisMonitorErrorRateRepository } from "../redis/redis.monitor-error-rate.repository.ts";
@@ -60,10 +63,16 @@ export class LiveEvaluationRepositories {
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
       dailySpend: RedisEvaluationDailySpendRepository.create({ redis }),
       microbatchQueue: RedisEvaluationMicrobatchQueueRepository.create({ redis }),
+      conversationMarks: RedisEvaluationConversationMarkRepository.create({ redis }),
+      batchTallies: RedisEvaluationBatchTallyRepository.create({ redis }),
       estimateCache: RedisOnlineEvaluationEstimateCacheRepository.create({ redis }),
       onlineResults: ClickHouseOnlineEvaluationResultsRepository.create({
         resolveClient,
         resolveQueryClient: async () => clickhouse,
+      }),
+      stuckRuns: ClickHouseEvaluationStuckRunRepository.create({
+        resolveClient,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
       }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),

@@ -422,6 +422,7 @@ export interface LwqlClickHouseRows {
     readonly CostUsd: "Nullable(Float64)";
     readonly JudgeInputTokens: "Nullable(UInt64)";
     readonly JudgeCacheReadTokens: "Nullable(UInt64)";
+    readonly BatchPeriodEnd: "Nullable(DateTime64(3))";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";
@@ -1486,6 +1487,15 @@ export interface LwqlClickHouseRows {
     readonly MetadataPromptVersion: "String";
     readonly Sign: "Int8";
     readonly Revision: "UInt64";
+    readonly _retention_days: "UInt16";
+  };
+  readonly trace_labels: {
+    readonly TenantId: "String";
+    readonly TraceId: "String";
+    readonly Label: "String";
+    readonly Source: "String";
+    readonly Removed: "UInt8";
+    readonly UpdatedAt: "DateTime64(3)";
     readonly _retention_days: "UInt16";
   };
   readonly trace_removals: {

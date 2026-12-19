@@ -28,6 +28,8 @@ const storedRow = {
   updatedAt: CREATED_AT,
   createdById: null,
   updatedById: null,
+  templateId: null,
+  templateVersion: null,
   project: { id: "project_1", name: "Generated relation" },
 };
 

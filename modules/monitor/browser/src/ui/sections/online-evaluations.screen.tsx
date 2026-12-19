@@ -11,6 +11,7 @@ import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-s
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { Activity, Layers, Plus, Shield } from "lucide-react";
 
+import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
@@ -36,8 +37,8 @@ import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
 /**
- * The page header's actions: a guardrail, and a new evaluation in the editor where it is on. The
- * editor writes trace evaluations only, so the drawer stays one click away for the other kinds.
+ * The page header's actions: a guardrail, and a new evaluation from the templates where the editor
+ * is on. The drawer stays one click away for the kinds the editor does not write.
  */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
@@ -68,7 +69,7 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         data-testid="monitor-new-open"
         onClick={() =>
           isEditorOn
-            ? host.navigate(`/${projectSlug}/online-evaluations/new`)
+            ? host.navigate(`/${projectSlug}/online-evaluations/templates`)
             : host.openOverlay({ drawer: "onlineEvaluation" })
         }
       >
@@ -300,7 +301,11 @@ export default function OnlineEvaluationsScreen() {
           if (!target) return;
           deleteMonitor.mutate({ id: target.id, projectId }, { onSettled: actions.closeDelete });
         }}
-      />
+      >
+        {actions.monitorToDelete && (
+          <LentDeleteNote projectId={projectId} monitorId={actions.monitorToDelete.id} />
+        )}
+      </ConfirmDialog>
     </>
   );
 }

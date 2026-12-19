@@ -170,7 +170,8 @@ export interface DataPrivacyApi {
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
-   * accepted the price, then priced per character once per `requestKey`.
+   * accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then
+   * priced per character once per `requestKey`.
    */
   detectPii(input: PiiCallInput): Promise<PiiDetection>;
   /** As `detectPii`, answering the text with each entity replaced by its type marker. */
@@ -215,6 +216,11 @@ export interface DataPrivacyApi {
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
+  /**
+   * Turns PII redaction on at Essential in the project's own rule where it resolves to off, and
+   * answers the level after; a level already on is left as it is (modules/data-privacy/adrs/002).
+   */
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
   /** Strips the content the project's policy never stores; fail-open, never throws. */
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult>;
 }

@@ -17,6 +17,7 @@ import type { TriggerSummary } from "@langwatch/automation-contract";
 import { Temporal } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 
+import { monitorGateOver } from "../../__tests__/testing.ts";
 import { TriggerSettlementPersistenceService } from "../../features/settlement/services/trigger-settlement-persistence.service.ts";
 
 const trigger: TriggerSummary = {
@@ -81,6 +82,7 @@ function runtime(
     traces: { findSummary: vi.fn().mockResolvedValue(fold) } as never,
     confirmation: { confirms: vi.fn().mockResolvedValue(true) } as never,
     persistActions: { dispatch } as never,
+    monitorGate: monitorGateOver([]),
     clock: { now: () => Temporal.Instant.from("2026-01-01T00:00:00Z") } as never,
     observability: { recordOverflow: vi.fn(), capture } as never,
   });

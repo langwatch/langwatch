@@ -82,4 +82,28 @@ describe("given the stores open over main's CLICKHOUSE_URL__ family", () => {
       ).resolves.toEqual([]);
     });
   });
+
+  describe("when an organization names a staged server", () => {
+    /** @scenario "The stores never route to a staged server" */
+    it("adds no private route for it", async () => {
+      await expect(
+        privateOrganizations({
+          CLICKHOUSE_URL: "http://shared.invalid:8123",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "http://staged.invalid:8123",
+        }),
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe("when an organization names a retired server", () => {
+    /** @scenario "A retired route is never routed to" */
+    it("adds no private route for it", async () => {
+      await expect(
+        privateOrganizations({
+          CLICKHOUSE_URL: "http://shared.invalid:8123",
+          CLICKHOUSE_RETIRED_URL__acme__org_1: "http://retired.invalid:8123",
+        }),
+      ).resolves.toEqual([]);
+    });
+  });
 });

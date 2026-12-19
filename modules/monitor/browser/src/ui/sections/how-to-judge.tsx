@@ -1,8 +1,7 @@
 /**
- * The editor's "How to judge" section: the engine, then its body. An LLM judge and a decision
- * model share a prompt, a result type and the answers that fail (a decision model adds questions
- * and reasons); code takes the query's variables; Deterministic reads a column of the query.
- * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
+ * share a prompt and answers; code takes the query's variables; Deterministic reads a column; PII
+ * detection picks kinds of personal data. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
 import { CodeTextarea } from "@langwatch/design-system/code-textarea";
@@ -24,11 +23,16 @@ import { allModelOptions } from "@langwatch/model-provider-contract";
 import { useId, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import {
+  DATA_PRIVACY_SETTINGS_PATH,
+  usePiiModelUnavailability,
+  usePiiRedaction,
+} from "../../behavior/use-pii-redaction.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
-  DEFAULT_CODE,
-  withCodeInputs,
+  codeForVariables,
+  isStarterCode,
   withResultType,
   type JudgeDraft,
   type JudgeEngineKind,
@@ -38,6 +42,7 @@ import { DecisionQuestions } from "../blocks/decision-asks.tsx";
 import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
 import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
@@ -329,11 +334,59 @@ function CodeBody({
           <Button
             size="xs"
             variant="outline"
-            onClick={() => onChange({ ...judge, code: withCodeInputs(judge.code, variables) })}
+            onClick={() =>
+              onChange({ ...judge, code: codeForVariables({ code: judge.code, variables }) })
+            }
           >
             Take those variables
           </Button>
         </Alert.Root>
+      )}
+    </VStack>
+  );
+}
+
+/** PII detection's body, with what the PII model and Data privacy answer for this project. */
+function PiiBody({
+  projectId,
+  judge,
+  onChange,
+  error,
+}: {
+  projectId: string;
+  judge: JudgeDraft;
+  onChange: (judge: JudgeDraft) => void;
+  error?: string | undefined;
+}) {
+  const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
+  const redaction = usePiiRedaction({ projectId, enabled: true });
+  return (
+    <PiiJudgeBody
+      pii={judge.pii}
+      onChange={(pii) => onChange({ ...judge, pii })}
+      error={error}
+      unavailable={unavailable}
+      redaction={redaction}
+      dataPrivacyHref={DATA_PRIVACY_SETTINGS_PATH}
+    />
+  );
+}
+
+/** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
+function TopicsBody({ error }: { error?: string | undefined }) {
+  return (
+    <VStack align="stretch" gap={2} data-testid="topics-body">
+      <Text textStyle="sm">
+        Each window, the conversations it matched are grouped into topics, and each one is labelled
+        with its topic. Topics found once keep their names, so one window compares with the next.
+      </Text>
+      <Text textStyle="xs" color="fg.muted">
+        It uses the embeddings and topic models set in Settings, so there is no model to pick here.
+      </Text>
+      {error && (
+        <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
+          {error}
+        </Text>
       )}
     </VStack>
   );
@@ -349,8 +402,8 @@ function withEngine({
   engine: JudgeEngineKind;
   variables: readonly string[];
 }): JudgeDraft {
-  if (engine === "code" && judge.code === DEFAULT_CODE) {
-    return { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) };
+  if (engine === "code" && isStarterCode(judge.code)) {
+    return { ...judge, engine, code: codeForVariables({ code: judge.code, variables }) };
   }
   if (engine === "query") {
     return { ...judge, engine, query: withQueryColumnFor(judge.query, variables) };
@@ -366,11 +419,14 @@ export function HowToJudgeSection({
   issues,
   readOnlyReason,
   modelPrice,
+  isBatch = false,
 }: {
   projectId: string;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
+  /** Whether the evaluation runs at batch level, where Topic clustering is offered. */
+  isBatch?: boolean;
   /** Shown once Save was pressed. */
   issues: readonly JudgeIssue[];
   /** Why the saved evaluator cannot be edited here; the section then shows only that. */
@@ -379,7 +435,8 @@ export function HowToJudgeSection({
   modelPrice?: string | undefined;
 }) {
   const engineError = issueOf(issues, "engine");
-  const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
+  const host = useMonitorHost();
+  const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
     <EditorSection number={2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
@@ -396,6 +453,8 @@ export function HowToJudgeSection({
             <EnginePicker
               value={judge.engine}
               isMicrobatchEnabled={isMicrobatchEnabled}
+              isBatch={isBatch}
+              onOpenDrawer={() => host.openOverlay({ drawer: "onlineEvaluation" })}
               onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
             />
             {!judge.engine && (
@@ -432,6 +491,15 @@ export function HowToJudgeSection({
                 error={issueOf(issues, "column")}
               />
             )}
+            {judge.engine === "pii" && (
+              <PiiBody
+                projectId={projectId}
+                judge={judge}
+                onChange={onChange}
+                error={issueOf(issues, "pii")}
+              />
+            )}
+            {judge.engine === "topics" && <TopicsBody error={engineError} />}
             {judge.engine === "code" && (
               <CodeBody
                 judge={judge}

@@ -3,6 +3,7 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
   EvaluatorWriteAuthor,
@@ -21,6 +22,8 @@ export type PersistEvaluatorInput = {
   engine?: EvaluatorEngine | null;
   workflowId?: string;
   copiedFromEvaluatorId?: string;
+  /** The shipped template the evaluator is made from (ADR-265). */
+  template?: EvaluatorTemplateRef;
   /** Authors version 1 and is recorded as the creator. */
   author?: EvaluatorWriteAuthor;
 };
@@ -84,8 +87,11 @@ export interface EvaluatorRepository {
   /** The public address: the id, and failing that the project-unique slug. */
   findByIdOrSlug(input: { idOrSlug: string; projectId: string }): Promise<Evaluator | undefined>;
   findAll(input: { projectId: string }): Promise<Evaluator[]>;
-  /** Active evaluators across the projects, which the cloud Free evaluator cap counts. */
-  countActiveByProjects(input: { projectIds: string[] }): Promise<number>;
+  /** Active evaluators across the projects, but those with the given slugs: the evaluator cap. */
+  countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**

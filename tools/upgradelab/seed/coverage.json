@@ -32,6 +32,16 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
     },
+    "analytics:reprovision-lwql-conversations-view": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the view, its floored twin and their grants."
+    },
+    "analytics:reprovision-lwql-evaluator-template-columns": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",
@@ -321,6 +331,11 @@
       "seed": "unplanned",
       "note": "needs evaluation lifecycle_completed facts since 2026-10-19 in the event log; no seed records one yet"
     },
+    "nurturing:replay-evaluation-reported-days": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs evaluation_reported facts in the event log; no seed records one yet"
+    },
     "nurturing:replay-trace-day-spans": {
       "status": "pending",
       "seed": "unplanned",
@@ -415,6 +430,11 @@
       "seed": "product-seeds:suite",
       "cells": ["C1", "C3"],
       "note": "open runs also from traffic:scenario"
+    },
+    "topic:move-daily-to-evaluation": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "no seed door written yet"
     },
     "topic:seed-clustering-schedules": {
       "status": "pending",

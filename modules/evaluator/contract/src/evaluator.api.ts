@@ -9,6 +9,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
   EvaluatorCaller,
@@ -51,6 +52,8 @@ export type EvaluatorCreateInput = {
   failOn?: readonly string[] | null;
   /** A decision model judge's extra questions and reason codes (ADR-240). */
   decisionAsks?: DecisionAsks | null;
+  /** The shipped template this evaluator is made from (ADR-265); refused when none carries it. */
+  template?: EvaluatorTemplateRef;
 };
 export type EvaluatorUpdateInput = {
   id: string;
@@ -128,8 +131,15 @@ export interface EvaluatorApi {
   /** Recent audit-log history for one evaluator. */
   getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
-  /** Creates an evaluator, refusing a code evaluator that carries no program. */
+  /**
+   * Creates an evaluator, refusing a code evaluator that carries no program. The plan's
+   * evaluator cap applies to every caller but `system`.
+   */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
+  /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
+  listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
+  /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
+  getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the
    * project's resolved default and embeddings models.

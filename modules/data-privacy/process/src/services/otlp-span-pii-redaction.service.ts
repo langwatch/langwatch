@@ -28,6 +28,7 @@ import {
   scopedTextOf,
   UNSCOPED_PII_MODEL,
 } from "../rules/pii-model-scope.rules.ts";
+import { maskNationalIdsInText } from "../rules/pii-national-id-findings.rules.ts";
 import {
   type BudgetedText,
   budgetedTextOf,
@@ -144,6 +145,20 @@ export class OtlpSpanPiiRedactionService {
     }
   }
 
+  /** Masks check-digit-valid national IDs in every string of the span and its resource. */
+  private maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | null): void {
+    const attributeSets = [...this.collectAllAttributeSets(span), resource?.attributes ?? []];
+    for (const attr of attributeSets.flat()) {
+      const value = attr.value.stringValue;
+      if (typeof value === "string" && value.length > 0) {
+        attr.value.stringValue = maskNationalIdsInText(value);
+      }
+    }
+    if (typeof span.status?.message === "string" && span.status.message.length > 0) {
+      span.status.message = maskNationalIdsInText(span.status.message);
+    }
+  }
+
   /**
    * Redacts the span + resource in place. Native secrets + essential PII run in-process when a
    * policy is resolvable for the tenant; the strict level and any custom level that selected
@@ -162,6 +177,7 @@ export class OtlpSpanPiiRedactionService {
   }): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.nationalIdFloor) this.maskSpanNationalIds(span, resource);
       await this.lambdaRedactSpan({
         span,
         resource,

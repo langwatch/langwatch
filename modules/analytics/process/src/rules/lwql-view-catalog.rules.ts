@@ -2005,6 +2005,144 @@ const TRACE_EVALUATION_CHECKS: UngatedViewDefinition = {
 };
 
 /**
+ * Conversations: trace_analytics grouped by ConversationId, keyed by the latest trace. Each
+ * measure holds however many versions of a trace it reads, so cost sums are left out; a time
+ * bound counts only the traces inside it (analytics ADR-011).
+ */
+const CONVERSATIONS: UngatedViewDefinition = {
+  name: "conversations",
+  sourceTable: "trace_analytics",
+  description:
+    "One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out.",
+  grain: "one row per (TenantId, ConversationId), traces without a conversation left out",
+  joinKeys: ["TenantId", "ConversationId"],
+  timeColumn: "LastTraceAt",
+  freshness: PROJECTION_FRESHNESS,
+  // NULL and '' both fail `!= ''`, so one predicate leaves out every trace without a conversation.
+  where: `${LWQL_SOURCE_ALIAS}.\`ConversationId\` != ''`,
+  whereSourceColumns: ["ConversationId"],
+  dedup: {
+    keyColumns: ["TenantId", "ConversationId"],
+    // Grouped like a rollup: the floored twin cuts trace_analytics by OccurredAt before grouping.
+    aggregating: true,
+    regroups: true,
+    versionColumn: "UpdatedAt",
+    floorColumn: "LastTraceAt",
+  },
+  columns: [
+    {
+      name: "TenantId",
+      type: "String",
+      description: "Project the conversation belongs to.",
+      sourceColumns: ["TenantId"],
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description: "Conversation or thread identifier, as the SDK reported. Never empty here.",
+      sourceColumns: ["ConversationId"],
+    },
+    {
+      name: "TraceId",
+      type: "String",
+      description:
+        "The conversation's latest trace by OccurredAt, a tie going to the larger trace id. A pass keys its rows by it.",
+      // OccurredAt is granted through LastTraceAt; a trace-id column reads only trace ids.
+      sourceColumns: ["TraceId"],
+      aggregate: true,
+      expression: (source) =>
+        `argMax(${source("TraceId")}, (${source("OccurredAt")}, ${source("TraceId")}))`,
+    },
+    {
+      name: "FirstTraceAt",
+      type: "DateTime64(3)",
+      description: "When the conversation's first trace was observed.",
+      sourceColumns: ["OccurredAt"],
+      aggregate: true,
+      expression: (source) => `min(${source("OccurredAt")})`,
+    },
+    {
+      name: "LastTraceAt",
+      type: "DateTime64(3)",
+      description:
+        "When the conversation's latest trace was observed. Filter on this to prune partitions.",
+      sourceColumns: ["OccurredAt"],
+      aggregate: true,
+      expression: (source) => `max(${source("OccurredAt")})`,
+    },
+    {
+      name: "UpdatedAt",
+      type: "DateTime64(3)",
+      description: "When the newest row of any trace in the conversation was written.",
+      sourceColumns: ["UpdatedAt"],
+      aggregate: true,
+      expression: (source) => `max(${source("UpdatedAt")})`,
+    },
+    {
+      name: "TraceCount",
+      type: "UInt64",
+      description: "Distinct traces in the conversation.",
+      sourceColumns: ["TraceId"],
+      aggregate: true,
+      expression: (source) => `uniqExact(${source("TraceId")})`,
+    },
+    {
+      name: "UserId",
+      type: "Nullable(String)",
+      description: "End user of the latest trace that names one, as the SDK reported.",
+      sourceColumns: ["UserId", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "UserId" }),
+    },
+    {
+      name: "CustomerId",
+      type: "Nullable(String)",
+      description: "Customer account of the latest trace that names one.",
+      sourceColumns: ["CustomerId", "OccurredAt", "TraceId", "UpdatedAt"],
+      aggregate: true,
+      expression: (source) => latestOfConversation({ source, column: "CustomerId" }),
+    },
+    {
+      name: "Models",
+      type: "Array(String)",
+      description: "Every model used anywhere in the conversation, sorted, each once.",
+      sourceColumns: ["Models"],
+      aggregate: true,
+      expression: (source) => `arraySort(groupUniqArrayArray(${source("Models")}))`,
+    },
+    {
+      name: "Labels",
+      type: "Array(String)",
+      description:
+        "Every label the SDK attached to any trace of the conversation, sorted, each once.",
+      sourceColumns: ["Labels"],
+      aggregate: true,
+      expression: (source) => `arraySort(groupUniqArrayArray(${source("Labels")}))`,
+    },
+    {
+      name: "HasError",
+      type: "Bool",
+      description: "Whether any span of any trace in the conversation ended in an error status.",
+      sourceColumns: ["HasError"],
+      aggregate: true,
+      expression: (source) => `max(${source("HasError")})`,
+    },
+  ],
+};
+
+/** A column's value on the conversation's newest row that holds one: argMax skips a NULL. */
+function latestOfConversation({
+  source,
+  column,
+}: {
+  source: (name: string) => string;
+  column: string;
+}): string {
+  const newest = [source("OccurredAt"), source("TraceId"), source("UpdatedAt")].join(", ");
+  return `argMax(${source(column)}, (${newest}))`;
+}
+
+/**
  * Coding-agent sessions: one row per coding-agent session, the aggregate the fold maintains
  * (ADR-056, migration 00051 and its ALTERs).
  */
@@ -3305,6 +3443,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       CostUsd: { access: { allOf: ["cost:view"] } },
       JudgeInputTokens: "omit",
       JudgeCacheReadTokens: "omit",
+      BatchPeriodEnd: "omit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -3600,6 +3739,70 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       _retention_days: "omit",
     },
   }),
+  conversations: defineTableCatalogue({
+    sourceTable: "trace_analytics",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      Version: "omit",
+      FirstTraceAt: { source: "OccurredAt" },
+      LastTraceAt: { source: "OccurredAt" },
+      TraceCount: { source: "TraceId" },
+      CreatedAt: "omit",
+      UpdatedAt: "inherit",
+      TraceName: "omit",
+      TopicId: "omit",
+      SubTopicId: "omit",
+      UserId: "inherit",
+      ConversationId: "inherit",
+      CustomerId: "inherit",
+      Origin: "omit",
+      Models: "inherit",
+      Labels: "inherit",
+      TotalCost: "omit",
+      NonBilledCost: "omit",
+      UnpricedSpanCount: "omit",
+      UnpricedModels: "omit",
+      TotalDurationMs: "omit",
+      TimeToFirstTokenMs: "omit",
+      TokensPerSecond: "omit",
+      PromptTokens: "omit",
+      CompletionTokens: "omit",
+      CacheReadTokens: "omit",
+      CacheWriteTokens: "omit",
+      ReasoningTokens: "omit",
+      HasError: "inherit",
+      HasAnnotation: "omit",
+      Attributes: "omit",
+      _retention_days: "omit",
+      SpanCount: "omit",
+      AnnotationIds: "omit",
+      RootSpanStartTimeMs: "omit",
+      TraceNameFromFallback: "omit",
+      RootMetadataFromFallback: "omit",
+      TraceNameUserOverridden: "omit",
+      LastEventOccurredAt: "omit",
+      AppliedEventIds: "omit",
+      EarliestSpanStartMs: "omit",
+      MetadataOutputAction: "omit",
+      MetadataOutcome: "omit",
+      MetadataSentToReview: "omit",
+      MetadataDocumentType: "omit",
+      MetadataFlow: "omit",
+      MetadataLanguage: "omit",
+      MetadataSegment: "omit",
+      MetadataTeam: "omit",
+      MetadataTopic: "omit",
+      MetadataOutcomeReason: "omit",
+      MetadataPromptVersion: "omit",
+      MetadataEnvironment: "omit",
+      EvaluationOutcomes: "omit",
+      EvaluationRowsDigest: "omit",
+      LastUsedPromptVersionId: "omit",
+      AppVersion: "omit",
+    },
+  }),
   coding_sessions: defineTableCatalogue({
     sourceTable: "coding_agent_sessions",
     access: { allOf: ["analytics:view", "traces:view"] },
@@ -3868,6 +4071,19 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       OccurredAt: "inherit",
       UpdatedAt: "inherit",
       _retention_days: "inherit",
+    },
+  }),
+  trace_platform_labels: defineTableCatalogue({
+    sourceTable: "trace_labels",
+    access: { allOf: ["analytics:view", "traces:view"] },
+    columns: {
+      TenantId: "inherit",
+      TraceId: "inherit",
+      Label: "inherit",
+      Source: "inherit",
+      Removed: "inherit",
+      UpdatedAt: "inherit",
+      _retention_days: "omit",
     },
   }),
   dspy_optimizer_steps: defineTableCatalogue({
@@ -4631,6 +4847,7 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   handWrittenView(EVALUATION_METRICS_BY_MINUTE),
   handWrittenView(TRACE_EVALUATION_METRICS),
   handWrittenView(TRACE_EVALUATION_CHECKS),
+  handWrittenView(CONVERSATIONS),
   handWrittenView(CODING_AGENT_SESSIONS),
   handWrittenView(CODING_AGENT_SESSION_EVENTS),
   handWrittenView(CODING_TOOL_RESULTS),
@@ -4638,6 +4855,7 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // ClickHouse derived views — opt-in, one explicit entry per source table.
   clickhouseView("billing_events", ["TenantId", "OrganizationId", "EventId"]),
   clickhouseView("coding_trace_sessions", ["TenantId", "TraceId", "SessionId"]),
+  clickhouseView("trace_platform_labels", ["TenantId", "TraceId"]),
   clickhouseView("dspy_optimizer_steps", [
     "TenantId",
     "ExperimentId",

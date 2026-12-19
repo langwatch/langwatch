@@ -24040,7 +24040,8 @@
                           "ADD_TO_DATASET",
                           "ADD_TO_ANNOTATION_QUEUE",
                           "SEND_SLACK_MESSAGE",
-                          "SEND_WEBHOOK"
+                          "SEND_WEBHOOK",
+                          "ADD_LABEL"
                         ]
                       },
                       "actionParams": {
@@ -24251,35 +24252,79 @@
                                 "type": "number",
                                 "description": "The line the value is compared to."
                               },
-                              "timePeriod": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 10080,
-                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                              },
                               "minResults": {
                                 "default": 20,
-                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9007199254740991
                               },
                               "cooldownMinutes": {
                                 "default": 60,
-                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                               }
                             },
                             "required": [
                               "operator",
                               "threshold",
-                              "timePeriod",
                               "minResults",
                               "cooldownMinutes"
                             ],
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "timePeriod",
+                                    "batch"
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "anyOf": [
+                                      {
+                                        "required": [
+                                          "timePeriod"
+                                        ]
+                                      },
+                                      {
+                                        "required": [
+                                          "batch"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
                           },
                           {
                             "type": "null"
@@ -24313,6 +24358,10 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "pausedWithEvaluation": {
+                        "type": "boolean",
+                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                       },
                       "kind": {
                         "type": "string",
@@ -24427,6 +24476,7 @@
                       "filterQuery",
                       "query",
                       "monitorId",
+                      "pausedWithEvaluation",
                       "kind",
                       "customGraphId",
                       "notificationCadence",
@@ -24488,7 +24538,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -24699,35 +24750,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -24761,6 +24856,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -24875,6 +24974,7 @@
                     "filterQuery",
                     "query",
                     "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -25198,32 +25298,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -25585,32 +25728,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -25988,32 +26174,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26092,6 +26321,7 @@
                             "description": "The dataset matched traces are appended to."
                           },
                           "datasetMapping": {
+                            "description": "How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.",
                             "type": "object",
                             "properties": {
                               "mapping": {
@@ -26110,13 +26340,17 @@
                             },
                             "required": [
                               "mapping"
-                            ],
-                            "description": "How a trace becomes a row in that dataset."
+                            ]
+                          },
+                          "sampleRate": {
+                            "description": "The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.",
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
                           }
                         },
                         "required": [
-                          "datasetId",
-                          "datasetMapping"
+                          "datasetId"
                         ],
                         "additionalProperties": {},
                         "description": "Append matched traces to a dataset."
@@ -26377,32 +26611,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26759,32 +27036,490 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
+                      },
+                      "templates": {
+                        "type": "object",
+                        "properties": {
+                          "slackTemplateType": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "string",
+                                  "block_kit"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "slackTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "emailSubjectTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "emailBodyTemplate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "description": "The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel."
+                      },
+                      "notificationCadence": {
+                        "type": "string",
+                        "enum": [
+                          "immediate",
+                          "5min_digest",
+                          "15min_digest",
+                          "hourly_digest"
+                        ],
+                        "description": "How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace."
+                      },
+                      "traceDebounceMs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 600000,
+                        "description": "How long to wait for a trace to settle before the conditions are read."
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "actionParams",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "ADD_LABEL"
+                      },
+                      "actionParams": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "The label added to matched traces, filterable as label:<name> in the traces view."
+                          },
+                          "removeOnPass": {
+                            "description": "On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": {},
+                        "description": "Label matched traces."
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "filters": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "filterQuery": {
+                        "description": "The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "query": {
+                        "type": "string",
+                        "description": "One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor."
+                      },
+                      "monitorId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`."
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "alertType": {
+                        "type": "string",
+                        "enum": [
+                          "CRITICAL",
+                          "WARNING",
+                          "INFO"
+                        ]
+                      },
+                      "customGraphId": {
+                        "description": "Set to make this an alert on that graph. `graphAlert` and `alertType` are then required.",
+                        "type": "string"
+                      },
+                      "graphAlert": {
+                        "description": "The rule an alert fires by: series, operator, threshold, window.",
+                        "type": "object",
+                        "properties": {
+                          "threshold": {
+                            "type": "number"
+                          },
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ]
+                          },
+                          "timePeriod": {
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "const": 1
+                              },
+                              {
+                                "type": "number",
+                                "const": 5
+                              },
+                              {
+                                "type": "number",
+                                "const": 15
+                              },
+                              {
+                                "type": "number",
+                                "const": 30
+                              },
+                              {
+                                "type": "number",
+                                "const": 60
+                              },
+                              {
+                                "type": "number",
+                                "const": 1440
+                              }
+                            ]
+                          },
+                          "seriesName": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "threshold",
+                          "operator",
+                          "timePeriod",
+                          "seriesName"
+                        ]
+                      },
+                      "report": {
+                        "description": "What a scheduled report renders and when it sends.",
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "dashboard"
+                                  },
+                                  "dashboardId": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "dashboardId"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "customGraph"
+                                  },
+                                  "customGraphId": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "customGraphId"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "traceQuery"
+                                  },
+                                  "filters": {
+                                    "default": {},
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "metric": {
+                                    "type": "string"
+                                  },
+                                  "topN": {
+                                    "default": 5,
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 100
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ]
+                              }
+                            ]
+                          },
+                          "schedule": {
+                            "type": "object",
+                            "properties": {
+                              "cron": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              },
+                              "timezone": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              }
+                            },
+                            "required": [
+                              "cron",
+                              "timezone"
+                            ]
+                          },
+                          "compareToPrevious": {
+                            "default": false,
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "schedule"
+                        ]
+                      },
+                      "valueAlert": {
+                        "type": "object",
+                        "properties": {
+                          "operator": {
+                            "type": "string",
+                            "enum": [
+                              "gt",
+                              "lt",
+                              "gte",
+                              "lte",
+                              "eq"
+                            ],
+                            "description": "How the value compares to the threshold."
+                          },
+                          "threshold": {
+                            "type": "number",
+                            "description": "The line the value is compared to."
+                          },
+                          "minResults": {
+                            "default": 20,
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "cooldownMinutes": {
+                            "default": 60,
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
+                          }
+                        },
+                        "required": [
+                          "operator",
+                          "threshold"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26879,7 +27614,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -27090,35 +27826,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -27152,6 +27932,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -27266,6 +28050,7 @@
                     "filterQuery",
                     "query",
                     "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -27359,7 +28144,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -27570,35 +28356,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -27632,6 +28462,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -27746,6 +28580,7 @@
                     "filterQuery",
                     "query",
                     "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -27908,7 +28743,8 @@
                       "ADD_TO_DATASET",
                       "ADD_TO_ANNOTATION_QUEUE",
                       "SEND_SLACK_MESSAGE",
-                      "SEND_WEBHOOK"
+                      "SEND_WEBHOOK",
+                      "ADD_LABEL"
                     ]
                   },
                   "customGraphId": {
@@ -28033,6 +28869,7 @@
                             "description": "The dataset matched traces are appended to."
                           },
                           "datasetMapping": {
+                            "description": "How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects.",
                             "type": "object",
                             "properties": {
                               "mapping": {
@@ -28051,13 +28888,17 @@
                             },
                             "required": [
                               "mapping"
-                            ],
-                            "description": "How a trace becomes a row in that dataset."
+                            ]
+                          },
+                          "sampleRate": {
+                            "description": "The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match.",
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
                           }
                         },
                         "required": [
-                          "datasetId",
-                          "datasetMapping"
+                          "datasetId"
                         ],
                         "additionalProperties": {},
                         "description": "Append matched traces to a dataset."
@@ -28091,6 +28932,26 @@
                         ],
                         "additionalProperties": {},
                         "description": "Queue matched traces for a person to label."
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200,
+                            "description": "The label added to matched traces, filterable as label:<name> in the traces view."
+                          },
+                          "removeOnPass": {
+                            "description": "On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first.",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "label"
+                        ],
+                        "additionalProperties": {},
+                        "description": "Label matched traces."
                       }
                     ]
                   },
@@ -28269,32 +29130,75 @@
                         "type": "number",
                         "description": "The line the value is compared to."
                       },
-                      "timePeriod": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 10080,
-                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                      },
                       "minResults": {
                         "default": 20,
-                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
                       },
                       "cooldownMinutes": {
                         "default": 60,
-                        "description": "Minutes after an incident resolves before the same group can fire again.",
+                        "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10080
+                      },
+                      "timePeriod": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10080,
+                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                      },
+                      "batch": {
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string",
+                            "enum": [
+                              "pass_rate",
+                              "average_score",
+                              "judged",
+                              "stopped"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "metric"
+                        ],
+                        "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                       }
                     },
                     "required": [
                       "operator",
-                      "threshold",
-                      "timePeriod"
+                      "threshold"
                     ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "timePeriod",
+                            "batch"
+                          ]
+                        },
+                        {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "batch"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
                     "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
                   "templates": {
@@ -28624,7 +29528,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -28835,35 +29740,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -28897,6 +29846,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -29011,6 +29964,7 @@
                     "filterQuery",
                     "query",
                     "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -29106,7 +30060,8 @@
                         "ADD_TO_DATASET",
                         "ADD_TO_ANNOTATION_QUEUE",
                         "SEND_SLACK_MESSAGE",
-                        "SEND_WEBHOOK"
+                        "SEND_WEBHOOK",
+                        "ADD_LABEL"
                       ]
                     },
                     "actionParams": {
@@ -29317,35 +30272,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -29379,6 +30378,10 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pausedWithEvaluation": {
+                      "type": "boolean",
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -29493,6 +30496,7 @@
                     "filterQuery",
                     "query",
                     "monitorId",
+                    "pausedWithEvaluation",
                     "kind",
                     "customGraphId",
                     "notificationCadence",
@@ -55910,6 +56914,304 @@
         }
       }
     },
+    "/api/v1/evaluators/templates": {
+      "get": {
+        "operationId": "getApiEvaluatorsTemplates",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      "version": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "question": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 300
+                      },
+                      "level": {
+                        "type": "string",
+                        "enum": [
+                          "trace",
+                          "conversation"
+                        ]
+                      },
+                      "useCases": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "support",
+                            "voice",
+                            "knowledge",
+                            "copilot",
+                            "financial",
+                            "workflow",
+                            "coding",
+                            "sales"
+                          ]
+                        }
+                      },
+                      "security": {
+                        "type": "boolean"
+                      },
+                      "query": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "span": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "const": "tool"
+                              },
+                              "example": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "example"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "judge": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "llm_judge"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_fail",
+                                  "score",
+                                  "category"
+                                ]
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "categories": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 500
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "failOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "prompt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "decision"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_fail",
+                                  "score",
+                                  "category"
+                                ]
+                              },
+                              "prompt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "categories": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 64
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "maxLength": 500
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "description"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "failOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "reasons": {
+                                "maxItems": 12,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                }
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "prompt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "code"
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "engine": {
+                                "type": "string",
+                                "const": "query"
+                              },
+                              "resultType": {
+                                "type": "string",
+                                "enum": [
+                                  "matched",
+                                  "score"
+                                ]
+                              },
+                              "column": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "failOnMatch": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "engine",
+                              "resultType",
+                              "column",
+                              "failOnMatch"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "name",
+                      "question",
+                      "level",
+                      "useCases",
+                      "security",
+                      "query",
+                      "span",
+                      "judge"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.",
+        "summary": "List evaluator templates",
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:view"
+          ]
+        }
+      }
+    },
     "/api/v1/evaluators/{idOrSlug}": {
       "get": {
         "operationId": "getApiEvaluatorsByIdOrSlug",
@@ -58467,6 +59769,12 @@
                               "null"
                             ]
                           },
+                          "category": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "author": {
                             "anyOf": [
                               {
@@ -58513,6 +59821,7 @@
                           "traceId",
                           "verdict",
                           "comment",
+                          "category",
                           "author",
                           "createdAt",
                           "updatedAt"
@@ -110857,6 +112166,12 @@
                       }
                     ]
                   },
+                  "clearedSecrets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "extraHeaders": {
                     "type": "array",
                     "items": {
@@ -110867,11 +112182,13 @@
                         },
                         "value": {
                           "type": "string"
+                        },
+                        "storedKey": {
+                          "type": "string"
                         }
                       },
                       "required": [
-                        "key",
-                        "value"
+                        "key"
                       ]
                     }
                   },
@@ -111866,6 +113183,12 @@
                       }
                     ]
                   },
+                  "clearedSecrets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "extraHeaders": {
                     "type": "array",
                     "items": {
@@ -111876,11 +113199,13 @@
                         },
                         "value": {
                           "type": "string"
+                        },
+                        "storedKey": {
+                          "type": "string"
                         }
                       },
                       "required": [
-                        "key",
-                        "value"
+                        "key"
                       ]
                     }
                   },
@@ -112912,8 +114237,7 @@
                             },
                             "required": [
                               "cron",
-                              "timezone",
-                              "windowDays"
+                              "timezone"
                             ],
                             "additionalProperties": false
                           },
@@ -113440,8 +114764,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -113976,8 +115299,7 @@
                         },
                         "required": [
                           "cron",
-                          "timezone",
-                          "windowDays"
+                          "timezone"
                         ],
                         "additionalProperties": false
                       },
@@ -114004,6 +115326,190 @@
                   "name",
                   "checkType"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/template-span-names": {
+      "get": {
+        "operationId": "getApiMonitorsTemplateSpanNames",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "count"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "names"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "List the tool span names the project sent in the last 7 days, most sent first, to fill a template that reads a span.",
+        "summary": "List template span names",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:view"
+          ]
+        }
+      }
+    },
+    "/api/v1/monitors/templates/apply": {
+      "post": {
+        "operationId": "postApiMonitorsTemplatesApply",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "templateId": {
+                            "type": "string"
+                          },
+                          "monitorId": {
+                            "type": "string"
+                          },
+                          "evaluatorId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "templateId",
+                          "monitorId",
+                          "evaluatorId",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "created"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+        "summary": "Turn on templates",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:create"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "templates": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "templateId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "span": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "templateId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "models": {
+                    "type": "object",
+                    "properties": {
+                      "llmJudge": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "decision": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "templates"
+                ],
+                "additionalProperties": false
               }
             }
           }
@@ -114194,8 +115700,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -114755,8 +116260,7 @@
                           },
                           "required": [
                             "cron",
-                            "timezone",
-                            "windowDays"
+                            "timezone"
                           ],
                           "additionalProperties": false
                         },
@@ -115302,8 +116806,7 @@
                         },
                         "required": [
                           "cron",
-                          "timezone",
-                          "windowDays"
+                          "timezone"
                         ],
                         "additionalProperties": false
                       },

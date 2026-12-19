@@ -15,23 +15,28 @@ import { liftMetricContribution } from "../rules/coding-agent-metric-facts.rules
 import { liftSpanContribution } from "../rules/coding-agent-span-facts.rules.ts";
 import type { CodingAgentCommandDispatcherService } from "./coding-agent-command-dispatcher.service.ts";
 
-const logger = createLogger("langwatch:coding-agent:received-facts");
+type Logger = ReturnType<typeof createLogger>;
+
+const defaultLogger: Logger = createLogger("langwatch:coding-agent:received-facts");
 
 /** Lifts received spans, log records and metric points into session facts (main's dispatch). */
 export class CodingAgentReceivedFactsService {
   private constructor(
     private readonly traces: TraceApi,
     private readonly commands: CodingAgentCommandDispatcherService,
+    private readonly logger: Logger,
   ) {}
 
   static create({
     traces,
     commands,
+    logger = defaultLogger,
   }: {
     traces: TraceApi;
     commands: CodingAgentCommandDispatcherService;
+    logger?: Logger;
   }): CodingAgentReceivedFactsService {
-    return new CodingAgentReceivedFactsService(traces, commands);
+    return new CodingAgentReceivedFactsService(traces, commands, logger);
   }
 
   /** Decodes with trace's contract decoder, canonicalises through trace's API as ingest does. */
@@ -49,7 +54,7 @@ export class CodingAgentReceivedFactsService {
       span = this.decodeCanonicalSpan({ tenantId, data });
     } catch (error) {
       // Completing quietly beats blocking the trace's whole group on one unreadable span.
-      logger.error(
+      this.logger.error(
         { tenantId, traceId: String(data.span.traceId), error },
         "codingAgentSpanFactsDispatch: span failed decoding; completing without contributing",
       );
@@ -61,7 +66,7 @@ export class CodingAgentReceivedFactsService {
       consumer: "coding_agent_processing.codingAgentSpanFactsDispatch",
     });
     if (!addressing.addresses) {
-      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+      this.logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
       return;
     }
     const lifted = liftSpanContribution({ tenantId, occurredAt, span });

@@ -21,6 +21,8 @@ coding_tool_results
 coding_tool_results__floor
 coding_trace_sessions
 coding_trace_sessions__floor
+conversations
+conversations__floor
 costs
 custom_graphs
 custom_llm_model_costs
@@ -162,6 +164,8 @@ trace_metrics
 trace_metrics__floor
 trace_metrics__ids
 trace_metrics_by_minute
+trace_platform_labels
+trace_platform_labels__floor
 traces
 traces__floor
 traces__ids
