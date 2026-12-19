@@ -3,7 +3,7 @@
  * @see modules/automation/specs/automations-page.feature
  * The alert the follow-up block writes at batch level, and the words the Automations list reads.
  */
-import type { BatchAlertMetric } from "@langwatch/automation-contract";
+import type { BatchAlertMetric, TriggerMatchPlan } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
 import { fitFollowUpLevel, parseFollowUpBlock } from "../follow-up-block.ts";
@@ -17,6 +17,7 @@ import {
 import {
   classifyTriggerSubject,
   describeTriggerCondition,
+  describeValueAlertRule,
   subjectKey,
   subjectLabel,
 } from "../trigger-condition-words.ts";
@@ -122,5 +123,32 @@ describe("a batch alert on the Automations list", () => {
     );
     expect(subjectKey(batchSubject)).toBe(`${MONITOR}:batches`);
     expect(subjectKey({ kind: "evaluation", monitorId: MONITOR })).toBe(MONITOR);
+  });
+});
+
+describe("a batch alert in the view drawer", () => {
+  it("reads as its batch condition, never as a value over a window", () => {
+    const valuePlan: TriggerMatchPlan = {
+      version: 1,
+      subject: "evaluations",
+      shape: "value",
+      conditions: [],
+      traceFilter: null,
+      evaluationRow: [],
+      needsClickHouse: true,
+      usesPeriod: false,
+      value: { groupBy: [], counts: false },
+    };
+    const stored = {
+      ...storedBatch({ metric: "pass_rate", threshold: 90 }),
+      actionParams: {
+        ...buildBatchRule({ metric: "pass_rate", threshold: 90 }),
+        timePeriod: 1440,
+      },
+      matchPlan: valuePlan,
+    };
+
+    expect(describeValueAlertRule(stored)).toBeUndefined();
+    expect(describeTriggerCondition(stored)).toBe("a batch's pass rate under 90%");
   });
 });
