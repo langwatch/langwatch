@@ -14,7 +14,7 @@ export const RUN_ONLINE_EVALUATION_BATCH_COMMAND_TYPE =
   "lw.evaluation.run_online_evaluation_batch" as const;
 
 /** How often the dispatched outbox rows are pruned. */
-export const BATCH_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const BATCH_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 /** One evaluation's run, up to the latest window the clock saw due. */
 export const runOnlineEvaluationBatchCommandDataSchema = z.object({

@@ -18,11 +18,6 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     return new MemoryEvaluationBatchWindowRepository();
   }
 
-  /** Every stored window, for assertions. */
-  all(): BatchWindowRecord[] {
-    return [...this.#rows.values()];
-  }
-
   async findLatestEnds({
     monitorIds,
   }: {

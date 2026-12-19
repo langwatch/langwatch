@@ -119,6 +119,7 @@ describe("a batch window's run", () => {
   }
 
   const run = () => service().runMonitor({ projectId: PROJECT, monitorId: MONITOR });
+  const recorded = () => windows.findRecent({ projectId: PROJECT, monitorId: MONITOR, limit: 50 });
 
   beforeEach(() => {
     windows = MemoryEvaluationBatchWindowRepository.create();
@@ -148,7 +149,7 @@ describe("a batch window's run", () => {
       start: "2026-12-17T00:00:00.000Z",
       end: "2026-12-18T00:00:00.000Z",
     });
-    expect(windows.all()).toEqual([
+    expect(await recorded()).toEqual([
       expect.objectContaining({ status: "judged", matched: 2_500, sent: 2_500 }),
     ]);
   });
@@ -160,7 +161,7 @@ describe("a batch window's run", () => {
     await run();
 
     expect(sent).toHaveLength(10_000);
-    expect(windows.all()).toEqual([
+    expect(await recorded()).toEqual([
       expect.objectContaining({ status: "limited", matched: 12_000, sent: 10_000 }),
     ]);
   });
@@ -174,7 +175,7 @@ describe("a batch window's run", () => {
 
     expect(passes.filter((pass) => pass.kind === "keys")).toHaveLength(1);
     expect(sent).toHaveLength(1_000);
-    expect(windows.all()).toEqual([
+    expect(await recorded()).toEqual([
       expect.objectContaining({ status: "capped", matched: 3_000, sent: 1_000 }),
     ]);
   });
@@ -186,7 +187,7 @@ describe("a batch window's run", () => {
     await run();
 
     expect(sent).toEqual([]);
-    expect(windows.all()).toEqual([expect.objectContaining({ status: "capped", sent: 0 })]);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "capped", sent: 0 })]);
   });
 
   /** @scenario "A page the project's LangWatchQL limit refuses leaves the window for the next tick" */
@@ -195,10 +196,10 @@ describe("a batch window's run", () => {
 
     await run();
 
-    expect(windows.all()).toEqual([]);
+    expect(await recorded()).toEqual([]);
     rateLimited = false;
     await run();
-    expect(windows.all()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
   });
 
   /** @scenario "A statement that fails is recorded as a failed window and not retried" */
@@ -209,7 +210,7 @@ describe("a batch window's run", () => {
     failCount = undefined;
     await run();
 
-    expect(windows.all()).toEqual([
+    expect(await recorded()).toEqual([
       expect.objectContaining({ status: "failed", error: "Unknown identifier: Missing" }),
     ]);
     expect(sent).toEqual([]);
@@ -223,7 +224,7 @@ describe("a batch window's run", () => {
     await run();
 
     expect(passes).toEqual([]);
-    expect(windows.all()).toEqual([]);
+    expect(await recorded()).toEqual([]);
   });
 
   /** @scenario "Without the flag a batch evaluation runs no window" */
@@ -233,7 +234,7 @@ describe("a batch window's run", () => {
     await run();
 
     expect(passes).toEqual([]);
-    expect(windows.all()).toEqual([]);
+    expect(await recorded()).toEqual([]);
   });
 
   it("sends each item on its trace with the window it was matched in", async () => {

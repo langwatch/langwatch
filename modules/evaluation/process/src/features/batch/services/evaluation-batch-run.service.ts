@@ -50,7 +50,7 @@ type BatchMonitor = Readonly<{
 }>;
 
 /** A read that could not start (the caller or the per-minute limit): the window runs again. */
-export class BatchWindowHaltedError extends Error {
+class BatchWindowHaltedError extends Error {
   constructor(readonly reason: unknown) {
     super(reason instanceof Error ? reason.message : String(reason));
     this.name = "BatchWindowHaltedError";

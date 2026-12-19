@@ -33,7 +33,7 @@ export type EvaluationBatchPipeline = StaticPipelineDefinition<
   { name: "runOnlineEvaluationBatch"; payload: RunOnlineEvaluationBatchCommandData }
 >;
 
-export type EvaluationBatchPipelineDeps = Readonly<{
+type EvaluationBatchPipelineDeps = Readonly<{
   runCommand: RunOnlineEvaluationBatchCommand;
   tick: BatchTickDeps;
   deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;

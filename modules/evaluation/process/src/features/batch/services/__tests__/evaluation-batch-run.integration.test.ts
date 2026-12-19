@@ -144,7 +144,10 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       },
       now: () => NOW,
     }).runMonitor({ projectId: project, monitorId: monitor.id });
-    return { sent, windows: windows.all() };
+    return {
+      sent,
+      windows: await windows.findRecent({ projectId: project, monitorId: monitor.id, limit: 50 }),
+    };
   }
 
   beforeAll(async () => {
