@@ -1,0 +1,156 @@
+{
+  "release": "3.38.0",
+  "previous": "3.37.0",
+  "cutAt": "2026-12-19T17:24:27+01:00",
+  "steps": [
+    {
+      "id": "prisma:20261217230000_trigger_query_monitor_plan",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger query monitor plan"
+    },
+    {
+      "id": "prisma:20261218010000_trigger_sent_group_key",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger sent group key"
+    },
+    {
+      "id": "prisma:20261218020000_trigger_query_migration",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger query migration"
+    },
+    {
+      "id": "prisma:20261218020001_experiment_result_feedback_category",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "experiment",
+      "description": "Postgres schema: experiment result feedback category"
+    },
+    {
+      "id": "prisma:20261218110000_trigger_action_add_label",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger action add label"
+    },
+    {
+      "id": "prisma:20261218120001_billing_credit_purchase",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit purchase"
+    },
+    {
+      "id": "prisma:20261218120002_billing_credit_payment_failure_notice",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit payment failure notice"
+    },
+    {
+      "id": "prisma:20261218120003_billing_credit_auto_top_up",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit auto top up"
+    },
+    {
+      "id": "prisma:20261219090000_online_evaluation_batch_window",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation batch window"
+    },
+    {
+      "id": "prisma:20261219150000_online_evaluation_batch_window_reported",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation batch window reported"
+    },
+    {
+      "id": "prisma:20261219160000_trigger_sent_send_pending",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger sent send pending"
+    },
+    {
+      "id": "prisma:20261219160001_evaluation_topic",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: evaluation topic"
+    },
+    {
+      "id": "prisma:20261219170000_evaluator_template",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluator",
+      "description": "Postgres schema: evaluator template"
+    },
+    {
+      "id": "clickhouse:00145",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace labels"
+    },
+    {
+      "id": "clickhouse:00146",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace analytics conversation id index"
+    },
+    {
+      "id": "clickhouse:00147",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "ClickHouse schema: evaluation runs batch period end"
+    },
+    {
+      "id": "analytics:reprovision-lwql-evaluations-ids-twin",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it."
+    },
+    {
+      "id": "analytics:reprovision-lwql-conversations-view",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them."
+    },
+    {
+      "id": "analytics:reprovision-lwql-evaluator-template-columns",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view."
+    },
+    {
+      "id": "automation:triggers-to-queries",
+      "kind": "data",
+      "mode": "background",
+      "owner": "automation",
+      "description": "Gives each trace automation a statement equal to its filter, only where the two are proven to match the same traces; the rest stay on their filter and are listed in the report with the reason.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "nurturing:replay-evaluation-reported-days",
+      "kind": "data",
+      "mode": "background",
+      "owner": "nurturing",
+      "description": "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
+      "needsOldWritersGone": true
+    }
+  ]
+}
