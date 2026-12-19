@@ -74,6 +74,14 @@ describe("withWholeSurnames", () => {
       ["Call IT SUPPORT, Maria", "SUPPORT, Maria"],
       ["Rolled out the ERP, then Maria signed off.", "Maria"],
       ["Customer: Moreau, Lucie", "Moreau, Lucie"],
+      ["Can you do Friday, Maria?", "Friday, Maria"],
+      ["Migrated to the SAP CRM, Maria approved it.", "CRM, Maria"],
+      ["Escalated to HR SUPPORT, Maria confirmed.", "SUPPORT, Maria"],
+      ["PLEASE NOTE, Maria will call back.", "NOTE, Maria"],
+      ["Call IT SUPPORT, Ana", "SUPPORT, Ana"],
+      ["THE END, Maria", "END, Maria"],
+      ["Sent to ACME CORP, Maria", "CORP, Maria"],
+      ["Moved to E-MAIL, Maria", "MAIL, Maria"],
     ])("leaves %j as the model answered it", (text, needle) => {
       const found = [person({ text, needle })];
 

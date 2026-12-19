@@ -654,6 +654,8 @@ Feature: Redacting personal data out of a span at ingestion
     Then the whole surname and the name after it are masked as one person
     And a lone word before the comma, as in "the CRM, Maria", is left as the model answered it
     And "the ERP, then Maria" keeps "ERP"
+    And words before a surname count only before one in capitals, as particles or name-like capital words of four letters or more
+    And "do Friday, Maria", "SAP CRM, Maria", "HR SUPPORT, Maria", "PLEASE NOTE, Maria", "THE END, Maria" and "ACME CORP, Maria" are left as the model answered them
 
   @unit
   Scenario: A single evaluated text with a whole surname added gets a masked text that matches its findings

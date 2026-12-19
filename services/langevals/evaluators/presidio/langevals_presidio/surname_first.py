@@ -1,4 +1,4 @@
-"""A surname written before a comma and a found name, whole: DE LA CRUZ, Ana.
+"""A surname written before a comma and a found name, as one person: DE LA CRUZ, Ana.
 
 The same rule the PII model's answers get in modules/data-privacy
 (pii-surname-first.rules.ts). Spec:
@@ -16,39 +16,79 @@ PERSON_ENTITY = "PERSON"
 # Words of a surname before the one next to its comma.
 MAX_LEADING_WORDS = 3
 
+# Letters before a non-particle capital word of a surname: GARCIA LOPEZ, not SAP CRM.
+MIN_LEADING_WORD_LETTERS = 4
+
 # The comma and gap between a surname and the name after it.
 GAP_BEFORE_NAME = re.compile(r",[ \t]*\n?\Z")
 COMMA_REACH = 80
 
-# Words that join a surname in any case: DE LA CRUZ, van der Berg.
+# Words that join a surname in capitals, written in capitals or lower case: van der BERG.
 PARTICLES = frozenset(
     "DE LA LAS LOS DEL DELLA DA DAS DO DOS DU DI LE LES VAN VON DER DEN TER TEN"
     " BIN IBN AL EL ST".split()
 )
 
-# Capital words that open a phrase, never a surname: FROM DE LA CRUZ.
-CAPITAL_STOP_WORDS = frozenset(
-    "A AN AND OR OF THE TO FROM BY FOR IN ON AT AS WITH VIA PER RE FW FWD CC"
-    " IT IS ARE WAS BE NO NOT".split()
+# Capital words that are no surname: phrase words, headings, teams, company suffixes, days.
+COMMON_CAPITAL_WORDS = frozenset(
+    """A AN AND OR OF THE TO FROM BY FOR IN ON AT AS WITH VIA PER RE FW FWD CC IT IS ARE WAS BE NO
+    NOT ALL ANY ABOUT AFTER BEFORE THEN WHEN WHERE WHAT WHICH WHO THIS THAT THESE THOSE INTO ONTO
+    OVER UNDER PLEASE NOTE NOTICE URGENT IMPORTANT ATTENTION ATTN WARNING ERROR DEAR HELLO HI THANKS
+    THANK REGARDS SUPPORT TEAM SALES SERVICE SERVICES CUSTOMER CLIENT ACCOUNT ACCOUNTS BILLING ADMIN
+    OFFICE DEPARTMENT DEPT GROUP HELP DESK CORP INC LTD LLC GMBH COMPANY END START DONE OPEN CLOSED
+    PENDING NEW OLD FINAL UPDATE REPORT TICKET ORDER INVOICE PAYMENT REFUND STATUS CALL MAIL EMAIL
+    PHONE CHAT SYSTEM DATA PRODUCT PROJECT MANAGER OWNER LEAD HEAD CHIEF INFO TODAY TOMORROW MONDAY
+    TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY JANUARY FEBRUARY MARCH APRIL MAY JUNE JULY
+    AUGUST SEPTEMBER OCTOBER NOVEMBER DECEMBER""".split()
 )
 
 JOINS = "'’-"
+JOIN_SPLIT = re.compile(r"['’-]")
+VOWEL_OR_NON_ASCII = re.compile(r"[AEIOUY]|[^\x00-\x7F]")
 
 
 def _letter_count(word: str) -> int:
     return sum(1 for character in word if character.isalpha())
 
 
+def _is_capitals(word: str) -> bool:
+    return word == word.upper() and word != word.lower()
+
+
+def _reads_as_name(word: str) -> bool:
+    """Not a common capital word, and a vowel or a letter outside ASCII, as no acronym like CRM has."""
+    upper = word.upper()
+    return upper not in COMMON_CAPITAL_WORDS and bool(VOWEL_OR_NON_ASCII.search(upper))
+
+
+def _is_surname_word(word: str) -> bool:
+    last_part = JOIN_SPLIT.split(word)[-1]
+    return word[:1].isupper() and _letter_count(word) >= 2 and _reads_as_name(last_part)
+
+
+def _is_leading_surname_word(word: str) -> bool:
+    if word.upper() in PARTICLES:
+        return _is_capitals(word) or word == word.lower()
+    return (
+        _is_capitals(word)
+        and _letter_count(word) >= MIN_LEADING_WORD_LETTERS
+        and _reads_as_name(word)
+    )
+
+
 def _word_start(text: str, end: int) -> int:
     start = end
     while start > 0:
         character = text[start - 1]
-        if character.isalpha():
-            start -= 1
-        elif character in JOINS and start < end and start >= 2 and text[start - 2].isalpha():
-            start -= 1
-        else:
+        is_join = (
+            character in JOINS
+            and start < end
+            and start >= 2
+            and text[start - 2].isalpha()
+        )
+        if not character.isalpha() and not is_join:
             break
+        start -= 1
     return start
 
 
@@ -58,7 +98,9 @@ def _words_before(text: str, end: int) -> list[tuple[str, int]]:
     to = end
     while len(words) <= MAX_LEADING_WORDS:
         start = _word_start(text, to)
-        if start == to or (start > 0 and (text[start - 1].isalnum() or text[start - 1] == "_")):
+        if start == to or (
+            start > 0 and (text[start - 1].isalnum() or text[start - 1] == "_")
+        ):
             break
         words.insert(0, (text[start:to], start))
         gap = start
@@ -70,47 +112,35 @@ def _words_before(text: str, end: int) -> list[tuple[str, int]]:
     return words
 
 
-def _is_leading_surname_word(word: str) -> bool:
-    upper = word.upper()
-    if upper in PARTICLES:
-        return True
-    is_capitals = word == upper and word != word.lower()
-    return is_capitals and _letter_count(word) >= 2 and word not in CAPITAL_STOP_WORDS
-
-
 def surname_start(text: str, comma_at: int) -> int | None:
     """Where the surname ending at `comma_at` starts, when it is more than one word or holds a join.
 
-    The word next to the comma starts with a capital; a word before it is a
-    particle or in capitals.
+    The word next to the comma starts with a capital and reads as a name.
+    Words before it count only before a surname in capitals: particles, and
+    capital words of four letters or more that read as a name.
     """
     words = _words_before(text, comma_at)
-    if not words:
+    if not words or not _is_surname_word(words[-1][0]):
         return None
     last = words[-1][0]
-    if not last[:1].isupper() or _letter_count(last) < 2:
-        return None
     first = len(words) - 1
-    while first > 0 and len(words) - first <= MAX_LEADING_WORDS:
-        if not _is_leading_surname_word(words[first - 1][0]):
-            break
+    while (
+        _is_capitals(last)
+        and first > 0
+        and len(words) - first <= MAX_LEADING_WORDS
+        and _is_leading_surname_word(words[first - 1][0])
+    ):
         first -= 1
     surname = words[first:]
-    whole = len(surname) > 1 or any(
-        join in word for word, _ in surname for join in JOINS
-    )
+    whole = len(surname) > 1 or any(join in last for join in JOINS)
     return surname[0][1] if whole else None
 
 
-class _PersonSpans:
-    """The PERSON spans of `results`, sorted, to ask in log time whether one covers a range."""
+class _Covering:
+    """Spans sorted by start, to ask in log time whether one covers a range."""
 
-    def __init__(self, results: list[Any]):
-        spans = sorted(
-            (result.start, result.end)
-            for result in results
-            if result.entity_type == PERSON_ENTITY
-        )
+    def __init__(self, spans: list[tuple[int, int]]):
+        spans = sorted(spans)
         self.starts = [start for start, _ in spans]
         self.reach: list[int] = []
         for _, end in spans:
@@ -121,51 +151,47 @@ class _PersonSpans:
         return at > 0 and self.reach[at - 1] >= end
 
 
-def _inside_a_surname(
-    result: Any, *, starts: list[int], surnames: list[RecognizerResult]
-) -> bool:
-    """Whether `result` sits inside one of `surnames`, sorted by `starts` and never overlapping."""
-    at = bisect_right(starts, result.start)
-    return at > 0 and surnames[at - 1].end >= result.end
-
-
 def with_whole_surnames(
     *, content: str, results: list[Any], case_sensitive: tuple[str, ...]
 ) -> list[Any]:
-    """`results` with each surname written before a comma and a found name as one person.
+    """`results` with each "SURNAME, Forename" as one person.
 
-    A case-sensitive span inside that surname (DE and LA read as places) gives
-    way to it, so the score counts the name once.
+    The surname is the whole run `surname_start` reads, or a person result that
+    ends at the comma (GONZALEZ, Maria). Case-sensitive results inside the
+    person give way to it (DE and LA read as places), so it counts once.
     """
-    found = _PersonSpans(results)
-    surnames: dict[tuple[int, int], RecognizerResult] = {}
-    for result in results:
-        if result.entity_type != PERSON_ENTITY:
-            continue
-        before = content[max(0, result.start - COMMA_REACH) : result.start]
-        gap = GAP_BEFORE_NAME.search(before)
+    persons = [result for result in results if result.entity_type == PERSON_ENTITY]
+    found = _Covering([(result.start, result.end) for result in persons])
+    ending_at: dict[int, int] = {}
+    for result in persons:
+        ending_at[result.end] = min(result.start, ending_at.get(result.end, result.end))
+
+    joined: dict[tuple[int, int], RecognizerResult] = {}
+    for result in persons:
+        gap = GAP_BEFORE_NAME.search(content, max(0, result.start - COMMA_REACH), result.start)
         if not gap:
             continue
-        comma_at = result.start - len(gap.group(0))
-        start = surname_start(content, comma_at)
-        if start is None or (start, comma_at) in surnames:
+        comma_at = gap.start()
+        starts = [
+            start
+            for start in (surname_start(content, comma_at), ending_at.get(comma_at))
+            if start is not None and start < comma_at
+        ]
+        if not starts:
             continue
-        if found.covers(start, comma_at):
+        span = (min(starts), result.end)
+        if span in joined or found.covers(*span):
             continue
-        surnames[(start, comma_at)] = RecognizerResult(
-            entity_type=PERSON_ENTITY,
-            start=start,
-            end=comma_at,
-            score=result.score,
+        joined[span] = RecognizerResult(
+            entity_type=PERSON_ENTITY, start=span[0], end=span[1], score=result.score
         )
-    if not surnames:
+    if not joined:
         return results
-    by_start = sorted(surnames.values(), key=lambda surname: surname.start)
-    starts = [surname.start for surname in by_start]
+    covering = _Covering(list(joined))
     kept = [
         result
         for result in results
         if result.entity_type not in case_sensitive
-        or not _inside_a_surname(result, starts=starts, surnames=by_start)
+        or not covering.covers(result.start, result.end)
     ]
-    return kept + list(surnames.values())
+    return kept + list(joined.values())

@@ -57,12 +57,14 @@ def _person_starts(results: list[Any]) -> list[int]:
 def _precedes_person(*, content: str, end: int, person_starts: list[int]) -> bool:
     """Whether a comma and a first-pass PERSON span follow `end` (SURNAME, Forename).
 
-    Only the first person after `end` can sit behind a bare comma.
+    Only the first person after `end` can sit behind a bare comma. The gap is
+    matched in place, so no candidate copies the text up to that person.
     """
     at = bisect_right(person_starts, end)
-    return at < len(person_starts) and bool(
-        SURNAME_FIRST_GAP.fullmatch(content[end : person_starts[at]])
-    )
+    if at == len(person_starts):
+        return False
+    gap = SURNAME_FIRST_GAP.match(content, end)
+    return gap is not None and gap.end() == person_starts[at]
 
 
 def _covers(outer: Any, inner: Any) -> bool:

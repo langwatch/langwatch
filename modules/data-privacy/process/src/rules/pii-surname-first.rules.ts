@@ -18,19 +18,28 @@ const COMMA_REACH = 80;
 /** The comma and gap between a surname and the name after it, as the model's rule reads it. */
 const GAP_BEFORE_NAME = /,[ \t]*\n?$/;
 
-/** Words that join a surname in any case: DE LA CRUZ, van der Berg. */
+/** Words that join a surname in capitals, written in capitals or lower case: van der BERG. */
 const PARTICLES: ReadonlySet<string> = new Set(
   `DE LA LAS LOS DEL DELLA DA DAS DO DOS DU DI LE LES VAN VON DER DEN TER TEN BIN IBN AL EL ST`.split(
     " ",
   ),
 );
 
-/** Capital words that open a phrase, never a surname: FROM DE LA CRUZ. */
-const CAPITAL_STOP_WORDS: ReadonlySet<string> = new Set(
-  `A AN AND OR OF THE TO FROM BY FOR IN ON AT AS WITH VIA PER RE FW FWD CC IT IS ARE WAS BE NO NOT`.split(
-    " ",
-  ),
+/** Capital words that are no surname: phrase words, headings, teams, company suffixes, days. */
+const COMMON_CAPITAL_WORDS: ReadonlySet<string> = new Set(
+  `A AN AND OR OF THE TO FROM BY FOR IN ON AT AS WITH VIA PER RE FW FWD CC IT IS ARE WAS BE NO
+  NOT ALL ANY ABOUT AFTER BEFORE THEN WHEN WHERE WHAT WHICH WHO THIS THAT THESE THOSE INTO ONTO
+  OVER UNDER PLEASE NOTE NOTICE URGENT IMPORTANT ATTENTION ATTN WARNING ERROR DEAR HELLO HI THANKS
+  THANK REGARDS SUPPORT TEAM SALES SERVICE SERVICES CUSTOMER CLIENT ACCOUNT ACCOUNTS BILLING ADMIN
+  OFFICE DEPARTMENT DEPT GROUP HELP DESK CORP INC LTD LLC GMBH COMPANY END START DONE OPEN CLOSED
+  PENDING NEW OLD FINAL UPDATE REPORT TICKET ORDER INVOICE PAYMENT REFUND STATUS CALL MAIL EMAIL
+  PHONE CHAT SYSTEM DATA PRODUCT PROJECT MANAGER OWNER LEAD HEAD CHIEF INFO TODAY TOMORROW MONDAY
+  TUESDAY WEDNESDAY THURSDAY FRIDAY SATURDAY SUNDAY JANUARY FEBRUARY MARCH APRIL MAY JUNE JULY
+  AUGUST SEPTEMBER OCTOBER NOVEMBER DECEMBER`.split(/\s+/),
 );
+
+/** Letters before a non-particle capital word of a surname: GARCIA LOPEZ, not SAP CRM. */
+const MIN_LEADING_WORD_LETTERS = 4;
 
 const LETTER = /^\p{L}$/u;
 const JOIN = /^['’-]$/u;
@@ -98,34 +107,45 @@ function commaOf({
 type Surname = Readonly<{ kind: "whole"; start: number }> | Readonly<{ kind: "one-plain-word" }>;
 
 /**
- * The surname ending at `commaAt`. The word next to the comma starts with a capital; a word
- * before it is a particle or in capitals.
+ * The surname ending at `commaAt`. The word next to the comma starts with a capital and reads as a
+ * name. Words before it count only before a surname in capitals: particles, and capital words of
+ * four letters or more that read as a name.
  */
 function surnameOf({ view, commaAt }: { view: string; commaAt: number }): Surname {
   const words = wordsBefore({ view, end: commaAt });
   const last = words.at(-1);
   if (!last || !isSurnameWord(last.word)) return { kind: "one-plain-word" };
   let first = words.length - 1;
-  while (first > 0 && words.length - first <= MAX_LEADING_WORDS) {
+  while (isCapitals(last.word) && first > 0 && words.length - first <= MAX_LEADING_WORDS) {
     const word = words[first - 1]?.word ?? "";
     if (!isLeadingSurnameWord(word)) break;
     first--;
   }
   const surname = words.slice(first);
-  const isWhole = surname.length > 1 || surname.some(({ word }) => /['’-]/u.test(word));
+  const isWhole = surname.length > 1 || /['’-]/u.test(last.word);
   const start = surname[0]?.start;
   return isWhole && start !== undefined ? { kind: "whole", start } : { kind: "one-plain-word" };
 }
 
+/** A capitalised word of two letters or more whose last part reads as a name. */
 function isSurnameWord(word: string): boolean {
-  return /^\p{Lu}/u.test(word) && letterCount(word) >= 2;
+  const lastPart = word.split(/['’-]/u).at(-1) ?? "";
+  return /^\p{Lu}/u.test(word) && letterCount(word) >= 2 && readsAsName(lastPart);
 }
 
 function isLeadingSurnameWord(word: string): boolean {
+  if (PARTICLES.has(word.toUpperCase())) return isCapitals(word) || word === word.toLowerCase();
+  return isCapitals(word) && letterCount(word) >= MIN_LEADING_WORD_LETTERS && readsAsName(word);
+}
+
+function isCapitals(word: string): boolean {
+  return word === word.toUpperCase() && word !== word.toLowerCase();
+}
+
+/** Not a common capital word, and a vowel or a letter outside ASCII, as no acronym like CRM has. */
+function readsAsName(word: string): boolean {
   const upper = word.toUpperCase();
-  if (PARTICLES.has(upper)) return true;
-  const isCapitals = word === upper && word !== word.toLowerCase();
-  return isCapitals && letterCount(word) >= 2 && !CAPITAL_STOP_WORDS.has(word);
+  return !COMMON_CAPITAL_WORDS.has(upper) && /[AEIOUY]|[^\p{ASCII}]/u.test(upper);
 }
 
 function letterCount(word: string): number {

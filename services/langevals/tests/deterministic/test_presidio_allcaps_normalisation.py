@@ -558,6 +558,8 @@ def test_the_score_counts_distinct_names():
     assert result.details.count("PERSON") == 1, result.details
 
 
+
+
 # ---------------------------------------------------------------------------
 # A surname written first: SURNAME, Forename
 # ---------------------------------------------------------------------------
@@ -565,58 +567,69 @@ def test_the_score_counts_distinct_names():
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
 @pytest.mark.parametrize(
-    "text, expected_names",
+    "text, expected",
     [
         (
             "Ticket from GONZALEZ, Maria about the late refund.",
-            {"GONZALEZ", "Maria"},
+            {("PERSON", "GONZALEZ, Maria")},
         ),
         (
             "Ticket from WHITFIELD, Marcus about the late refund.",
-            {"WHITFIELD", "Marcus"},
+            {("LOCATION", "WHITFIELD"), ("PERSON", "Marcus")},
         ),
-        ("OKONKWO, Tobias; LEE, Amy.", {"OKONKWO", "Tobias", "LEE", "Amy"}),
+        (
+            "OKONKWO, Tobias; LEE, Amy.",
+            {("PERSON", "OKONKWO, Tobias"), ("PERSON", "LEE, Amy")},
+        ),
         (
             "Ticket from DE LA CRUZ, Ana about the late refund.",
-            {"DE LA CRUZ", "Ana"},
+            {("PERSON", "DE LA CRUZ, Ana")},
         ),
-        ("Ticket from O'BRIEN, Sean about the late refund.", {"O'BRIEN", "Sean"}),
+        (
+            "Ticket from O'BRIEN, Sean about the late refund.",
+            {("PERSON", "O'BRIEN, Sean")},
+        ),
     ],
 )
 def test_capitalised_surname_before_a_comma_and_a_person_is_reported(
-    text: str, expected_names: set[str]
+    text: str, expected: set[tuple[str, str]]
 ):
-    covered = {name for _, name in names_and_places(text)}
+    assert set(names_and_places(text)) == expected
 
-    assert expected_names <= covered
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+def test_a_surname_and_its_forename_count_as_one_person():
+    result = name_and_place_evaluator().evaluate(
+        PresidioPIIDetectionEntry(
+            input="Ticket from DE LA CRUZ, Ana about the late refund."
+        )
+    )
+
+    assert result.score == 1, result.details
 
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
 @pytest.mark.parametrize(
-    "text",
+    "text, words",
     [
-        "Moved the ERP, then the CFO signed off.",
-        "Rolled out the ERP, then Maria signed off.",
-        "Migrated to the CRM, Maria approved it.",
+        ("Moved the ERP, then the CFO signed off.", ("ERP", "CFO")),
+        ("Rolled out the ERP, then Maria signed off.", ("ERP",)),
+        ("Migrated to the CRM, Maria approved it.", ("CRM",)),
+        ("Can you do Friday, Maria?", ("do", "Friday")),
+        ("Migrated to the SAP CRM, Maria approved it.", ("SAP", "CRM")),
+        ("Escalated to HR SUPPORT, Maria confirmed.", ("HR", "SUPPORT")),
+        ("PLEASE NOTE, Maria will call back.", ("PLEASE", "NOTE")),
+        ("Call IT SUPPORT, Ana", ("IT", "SUPPORT")),
+        ("THE END, Maria", ("THE", "END")),
+        ("Sent to ACME CORP, Maria", ("ACME", "CORP")),
     ],
 )
-def test_lone_capitalised_word_before_a_comma_is_not_a_surname(text: str):
+def test_words_before_a_comma_that_are_no_surname_are_not_reported(
+    text: str, words: tuple[str, ...]
+):
     covered = [covered for _, covered in names_and_places(text)]
 
-    assert not [
-        span
-        for span in covered
-        if any(acronym in span for acronym in ("ERP", "CFO", "CRM"))
-    ], covered
-
-
-# @scenario "A capitalised surname before a comma and a forename is harvested"
-def test_a_surname_split_into_places_is_one_person():
-    found = names_and_places("Ticket from DE LA CRUZ, Ana about the late refund.")
-
-    assert ("LOCATION", "DE") not in found
-    assert ("LOCATION", "LA") not in found
-    assert ("PERSON", "DE LA CRUZ") in found
+    assert not [span for span in covered if any(word in span for word in words)], covered
 
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
@@ -639,33 +652,40 @@ def test_surname_start_takes_the_whole_surname(text: str, surname: str):
 # @scenario "A capitalised surname before a comma and a forename is harvested"
 @pytest.mark.parametrize(
     "text",
-    ["the CRM, Maria", "IT SUPPORT, Maria", "Moreau, Lucie", "the erp, Maria"],
+    [
+        "the CRM, Maria",
+        "IT SUPPORT, Maria",
+        "Moreau, Lucie",
+        "the erp, Maria",
+        "Can you do Friday, Maria",
+        "the SAP CRM, Maria",
+        "HR SUPPORT, Maria",
+        "PLEASE NOTE, Maria",
+        "THE END, Maria",
+        "ACME CORP, Maria",
+        "Moved to E-MAIL, Maria",
+    ],
 )
-def test_surname_start_leaves_one_plain_word_to_the_name_passes(text: str):
+def test_surname_start_leaves_words_that_are_no_whole_surname(text: str):
     assert surname_start(text, text.index(",")) is None
 
 
 # @scenario "A capitalised surname before a comma and a forename is harvested"
-def test_whole_surnames_add_each_surname_once_and_keep_covered_ones():
-    text = "DE LA CRUZ, Ana; VAN DER BERG, Jo; O'BRIEN, Sean"
-    at = lambda needle: text.index(needle)
-    person = lambda needle, end=None: RecognizerResult(
-        "PERSON", at(needle), end or at(needle) + len(needle), 0.85
-    )
-    results = [
-        RecognizerResult("LOCATION", at("DE"), at("DE") + 2, 0.85),
-        person("Ana"),
-        person("Ana", at("Ana") + 2),
-        person("Jo"),
-        person("O'BRIEN"),
-        person("Sean"),
-    ]
+def test_whole_surnames_join_each_surname_and_forename_once():
+    text = "DE LA CRUZ, Ana; VAN DER BERG, Jo; GONZALEZ, Maria"
+
+    def at(needle: str, entity: str = "PERSON") -> RecognizerResult:
+        start = text.index(needle)
+        return RecognizerResult(entity, start, start + len(needle), 0.85)
+
+    results = [at("DE", "LOCATION"), at("Ana"), at("Jo"), at("GONZALEZ"), at("Maria")]
 
     found = with_whole_surnames(
         content=text, results=results, case_sensitive=("PERSON", "LOCATION")
     )
 
-    names = sorted(text[result.start : result.end] for result in found)
-    assert names == sorted(
-        ["Ana", "An", "Jo", "O'BRIEN", "Sean", "DE LA CRUZ", "VAN DER BERG"]
-    )
+    assert sorted(text[result.start : result.end] for result in found) == [
+        "DE LA CRUZ, Ana",
+        "GONZALEZ, Maria",
+        "VAN DER BERG, Jo",
+    ]
