@@ -229,6 +229,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
         testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
         previewOnlineEvaluationTest: { useQuery: () => answered(undefined) },
+        availableEvaluators: { useQuery: () => answered(undefined) },
       },
       modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
