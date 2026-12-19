@@ -11,7 +11,6 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
-  MonitorEvaluatorInputsUnmappedError,
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
   MonitorParametersUnusedError,
@@ -50,6 +49,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
+import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 
 type MonitorServiceOptions = {
@@ -247,22 +247,13 @@ export class MonitorService {
     ...input
   }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
-
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
-
     const evaluator = await this.options.evaluators.getById({
       id: parsed.evaluatorId,
       projectId: parsed.projectId,
     });
     await this.assertParametersWillRun({ evaluator, parameters: parsed.parameters });
-    const mappings = monitorMappingsInputSchema.parse(parsed.mappings);
-    await this.assertInputsMapped({
-      projectId: parsed.projectId,
-      evaluatorId: parsed.evaluatorId,
-      mappings,
-      query: parsed.query,
-    });
-
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = this.options.generateId();
 
@@ -273,7 +264,7 @@ export class MonitorService {
       id,
       name,
       slug: `${slugifyMonitorName(name)}-${id.slice(-5)}`,
-      mappings,
+      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
   }
 
@@ -286,29 +277,14 @@ export class MonitorService {
     cappedUntil?: null;
   }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
-
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-
     if (parsed.evaluatorId !== undefined) {
       await this.options.evaluators.getById({
         id: parsed.evaluatorId,
         projectId: parsed.projectId,
       });
     }
-    const mappings = monitorMappingsInputSchema.parse(parsed.mappings);
-    const existing =
-      parsed.evaluatorId === undefined || parsed.query === undefined
-        ? await this.options.repository.findById({ id: parsed.id, projectId: parsed.projectId })
-        : undefined;
-    const evaluatorId = parsed.evaluatorId ?? existing?.evaluatorId;
-    if (evaluatorId) {
-      await this.assertInputsMapped({
-        projectId: parsed.projectId,
-        evaluatorId,
-        mappings,
-        query: parsed.query === undefined ? existing?.query : parsed.query,
-      });
-    }
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
     return this.options.repository.update({
       ...parsed,
@@ -316,31 +292,8 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       slug: slugifyMonitorName(parsed.name),
-      mappings,
+      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
-  }
-
-  /**
-   * A workflow or code evaluator with no mapping runs on nothing and scores zero. Only an empty
-   * mapping is refused: the pinned or published version may read other inputs than the latest.
-   * Spec: modules/monitor/specs/monitor-custom-evaluator-inputs.feature
-   */
-  private async assertInputsMapped(input: {
-    projectId: string;
-    evaluatorId: string;
-    mappings: { mapping: Record<string, unknown> } | null;
-    query: unknown;
-  }): Promise<void> {
-    if (input.query || Object.keys(input.mappings?.mapping ?? {}).length > 0) return;
-    const evaluator = await this.options.evaluators.findByIdWithFields({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    if (!evaluator || (evaluator.type !== "workflow" && evaluator.type !== "code")) return;
-    const unmapped = evaluator.fields
-      .filter((field) => !field.optional)
-      .map((field) => field.identifier);
-    if (unmapped.length > 0) throw new MonitorEvaluatorInputsUnmappedError(unmapped);
   }
 
   /**
