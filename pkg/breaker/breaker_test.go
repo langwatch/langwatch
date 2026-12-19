@@ -129,3 +129,23 @@ func TestState_ReportsCorrectly(t *testing.T) {
 		})
 	}
 }
+
+// A half-open probe whose outcome says nothing about the slot (a rejected
+// credential, a caller hang-up) frees the probe without closing the circuit,
+// so the next request can probe instead of the slot staying skipped.
+func TestRelease_FreesTheHalfOpenProbeWithoutClosing(t *testing.T) {
+	now := time.Now()
+	r := NewRegistry(testOpts(func() time.Time { return now }))
+
+	for i := 0; i < 3; i++ {
+		r.RecordFailure("slot-a")
+	}
+	now = now.Add(6 * time.Second)
+	require.True(t, r.Allow("slot-a")) // half-open probe
+	require.False(t, r.Allow("slot-a"))
+
+	r.Release("slot-a")
+
+	assert.Equal(t, HalfOpen, r.State("slot-a"), "release must not close the circuit")
+	assert.True(t, r.Allow("slot-a"), "the next request may probe again")
+}
