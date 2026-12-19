@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   BATCH_CATCH_UP_WINDOWS,
+  BATCH_TALLY_TTL_MS,
+  batchCountsOf,
+  batchCountsOfRuns,
   batchItemOutcomeOf,
   batchWindowEndingAt,
   batchWindowStatusOf,
@@ -80,11 +83,59 @@ describe("batch windows", () => {
     expect(batchWindowStatusOf({ capped: true, sent: 1_000, matched: 3_000 })).toBe("capped");
   });
 
-  it("counts a daily cap skip as capped and any other skip or error as failed", () => {
-    expect(batchItemOutcomeOf({ status: "processed", details: null })).toBe("judged");
-    expect(batchItemOutcomeOf({ status: "skipped", details: DAILY_CAP_SKIP.details })).toBe(
-      "capped",
-    );
-    expect(batchItemOutcomeOf({ status: "error", details: "boom" })).toBe("failed");
+  it("reads a run's outcome off its status and its reason code, never its text", () => {
+    expect(batchItemOutcomeOf({ status: "processed", reason: null })).toBe("judged");
+    expect(batchItemOutcomeOf({ status: "skipped", reason: DAILY_CAP_SKIP.reason })).toBe("capped");
+    expect(batchItemOutcomeOf({ status: "skipped", reason: null })).toBe("skipped");
+    expect(batchItemOutcomeOf({ status: "error", reason: null })).toBe("failed");
+    expect(batchItemOutcomeOf({ status: "scheduled", reason: null })).toBe("pending");
+  });
+});
+
+describe("a batch window's counts", () => {
+  const run = (
+    traceId: string,
+    status: string,
+    updatedAt: number,
+    reason: string | null = null,
+  ) => ({
+    traceId,
+    status,
+    reason,
+    updatedAt,
+  });
+
+  /** @scenario "A batch item judged again counts once, as its latest outcome" */
+  it("counts each trace once, as its latest run, across evaluation ids", () => {
+    const counts = batchCountsOfRuns([
+      run("trace-1", "error", 1),
+      run("trace-1", "processed", 2),
+      run("trace-2", "skipped", 1, DAILY_CAP_SKIP.reason),
+      run("trace-3", "skipped", 1),
+    ]);
+
+    expect(counts).toEqual({ judged: 1, capped: 1, skipped: 1, failed: 0 });
+  });
+
+  it("counts a run not settled yet as nothing", () => {
+    expect(batchCountsOfRuns([run("trace-1", "scheduled", 1)])).toEqual({
+      judged: 0,
+      capped: 0,
+      skipped: 0,
+      failed: 0,
+    });
+  });
+
+  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
+  it("reads the runs first, then the tally, then the sent items once the tally expired", () => {
+    const window = { sent: 7, finishedAtMs: 0 };
+    const counts = { judged: 5, capped: 0, skipped: 1, failed: 1 };
+    const tally = { judged: 4, capped: 0, skipped: 0, failed: 0 };
+    const nowMs = BATCH_TALLY_TTL_MS + 1;
+
+    expect(batchCountsOf({ window, counts, tally, nowMs })).toEqual(counts);
+    expect(batchCountsOf({ window, counts: null, tally, nowMs })).toEqual(tally);
+    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
+    expect(batchCountsOf({ window, counts: null, tally: null, nowMs: 1 }).judged).toBe(0);
   });
 });

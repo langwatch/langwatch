@@ -189,11 +189,38 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then it is dropped with no run
 
   @unit
+  Scenario: A batch item's run records its window
+    When a batch item is judged, skipped or fails
+    Then its run in evaluation_runs carries the end of its window
+    And a run at trace or conversation level carries no window
+
+  @unit
   Scenario: Each judged, capped, skipped or failed batch item counts toward its window
     When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
-    Then the window's tally counts them as judged, capped, skipped and failed
+    Then the window's counts, read from the runs that carry the window, are judged, capped, skipped and failed
+    And a daily cap skip is told apart by its reason code daily_cap_reached, not by its text
     And only a run that ended with an error counts as failed
     And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
+
+  @unit
+  Scenario: A batch item judged again counts once, as its latest outcome
+    Given a batch item's run failed
+    When the window is released and its item is sent again under a new evaluation id and judged
+    Then the window counts that trace once, as judged
+
+  @unit
+  Scenario: A lost tally write does not change a window's counts
+    Given every tally write of a window's items was refused
+    When a member reads the evaluation's batches
+    Then the window's counts are read from its runs and are right
+
+  @integration
+  Scenario: A window's counts are read from evaluation_runs in one statement
+    Given runs of two windows of the evaluation, one replayed and one capped, and a run of another evaluation
+    When the counts of the listed windows are read
+    Then each window counts each trace once, as its latest run, and a cap skip as capped
+    And a window with no runs reads no counts
+    And another evaluation's or another project's runs are never counted
 
   @unit
   Scenario: A batch item counted again counts once, as its latest outcome
@@ -218,10 +245,11 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the capped one says 120 judged of 312 matched
 
   @unit
-  Scenario: A window whose tally expired reads its sent items as judged
-    Given a window finished more than 90 days ago, so its tally expired
+  Scenario: A window whose runs carry no window reads its tally, then its sent items
+    Given a window none of whose runs carries the window, such as runs written before the column
     When a member reads the evaluation's batches
-    Then that window reads its sent items as judged
+    Then that window reads the tally its items kept
+    And once that tally expired, 90 days after the window finished, it reads its sent items as judged
     And a window that finished recently with no settled item yet still reads 0 judged
 
   @unit

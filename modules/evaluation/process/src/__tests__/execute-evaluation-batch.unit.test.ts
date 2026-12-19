@@ -4,10 +4,12 @@
  * ADR-261.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
+import { isEvaluationReportedEvent } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { MemoryEvaluationBatchTallyRepository } from "../repositories/memory/memory.evaluation-batch-tally.repository.ts";
@@ -82,6 +84,38 @@ describe("a batch item of an online evaluation", () => {
     expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
   });
 
+  /** @scenario "A batch item's run records its window" */
+  it("writes the item's window end on its run, and none on a run at trace level", async () => {
+    const monitor = buildMonitor({ id: "monitor-batch", projectId: PROJECT });
+    const deps = buildExecutionDeps({ monitor });
+    const intent = EvaluationExecutionIntentService.create({
+      ...deps,
+      confirmedOrganization: { allowsUnattendedSpend: async () => false },
+    });
+    const fold = EvaluationRunFoldProjection.create({
+      store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
+    });
+    const runOf = async (input: { traceId: string; batch?: typeof WINDOW }) => {
+      const [event] = await intent.handle(
+        buildExecuteCommand({
+          tenantId: PROJECT,
+          evaluationId: `eval-${input.traceId}`,
+          evaluatorId: monitor.id,
+          traceId: input.traceId,
+          isGuardrail: false,
+          ...(input.batch ? { batch: input.batch } : {}),
+        }),
+      );
+      if (!event || !isEvaluationReportedEvent(event)) throw new Error("no reported event");
+      return fold.handleEvaluationReported(event, fold.init());
+    };
+
+    expect((await runOf({ traceId: "trace-batch", batch: WINDOW })).batchPeriodEnd).toBe(
+      WINDOW.periodEndMs,
+    );
+    expect((await runOf({ traceId: "trace-online" })).batchPeriodEnd).toBeNull();
+  });
+
   /** @scenario "Each judged, capped, skipped or failed batch item counts toward its window" */
   it("counts an item skipped before its judge call as skipped toward its window", async () => {
     const monitor = buildMonitor({ id: "monitor-batch", projectId: PROJECT });
@@ -89,6 +123,7 @@ describe("a batch item of an online evaluation", () => {
     const batches = EvaluationBatchResultsService.create({
       windows: MemoryEvaluationBatchWindowRepository.create(),
       tallies,
+      results: { findBatchCounts: async () => [] },
       monitors: createApiFixture<MonitorApi>({}),
       editorFlag: { isOnStrictly: async () => true },
     });

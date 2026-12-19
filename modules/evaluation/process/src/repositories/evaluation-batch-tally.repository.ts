@@ -6,7 +6,7 @@ export type BatchTally = Readonly<Record<BatchItemOutcome, number>>;
 
 /**
  * Each batch window's judged, capped and failed items, counted as their runs settle and kept for
- * a while, so a window reads "N of M judged" without a write per item to Postgres (ADR-261).
+ * a while: read only for a window none of whose runs records the window (ADR-261 §7).
  */
 export interface EvaluationBatchTallyRepository {
   /** Counts one settled item once, as its latest outcome, in one atomic write. */

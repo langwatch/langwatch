@@ -141,7 +141,7 @@ export class EvaluationExecutionIntentService {
         data,
         monitorId: data.evaluatorId,
         status: "skipped",
-        details,
+        reason: null,
       });
     }
     return events;

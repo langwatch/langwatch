@@ -159,17 +159,21 @@ export function batchWindowStatusOf({
   return "judged";
 }
 
-/** What a reported run counts as for its window: a cap skip is capped, an error failed. */
+/**
+ * What a run counts as for its window, read off its status and reason code: a cap skip is
+ * capped, an error failed. A run not settled yet is pending and counts as nothing.
+ */
 export function batchItemOutcomeOf({
   status,
-  details,
+  reason,
 }: {
   status: string;
-  details: string | null | undefined;
-}): BatchItemOutcome {
+  reason: string | null | undefined;
+}): BatchItemOutcome | "pending" {
   if (status === "processed") return "judged";
-  if (status === "skipped") return details === DAILY_CAP_SKIP.details ? "capped" : "skipped";
-  return "failed";
+  if (status === "skipped") return reason === DAILY_CAP_SKIP.reason ? "capped" : "skipped";
+  if (status === "error") return "failed";
+  return "pending";
 }
 
 /** How long in all a window that began reading waits for the project's LangWatchQL limit. */
@@ -216,22 +220,55 @@ export function batchRunsQueryEngine(
 /** How many times a batch item's tally write is tried before it is given up. */
 export const BATCH_TALLY_ATTEMPTS = 3;
 
+/** How a window's items settled: judged, capped, skipped and failed. */
+export type BatchItemCounts = Readonly<Record<BatchItemOutcome, number>>;
+
 /**
- * A window's tally as read: a tally kept reads as it is; once it expired, which happens only
- * {@link BATCH_TALLY_TTL_MS} after the window finished, its sent items read as judged.
+ * A window's counts as read (ADR-261 §7): its runs when any recorded the window; else the tally,
+ * kept for a window whose runs predate the column; once that expired, {@link BATCH_TALLY_TTL_MS}
+ * after the window finished, its sent items read as judged.
  */
-export function batchTallyOf({
+export function batchCountsOf({
   window,
+  counts,
   tally,
   nowMs,
 }: {
   window: { sent: number; finishedAtMs: number | null };
-  tally: Readonly<Record<BatchItemOutcome, number>> | null;
+  counts: BatchItemCounts | null;
+  tally: BatchItemCounts | null;
   nowMs: number;
-}): Readonly<Record<BatchItemOutcome, number>> {
+}): BatchItemCounts {
+  if (counts) return counts;
   if (tally) return tally;
   const expired = window.finishedAtMs !== null && nowMs - window.finishedAtMs > BATCH_TALLY_TTL_MS;
   return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
+}
+
+/** A batch run as its window's counts read it. */
+export type BatchItemRun = Readonly<{
+  traceId: string;
+  status: string;
+  reason: string | null;
+  updatedAt: number;
+}>;
+
+/**
+ * A window's counts over its runs: each trace once, as its latest run's outcome, so a replay or
+ * a resend under a new evaluation id never counts twice.
+ */
+export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchItemCounts {
+  const latest = new Map<string, BatchItemRun>();
+  for (const run of runs) {
+    const known = latest.get(run.traceId);
+    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.traceId, run);
+  }
+  const counts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
+  for (const run of latest.values()) {
+    const outcome = batchItemOutcomeOf({ status: run.status, reason: run.reason });
+    if (outcome !== "pending") counts[outcome] += 1;
+  }
+  return counts;
 }
 
 /** The reason a member reads on a window that ran past {@link BATCH_STALE_RUNNING_MS}. */

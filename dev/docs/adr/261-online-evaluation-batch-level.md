@@ -71,13 +71,21 @@ level, customer copy says traces or conversations, never "runs".
    refused judge call does. A query engine calls no judge, so its windows skip the probe. A sent
    item the cap refuses at its own judge call is a skipped run with reason `daily_cap_reached`, as
    at any level.
-7. **N of M.** The window row keeps matched (M) and sent. Each batch item's outcome adds one to
-   its window's tally in Redis (judged, capped, skipped, failed), kept 90 days, and the batches read joins the
-   two: "120 of 312 judged" is the tally's judged count over matched. One script records the item's
-   outcome and moves its count, so an item counts once, as its latest outcome, and a refused write
-   is tried again without judging again. A skip other than the cap's counts as skipped, before or
-   after the judge call; only a run that ended with an error counts as failed. A
-   tally that expired, which only happens 90 days after its window finished, reads as sent.
+7. **N of M.** The window row keeps matched (M), sent, the status and the error. The judged,
+   capped, skipped and failed counts are read from the runs themselves: each batch item's run
+   records its window's end in `evaluation_runs.BatchPeriodEnd` (goose 00147, nullable, no
+   backfill), and the batches read counts the runs of the listed windows in one grouped statement:
+   per window each trace once, as its latest run across evaluation ids, so a replay or a resend
+   after a released window counts once. A run skipped with reason code `daily_cap_reached` counts
+   as capped, any other skip as skipped, before or after the judge call; only a run that ended
+   with an error counts as failed. "120 of 312 judged" is that judged count over matched. A lost
+   write elsewhere cannot change the counts: they are the results. The Redis tally each settled
+   item still adds to (kept 90 days, one script per item, retried when refused) is read only for a
+   window none of whose runs carries the window: runs written before the column, or a target that
+   lacks it while an upgrade rolls. A window whose runs have not landed yet reads 0 until the fold
+   writes them, seconds behind. Once the tally also expired, 90 days after the window finished, the
+   window reads its sent items as judged. `BatchPeriodEnd` stays out of the LangWatchQL
+   `evaluations` view, like the judge token columns.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch
    judges what it matched; the cap bounds what it spends), never queued for the micro-batch, and
    dropped when its evaluation left batch level or the flag is off. Its result lands in
@@ -90,8 +98,11 @@ level, customer copy says traces or conversations, never "runs".
 
 Paging inside one command keeps the window's progress in one place and reuses the passes Test it
 and the micro-batch already use; the price is a long command for a large window, bounded at 10,000
-items. Keeping the tally in Redis avoids a write to Postgres per judged item; the window row stays
-the durable record of what was matched and sent. Binding the period parameters, rather than
+items. Counting from the runs, rather than a tally beside them, means the numbers a member reads
+are the results the Results tab shows; the price is one nullable column on `evaluation_runs` and
+one grouped read per page of windows, bounded below by the earliest window end (a batch run is
+scheduled after its window closed). Neither write goes to Postgres per judged item; the window
+row stays the durable record of what was matched and sent. Binding the period parameters, rather than
 scoping every view, keeps a statement free to read before its window (a 4-week baseline).
 
 ## Consequences
@@ -99,6 +110,7 @@ scoping every view, keeps a statement free to read before its window (a 4-week b
 - One Postgres read of the batch monitors per minute across projects, and one of their latest
   windows.
 - A window row per evaluation and window (`OnlineEvaluationBatchWindow`), owned by evaluation.
+- One nullable column, `evaluation_runs.BatchPeriodEnd`, written only on batch items' runs.
 - A rollback leaves batch monitors unrun again; the window rows stay and are read again on return.
 - Plan row 5.3 (batch results as an automation subject) is not part of this decision.
 

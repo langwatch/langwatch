@@ -7,8 +7,11 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import type { BatchItemCounts } from "../../rules/evaluation-batch.rules.ts";
+import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -186,6 +189,59 @@ const scoreBinsSql = (late: string): string => `
   ORDER BY Bin
 `;
 
+/** Goose 00141 and 00147 columns a window's counts read, NULL while the target lacks them. */
+const BATCH_LATE_COLUMNS = {
+  Reason: "CAST(NULL AS Nullable(String))",
+  BatchPeriodEnd: "CAST(NULL AS Nullable(DateTime64(3)))",
+} as const;
+
+/**
+ * Each window's runs, one per trace at its latest revision across every evaluation id, so a
+ * replay or a resend counts once. A batch run is scheduled at or after its window's end, which
+ * bounds the partitions read.
+ */
+const batchCountsSql = (late: string): string => `
+  SELECT
+    PeriodEndMs,
+    countIf(Status = 'processed') AS Judged,
+    countIf(Status = 'skipped' AND ifNull(Reason, '') = {capReason:String}) AS Capped,
+    countIf(Status = 'skipped' AND ifNull(Reason, '') != {capReason:String}) AS Skipped,
+    countIf(Status = 'error') AS Failed
+  FROM (
+    SELECT
+      PeriodEndMs,
+      tupleElement(Latest, 1) AS Status,
+      tupleElement(Latest, 2) AS Reason
+    FROM (
+      SELECT
+        toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
+        TraceId,
+        argMax(tuple(Status, Reason), UpdatedAt) AS Latest
+      FROM (
+        SELECT
+          ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+          ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
+        FROM ${TABLE_NAME} AS ${RUNS}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluatorId = {monitorId:String}
+          AND ScheduledAt >= {earliestEnd:DateTime64(3)}
+      )
+      WHERE BatchPeriodEnd IS NOT NULL
+        AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
+      GROUP BY PeriodEndMs, TraceId
+    )
+  )
+  GROUP BY PeriodEndMs
+`;
+
+type ClickHouseBatchCountsRow = {
+  PeriodEndMs: number | string;
+  Judged: number | string;
+  Capped: number | string;
+  Skipped: number | string;
+  Failed: number | string;
+};
+
 type ClickHouseBucketRow = {
   EvaluatorId: string;
   BucketStart: number | string;
@@ -255,7 +311,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       tenantId: input.tenantId,
       monitorCount: input.monitorIds.length,
       query: bucketsSql({
-        late: await this.lateColumns(input.tenantId),
+        late: await this.lateColumns({ tenantId: input.tenantId }),
         granularity: input.granularity,
         byVersion: input.byVersion,
       }),
@@ -298,7 +354,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       { tenantId: input.tenantId },
       "ClickHouseOnlineEvaluationResultsRepository.findScoreSpread",
     );
-    const late = await this.lateColumns(input.tenantId);
+    const late = await this.lateColumns({ tenantId: input.tenantId });
     const window = {
       monitorIds: [input.monitorId],
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
@@ -328,6 +384,40 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       if (index >= 0 && index < counts.length) counts[index] = Number(bin.Count);
     }
     return { min: low, max: high, counts };
+  }
+
+  async findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchItemCounts | null)[]> {
+    if (input.periodEndsMs.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchCounts",
+    );
+    const rows = await this.read<ClickHouseBatchCountsRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchCountsSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: BATCH_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        periodEndsMs: [...input.periodEndsMs],
+        earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
+        capReason: DAILY_CAP_SKIP.reason,
+      },
+    });
+    const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
+    return input.periodEndsMs.map((periodEndMs) => {
+      const row = byEnd.get(periodEndMs);
+      if (!row) return null;
+      return {
+        judged: Number(row.Judged),
+        capped: Number(row.Capped),
+        skipped: Number(row.Skipped),
+        failed: Number(row.Failed),
+      };
+    });
   }
 
   private async read<Row>({
@@ -364,8 +454,14 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
   }
 
   /** The late columns the tenant's own target answers, the missing ones as NULL. */
-  private async lateColumns(tenantId: string): Promise<string> {
-    const input = { table: TABLE_NAME, alias: RUNS, columns: LATE_COLUMNS };
+  private async lateColumns({
+    tenantId,
+    columns = LATE_COLUMNS,
+  }: {
+    tenantId: string;
+    columns?: Readonly<Record<string, string>>;
+  }): Promise<string> {
+    const input = { table: TABLE_NAME, alias: RUNS, columns };
     const { resolveQueryClient } = this.options;
     if (!resolveQueryClient) return ClickHouseColumns.named(input);
     // An unreachable client names every column; the read itself then fails as it would have.

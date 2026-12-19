@@ -6,14 +6,16 @@ import {
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 
 import type { EvaluationBatchTallyRepository } from "../../../repositories/evaluation-batch-tally.repository.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
+import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import {
   BATCH_TALLY_ATTEMPTS,
   BATCH_TALLY_TTL_MS,
+  batchCountsOf,
   batchItemOutcomeOf,
-  batchTallyOf,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
@@ -22,6 +24,7 @@ const logger = createLogger("langwatch:evaluation:batch-results");
 type EvaluationBatchResultsDeps = Readonly<{
   windows: Pick<EvaluationBatchWindowRepository, "findRecent">;
   tallies: EvaluationBatchTallyRepository;
+  results: Pick<OnlineEvaluationResultsRepository, "findBatchCounts">;
   monitors: Pick<MonitorApi, "getById">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => number;
@@ -29,7 +32,8 @@ type EvaluationBatchResultsDeps = Readonly<{
 
 /**
  * A batch-level evaluation's windows as the Results tab reads them, each with how many of its
- * items were judged, and the tally each settled batch item adds to. ADR-261.
+ * items were judged: counted over the runs that carry the window, the tally each settled batch
+ * item adds to read only for a window none of its runs recorded. ADR-261 §7.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 export class EvaluationBatchResultsService {
@@ -40,28 +44,25 @@ export class EvaluationBatchResultsService {
   private constructor(private readonly deps: EvaluationBatchResultsDeps) {}
 
   /**
-   * Counts a settled batch item toward its window, trying a refused write again: the write is
-   * idempotent, so the judge is never called twice for it. Never throws: the run stands.
+   * Counts a settled batch item toward its window's tally, trying a refused write again: the
+   * write is idempotent, so the judge is never called twice for it. Never throws: the run stands.
    */
   async observe({
     data,
     monitorId,
     status,
-    details,
+    reason,
   }: {
     data: ExecuteEvaluationCommandData;
     monitorId: string;
     status: string;
-    details: string | null | undefined;
+    reason: string | null | undefined;
   }): Promise<void> {
     if (!data.batch) return;
+    const outcome = batchItemOutcomeOf({ status, reason });
+    if (outcome === "pending") return;
     const key = { projectId: data.tenantId, monitorId, periodEndMs: data.batch.periodEndMs };
-    const write = {
-      ...key,
-      evaluationId: data.evaluationId,
-      outcome: batchItemOutcomeOf({ status, details }),
-      ttlMs: BATCH_TALLY_TTL_MS,
-    };
+    const write = { ...key, evaluationId: data.evaluationId, outcome, ttlMs: BATCH_TALLY_TTL_MS };
     let lastError: unknown;
     for (let attempt = 0; attempt < BATCH_TALLY_ATTEMPTS; attempt += 1) {
       try {
@@ -84,26 +85,31 @@ export class EvaluationBatchResultsService {
     }
     await this.deps.monitors.getById({ projectId, id: monitorId });
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
-    const tallies = await this.deps.tallies.findTallies({
-      projectId,
-      monitorId,
-      periodEndsMs: windows.map((window) => window.periodEndMs),
-    });
-    const nowMs = (this.deps.now ?? Date.now)();
+    const periodEndsMs = windows.map((window) => window.periodEndMs);
+    const [counts, tallies] = await Promise.all([
+      this.deps.results.findBatchCounts({ tenantId: projectId, monitorId, periodEndsMs }),
+      this.deps.tallies.findTallies({ projectId, monitorId, periodEndsMs }),
+    ]);
+    const nowMs = this.deps.now ? this.deps.now() : nowInstant().epochMilliseconds;
     return {
       monitorId,
       batches: windows.map((window, index) => {
-        const tally = batchTallyOf({ window, tally: tallies[index] ?? null, nowMs });
+        const settled = batchCountsOf({
+          window,
+          counts: counts[index] ?? null,
+          tally: tallies[index] ?? null,
+          nowMs,
+        });
         return {
           periodStart: window.periodStartMs,
           periodEnd: window.periodEndMs,
           status: window.status,
           matched: window.matched,
           sent: window.sent,
-          judged: tally.judged,
-          capped: tally.capped,
-          skipped: tally.skipped,
-          failed: tally.failed,
+          judged: settled.judged,
+          capped: settled.capped,
+          skipped: settled.skipped,
+          failed: settled.failed,
           error: window.error,
           startedAt: window.startedAtMs,
           finishedAt: window.finishedAtMs,

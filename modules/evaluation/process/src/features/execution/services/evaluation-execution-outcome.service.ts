@@ -132,8 +132,8 @@ export class EvaluationExecutionOutcomeService {
     const reported = events.find(isEvaluationReportedEvent);
     // A version the monitor no longer runs cannot pause the revision that replaced it.
     if (!reported) return;
-    const { status, error, details } = reported.data;
-    await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, details });
+    const { status, error, reason } = reported.data;
+    await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, reason });
     if (!this.deps.monitorErrorRates || prepared.isHistorical) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
