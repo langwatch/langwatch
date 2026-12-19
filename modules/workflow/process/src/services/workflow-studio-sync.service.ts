@@ -40,11 +40,16 @@ export class WorkflowStudioSyncService {
   }): Promise<WorkflowRunAnswer> {
     const { logger } = this.options;
     const timeoutMs = input.timeoutMs ?? STUDIO_SYNC_TIMEOUT_DEFAULT_MS;
-    // The deadline can fire while the headers are awaited or while the body is still read.
+    // The deadline can fire while the headers are awaited or while the body is still read; a
+    // dependency's own TimeoutError before the budget is spent stays that dependency's failure.
+    const budget = AbortSignal.timeout(timeoutMs);
     const endIfTimedOut = (error: unknown): never => {
       const pastDeadline =
         error instanceof NlpInvokeTimeoutError ||
-        (error instanceof Error && error.name === "TimeoutError" && !input.signal?.aborted);
+        (error instanceof Error &&
+          error.name === "TimeoutError" &&
+          budget.aborted &&
+          !input.signal?.aborted);
       if (!pastDeadline) throw error;
       logger.error(
         { projectId: input.projectId, origin: input.origin, timeoutMs },

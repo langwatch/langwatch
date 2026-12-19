@@ -90,6 +90,21 @@ describe("WorkflowStudioSyncService", () => {
     });
   });
 
+  describe("when a dependency times out before the run's deadline", () => {
+    it("lets that dependency's failure through instead of calling it an engine timeout", async () => {
+      const storageTimeout = new DOMException("upload idle", "TimeoutError");
+      const runtime: WorkflowNlpRuntime = { dispatch: () => Promise.reject(storageTimeout) };
+      const service = WorkflowStudioSyncService.create({
+        runtime,
+        logger: createTestLogger().logger,
+      });
+
+      await expect(
+        service.execute({ projectId: "project_1", event, origin: "evaluation" }),
+      ).rejects.toBe(storageTimeout);
+    });
+  });
+
   describe("when the engine refuses", () => {
     it("throws workflow_execution_failed", async () => {
       const { service } = buildService({
