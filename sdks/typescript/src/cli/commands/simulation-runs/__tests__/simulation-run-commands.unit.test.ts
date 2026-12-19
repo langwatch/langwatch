@@ -1,3 +1,4 @@
+import ora from "ora";
 import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 vi.mock("../../../utils/apiKey", () => ({
@@ -9,13 +10,14 @@ vi.mock("../../../utils/apiKey", () => ({
 }));
 
 vi.mock("ora", () => ({
-  default: () => ({
+  default: vi.fn(() => ({
     start: vi.fn().mockReturnThis(),
     succeed: vi.fn(),
     fail: vi.fn(),
-  }),
+  })),
 }));
 
+import { resolveCredentials } from "../../../utils/apiKey";
 import { stripAnsi } from "../../../utils/formatting";
 import { setOutputFormat } from "../../../utils/outputScope";
 import { getSimulationRunCommand } from "../get";
@@ -151,8 +153,35 @@ describe("listSimulationRunsCommand()", () => {
     });
   });
 
-  describe("when the platform refuses the limit", () => {
-    /** @scenario "A refused page size is reported as a validation error, not as a network error" */
+  /** @scenario "An invalid page size reports the allowed range" */
+  it.each(["0", "-1", "1.5", "9007199254740992", "200"])(
+    "rejects page size %s locally",
+    async (limit) => {
+      mockFetch.mockResolvedValueOnce(Response.json({ runs: [], hasMore: false }));
+
+      await expect(listSimulationRunsCommand({ limit })).rejects.toMatchObject({ code: 1 });
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining("Error: --limit must be between 1 and 100"),
+      );
+      expect(resolveCredentials).not.toHaveBeenCalled();
+      expect(ora).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["1", "100"])("accepts page size %s", async (limit) => {
+    mockFetch.mockResolvedValueOnce(Response.json({ runs: [], hasMore: false }));
+
+    await listSimulationRunsCommand({ limit });
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining(`limit=${limit}`),
+      expect.anything(),
+    );
+  });
+
+  describe("when the platform rejects another filter", () => {
+    /** @scenario "A server-rejected scenario set filter is reported as a validation error" */
     it("keeps validation_error at 422 instead of degrading to network_error", async () => {
       mockFetch.mockResolvedValue({
         ok: false,
@@ -165,8 +194,8 @@ describe("listSimulationRunsCommand()", () => {
               {
                 code: "schema_failure",
                 meta: {
-                  field: "limit",
-                  message: "Number must be less than or equal to 100",
+                  field: "scenarioSetId",
+                  message: "Scenario set filter is invalid",
                 },
               },
             ],
@@ -175,7 +204,9 @@ describe("listSimulationRunsCommand()", () => {
 
       setOutputFormat("json");
       try {
-        await expect(listSimulationRunsCommand({ limit: "200" })).rejects.toThrow(ProcessExitError);
+        await expect(
+          listSimulationRunsCommand({ limit: "100", scenarioSetId: "set_rejected" }),
+        ).rejects.toThrow(ProcessExitError);
       } finally {
         setOutputFormat(undefined);
       }
@@ -184,7 +215,7 @@ describe("listSimulationRunsCommand()", () => {
       const doc = JSON.parse(String(logSpy.mock.calls[0]?.[0]));
       expect(doc.error.code).toBe("validation_error");
       expect(doc.error.httpStatus).toBe(422);
-      expect(JSON.stringify(doc.error.reasons)).toContain("100");
+      expect(JSON.stringify(doc.error.reasons)).toContain("scenarioSetId");
       expect((doc.error.suggestions ?? []).join(" ")).not.toContain("network");
     });
   });
