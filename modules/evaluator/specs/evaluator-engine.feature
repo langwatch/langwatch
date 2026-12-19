@@ -17,6 +17,7 @@ Feature: The engine an evaluator judges with
     Given evaluators saved before engines existed
     Then "langevals/llm_boolean", "langevals/llm_score" and "langevals/llm_category" map onto the LLM judge with a pass/fail, score or category result
     And an LLM judge whose model is a decision model maps onto the decision engine
+    And "presidio/pii_detection" maps onto the PII engine
     And any other built-in check, such as "langevals/exact_match", maps onto the specialised engine naming it
     And a code evaluator maps onto inline code, and a workflow evaluator onto workflow code
 
@@ -24,14 +25,14 @@ Feature: The engine an evaluator judges with
   Scenario: A built-in check that follows fixed rules reads as code, not a model
     Given a specialised engine naming "langevals/exact_match", "langevals/valid_format", "langevals/competitor_blocklist", "langevals/basic", "ragas/bleu_score", "ragas/rouge_score" or one of the "ragas/context_*" string checks
     Then it reads as running code
-    And a specialised engine naming "presidio/pii_detection" or "lingua/language_detection" still reads as a model
+    And the PII engine and a specialised engine naming "lingua/language_detection" still read as a model
     And inline and workflow code read as code, and every judge, agent or query engine does not
 
   @unit
   Scenario: The legacy evaluator type is derived back from the engine
     Given an engine
     Then an LLM judge or decision engine reads as "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" by its result
-    And a specialised engine reads as the check it names
+    And a specialised engine reads as the check it names, and the PII engine as "presidio/pii_detection"
     And inline code reads as "code/<evaluator id>" and workflow code as "custom/<workflow id>"
     And a query engine reads as "langwatch/query", and an agent engine has no legacy type yet
 
@@ -142,6 +143,22 @@ Feature: The engine an evaluator judges with
     When an evaluator created with the LLM judge engine is updated with its engine cleared
     Then the evaluator reads back no engine
     And version 1 reads back the LLM judge engine and version 2 no engine
+
+  # --- PII (ADR-234 amendment, ADR-213) ---
+
+  @unit
+  Scenario: A stored specialised engine naming PII detection reads as the PII engine
+    Given a version a previous release saved with the specialised engine naming "presidio/pii_detection"
+    When its engine is read
+    Then it is the PII engine
+
+  @unit
+  Scenario: A previous release reads a PII evaluator this release saved
+    Given a PII evaluator this release saved, with the PII engine and "presidio/pii_detection" in its config
+    When the previous release reads its engine
+    Then the stored engine parses as none, without an error
+    And the engine is derived from its config as the specialised engine naming "presidio/pii_detection"
+    And it runs as "presidio/pii_detection", on the PII model
 
   # --- Failing answers (ADR-238) ---
 

@@ -4,7 +4,9 @@
  */
 import {
   EVALUATION_COMMAND_TYPES,
+  EVALUATION_ENGINES,
   evaluationCompletedEventSchema,
+  evaluationResultColumnsSchema,
   evaluationReportedEventSchema,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
@@ -196,6 +198,26 @@ describe("Feature: An online evaluation run records its result columns", () => {
       expect(engineOf({ kind: "decision", resultType: "pass_fail" })).toBe("decision");
       expect(engineOf({ kind: "code", source: "workflow" })).toBeNull();
       expect(engineOf(null)).toBe("llm_judge");
+    });
+
+    /** @scenario Each evaluator type records its engine */
+    it("records the PII engine as specialised, which every supported release reads", () => {
+      const columns = onlineEvaluationResultColumns({
+        evaluatorType: "presidio/pii_detection",
+        engine: { kind: "pii" },
+        threadId: undefined,
+        judged: true,
+      });
+      expect(columns.engine).toBe("specialised");
+      expect(evaluationResultColumnsSchema.parse(columns).engine).toBe("specialised");
+      expect(EVALUATION_ENGINES).toEqual([
+        "llm_judge",
+        "decision",
+        "agent",
+        "code",
+        "query",
+        "specialised",
+      ]);
     });
   });
 

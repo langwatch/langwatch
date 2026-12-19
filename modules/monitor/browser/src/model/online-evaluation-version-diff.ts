@@ -4,6 +4,7 @@
  * prose compared word by word, single settings as before and after. Pure.
  */
 import { judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
@@ -33,6 +34,7 @@ const ENGINE_LABELS = {
   decision: "Decision model",
   code: "Code",
   query: "Deterministic",
+  pii: "PII detection",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -48,6 +50,19 @@ function withQueryFields(
     const failOn = failOnMatch ? "Matched" : "No match";
     fields.set("failOn", { label: "Counts as a fail", kind: "value", text: failOn });
   }
+  return fields;
+}
+
+/** A PII judge's parts: the kinds of personal data it looks for and the confidence it needs. */
+function withPiiFields(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+) {
+  const labels = new Map<string, string>(PII_ENTITY_CHOICES.map(({ key, label }) => [key, label]));
+  const kinds = judge.pii.entities.map((key) => labels.get(key) ?? key).join(", ");
+  fields.set("piiKinds", { label: "Looks for", kind: "value", text: kinds });
+  const confidence = String(judge.pii.minThreshold);
+  fields.set("piiConfidence", { label: "Confidence", kind: "value", text: confidence });
   return fields;
 }
 
@@ -67,6 +82,7 @@ function fieldsOf(
     return fields;
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
+  if (judge.engine === "pii") return withPiiFields(fields, judge);
   fields.set("model", {
     label: "Model",
     kind: "value",

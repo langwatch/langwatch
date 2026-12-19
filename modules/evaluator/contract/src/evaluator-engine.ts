@@ -13,6 +13,7 @@ export const EVALUATOR_ENGINE_KINDS = [
   "code",
   "query",
   "specialised",
+  "pii",
 ] as const;
 export const evaluatorEngineKindSchema = z.enum(EVALUATOR_ENGINE_KINDS);
 export type EvaluatorEngineKind = z.infer<typeof evaluatorEngineKindSchema>;
@@ -136,6 +137,8 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
   queryEngineSchemaDefinition,
   z.object({ kind: z.literal("specialised"), evaluatorType: z.string().min(1) }),
+  /** PII detection on the LangWatch PII model (ADR-213); its settings stay in the config. */
+  z.object({ kind: z.literal("pii") }),
 ]);
 export interface EvaluatorEngineSchema extends Named<typeof evaluatorEngineSchemaDefinition> {}
 export const evaluatorEngineSchema: EvaluatorEngineSchema = evaluatorEngineSchemaDefinition;

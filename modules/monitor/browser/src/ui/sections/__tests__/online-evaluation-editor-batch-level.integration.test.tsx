@@ -142,6 +142,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture(
           {
+            availableEvaluators: { useQuery: () => answered(undefined) },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
             estimateOnlineEvaluationCost: {
               useQuery: (_input: unknown, options: { enabled: boolean }) =>

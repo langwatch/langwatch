@@ -737,6 +737,34 @@ describe("DataPrivacyService", () => {
       });
     });
 
+    /** @scenario "Redaction that is off is turned on at Essential" */
+    it("turns redaction that is off on at Essential, keeping the rest of the project's rule", async () => {
+      const { service, stored } = await withProjectRule({
+        categories: { input: { disposition: "drop" } },
+        pii: { level: "disabled" },
+      });
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe(
+        "ESSENTIAL",
+      );
+
+      const [rule] = await stored();
+      expect(rule?.config).toEqual({
+        categories: { input: { disposition: "drop" } },
+        pii: { level: "essential" },
+      });
+    });
+
+    /** @scenario "Redaction that is already on is left as it is" */
+    it("leaves a level that is already on as it is and writes nothing", async () => {
+      const { service, stored } = await withProjectRule({ pii: { level: "strict" } });
+      const before = await stored();
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe("STRICT");
+
+      expect(await stored()).toEqual(before);
+    });
+
     /** @scenario "A level written for a project that is gone is refused by name" */
     it("refuses a project that is gone and writes nothing", async () => {
       const { service, stored } = build({

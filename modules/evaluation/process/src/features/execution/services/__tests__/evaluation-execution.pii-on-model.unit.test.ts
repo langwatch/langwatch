@@ -28,7 +28,7 @@ const PRESIDIO_RESULT: SingleEvaluationResult = {
   status: "processed",
   score: 1,
   passed: false,
-  details: "PII detected: PHONE_NUMBER (likelihood: 0.75)",
+  details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75)",
   raw_response: { results: [], anonymized: "call <PHONE_NUMBER>" },
 };
 
@@ -109,7 +109,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "processed",
         score: 2,
         passed: false,
-        details: "PII detected: PHONE_NUMBER (likelihood: 0.75), EMAIL_ADDRESS (likelihood: 1)",
+        details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75), [EMAIL_ADDRESS] (likelihood: 1)",
         raw_response: {
           results: [
             { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },

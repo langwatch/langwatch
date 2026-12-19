@@ -526,7 +526,7 @@ describe("given a project with the online evaluation editor on", () => {
           evaluator: {
             ...codeEvaluator,
             type: "evaluator",
-            config: { evaluatorType: "presidio/pii_detection" },
+            config: { evaluatorType: "azure/content_safety" },
           },
         },
       ],

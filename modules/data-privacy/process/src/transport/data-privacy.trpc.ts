@@ -123,4 +123,18 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
   .handle(async ({ app, input, actor }) => {
     await app.acceptPiiRedactionModel({ organizationId: input.organizationId, userId: actor.id });
   })
+
+  /** A project read, as the privacy snapshot is. */
+  .procedure("getPiiRedactionLevel")
+  .withPermission("project:view")
+  .handle(async ({ app, input }) => ({
+    level: await app.getPiiRedactionLevel({ projectId: input.projectId }),
+  }))
+
+  /** Writes the project's own rule, so it asks what a project rule write asks: project:manage. */
+  .procedure("turnOnPiiRedaction")
+  .withPermission("project:manage")
+  .handle(async ({ app, input }) => ({
+    level: await app.turnOnPiiRedaction({ projectId: input.projectId }),
+  }))
   .build();

@@ -73,6 +73,7 @@ const PRICED_AS = {
   decision: "priced as the Decision model",
   code: "code calls no model",
   query: "the query's own result calls no model",
+  pii: "priced as the LangWatch PII model, per character read",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {

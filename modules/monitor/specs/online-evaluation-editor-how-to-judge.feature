@@ -3,8 +3,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
   evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
   cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
-  decision model (ADR-240), code (ADR-242) or
-  Deterministic (ADR-247); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
+  decision model (ADR-240), code (ADR-242),
+  Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
@@ -21,7 +21,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model, Code and Deterministic
+    Then How to judge offers LLM judge, Decision model, Code, Deterministic and PII detection
     And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
@@ -38,7 +38,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Specialised model opens the form for ready-made evaluators
     When the editor opens
-    Then one line under the tiles says ready-made evaluators such as PII detection and RAG checks are set up in their own form
+    Then one line under the tiles says ready-made evaluators such as RAG checks and content safety are set up in their own form
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
     Then the online evaluation drawer opens for a new evaluation

@@ -42,6 +42,7 @@ const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
   agent: "Agent judge",
   code: "Code",
   query: "Deterministic",
+  pii: "PII detection",
   specialised: "Specialised model",
 };
 
@@ -52,6 +53,7 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
   agent: "purple",
   code: "gray",
   query: "orange",
+  pii: "pink",
   specialised: "yellow",
 };
 

@@ -1,4 +1,4 @@
-import { EVALUATOR_ENGINE_KINDS } from "@langwatch/evaluator-contract";
+import type { EvaluatorEngineKind } from "@langwatch/evaluator-contract";
 import { KSUID_LAYOUTS } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -29,8 +29,18 @@ export const EVALUATION_ORIGINS = ["online", "backfill", "audit", "evaluate"] as
 export const evaluationOriginSchema = z.enum(EVALUATION_ORIGINS);
 export type EvaluationOrigin = z.infer<typeof evaluationOriginSchema>;
 
-/** The kind of evaluator that judged a run: the evaluator engine kinds (ADR-234). */
-export const EVALUATION_ENGINES = EVALUATOR_ENGINE_KINDS;
+/**
+ * The kind of evaluator that judged a run, as an evaluation event carries it (ADR-234). The PII
+ * engine records `specialised`, the value every supported release reads in an event.
+ */
+export const EVALUATION_ENGINES = [
+  "llm_judge",
+  "decision",
+  "agent",
+  "code",
+  "query",
+  "specialised",
+] as const satisfies readonly EvaluatorEngineKind[];
 export const evaluationEngineSchema = z.enum(EVALUATION_ENGINES);
 export type EvaluationEngine = z.infer<typeof evaluationEngineSchema>;
 

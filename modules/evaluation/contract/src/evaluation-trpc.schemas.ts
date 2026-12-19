@@ -248,6 +248,7 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "code",
   "query",
   "specialised",
+  "pii",
 ] as const;
 
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */

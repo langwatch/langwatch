@@ -54,7 +54,7 @@ export function piiEvaluationSettingsOf(settings: Record<string, unknown> | unde
   };
 }
 
-/** The model's answer as the Presidio evaluator's result: one point of score per finding. */
+/** The model's answer as the PII evaluator's result, each finding named by its typed marker. */
 export function piiEvaluationResultOf({
   answer,
   minThreshold,
@@ -63,7 +63,9 @@ export function piiEvaluationResultOf({
   minThreshold: number;
 }): SingleEvaluationResult {
   const findings = answer.findings.filter((finding) => finding.score >= minThreshold);
-  const named = findings.map((finding) => `${finding.entity_type} (likelihood: ${finding.score})`);
+  const named = findings.map(
+    (finding) => `[${finding.entity_type}] (likelihood: ${finding.score})`,
+  );
   return {
     status: "processed",
     score: findings.length,

@@ -225,6 +225,14 @@ export class DataPrivacyService {
     this.cache.clear();
   }
 
+  /** Essential in the project's own rule where the level resolves to off; any other level stays. */
+  async turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    const level = await this.getPiiRedactionLevel(input);
+    if (level !== "DISABLED") return level;
+    await this.setPiiRedactionLevel({ projectId: input.projectId, level: "ESSENTIAL" });
+    return "ESSENTIAL";
+  }
+
   /** @throws {ProjectNotFoundError} for a project of another organization, as for none */
   async getPiiModelScope(input: {
     organizationId: string;

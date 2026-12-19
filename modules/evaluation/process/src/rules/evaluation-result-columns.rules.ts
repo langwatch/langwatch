@@ -18,9 +18,13 @@ function engineColumn(evaluatorType: string): Pick<EvaluationResultColumns, "eng
   return { engine: "specialised" };
 }
 
-/** The resolved version's engine; a workflow is the customer's own and records none. */
+/**
+ * The resolved version's engine; a workflow is the customer's own and records none. The PII engine
+ * records `specialised`, which a previous release still reads in the event.
+ */
 function engineColumnOf(engine: EvaluatorEngine): Pick<EvaluationResultColumns, "engine"> {
   if (engine.kind === "code" && engine.source === "workflow") return { engine: null };
+  if (engine.kind === "pii") return { engine: "specialised" };
   return { engine: engine.kind };
 }
 

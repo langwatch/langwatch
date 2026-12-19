@@ -5,7 +5,8 @@
 **Status:** Accepted
 
 **Amended by:** [ADR-247](./247-online-deterministic-engine.md), which gives `query` its fields, its
-mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
+mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below). The `pii` amendment
+(2026-12-19, below) adds the PII engine.
 
 > One line: every evaluator version carries an **engine**, a union on `kind` (`llm_judge`, `decision`,
 > `agent`, `code`, `query`, `specialised`), stored in a new nullable `engine` column on `Evaluator` and
@@ -38,6 +39,7 @@ mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
    | `agent`       | `resultType`                             | instructions, model, tools, maxSteps        |
    | `code`        | `source`: inline, workflow               | language, code, variables (inline only)     |
    | `query`       | `resultType`, `column`, `failOnMatch`    | (ADR-247)                                   |
+   | `pii`         | none; its settings stay in `config`      | (ADR-213: runs on the LangWatch PII model)  |
    | `specialised` | `evaluatorType`                          | kind (pii, topics, ...) and settings        |
 
 2. **Storage** is a nullable JSONB `engine` column on `Evaluator` and on `EvaluatorVersion` (one additive
@@ -52,12 +54,13 @@ mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
    | `type: "code"`                                                                                   | `code`, source inline                       |
    | `type: "workflow"`                                                                               | `code`, source workflow                     |
    | `langwatch/query`, its fields read from `settings` (ADR-247)                                     | `query`                                     |
+   | `presidio/pii_detection`                                                                         | `pii`                                       |
    | a type the catalogue does not hold, or none                                                      | no engine (`unknown_evaluator_type`)        |
 
 4. **The alias back** (`evaluatorTypeAliasOfEngine`): `llm_judge` and `decision` read as the `langevals/llm_*`
    type of their result type, `specialised` as the type it names, inline code as `code/<evaluator id>`,
-   workflow code as `custom/<workflow id>`, `query` as `langwatch/query` (ADR-247). `agent` has no
-   alias yet.
+   workflow code as `custom/<workflow id>`, `query` as `langwatch/query` (ADR-247), `pii` as
+   `presidio/pii_detection`. `agent` has no alias yet.
 5. **Reading** (`readEvaluatorEngine`): while a previous release can write the legacy fields without the
    engine, the legacy fields win. A stored engine they no longer map onto is stale and the derived one is
    read; a version with no stored engine reads the derived one; a stored engine with no legacy type to
@@ -76,6 +79,21 @@ mapping from `langwatch/query` and its alias (decisions 1, 3, 4 and 5 below).
    source (ADR-240 decision 7).
 8. **The public wire is unchanged.** The REST evaluator response and version list leave `engine` out;
    `checkType` stays a denormalised copy on the monitor.
+
+## Amendment: the PII engine (2026-12-19)
+
+PII detection gets an engine of its own so the online evaluation editor can write it, as it writes
+`query`. It holds no fields: the kinds to find and the threshold stay in `config.settings`, where every
+release reads them.
+
+- The previous release parses `{ kind: "pii" }` as no engine (rule 1) and derives `specialised`
+  naming `presidio/pii_detection` from the config (rule 5), so it still runs the evaluator. A save
+  therefore always keeps `config.evaluatorType`; an engine without it would read as no alias there.
+- The evaluation event's `engine` field is a closed list in the previous release, so a PII run
+  records `specialised` in the result column, as every PII run did before. The engine kinds and the
+  recorded values are separate lists in the evaluation contract.
+- Tests against frozen copies of the previous release's engine files prove both
+  (`modules/evaluator/contract/src/__tests__/previous-release/`).
 
 ## Consequences
 
