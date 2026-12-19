@@ -682,6 +682,7 @@
             "pages": [
               "ai-gateway/overview",
               "ai-gateway/quickstart",
+              "ai-gateway/langwatch-models",
               "ai-gateway/cap-spend-per-team",
               "ai-gateway/concepts",
               "ai-gateway/a2a-proxy"

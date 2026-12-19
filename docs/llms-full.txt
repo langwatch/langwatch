@@ -12097,6 +12097,103 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 
 ---
 
+# FILE: ./ai-gateway/langwatch-models.mdx
+
+---
+title: LangWatch models
+description: Models LangWatch hosts for you. Call them with your LangWatch API key and pay per call, from prepaid credits or your monthly bill.
+sidebarTitle: LangWatch models
+keywords: langwatch models, systemone, system one, instant, evals, pii redaction, langwatch api key, models:call, credits, pricing
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the prices and shapes may still change. While they
+  are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## What they are
+
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: the same LangWatch API key that sends your traces calls them.
+
+| Model                       | What it does                                                           | Call it on                                       |
+| --------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------ |
+| `langwatch/instant-preview` | Answers yes or no, score and category questions about a text, quickly. | [System One](/ai-gateway/api/systemone)          |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone)          |
+| `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                             | [PII detect and redact](/ai-gateway/api/pii)     |
+
+## Get a key
+
+1. Open **Settings > API Keys** and create a project API key, or use the `sk-lw-` key your project already sends traces with.
+2. Bind it to one project. A key bound to a team, an organization or several projects is refused with `400 project_required`.
+3. Make sure it holds the `models:call` permission. Team Members and Team Admins hold it; see [RBAC](/ai-gateway/rbac).
+
+## Your first call
+
+Ask one question about a text:
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "text": "Customer: my parcel never arrived. Agent: I have sent a new one, it arrives Friday.",
+    "questions": [
+      { "id": "resolved", "kind": "yes_no", "question": "Did the agent resolve the issue?" }
+    ]
+  }'
+```
+
+The answer holds one verdict per question and what the call cost:
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "verdicts": [{ "id": "resolved", "probability": 0.92 }],
+  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+}
+```
+
+To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
+
+## Prices and credits
+
+Each call is charged once, to the project that owns the key, at its model's price on [Models](/ai-gateway/api/models#langwatch-models). Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first; what credits do not cover goes on your monthly bill. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget answers `402 budget_exceeded`.
+
+## When a call fails
+
+Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a code that says why. The ones you are most likely to meet first:
+
+| Code                | Status | What to do                                                                         |
+| ------------------- | ------ | ---------------------------------------------------------------------------------- |
+| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.             |
+| `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them. |
+| `project_required`  | 400    | Use a key bound to exactly one project.                                            |
+| `model_not_allowed` | 400    | Send a `langwatch/...` model id. This key cannot call provider models.             |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="System One" icon="list-check" href="/ai-gateway/api/systemone">
+    Every question kind, the full response and what each failure costs.
+  </Card>
+  <Card title="PII detect and redact" icon="shield" href="/ai-gateway/api/pii">
+    Find and redact personal data with PII Redaction 1.
+  </Card>
+  <Card title="Models and prices" icon="tags" href="/ai-gateway/api/models#langwatch-models">
+    The models your key can call and what each costs.
+  </Card>
+  <Card title="Prepaid credits" icon="wallet" href="/pricing/prepaid-credits">
+    Buy credits in advance and see how they are spent.
+  </Card>
+</CardGroup>
+
+---
+
 # FILE: ./ai-gateway/model-aliases.mdx
 
 ---
