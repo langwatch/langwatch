@@ -10,12 +10,7 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
-  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
-import {
-  evaluatorFailureLogFieldsOf,
-  type EvaluatorFailureLogFields,
-} from "@langwatch/evaluator-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
@@ -24,6 +19,10 @@ import { nowInstant } from "@langwatch/time";
 import { callFreeExecutionResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
+import {
+  evaluationFailureLogOf,
+  type EvaluationFailureLog,
+} from "../../../rules/evaluation-failure-log.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   promptCacheTtlOf,
@@ -373,13 +372,7 @@ export class EvaluationExecutionOutcomeService {
     evaluatorVersion: number | null;
     engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
-    const failure = evaluatorFailureLogFieldsOf({
-      error,
-      projectId: data.tenantId,
-      evaluatorId: data.evaluatorId,
-      evaluatorType: data.evaluatorType,
-      engine,
-    });
+    const failure = evaluationFailureLogOf({ data, error, engine });
     if (HandledError.isHandled(error) && error.retryable) {
       if (!isEvaluatorUnavailable(error)) throw error;
       const retry = this.planRetry({ data, error });
@@ -395,14 +388,7 @@ export class EvaluationExecutionOutcomeService {
     });
     if (isCustomerFixable(error)) {
       this.deps.logger.info(
-        {
-          ...error.meta,
-          ...failure,
-          tenantId: data.tenantId,
-          evaluationId: data.evaluationId,
-          traceId: data.traceId,
-          error: redactSecretFragments(error.message),
-        },
+        { ...error.meta, ...failure },
         "Customer-fixable evaluator failure — skipping evaluation",
       );
 
@@ -415,16 +401,7 @@ export class EvaluationExecutionOutcomeService {
     }
 
     const message = error instanceof Error ? error.message : String(error);
-    this.deps.logger.error(
-      {
-        ...failure,
-        tenantId: data.tenantId,
-        evaluationId: data.evaluationId,
-        traceId: data.traceId,
-        error: redactSecretFragments(message),
-      },
-      "Evaluation execution failed",
-    );
+    this.deps.logger.error(failure, "Evaluation execution failed");
 
     return this.deps.reportedEvents.emit(data, {
       status: "error",
@@ -466,18 +443,11 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData;
     error: HandledError;
     retry: PlannedRetry;
-    failure: EvaluatorFailureLogFields;
+    failure: EvaluationFailureLog;
   }): Promise<EvaluationProcessingEvent[]> {
     if (await this.deps.erasedTraces.isErased(data)) return [];
     this.deps.logger.warn(
-      {
-        ...failure,
-        tenantId: data.tenantId,
-        evaluationId: data.evaluationId,
-        attempt: retry.attempt,
-        nextAttemptAt: retry.nextAttemptAt,
-        error: redactSecretFragments(error.message),
-      },
+      { ...failure, attempt: retry.attempt, nextAttemptAt: retry.nextAttemptAt },
       "The evaluator could not answer; the evaluation is retried",
     );
     await this.deps.retries.retryEvaluation({
