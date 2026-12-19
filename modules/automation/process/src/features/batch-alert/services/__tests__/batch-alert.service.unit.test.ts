@@ -296,6 +296,25 @@ describe("BatchAlertService", () => {
     expect(notifier.sent).toEqual([]);
   });
 
+  /** @scenario "A batch alert fires for the window its evaluation's daily cap stopped" */
+  it("fires a stopped alert while the evaluation's daily cap is spent", async () => {
+    const trigger = batchTrigger({ metric: "stopped", operator: "gte", threshold: 1 });
+    store.triggers.set("trigger-1", trigger);
+    const tomorrow = new Date(now.epochMilliseconds + DAY_MS);
+    monitors = [followUpMonitor({ id: MONITOR, cappedUntil: tomorrow })];
+
+    await service().handleWindowSettled(windowOf({ status: "capped" }));
+
+    expect(notifier.sent).toHaveLength(1);
+    const gate = monitorGateOver(monitors, () => now);
+    const states = await gate.classify({
+      projectId: PROJECT,
+      triggers: [trigger, { id: "trace-level", monitorId: MONITOR }],
+    });
+    expect(states.get(trigger.id)).toBe("live");
+    expect(states.get("trace-level")).toBe("paused");
+  });
+
   /** @scenario "A notification that fails is tried again when the fact is delivered again" */
   it("hands the fact back on a failed send and sends once on the next delivery", async () => {
     store.triggers.set("trigger-1", batchTrigger());

@@ -44,7 +44,8 @@ statement, a value statement has a rule, and value alerts fire through incidents
    skip a rule with `batch`.
 4. **The firing.** Automation's peer subscriber hands the fact to `BatchAlertService`, which
    reads the active triggers following the evaluation with a batch rule, skips a paused or deleted
-   evaluation, resolves the open incident of any earlier window, and decides from the fact's
+   evaluation (a spent daily cap does not count as paused here: the cap is what stopped the batch
+   the alert reports), resolves the open incident of any earlier window, and decides from the fact's
    counts. A breach opens the incident `window:<periodEnd>` and sends through
    `ValueAlertDeliveryService`, the delivery value alerts use. An open or resolved incident for
    the same window means it already fired: a redelivery sends nothing. A notification a retry can

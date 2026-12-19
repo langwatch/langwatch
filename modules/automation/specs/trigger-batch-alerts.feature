@@ -48,6 +48,14 @@ Feature: An alert on the batch results of an online evaluation
     Then nothing is sent
 
   @unit
+  Scenario: A batch alert fires for the window its evaluation's daily cap stopped
+    Given the alert fires when the batch stops early
+    And the evaluation's daily cap is spent until tomorrow
+    When the capped window settles
+    Then one email is sent for that window
+    And the automations list does not show the alert as paused with its evaluation
+
+  @unit
   Scenario: A notification that fails is tried again when the fact is delivered again
     Given the email delivery fails with an error a retry can fix
     When a window settles under the line

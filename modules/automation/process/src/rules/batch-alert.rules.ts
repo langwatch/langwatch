@@ -5,6 +5,7 @@
  */
 import {
   evaluateCustomGraphThreshold,
+  parseValueAlertRule,
   type BatchAlertMetric,
   type ValueAlertRule,
 } from "@langwatch/automation-contract";
@@ -68,6 +69,11 @@ export function decideBatchAlert({
     operator: rule.operator,
   });
   return { decision: breached ? "fire" : "not_breached", value };
+}
+
+/** Whether a trigger's stored params hold a batch alert's rule. */
+export function isBatchAlertParams(actionParams: Record<string, unknown> | undefined): boolean {
+  return actionParams !== undefined && Boolean(parseValueAlertRule(actionParams)?.batch);
 }
 
 /** One incident group per window, so a window fires once and the next one fires on its own. */
