@@ -150,6 +150,28 @@ Feature: Evaluation service boundary
     Then every key-shaped string is replaced with "[redacted]"
     And the message reads as one named kind: credential invalid, timeout, rate limited, content filtered, provider unavailable or evaluator error
 
+  @unit
+  Scenario: An online evaluation error is stored with its hint and no key text
+    Given an online evaluation whose judge provider rejects its API key
+    When the run's result is reported, a failed attempt is recorded, or a stored run is folded
+    Then the stored error, details and traceback hold no part of the key
+    And the error starts with the hint pointing at the model provider settings
+    And so does every reader of the run: the trace drawer, monitor auto-pause and triggers
+
+  @unit
+  Scenario: The Test button shows an evaluator error with its hint and no key text
+    Given an unsaved online evaluation whose judge provider rejects its API key
+    When the Test button judges a trace
+    Then the trace's row shows the hint and no part of the key
+
+  @integration
+  Scenario: A cost that cannot be recorded is the platform's failure, not the provider's
+    Given an evaluate call whose evaluator ran and reported a cost
+    And the cost cannot be written
+    When the call is answered
+    Then the error result has kind "evaluator_error", never a provider hint
+    And the cause is logged at error
+
   @integration
   Scenario: An evaluator error with no details still answers its error result
     Given an evaluator that answers status "error" with no details

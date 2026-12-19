@@ -58,6 +58,36 @@ function datasetEvaluation(overrides: Partial<Evaluations> = {}) {
   return { service, calls, names: () => calls.map(([name]) => name) };
 }
 
+const KEY_REJECTED = "Error code: 401 - Incorrect API key provided: sk-proj-abcd****wxyz.";
+
+describe("given a dataset evaluation whose judge provider rejects its key", () => {
+  /** @scenario "A batch evaluation error is stored with its hint and no key text" */
+  it.each([
+    [
+      "answers",
+      async () => ({
+        status: "error" as const,
+        error_type: "AuthError",
+        details: KEY_REJECTED,
+        traceback: [] as string[],
+      }),
+    ],
+    [
+      "throws",
+      async (): Promise<never> => {
+        throw new Error(KEY_REJECTED);
+      },
+    ],
+  ])("records and answers no key text when the evaluator %s it", async (_how, runEvaluator) => {
+    const { service, calls } = datasetEvaluation({ runEvaluator });
+
+    const outcome = await service.evaluate(INPUT);
+
+    expect(JSON.stringify(outcome)).not.toMatch(/sk-proj|abcd\*/);
+    expect(JSON.stringify(calls)).not.toMatch(/sk-proj|abcd\*/);
+  });
+});
+
 const INPUT = {
   projectId: PROJECT_ID,
   evaluation: "langevals/basic",

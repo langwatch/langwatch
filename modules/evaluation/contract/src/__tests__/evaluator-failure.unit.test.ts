@@ -12,6 +12,7 @@ describe("redactSecretFragments", () => {
     ["header Authorization: Bearer eyJhbGciOi.payload.sig rejected", "eyJhbGciOi"],
     ['{"api_key": "abc123secretvalue"} refused', "abc123secretvalue"],
     ["Groq said gsk_1234567890abcdefgh is wrong", "gsk_1234"],
+    ["Authorization: Bearer sk-test/remainingSecret123= refused", "remainingSecret123"],
   ])("redacts the key in %j", (text, fragment) => {
     const redacted = redactSecretFragments(text);
 
@@ -34,6 +35,11 @@ describe("evaluatorFailureOf", () => {
       "evaluator_credential_invalid",
     ],
     ["API key not found for provider openai", "evaluator_credential_invalid"],
+    ["API key not valid. Please pass a valid API key.", "evaluator_credential_invalid"],
+    [
+      '400 {"reason": "API_KEY_INVALID"} after the request timed out',
+      "evaluator_credential_invalid",
+    ],
     ["Vertex AI credentials not found for this project", "evaluator_credential_invalid"],
     ["Request timed out", "evaluator_timeout"],
     ["Error code: 429 - Rate limit reached", "evaluator_rate_limited"],

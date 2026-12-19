@@ -1,0 +1,11 @@
+Feature: Experiment runs keep no key text in their errors
+  A judge or target whose provider rejects its API key answers with the provider's own
+  exception, which can quote part of the key. An experiment run streams and stores that
+  error, so it must hold none of the key, and a named failure carries its setup hint.
+
+  @unit
+  Scenario: A batch evaluation error is stored with its hint and no key text
+    Given an experiment run whose judge provider rejects its API key
+    When the evaluator's error is streamed from the workbench cell or stored, or a target's error is stored
+    Then no part of the key is in the streamed event or the stored row
+    And the evaluator's error carries the hint pointing at the model provider settings

@@ -33,9 +33,11 @@ const KEY_FRAGMENT = /sk-|abcd\*|\*wxyz/;
 function mountWith({
   runEvaluator,
   reportEvaluation = vi.fn(() => Promise.resolve()),
+  recordEvaluationCost = () => Promise.resolve({ id: "cost-1" }),
 }: {
   runEvaluator: EvaluationApi["runEvaluator"];
   reportEvaluation?: EvaluationApi["reportEvaluation"];
+  recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
 }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -55,6 +57,7 @@ function mountWith({
         findModelForFeature: () => Promise.resolve(null),
         runEvaluator,
         reportEvaluation,
+        recordEvaluationCost,
       }),
     onError: (error, context) =>
       HandledError.isHandled(error)
@@ -115,6 +118,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
       expect(String(body.hint)).toContain("Model Providers");
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
       expect(JSON.stringify(reportEvaluation.mock.calls)).not.toMatch(KEY_FRAGMENT);
+      expect(JSON.stringify(reportEvaluation.mock.calls)).toContain("Model Providers");
     });
   });
 
@@ -134,6 +138,28 @@ describe("given an evaluator whose judge provider rejects its key", () => {
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
       expect(loggerSpies.error).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("given an evaluation whose cost cannot be recorded", () => {
+  /** @scenario "A cost that cannot be recorded is the platform's failure, not the provider's" */
+  it("answers a generic error with no provider hint and logs the cause at error", async () => {
+    const send = mountWith({
+      runEvaluator: () =>
+        Promise.resolve({
+          status: "processed",
+          score: 1,
+          passed: true,
+          cost: { currency: "USD", amount: 0.01 },
+        } as SingleEvaluationResult),
+      recordEvaluationCost: () => Promise.reject(new Error("permission denied for table cost")),
+    });
+
+    const response = await send("/api/evaluations/langevals/valid_format/evaluate", EVALUATE_BODY);
+
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ status: "error", kind: "evaluator_error" });
+    expect(loggerSpies.error).toHaveBeenCalled();
   });
 });
 

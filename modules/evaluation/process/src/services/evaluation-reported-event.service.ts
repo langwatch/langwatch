@@ -2,6 +2,8 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
+  evaluatorErrorTextOf,
+  redactedText,
   type EvaluationProcessingEvent,
   type EvaluationResultColumns,
   type EvaluationReportedEvent,
@@ -77,10 +79,11 @@ export class EvaluationReportedEventService {
       score: result.score ?? null,
       passed: result.passed ?? null,
       label: result.label ?? null,
-      details: result.details ?? null,
+      // A provider error can quote the key it refused, so no key text is ever stored.
+      details: redactedText(result.details ?? null),
       inputs,
-      error: result.error ?? null,
-      errorDetails: result.errorDetails ?? null,
+      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
+      errorDetails: redactedText(result.errorDetails ?? null),
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
       ...(presence === undefined || presence === "unread"

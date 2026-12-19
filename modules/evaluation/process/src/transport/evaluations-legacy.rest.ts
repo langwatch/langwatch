@@ -24,6 +24,7 @@ import {
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
+  evaluatorErrorTextOf,
   evaluatorFailureOf,
   evaluatorCatalogueResponseSchema,
   evaluatorParamsSchema,
@@ -89,6 +90,8 @@ const DEFAULT_MODEL = "openai/gpt-5";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
+
+const COST_NOT_RECORDED = "The evaluation ran, but its cost could not be recorded.";
 
 /**
  * Every door here writes its own response: the bodies are the ones released
@@ -740,7 +743,16 @@ async function runAndReport({
     result = await runEval();
 
     if (timedOut(result)) result = await runEval();
+  } catch (error) {
+    result = internalErrorResult(detailOf(error));
+    const { kind } = evaluatorFailureOf(result.details);
+    // A provider refusing the project's own key or limits is the project's to fix, not ours.
+    if (kind === "evaluator_error")
+      logger.error({ err: error, projectId }, "error running evaluation");
+    else logger.warn({ projectId, kind }, "evaluator could not run");
+  }
 
+  try {
     if ("cost" in result && result.cost) {
       const cost = await app.recordEvaluationCost({
         id: generate(COST_KSUID_PREFIX).toString(),
@@ -757,12 +769,9 @@ async function runAndReport({
       costId = cost.id;
     }
   } catch (error) {
-    result = internalErrorResult(detailOf(error));
-    const { kind } = evaluatorFailureOf(result.details);
-    // A provider refusing the project's own key or limits is the project's to fix, not ours.
-    if (kind === "evaluator_error")
-      logger.error({ err: error, projectId }, "error running evaluation");
-    else logger.warn({ projectId, kind }, "evaluator could not run");
+    // Ours, not the provider's: the caller gets no provider hint and the log keeps the cause.
+    logger.error({ err: error, projectId }, "error recording the evaluation cost");
+    result = internalErrorResult(COST_NOT_RECORDED);
   }
 
   result = withRedactedError(result);
@@ -832,7 +841,7 @@ async function reportVerdict({
       costId: costId ?? null,
       evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
-      error: result.status === "error" ? details : undefined,
+      error: result.status === "error" ? evaluatorErrorTextOf(details) : undefined,
     });
   } catch (eventError) {
     logger.error(

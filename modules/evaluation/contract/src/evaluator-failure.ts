@@ -27,11 +27,12 @@ const REDACTED = "[redacted]";
 
 /** Provider key shapes, and a key-like value after a label that names one. */
 const SECRET_PATTERNS: readonly RegExp[] = [
+  // First, so a bearer value is redacted whole before a key-shaped prefix inside it.
+  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_\-*.]{4,}/g,
   /\bAIza[0-9A-Za-z_-]{10,}/g,
   /\b(?:gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-][A-Za-z0-9_\-*.]{8,}/g,
   /\b(?:AKIA|ASIA)[0-9A-Z]{12,}/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g,
 ];
 const LABELLED_SECRET =
@@ -50,7 +51,7 @@ export function redactSecretFragments(text: string): string {
 const FAILURE_PATTERNS: readonly (readonly [EvaluatorFailureKind, RegExp])[] = [
   [
     "evaluator_credential_invalid",
-    /invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|invalid)|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\b401\b|\b403\b/,
+    /invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\b401\b|\b403\b/,
   ],
   ["evaluator_content_filtered", /content filter|content_filter|content management policy/],
   ["evaluator_rate_limited", /rate limit|too many requests|quota|\b429\b/],
@@ -82,4 +83,17 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
     FAILURE_PATTERNS.find(([, pattern]) => pattern.test(lowered))?.[0] ?? "evaluator_error";
 
   return { kind, hint: HINTS[kind], message: message || HINTS.evaluator_error };
+}
+
+/** The text an evaluator error is stored and shown as: a named kind's hint, then the message. */
+export function evaluatorErrorTextOf(details: string | null | undefined): string {
+  const { kind, hint, message } = evaluatorFailureOf(details);
+  if (kind === "evaluator_error" || message.startsWith(hint)) return message;
+
+  return `${hint} ${message}`;
+}
+
+/** An optional stored text with its key-shaped strings redacted; an absent one stays absent. */
+export function redactedText<T extends string | null>(text: T): T {
+  return (text === null ? text : redactSecretFragments(text)) as T;
 }

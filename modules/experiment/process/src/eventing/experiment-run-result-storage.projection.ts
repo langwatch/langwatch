@@ -1,3 +1,4 @@
+import { evaluatorErrorTextOf, redactedText } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
   AbstractMapProjection,
@@ -125,7 +126,7 @@ export class ExperimentRunResultStorageMapProjection
       Predicted: event.data.predicted ? JSON.stringify(event.data.predicted) : null,
       TargetCost: event.data.cost ?? null,
       TargetDurationMs: normalizeDurationMs(event.data.duration),
-      TargetError: event.data.error ?? null,
+      TargetError: redactedText(event.data.error ?? null),
       TargetDomainError: event.data.domainError ? JSON.stringify(event.data.domainError) : null,
       TraceId: event.data.traceId ?? null,
       EvaluatorId: null,
@@ -176,7 +177,11 @@ export class ExperimentRunResultStorageMapProjection
       Score: event.data.score ?? null,
       Label: event.data.label ?? null,
       Passed: toPassedFlag(event.data.passed),
-      EvaluationDetails: event.data.details ?? null,
+      // A provider error can quote the key it refused, so an error is stored as its safe text.
+      EvaluationDetails:
+        event.data.status === "error"
+          ? evaluatorErrorTextOf(event.data.details)
+          : redactedText(event.data.details ?? null),
       EvaluationCost: event.data.cost ?? null,
       EvaluationInputs: event.data.inputs ? JSON.stringify(event.data.inputs) : null,
       EvaluationDurationMs: normalizeDurationMs(event.data.duration),

@@ -532,7 +532,7 @@ type Response = unknown;
 
 |             |                                                          |
 | ----------- | -------------------------------------------------------- |
-| Declared at | `src/transport/experiment-dataset-evaluation.rest.ts:56` |
+| Declared at | `src/transport/experiment-dataset-evaluation.rest.ts:57` |
 | Base URL    | none: each route's path is its address                   |
 | Addressing  | literal                                                  |
 | Credential  | project                                                  |
@@ -541,14 +541,14 @@ type Response = unknown;
 
 Evaluate a dataset
 
-Permission `evaluations:manage`. Declared at `src/transport/experiment-dataset-evaluation.rest.ts:62`.
+Permission `evaluations:manage`. Declared at `src/transport/experiment-dataset-evaluation.rest.ts:63`.
 
 Answers at `/api/dataset/evaluate`, `/api/v1/dataset/evaluate`.
 
 ```typescript
-// Body: inline, src/transport/experiment-dataset-evaluation.rest.ts:67
+// Body: inline, src/transport/experiment-dataset-evaluation.rest.ts:68
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/experiment-dataset-evaluation.rest.ts:71
+// Response: inline, src/transport/experiment-dataset-evaluation.rest.ts:72
 type Response = unknown;
 ```
 
