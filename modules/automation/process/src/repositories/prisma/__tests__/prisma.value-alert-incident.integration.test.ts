@@ -174,7 +174,13 @@ describe.skipIf(!databaseUrl)("given a value alert's incidents on the fire ledge
       });
       if (claim === "already-claimed") throw new Error("the claim was refused");
       const reclaim = (staleBefore: typeof claimedAt) =>
-        incidents().reclaimStale({ projectId, triggerId, groupKey, staleBefore, now: nowInstant() });
+        incidents().reclaimStale({
+          projectId,
+          triggerId,
+          groupKey,
+          staleBefore,
+          now: nowInstant(),
+        });
 
       expect(await reclaim(claimedAt.subtract({ minutes: 1 }))).toBe("pending");
       const taken = await reclaim(claimedAt.add({ minutes: 1 }));

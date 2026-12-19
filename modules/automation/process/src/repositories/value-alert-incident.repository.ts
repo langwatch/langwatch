@@ -47,7 +47,7 @@ export abstract class ValueAlertIncidentRepository {
     groupKey: string;
     sendPendingAt?: Instant;
   }): Promise<ValueAlertIncident | "already-claimed">;
-  /** Takes over the group's open claim when its send has been pending since before `staleBefore`. */
+  /** Takes over the group's open claim when its send is pending since before `staleBefore`. */
   abstract reclaimStale(input: {
     projectId: string;
     triggerId: string;

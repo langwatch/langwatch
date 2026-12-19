@@ -77,7 +77,9 @@ export class PrismaValueAlertIncidentRepository extends ValueAlertIncidentReposi
       return {
         id: parsed.id,
         groupKey: parsed.groupKey ?? "",
-        sendPendingAt: instantOrNull(parsed.sendPendingAt),
+        sendPendingAt:
+          parsed.sendPendingAt &&
+          Temporal.Instant.fromEpochMilliseconds(parsed.sendPendingAt.getTime()),
       };
     });
   }
@@ -202,8 +204,4 @@ export class PrismaValueAlertIncidentRepository extends ValueAlertIncidentReposi
       data: { resolvedAt: toDate(input.now), openIncidentKey: null },
     });
   }
-}
-
-function instantOrNull(date: Date | null): Instant | null {
-  return date === null ? null : Temporal.Instant.fromEpochMilliseconds(date.getTime());
 }

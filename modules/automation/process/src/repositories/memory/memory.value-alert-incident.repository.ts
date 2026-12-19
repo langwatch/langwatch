@@ -82,7 +82,11 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
       sendPendingAt: input.sendPendingAt ?? null,
     };
     this.memory.valueAlertIncidents.push(row);
-    return Promise.resolve({ id: row.id, groupKey: row.groupKey, sendPendingAt: row.sendPendingAt });
+    return Promise.resolve({
+      id: row.id,
+      groupKey: row.groupKey,
+      sendPendingAt: row.sendPendingAt,
+    });
   }
 
   reclaimStale(input: {
