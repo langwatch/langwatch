@@ -823,7 +823,7 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
-    /** When the handler failed, on the drain's logical clock: retries wait from here. */
+    /** When the handler failed, on the drain's logical clock: a capacity wait starts here. */
     failedAt: number;
     report: DispatchReport;
     attempt: number;
@@ -855,7 +855,7 @@ export class OutboxDispatcherService {
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: failedAt + retryDelayMs,
+      nextAttemptAt: (capacityWait ? failedAt : now) + retryDelayMs,
       dead,
       refundAttempt: capacityWait,
     });
