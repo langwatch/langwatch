@@ -53,6 +53,7 @@ type EvaluatorRow = {
   config: unknown;
   engine?: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId: string | null;
   templateId?: string | null;
   templateVersion?: number | null;
@@ -76,6 +77,7 @@ function mapRow(row: EvaluatorRow): Evaluator {
     config,
     engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
+    workflowVersionId: row.workflowVersionId ?? null,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
     templateId: row.templateId ?? null,
     templateVersion: row.templateVersion ?? null,
@@ -122,6 +124,7 @@ type VersionRow = {
   config: unknown;
   engine: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: string | null;
@@ -134,6 +137,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
     engine: parseStoredEvaluatorEngine(row.engine),
+    workflowVersionId: row.workflowVersionId ?? null,
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -168,6 +172,7 @@ function createDataOf({
     config: jsonInput(input.config),
     ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
+    ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
     ...(input.copiedFromEvaluatorId !== void 0
       ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
       : {}),
@@ -327,6 +332,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
       ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
@@ -500,6 +506,49 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findUnpinnedWorkflowEvaluators(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<Evaluator[]> {
+    // A backfill's page crosses projects, as findUnversioned does; each pin below is per project.
+    const rows = await this.prisma.evaluator.findMany({
+      where: {
+        archivedAt: null,
+        type: "workflow",
+        workflowId: { not: null },
+        workflowVersionId: null,
+        ...(input.afterId ? { id: { gt: input.afterId } } : {}),
+      },
+      orderBy: { id: "asc" },
+      take: input.limit,
+    });
+    return rows.map(mapRow);
+  }
+
+  async pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowVersionId: string;
+  }): Promise<boolean> {
+    return this.transaction(async (transaction) => {
+      const row = await transaction.evaluator.findFirst({
+        where: { id: input.id, projectId: input.projectId, workflowVersionId: null },
+        select: { updatedAt: true },
+      });
+      if (!row) return false;
+      // updatedAt is written back as it was: a pin records history, it is not an edit.
+      await transaction.evaluator.updateMany({
+        where: { id: input.id, projectId: input.projectId, workflowVersionId: null },
+        data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
+      });
+      await transaction.evaluatorVersion.updateMany({
+        where: { projectId: input.projectId, evaluatorId: input.id, workflowVersionId: null },
+        data: { workflowVersionId: input.workflowVersionId },
+      });
+      return true;
+    });
+  }
+
   async backfillFirstVersion(input: {
     evaluator: Evaluator;
     createdById: string | null;
@@ -535,6 +584,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
         createdAt: evaluator.createdAt,
@@ -625,6 +675,7 @@ export class PrismaEvaluatorRepository
       config: Prisma.JsonValue;
       engine?: unknown;
       workflowId: string | null;
+      workflowVersionId?: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
@@ -647,6 +698,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,
         authorKind: input.author?.authorKind ?? "system",

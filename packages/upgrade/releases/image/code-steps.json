@@ -253,6 +253,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "evaluator:pin-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Records on every workflow evaluator the workflow version it runs today, so a later publish no longer changes it.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "experiment:fill-id-indexes",
     "kind": "data",
     "mode": "background",

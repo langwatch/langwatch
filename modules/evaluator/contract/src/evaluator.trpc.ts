@@ -65,6 +65,11 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiUpdateInputSchema)
   .withOutput(evaluatorSchema)
 
+  /** Moves a workflow evaluator to the version its workflow publishes now. */
+  .mutation("useWorkflowVersion")
+  .withInput(evaluatorApiEvaluatorIdInputSchema)
+  .withOutput(evaluatorSchema)
+
   /** The workflow the archive confirmation names; the monitors are read from monitor. */
   .query("getRelatedEntities")
   .withInput(evaluatorApiEvaluatorIdInputSchema)

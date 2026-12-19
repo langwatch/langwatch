@@ -12,11 +12,7 @@ import {
   type ResolvedEvaluatorExecution,
 } from "@langwatch/evaluator-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
-import {
-  getWorkflowEntryOutputs,
-  parseStudioWorkflow,
-  WorkflowNotFoundError,
-} from "@langwatch/workflow-contract";
+import { WorkflowNotFoundError } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
@@ -52,6 +48,7 @@ export class EvaluatorExecutionService {
         evaluatorId: evaluator.id,
         name: evaluator.name,
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         settings,
         version,
       });
@@ -106,6 +103,7 @@ export class EvaluatorExecutionService {
     evaluatorId,
     name,
     workflowId,
+    workflowVersionId,
     settings,
     version,
   }: {
@@ -113,17 +111,17 @@ export class EvaluatorExecutionService {
     evaluatorId: string;
     name: string;
     workflowId: string;
+    workflowVersionId: string | null;
     settings: Record<string, unknown> | undefined;
     version: number | null;
   }): Promise<ResolvedEvaluatorExecution> {
     try {
-      const workflow = await this.options.workflows.getById({
-        id: workflowId,
+      // The fields the run asks for are the ones of the version it runs.
+      const { fields } = await this.options.workflows.getFields({
+        workflowId,
         projectId: input.projectId,
-        includeVersion: true,
+        versionId: workflowVersionId,
       });
-      const dsl = workflow.currentVersion?.dsl;
-      const fields = dsl ? getWorkflowEntryOutputs(parseStudioWorkflow(dsl)) : [];
 
       return resolvedEvaluatorExecutionSchema.parse({
         evaluatorId,

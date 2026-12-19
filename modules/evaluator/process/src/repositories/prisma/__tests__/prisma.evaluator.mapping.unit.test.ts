@@ -22,6 +22,7 @@ const storedRow = {
   type: "evaluator",
   config: { evaluatorType: "langevals/exact_match", settings: {} },
   workflowId: null,
+  workflowVersionId: null,
   copiedFromEvaluatorId: null,
   archivedAt: null,
   createdAt: CREATED_AT,

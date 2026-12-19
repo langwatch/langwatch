@@ -21,6 +21,8 @@ export type PersistEvaluatorInput = {
   /** The engine the write records; absent or null, the row and version 1 record none. */
   engine?: EvaluatorEngine | null;
   workflowId?: string;
+  /** The workflow version a workflow evaluator runs; absent or null runs the published one. */
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId?: string;
   /** The shipped template the evaluator is made from (ADR-265). */
   template?: EvaluatorTemplateRef;
@@ -37,6 +39,8 @@ export type UpdatePersistedEvaluatorInput = Pick<
   author?: EvaluatorWriteAuthor;
   /** The engine the write records; absent, the stored engine stays as it is; null clears it. */
   engine?: EvaluatorEngine | null;
+  /** The workflow version the write pins; absent keeps the stored one, null clears it. */
+  workflowVersionId?: string | null;
 };
 
 /** One immutable version row; the evaluator row itself stays the latest. */
@@ -50,6 +54,7 @@ export type EvaluatorVersionRecord = {
   config: Record<string, unknown>;
   engine: EvaluatorEngine | null;
   workflowId: string | null;
+  workflowVersionId: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: EvaluatorVersionAuthorKind | null;
@@ -127,5 +132,19 @@ export interface EvaluatorRepository {
   backfillFirstVersion(input: {
     evaluator: Evaluator;
     createdById: string | null;
+  }): Promise<boolean>;
+  /** A page of unarchived workflow evaluators that record no workflow version, by id. */
+  findUnpinnedWorkflowEvaluators(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<Evaluator[]>;
+  /**
+   * Records the workflow version on the row and on each of its versions that recorded none,
+   * appending no version; false when the row already records one.
+   */
+  pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowVersionId: string;
   }): Promise<boolean>;
 }

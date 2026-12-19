@@ -28,7 +28,11 @@ import {
   type NativeEvaluatorExecutionInput,
   evaluatorWriteAuthorOf,
 } from "@langwatch/evaluator-contract";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  WorkflowVersionNotFoundError,
+  type WorkflowApi,
+  type WorkflowEvaluatorFields,
+} from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
@@ -212,11 +216,15 @@ export class EvaluatorService {
       codeEvaluatorConfigSchema.parse(config);
     }
 
+    // A workflow evaluator runs the version its workflow publishes when it is made, until moved.
+    let workflowVersionId: string | null = null;
     if (input.workflowId) {
-      await this.options.workflows.assertInProject({
-        workflowId: input.workflowId,
+      const workflow = await this.options.workflows.getById({
+        id: input.workflowId,
         projectId: input.projectId,
+        includeVersion: false,
       });
+      workflowVersionId = workflow.publishedId;
       const existing = await this.findByWorkflow({
         workflowId: input.workflowId,
         projectId: input.projectId,
@@ -240,6 +248,7 @@ export class EvaluatorService {
       ...created,
       type: parsed.data,
       config,
+      ...(parsed.data === "workflow" && workflowVersionId ? { workflowVersionId } : {}),
       ...engine,
       author: evaluatorWriteAuthorOf(input.caller),
     });
@@ -278,11 +287,15 @@ export class EvaluatorService {
       }
     }
 
+    // Moving to another workflow runs the version that workflow publishes now.
+    let workflowVersionId: string | null | undefined;
     if (input.data.workflowId) {
-      await this.options.workflows.assertInProject({
-        workflowId: input.data.workflowId,
+      const workflow = await this.options.workflows.getById({
+        id: input.data.workflowId,
         projectId: input.projectId,
+        includeVersion: false,
       });
+      if (input.data.workflowId !== existing.workflowId) workflowVersionId = workflow.publishedId;
     }
 
     const { failOn, decisionAsks } = input;
@@ -306,6 +319,7 @@ export class EvaluatorService {
       data: input.data,
       commitMessage: input.commitMessage,
       author: evaluatorWriteAuthorOf(input.caller),
+      ...(workflowVersionId === undefined ? {} : { workflowVersionId }),
       ...engine,
     });
   }
@@ -318,9 +332,10 @@ export class EvaluatorService {
 
   async enrichWithFields(evaluator: Evaluator): Promise<EvaluatorWithFields> {
     if (evaluator.type === "workflow" && evaluator.workflowId) {
-      const workflow = await this.options.workflows.getFields({
+      const workflow = await this.#workflowFields({
         workflowId: evaluator.workflowId,
         projectId: evaluator.projectId,
+        versionId: evaluator.workflowVersionId ?? null,
       });
 
       return {
@@ -331,6 +346,10 @@ export class EvaluatorService {
           : [...standardEvaluatorOutputFields],
         ...(workflow.workflowName ? { workflowName: workflow.workflowName } : {}),
         ...(workflow.workflowIcon ? { workflowIcon: workflow.workflowIcon } : {}),
+        ...(workflow.version ? { workflowVersion: workflow.version } : {}),
+        ...(workflow.published !== undefined
+          ? { publishedWorkflowVersion: workflow.published }
+          : {}),
       };
     }
 
@@ -358,9 +377,10 @@ export class EvaluatorService {
       };
     }
 
-    const workflow = await this.options.workflows.getFields({
+    const workflow = await this.#workflowFields({
       workflowId: evaluator.workflowId,
       projectId: input.projectId,
+      versionId: evaluator.workflowVersionId ?? null,
     });
 
     return {
@@ -374,6 +394,20 @@ export class EvaluatorService {
         ? workflow.outputFields
         : [...standardEvaluatorOutputFields],
     };
+  }
+
+  /** The pinned version's fields; a pin to a version the workflow no longer holds reads current. */
+  async #workflowFields(input: {
+    workflowId: string;
+    projectId: string;
+    versionId: string | null;
+  }): Promise<WorkflowEvaluatorFields> {
+    try {
+      return await this.options.workflows.getFields(input);
+    } catch (error) {
+      if (!(error instanceof WorkflowVersionNotFoundError) || !input.versionId) throw error;
+      return this.options.workflows.getFields({ ...input, versionId: null });
+    }
   }
 
   async getCopies(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorCopy[]> {

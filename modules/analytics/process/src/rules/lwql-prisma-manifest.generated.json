@@ -19950,6 +19950,15 @@
           }
         },
         {
+          "name": "workflowVersionId",
+          "columnName": "workflowVersionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The workflow version a workflow evaluator runs; null runs the published one."
+        },
+        {
           "name": "copiedFromEvaluatorId",
           "columnName": "copiedFromEvaluatorId",
           "type": "String",
@@ -20171,6 +20180,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "workflowVersionId",
+          "columnName": "workflowVersionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The workflow version this version runs; null runs the published one."
         },
         {
           "name": "commitMessage",

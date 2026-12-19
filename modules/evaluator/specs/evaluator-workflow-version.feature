@@ -1,0 +1,89 @@
+Feature: A workflow evaluator runs the workflow version it was saved with
+  A workflow evaluator used to run whichever version of its workflow was published
+  last. A publish then changed every online evaluation using it, and a mapping
+  saved for one version's inputs ran against the next version's inputs with
+  fields missing. Each evaluator version now records the workflow version it
+  runs. A publish never moves it: the person updates the evaluator to the
+  published version, and the evaluator editor says when a newer one is there.
+
+  Background:
+    Given a project with a workflow whose version 1 reads the input "question"
+    And version 1 is published
+
+  @unit
+  Scenario: Creating a workflow evaluator records the published workflow version
+    When a workflow evaluator is created on the workflow
+    Then the evaluator records workflow version 1
+
+  @unit
+  Scenario: Publishing a new workflow version leaves the evaluator on its version
+    Given a workflow evaluator created on the workflow
+    When workflow version 2, which reads "question" and "context", is published
+    Then a run of the evaluator uses workflow version 1
+    And the evaluator still asks for "question" only
+
+  @unit
+  Scenario: A workflow that no evaluator wraps runs its published version
+    When the workflow runs as an evaluator with no evaluator wrapping it
+    Then it runs the published version
+
+  @unit
+  Scenario: Updating the evaluator moves it to the published workflow version
+    Given a workflow evaluator that records workflow version 1
+    And workflow version 2 is published
+    When the person updates the evaluator to the published workflow version
+    Then a new evaluator version records workflow version 2 with the message "Runs workflow version 2"
+    And a run of the evaluator uses workflow version 2
+
+  @unit
+  Scenario: An evaluator version at a label keeps the workflow version it recorded
+    Given a workflow evaluator whose version 1 records workflow version 1 and carries the label "production"
+    And the evaluator was updated to workflow version 2
+    When an online evaluation pinned to "production" runs
+    Then the workflow runs at version 1
+
+  @unit
+  Scenario: Updating to the published version when it already runs it writes nothing
+    Given a workflow evaluator that records the published workflow version
+    When the person updates the evaluator to the published workflow version
+    Then no evaluator version is appended
+
+  @unit
+  Scenario: Updating an evaluator whose workflow publishes nothing is refused
+    Given a workflow evaluator whose workflow was unpublished
+    When the person updates the evaluator to the published workflow version
+    Then the update is refused with "evaluator_workflow_not_published"
+
+  @unit
+  Scenario: The evaluator says a newer workflow version is published
+    Given a workflow evaluator that records workflow version 1
+    And workflow version 2 is published
+    When the evaluator is read with its fields
+    Then it runs workflow version 1 and the workflow publishes version 2
+    And the editor says "A newer workflow version is available" and offers "Use version 2"
+
+  @unit
+  Scenario: An evaluator that records no workflow version offers to pin the published one
+    Given a workflow evaluator written before workflow versions were recorded
+    When the evaluator is read with its fields
+    Then the editor offers "Pin version 1"
+
+  @unit
+  Scenario: Existing workflow evaluators are pinned to the published version at upgrade
+    Given workflow evaluators written before workflow versions were recorded, each with several versions
+    When the upgrade step runs
+    Then each evaluator and each of its versions records the version its workflow publishes
+    And no evaluator version is appended
+    And a second run writes nothing
+
+  @unit
+  Scenario: The upgrade step's dry run writes nothing
+    Given a workflow evaluator written before workflow versions were recorded
+    When the upgrade step runs as a dry run
+    Then it reports the evaluator it would pin and writes nothing
+
+  @unit
+  Scenario: The upgrade step leaves an evaluator whose workflow publishes nothing to the published version
+    Given a workflow evaluator written before workflow versions were recorded, on a workflow never published
+    When the upgrade step runs
+    Then the evaluator records no workflow version and the step counts it as unpublished
