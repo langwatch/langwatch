@@ -58,6 +58,7 @@ export const prismaTableCatalogue = {
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
   "Cost": "Cost",
   "Topic": "Topic",
+  "EvaluationTopic": "EvaluationTopic",
   "Dataset": "Dataset",
   "DatasetRecord": "DatasetRecord",
   "DatasetVersion": "DatasetVersion",
@@ -1192,7 +1193,8 @@ export const prismaModelFieldCatalogue = {
     "sent",
     "error",
     "startedAt",
-    "finishedAt"
+    "finishedAt",
+    "reportedAt"
   ],
   "Cost": [
     "id",
@@ -1223,6 +1225,16 @@ export const prismaModelFieldCatalogue = {
     "lastEventId",
     "createdAt",
     "updatedAt"
+  ],
+  "EvaluationTopic": [
+    "id",
+    "projectId",
+    "monitorId",
+    "name",
+    "centroid",
+    "p95Distance",
+    "embeddingsModel",
+    "createdAt"
   ],
   "Dataset": [
     "id",
@@ -1928,6 +1940,7 @@ export const prismaModelFieldCatalogue = {
     "resolvedAt",
     "openIncidentKey",
     "groupKey",
+    "sendPendingAt",
     "createdAt",
     "updatedAt"
   ],
@@ -4351,6 +4364,7 @@ export const prismaRelationCatalogue = {
     "parent": "Topic",
     "subtopics": "Topic"
   },
+  "EvaluationTopic": {},
   "Dataset": {
     "project": "Project",
     "datasetRecords": "DatasetRecord",

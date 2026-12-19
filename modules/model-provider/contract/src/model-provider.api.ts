@@ -33,6 +33,8 @@ import type {
   ModelProviderCredentialVerdict,
   ModelProviderExecution,
   ModelProviderExecutionParameters,
+  ModelProviderEmbeddingInput,
+  ModelProviderEmbeddingResult,
   ModelProviderExecutionPrepareInput,
   ModelProviderJudgeStructuredInput,
   ModelProviderJudgeStructuredResult,
@@ -303,6 +305,12 @@ export interface ModelProviderApi {
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
    */
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }>;
+  /**
+   * Embeds texts with a feature's configured embeddings model, in calls of 100, 4 in flight.
+   * Throws `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when it fails,
+   * and `EmbeddingsSpentError` (that failure plus its cost) when priced batches answered first.
+   */
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult>;
   /** Streams one browser playground completion through the configured execution proxy. */
   runPlaygroundCompletion(
     input: ModelProviderPlaygroundRequest,

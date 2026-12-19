@@ -2,7 +2,7 @@
  * The online evaluation results read model over `evaluation_runs`: each run at its latest
  * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
  */
-import type { BatchItemCounts } from "../rules/evaluation-batch.rules.ts";
+import type { BatchWindowRunCounts } from "../rules/evaluation-batch.rules.ts";
 import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
 
 export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
@@ -79,8 +79,44 @@ export abstract class OnlineEvaluationResultsRepository {
    */
   abstract findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
-  ): Promise<(BatchItemCounts | null)[]>;
+  ): Promise<(BatchWindowRunCounts | null)[]>;
+  /** How many of the topics' items each named evaluation has a verdict on; none-sharing omitted. */
+  abstract findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]>;
+  /** Each topic's items at their latest topic, and with an outcome, its verdicts on them. */
+  abstract findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]>;
 }
+
+/**
+ * The window of one topic clustering evaluation. Items are keyed by their conversation, or their
+ * trace when they have none, and a skipped result never counts (ADR-262 §10).
+ */
+export type OnlineEvaluationTopicWindow = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+};
+
+export type OnlineEvaluationTopicOutcomeQuery = OnlineEvaluationTopicWindow & {
+  candidateMonitorIds: readonly string[];
+};
+
+export type OnlineEvaluationTopicOverlap = { monitorId: string; sharedItems: number };
+
+export type OnlineEvaluationTopicCountsQuery = OnlineEvaluationTopicWindow & {
+  outcomeMonitorId: string | null;
+};
+
+/** One topic's items, and of them, how many the outcome judged and how many it passed. */
+export type TopicItemCounts = {
+  topic: string;
+  items: number;
+  conversations: number;
+  judged: number;
+  passed: number;
+};
 
 export type OnlineEvaluationBatchCountsQuery = {
   tenantId: string;

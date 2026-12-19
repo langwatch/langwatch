@@ -76,6 +76,7 @@ import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigg
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
+import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
 import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
@@ -559,6 +560,11 @@ export class EvaluationModule implements EvaluationApiContract {
       monitors: dependencies.monitors,
       editorFlag,
     });
+    const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      mail: dependencies.notifications,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       clock: EvaluationBatchClockService.create({
@@ -568,11 +574,19 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           dailyCap,
+          costs,
+          confirmedOrganization,
+          topics: channels.topics,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
         windows: repositories.batchWindows,
         flag: editorFlag,
+        settle: EvaluationBatchSettleService.create({
+          windows: repositories.batchWindows,
+          results: repositories.onlineResults,
+          lifecycle,
+        }),
       }),
     };
     const monitorErrorRates = MonitorErrorRateService.create({
@@ -721,11 +735,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        confirmedOrganization: EvaluationConfirmedOrganizationService.create({
-          projects: dependencies.projects,
-          organizations: dependencies.organizations,
-          mail: dependencies.notifications,
-        }),
+        confirmedOrganization,
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
@@ -959,6 +969,8 @@ export class EvaluationModule implements EvaluationApiContract {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
   };
+  listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
+    this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

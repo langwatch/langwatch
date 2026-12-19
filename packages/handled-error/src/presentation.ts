@@ -5977,10 +5977,16 @@ const presentations = {
 
   trigger_value_alert_rule_invalid: {
     title: "The value alert's rule does not match its query",
-    describe: (error) =>
-      str(error, "reason", "") === "missing"
-        ? "State valueAlert: the operator, the threshold and the window in minutes."
-        : "Leave valueAlert out, or select a value AS value in the query.",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
   },
 
   trigger_query_conflict: {

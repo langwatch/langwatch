@@ -120,6 +120,7 @@ describe("automation's peer subscribers", () => {
           "evaluationReportedGraphActivity",
           "monitorDeletedFollowUps",
           "monitorReplicatedFollowUps",
+          "evaluationBatchWindowSettledAlerts",
         ]
           .map((name) => `automations.${name}`)
           .toSorted(),

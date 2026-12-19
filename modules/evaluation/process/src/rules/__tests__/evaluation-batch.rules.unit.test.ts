@@ -114,11 +114,11 @@ describe("a batch window's counts", () => {
       run("trace-3", "skipped", 1),
     ]);
 
-    expect(counts).toEqual({ judged: 1, capped: 1, skipped: 1, failed: 0 });
+    expect(counts).toMatchObject({ judged: 1, capped: 1, skipped: 1, failed: 0 });
   });
 
   it("counts a run not settled yet as nothing", () => {
-    expect(batchCountsOfRuns([run("trace-1", "scheduled", 1)])).toEqual({
+    expect(batchCountsOfRuns([run("trace-1", "scheduled", 1)])).toMatchObject({
       judged: 0,
       capped: 0,
       skipped: 0,

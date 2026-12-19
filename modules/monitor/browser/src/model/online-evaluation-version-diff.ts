@@ -33,6 +33,7 @@ const ENGINE_LABELS = {
   decision: "Decision model",
   code: "Code",
   query: "Deterministic",
+  topics: "Topic clustering",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -67,6 +68,7 @@ function fieldsOf(
     return fields;
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
+  if (judge.engine === "topics") return fields;
   fields.set("model", {
     label: "Model",
     kind: "value",

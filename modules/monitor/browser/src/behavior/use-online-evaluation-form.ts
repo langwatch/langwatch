@@ -127,6 +127,7 @@ function issuesOf({
           judge,
           variables,
           deterministicIssues: what.deterministicIssues,
+          isBatch: what.isBatch,
           expressions: Object.fromEntries(
             what.parts.variables.map((variable) => [variable.name, variable.expression]),
           ),

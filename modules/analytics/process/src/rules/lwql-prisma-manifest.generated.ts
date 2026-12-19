@@ -797,6 +797,7 @@ export interface LwqlPrismaRows {
     readonly error: "String?";
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
+    readonly reportedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -823,6 +824,16 @@ export interface LwqlPrismaRows {
     readonly lastEventId: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+  };
+  readonly EvaluationTopic: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly name: "String";
+    readonly centroid: "Json";
+    readonly p95Distance: "Float";
+    readonly embeddingsModel: "String";
+    readonly createdAt: "DateTime";
   };
   readonly Dataset: {
     readonly id: "String";
@@ -1483,6 +1494,7 @@ export interface LwqlPrismaRows {
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
     readonly groupKey: "String?";
+    readonly sendPendingAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

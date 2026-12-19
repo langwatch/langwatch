@@ -37,7 +37,11 @@ type BatchesClient = {
     toggle: { useMutation: () => unknown };
   };
   experiments: { getAllByProjectId: Query };
-  evaluations: { getOnlineEvaluationResults: Query; listOnlineEvaluationBatches: Query };
+  evaluations: {
+    getOnlineEvaluationResults: Query;
+    listOnlineEvaluationBatches: Query;
+    listOnlineEvaluationTopics: Query;
+  };
 };
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
@@ -65,6 +69,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture<BatchesClient["evaluations"]>(
           {
+            listOnlineEvaluationTopics: {
+              useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+            },
             getOnlineEvaluationResults: {
               useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
             },

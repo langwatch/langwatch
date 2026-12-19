@@ -21,6 +21,35 @@ function whereOf({ projectId, monitorId, periodEndMs }: BatchWindowKey) {
   return { projectId, monitorId, periodEnd: new Date(periodEndMs) };
 }
 
+/** The columns a window record reads. */
+type BatchWindowRow = {
+  projectId: string;
+  monitorId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  status: string;
+  matched: number;
+  sent: number;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+};
+
+function recordOf(row: BatchWindowRow): BatchWindowRecord {
+  return {
+    projectId: row.projectId,
+    monitorId: row.monitorId,
+    periodStartMs: row.periodStart.getTime(),
+    periodEndMs: row.periodEnd.getTime(),
+    status: statusOf(row.status),
+    matched: row.matched,
+    sent: row.sent,
+    error: row.error,
+    startedAtMs: row.startedAt.getTime(),
+    finishedAtMs: row.finishedAt?.getTime() ?? null,
+  };
+}
+
 /** The window delegate, plus the raw reads and writes across a monitor's windows. */
 type BatchWindowDatabase = Pick<
   PrismaClient,
@@ -140,6 +169,37 @@ export class PrismaEvaluationBatchWindowRepository
     `;
   }
 
+  async findUnreported({
+    monitorIds,
+    finishedSinceMs,
+  }: {
+    monitorIds: readonly string[];
+    finishedSinceMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.database.$queryRaw<BatchWindowRow[]>`
+      SELECT "projectId", "monitorId", "periodStart", "periodEnd", "status", "matched", "sent",
+        "error", "startedAt", "finishedAt"
+      FROM "OnlineEvaluationBatchWindow"
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+        AND "finishedAt" >= ${new Date(finishedSinceMs)}
+        AND "reportedAt" IS NULL
+      ORDER BY "periodEnd" ASC
+      ${skipTenantCheck({
+        // The batch clock records every project's settled windows once a minute (ADR-263)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map(recordOf);
+  }
+
+  async markReported({ nowMs, ...key }: BatchWindowKey & { nowMs: number }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { reportedAt: new Date(nowMs) },
+    });
+  }
+
   async findRecent({
     projectId,
     monitorId,
@@ -154,17 +214,6 @@ export class PrismaEvaluationBatchWindowRepository
       orderBy: { periodEnd: "desc" },
       take: limit,
     });
-    return rows.map((row) => ({
-      projectId: row.projectId,
-      monitorId: row.monitorId,
-      periodStartMs: row.periodStart.getTime(),
-      periodEndMs: row.periodEnd.getTime(),
-      status: statusOf(row.status),
-      matched: row.matched,
-      sent: row.sent,
-      error: row.error,
-      startedAtMs: row.startedAt.getTime(),
-      finishedAtMs: row.finishedAt?.getTime() ?? null,
-    }));
+    return rows.map(recordOf);
   }
 }

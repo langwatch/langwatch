@@ -55,10 +55,14 @@ level, customer copy says traces or conversations, never "runs".
    left out, so turning an hourly evaluation back on after a month does not judge 720 windows.
 5. **One window.** The command claims the window (a row per evaluation and window end), then runs a
    `count` pass (up to 100,000) for how many items match, then `keys` passes of 1,000 traces or 200
-   conversations, each going on after the last trace id, each followed by a `page` pass for the
-   variables. Every row is sent as `executeEvaluation` on its trace, carrying its variables and the
+   conversations, each followed by a `page` pass for the variables. The keys passes page in
+   `spread` order, `(cityHash64(row id), row id)`, each going on after the last row in that order,
+   so the items read are a sample spread over the whole window, and the same items on every read
+   of it. Every row is sent as `executeEvaluation` on its trace, carrying its variables and the
    window, and is judged as an online run. A window judges at most 10,000 items and then reads
-   "limited". Every count, keys and page pass counts against the project's LangWatchQL limit. A
+   "Limited, N of M judged"; under id order a capped window judged only the ids that sort first,
+   which is its first hours when ids carry a timestamp. Every count, keys, conversations and page
+   read counts against the project's LangWatchQL limit. A
    window that has not read yet, or whose caller cannot be resolved, is released for the next tick
    when refused; one that began reading waits for the limit and goes on after its last page, at
    most 10 minutes in all, then is released. Any other failure records the window as failed with
@@ -112,7 +116,7 @@ scoping every view, keeps a statement free to read before its window (a 4-week b
 - A window row per evaluation and window (`OnlineEvaluationBatchWindow`), owned by evaluation.
 - One nullable column, `evaluation_runs.BatchPeriodEnd`, written only on batch items' runs.
 - A rollback leaves batch monitors unrun again; the window rows stay and are read again on return.
-- Plan row 5.3 (batch results as an automation subject) is not part of this decision.
+- Plan row 5.3 (batch results as an automation subject) is ADR-263.
 
 ## References
 

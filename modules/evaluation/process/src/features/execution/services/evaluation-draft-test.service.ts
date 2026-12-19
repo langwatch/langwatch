@@ -16,10 +16,7 @@ import {
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
-import {
-  deterministicResultOf,
-  isQueryEngine,
-} from "../../../rules/evaluation-deterministic.rules.ts";
+import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
@@ -452,9 +449,8 @@ export class EvaluationDraftTestService {
     variables: Record<string, unknown>;
     signal: AbortSignal;
   }): Promise<SingleEvaluationResult> {
-    // A query engine's result is the row's own column: no evaluator call, no cost (ADR-247).
-    if (isQueryEngine(draft.engine))
-      return deterministicResultOf({ engine: draft.engine, variables });
+    const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
+    if (callFree.kind === "answered") return callFree.result;
     const run = Promise.resolve()
       .then(() =>
         this.deps.runner.runDraft({

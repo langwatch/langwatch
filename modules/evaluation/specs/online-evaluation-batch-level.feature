@@ -75,6 +75,41 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then each of the two conversations is sent once, on its latest trace, with its conversation id
     And the conversation that went on after the window waits for the window its last trace is in
 
+  @unit
+  Scenario: A trace-level batch item carries the conversation its trace belongs to
+    Given a statement over traces, and two matching traces of which one belongs to a conversation
+    When the window runs
+    Then the trace in a conversation is sent with its conversation id
+    And the trace with no conversation is sent without one
+
+  @unit
+  Scenario: A window pages its keys in a stable order spread over the whole window
+    Given a batch window
+    When it pages its keys
+    Then each page is ordered by the hash of its row ids, then the ids
+    And a later page starts after the previous page's last row in that same order
+    And a window read again pages the same rows in the same order
+
+  @integration
+  Scenario: A capped window judges items from the whole window, not only its start
+    Given a window with traffic spread over 24 hours and more items than the cap
+    When its keys are paged up to the cap
+    Then the items picked come from across the 24 hours, not only its first hours
+    And reading the window again picks the same items
+
+  @unit
+  Scenario: A page whose conversations cannot be read still judges its traces
+    Given a statement over traces, and the conversations of a page fail to read
+    When the window runs
+    Then each trace of the page is still sent, without a conversation id
+
+  @unit
+  Scenario: A page refused by the LangWatchQL limit while reading its conversations sends nothing keyed by trace
+    Given a statement over traces, and the page's conversations read is refused by the per-minute limit
+    When the window runs
+    Then no trace of the page is sent without its conversation
+    And the window fails with the limit's reason
+
   @integration
   Scenario: The memory and Postgres batch window stores answer alike
     Given a window end claimed once
@@ -86,9 +121,9 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: A window pages its items with keys passes
     Given 2,500 matching traces inside the window
     When the window runs
-    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last trace id
+    Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last key read
     And a page pass reads the variables of each page before it is sent
-    And every count, keys and page pass counts against the project's per-minute LangWatchQL limit
+    And every count, keys, conversations and page read counts against the project's per-minute LangWatchQL limit
 
   @unit
   Scenario: A window that reaches the LangWatchQL limit after it began reading waits and goes on
@@ -234,6 +269,57 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the item's outcome is counted
     Then the write is tried again and the item counts once
     And the judge is not called again
+
+  # --- The settled fact (ADR-263) ---
+
+  @unit
+  Scenario: A finished window is recorded as settled once every sent item has a result
+    Given a window finished as judged after sending 3 traces
+    And only 2 of them have a run that carries the window
+    When the clock ticks
+    Then nothing is recorded for the window yet
+    When the third trace's run lands and the clock ticks twice
+    Then the window is recorded as settled once
+    And the fact carries its status, matched and sent, its judged, capped, skipped and failed counts
+    And how many judged traces passed of those with a pass or fail, and their average score
+
+  @unit
+  Scenario: A window whose items never all settle is recorded as settled 15 minutes after it finished
+    Given a window finished with 1 of its 3 sent traces judged
+    When the clock ticks 15 minutes after it finished
+    Then it is recorded as settled with the counts it has
+
+  @unit
+  Scenario: A failed window is recorded as settled at once with its reason
+    Given a window recorded as failed with "Took longer than an hour" after it sent nothing
+    When the clock ticks
+    Then it is recorded as settled at once, as failed with that reason
+
+  @unit
+  Scenario: Only recent windows of projects with the flag are recorded as settled
+    Given a window that finished over 2 hours ago, and one in a project with the flag off
+    When the clock ticks
+    Then neither is recorded as settled
+
+  @unit
+  Scenario: A settled fact recorded twice is one event
+    When the settled fact of a window is sent twice, as a tick after a lost mark sends it
+    Then both carry one key, the evaluation and the window's end, so one event is recorded
+    And another window of the same evaluation has a key of its own
+
+  @integration
+  Scenario: A window's verdicts are read from evaluation_runs with its counts
+    Given judged runs of two windows, some passed, some failed and some with a score
+    When the counts of the windows are read
+    Then each window reads how many judged traces passed of those with a pass or fail
+    And how many were scored and the sum of their scores, each trace at its latest run
+
+  @integration
+  Scenario: The memory and Postgres batch window stores list the finished windows not reported yet
+    Given three finished windows of an evaluation and one still running
+    When the windows finished since a time are listed
+    Then the finished ones since then come back oldest first, the running one left out
+    And a window marked reported is no longer listed
 
   # --- Reading the windows ---
 
