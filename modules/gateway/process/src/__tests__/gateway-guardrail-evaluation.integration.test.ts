@@ -15,10 +15,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../app/__tests__/gateway-prisma.fixture.ts";
 import { PrismaGatewayGuardrailRepository } from "../repositories/prisma/prisma.gateway-guardrail.repository.ts";
+import type { GuardrailCheckVerdict } from "../rules/gateway-guardrail-verdict.rules.ts";
 import {
   GatewayGuardrailEvaluationService,
   type GuardrailCheckAnswer,
-  type GuardrailCheckVerdict,
 } from "../services/gateway-guardrail-evaluation.service.ts";
 
 const databaseUrl = process.env.DATABASE_URL;

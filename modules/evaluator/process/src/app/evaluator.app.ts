@@ -33,6 +33,7 @@ import {
   type EvaluatorType,
   type EvaluatorUpdateInput,
   type EvaluatorWithFields,
+  type EvaluatorWorkflowRun,
   type EvaluatorWorkflowFields,
   type NativeEvaluatorExecutionInput,
   type ResolvedEvaluatorExecution,
@@ -79,6 +80,7 @@ import { EvaluatorTemplateService } from "../services/evaluator-template.service
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
+import { EvaluatorWorkflowVersionService } from "../services/evaluator-workflow-version.service.ts";
 import {
   EvaluatorService as EvaluatorRuntimeService,
   type EvaluatorServiceCreateInput,
@@ -129,6 +131,7 @@ type EvaluatorAppParts = Readonly<{
   creationCaps: EvaluatorCreationCapService;
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
+  workflowVersions: EvaluatorWorkflowVersionService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -215,6 +218,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       publicBaseUrl: config.publicBaseUrl,
       templates: EvaluatorTemplateService.create({
         isEnabled: (projectId) => engines.isRecording(projectId),
+      }),
+      workflowVersions: EvaluatorWorkflowVersionService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
       }),
     });
   }
@@ -617,6 +624,26 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     }
 
     return this.#dependencies.evaluators.update(input);
+  }
+
+  /** Moves a workflow evaluator to the workflow version it names, or the published one. */
+  useWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowVersionId?: string;
+    caller?: EvaluatorCaller;
+  }): Promise<Evaluator> {
+    return this.#dependencies.workflowVersions.useWorkflowVersion(input);
+  }
+
+  /** The workflow version a run of the workflow as an evaluator uses. */
+  resolveWorkflowVersion(input: {
+    projectId: string;
+    workflowId: string;
+    evaluatorId?: string;
+    version?: number | null;
+  }): Promise<EvaluatorWorkflowRun> {
+    return this.#dependencies.workflowVersions.resolveWorkflowVersion(input);
   }
 
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of the caller. */

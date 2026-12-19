@@ -1360,6 +1360,17 @@ const presentations = {
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
   },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
+  },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
     // no saved version to replicate, so the copy would be a broken replica.

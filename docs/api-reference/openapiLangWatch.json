@@ -58027,6 +58027,12 @@
                               "null"
                             ]
                           },
+                          "workflowVersionId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "commitMessage": {
                             "type": [
                               "string",

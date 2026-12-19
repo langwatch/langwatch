@@ -10342,6 +10342,7 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                             workflowId: string | null;
+                            workflowVersionId?: string | null;
                             commitMessage: string | null;
                             authorId: string | null;
                             authorKind: ("user" | "api_key" | "system") | null;

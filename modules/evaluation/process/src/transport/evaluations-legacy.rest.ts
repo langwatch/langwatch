@@ -406,6 +406,8 @@ type ResolvedEvaluator = Readonly<{
   settings?: Record<string, unknown> | undefined;
   name?: string | undefined;
   savedEvaluatorId?: string | undefined;
+  /** The evaluator a monitor runs, named to the run so a workflow runs its recorded version. */
+  monitorEvaluatorId?: string | undefined;
   workflowDefinition?: Readonly<{ name: string; requiredFields: string[] }> | undefined;
   /** The evaluator version the saved evaluator or monitor resolved; null when none. */
   evaluatorVersion?: number | null;
@@ -581,9 +583,37 @@ async function resolveMonitorEvaluator(
     checkType: monitor.checkType,
     settings: monitor.parameters as Record<string, unknown> | undefined,
     name: monitor.name,
+    ...(monitor.evaluatorId ? { monitorEvaluatorId: monitor.evaluatorId } : {}),
+    workflowDefinition: await monitorWorkflowFields({ app, projectId, monitor }),
     evaluatorVersion: monitor.evaluatorVersion,
     verdictEngine: monitor.verdictEngine ?? null,
   };
+}
+
+/** A workflow monitor's required fields, read at the evaluator version it runs. */
+async function monitorWorkflowFields({
+  app,
+  projectId,
+  monitor,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  monitor: EvaluationMonitorSummary;
+}): Promise<ResolvedEvaluator["workflowDefinition"]> {
+  if (!monitor.evaluatorId || !monitor.checkType.startsWith("custom/")) return undefined;
+  const version = monitor.evaluatorVersion === null ? "" : `:${monitor.evaluatorVersion}`;
+  try {
+    const resolved = await app.resolveSavedEvaluator({
+      idOrSlug: `${monitor.evaluatorId}${version}`,
+      projectId,
+    });
+    return resolved.requiredFields
+      ? { name: monitor.name, requiredFields: resolved.requiredFields }
+      : undefined;
+  } catch (error) {
+    if (error instanceof HandledError) return undefined;
+    throw error;
+  }
 }
 
 /**
@@ -752,6 +782,7 @@ async function runAndReport({
     deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
+  const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
 
   const runEval = () =>
     app.runEvaluator({
@@ -759,6 +790,7 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
+      ...(runEvaluatorId ? { evaluatorId: runEvaluatorId } : {}),
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),

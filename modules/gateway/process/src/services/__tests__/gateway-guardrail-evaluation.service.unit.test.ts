@@ -590,7 +590,8 @@ describe("GatewayGuardrailEvaluationService", () => {
 
   describe("when the guardrail's monitor runs a saved workflow evaluator", () => {
     /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
-    it("hands the monitor's workflow to the guardrail check", async () => {
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("hands the monitor's workflow and evaluator to the guardrail check", async () => {
       const seen: GuardrailCheckInput[] = [];
       const { service } = serviceWith({
         workflowId: "workflow_1",
@@ -609,7 +610,9 @@ describe("GatewayGuardrailEvaluationService", () => {
         content: { messages: "hello" },
       });
 
-      expect(seen.map((input) => input.workflowId)).toEqual(["workflow_1"]);
+      expect(seen.map((input) => [input.workflowId, input.evaluatorId])).toEqual([
+        ["workflow_1", "workflow"],
+      ]);
     });
   });
 

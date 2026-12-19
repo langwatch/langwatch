@@ -770,7 +770,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** The evaluator-fields shape a peer's guard and run read off this workflow. */
-  getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields> {
+  getFields(input: {
+    workflowId: string;
+    projectId: string;
+    versionId?: string | null;
+  }): Promise<WorkflowEvaluatorFields> {
     return this.#infrastructure.workflows.getFields(input);
   }
 

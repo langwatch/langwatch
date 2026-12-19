@@ -126,6 +126,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       config: evaluatorConfigSchema.parse(input.config),
       engine: input.engine ?? null,
       workflowId: input.workflowId ?? null,
+      workflowVersionId: input.workflowVersionId ?? null,
       copiedFromEvaluatorId: input.copiedFromEvaluatorId ?? null,
       templateId: input.template?.id ?? null,
       templateVersion: input.template?.version ?? null,
@@ -149,6 +150,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
       ...(input.data.config !== void 0
         ? { config: evaluatorConfigSchema.parse(input.data.config) }
         : {}),
@@ -327,6 +329,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       config: structuredClone(evaluatorConfigSchema.parse(evaluator.config ?? {})),
       engine: evaluator.engine ? structuredClone(evaluator.engine) : null,
       workflowId: evaluator.workflowId,
+      workflowVersionId: evaluator.workflowVersionId ?? null,
       commitMessage: null,
       authorId: input.createdById,
       authorKind: input.createdById ? "user" : "system",
@@ -337,6 +340,61 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       this.#rows.set(evaluator.id, { ...stored, createdById: input.createdById });
     }
     return true;
+  }
+
+  async findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]> {
+    return this.#versions
+      .filter(
+        (row) =>
+          row.projectId === input.projectId &&
+          row.workflowId === input.workflowId &&
+          row.version === input.version,
+      )
+      .map((row) => structuredClone(row));
+  }
+
+  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
+    const workflowIds = this.#versions.flatMap((version) =>
+      version.evaluatorId === input.id &&
+      version.projectId === input.projectId &&
+      version.workflowVersionId === null &&
+      version.workflowId
+        ? [version.workflowId]
+        : [],
+    );
+    return [...new Set(workflowIds)];
+  }
+
+  async pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowId: string;
+    workflowVersionId: string;
+  }): Promise<number> {
+    let written = 0;
+    const row = this.#rows.get(input.id);
+    if (
+      row?.projectId === input.projectId &&
+      row.workflowId === input.workflowId &&
+      (row.workflowVersionId ?? null) === null
+    ) {
+      this.#rows.set(row.id, { ...row, workflowVersionId: input.workflowVersionId });
+      written += 1;
+    }
+    this.#versions = this.#versions.map((version) => {
+      const pins =
+        version.evaluatorId === input.id &&
+        version.projectId === input.projectId &&
+        version.workflowId === input.workflowId &&
+        version.workflowVersionId === null;
+      if (pins) written += 1;
+      return pins ? { ...version, workflowVersionId: input.workflowVersionId } : version;
+    });
+    return written;
   }
 
   /** Adds a row as an older release wrote it, with no versions and no creator. */
@@ -363,6 +421,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       config: structuredClone(evaluatorConfigSchema.parse(evaluator.config ?? {})),
       engine: evaluator.engine ? structuredClone(evaluator.engine) : null,
       workflowId: evaluator.workflowId,
+      workflowVersionId: evaluator.workflowVersionId ?? null,
       commitMessage: input.commitMessage ?? null,
       authorId: input.author?.authorId ?? null,
       authorKind: input.author?.authorKind ?? "system",
