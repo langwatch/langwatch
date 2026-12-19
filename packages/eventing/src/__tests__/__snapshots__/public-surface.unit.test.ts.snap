@@ -155,6 +155,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "isProjectGone: function",
   "isQueryMemoryLimitExceeded: function",
   "isRetryableHttpStatus: function",
+  "isServerOutOfMemory: function",
   "mapCommands: function",
   "markCompletedBatch: function",
   "markCompletedForProjections: function",

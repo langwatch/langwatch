@@ -14,6 +14,8 @@ import {
   EVALUATED_TRACE_WAIT_MS,
   evaluatedTraceRetryAfterMs,
   evaluatedTraceWaitOf,
+  EVALUATION_RUN_WAIT_MS,
+  evaluationRunRetryAfterMs,
 } from "../rules/trace-evaluation-analytics.rules.ts";
 import type { TraceAnchorService } from "./trace-anchor.service.ts";
 import type { TraceProcessingCommandsService } from "./trace-processing-commands.service.ts";
@@ -34,18 +36,27 @@ export type PendingEvaluationOutcome = Omit<
   "tenantId" | "occurredAt" | "idempotencyKey"
 >;
 
-/** A run the COMPLETED event names that evaluation has not written yet; the delivery retries. */
-export class EvaluationRunNotYetReadableError extends Error {
-  constructor(evaluationId: string) {
-    super(`evaluation run ${evaluationId} is not readable yet; its outcome is retried`);
+/**
+ * A run the COMPLETED event names that evaluation has not written yet. Within the wait it is a
+ * planned wait that spends no attempt; past it, an ordinary failure, so the job dead-letters.
+ */
+export class EvaluationRunNotYetReadableError extends GroupQueueError {
+  constructor({ evaluationId, retryAfterMs }: { evaluationId: string; retryAfterMs?: number }) {
+    super({
+      queueName: "trace",
+      operation: "recordEvaluationOutcome",
+      message: `evaluation run ${evaluationId} is not readable yet; its outcome is retried`,
+      retryAfterMs,
+      waiting: retryAfterMs !== undefined,
+    });
     this.name = "EvaluationRunNotYetReadableError";
   }
 }
 
 /**
- * A trace an evaluation names that trace analytics has not stored yet. The delivery retries after
- * the wait it names, which the queue keeps as a floor over its own backoff. The REPORTED lane
- * batches per trace, so the delay holds back only outcomes waiting on that same trace.
+ * A trace an evaluation names that trace analytics has not stored yet: a planned wait, re-run
+ * after the delay it names without spending an attempt. The REPORTED lane batches per trace, so
+ * the delay holds back only outcomes waiting on that same trace.
  */
 export class EvaluatedTraceNotYetStoredError extends GroupQueueError {
   constructor({ traceId, retryAfterMs }: { traceId: string; retryAfterMs: number }) {
@@ -54,6 +65,7 @@ export class EvaluatedTraceNotYetStoredError extends GroupQueueError {
       operation: "recordEvaluationOutcome",
       message: `trace ${traceId} is not stored yet; its evaluation outcome is retried`,
       retryAfterMs,
+      waiting: true,
     });
     this.name = "EvaluatedTraceNotYetStoredError";
   }
@@ -103,7 +115,15 @@ export class TraceEvaluationOutcomeService {
       tenantId: context.tenantId,
       evaluationId: data.evaluationId,
     });
-    if (!run) throw new EvaluationRunNotYetReadableError(data.evaluationId);
+    if (!run) {
+      const waitedMs = this.now() - context.createdAt;
+      throw new EvaluationRunNotYetReadableError({
+        evaluationId: data.evaluationId,
+        ...(waitedMs <= EVALUATION_RUN_WAIT_MS && {
+          retryAfterMs: evaluationRunRetryAfterMs(waitedMs),
+        }),
+      });
+    }
     await this.recordFromEvent({
       context,
       traceId: run.traceId,

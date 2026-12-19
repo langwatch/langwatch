@@ -1450,6 +1450,7 @@
     "TraceRemovalForbiddenError",
     "TraceSharingDeniedError",
     "TraceSharingDisabledError",
+    "TraceSummaryNotFoldedError",
     "TraceWithheldOverPlanError",
     "TrackedEventInvalidError",
     "TransformError",

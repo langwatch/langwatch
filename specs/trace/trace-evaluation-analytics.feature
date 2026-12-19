@@ -23,7 +23,22 @@ Feature: Each evaluation's outcome is kept beside its trace's columns
     Given an evaluation whose trace is not stored, appended at most an hour ago
     When the trace subscriber handles it
     Then no outcome is recorded
-    And the delivery fails so the queue retries it
+    And the delivery throws a planned wait, so the queue retries it without spending an attempt or counting a failure
+
+  @unit
+  Scenario: A completed evaluation whose run is not readable yet waits for it
+    Given a completed evaluation whose run evaluation has not written yet, appended at most a quarter hour ago
+    When the trace subscriber handles the completion
+    Then no outcome is recorded
+    And the delivery throws a planned wait of five seconds while the completion is under a minute old
+    And of a minute after that
+
+  @unit
+  Scenario: A completed evaluation whose run is still not readable after the wait fails its delivery
+    Given a completed evaluation whose run is still not readable a quarter hour after it was appended
+    When the trace subscriber handles the completion
+    Then the delivery fails as an ordinary retry, naming no wait
+    And so the job dead-letters once its attempts are spent, rather than being dropped
 
   @unit
   Scenario: An evaluation of a trace not stored yet looks again a minute later, then every quarter hour
