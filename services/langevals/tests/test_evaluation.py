@@ -3,6 +3,7 @@ from langevals_langevals.competitor_blocklist import (
     CompetitorBlocklistResult,
     CompetitorBlocklistSettings,
 )
+from langevals_langevals.valid_format import ValidFormatEvaluator
 import langevals
 import pandas as pd
 
@@ -79,6 +80,46 @@ def test_run_simple_evaluation():
                     None,
                     "Competitors mentioned: Bob",
                 ],
+            }
+        ).to_dict()
+    )
+
+
+def test_to_pandas_with_skipped_result_before_scored_result():
+    entries = pd.DataFrame({"output": ["", '{"ok":true}']})
+
+    results = langevals.evaluate(entries, [ValidFormatEvaluator()])
+
+    assert [result.status for result in results.results[0]] == [
+        "skipped",
+        "processed",
+    ]
+    assert (
+        results.to_pandas().to_dict()
+        == pd.DataFrame(
+            {
+                "output": ["", '{"ok":true}'],
+                "valid_format_details": ["Output is empty", None],
+                "valid_format_passed": ["skipped", True],
+                "valid_format_score": ["skipped", 1.0],
+            }
+        ).to_dict()
+    )
+
+
+def test_to_pandas_does_not_depend_on_result_order():
+    entries = pd.DataFrame({"output": ['{"ok":true}', ""]})
+
+    results = langevals.evaluate(entries, [ValidFormatEvaluator()])
+
+    assert (
+        results.to_pandas().to_dict()
+        == pd.DataFrame(
+            {
+                "output": ['{"ok":true}', ""],
+                "valid_format_passed": [True, "skipped"],
+                "valid_format_score": [1.0, "skipped"],
+                "valid_format_details": [None, "Output is empty"],
             }
         ).to_dict()
     )
