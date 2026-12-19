@@ -958,3 +958,19 @@ export class TriggerMonitorMismatchError extends HandledError {
     this.name = "TriggerMonitorMismatchError";
   }
 }
+
+/** Thrown so a settled batch window is delivered again: a retryable notification failed. */
+export class BatchAlertNotDeliveredError extends Error {
+  constructor(readonly triggerId: string) {
+    super("A batch alert's notification failed; the settled window is delivered again");
+    this.name = "BatchAlertNotDeliveredError";
+  }
+}
+
+/** Thrown so a settled batch window is delivered again: its project's flag could not be read. */
+export class BatchAlertFlagUnreadableError extends Error {
+  constructor(readonly projectId: string) {
+    super("A batch alert's flag could not be read; the settled window is delivered again");
+    this.name = "BatchAlertFlagUnreadableError";
+  }
+}

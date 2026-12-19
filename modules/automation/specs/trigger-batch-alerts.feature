@@ -83,6 +83,14 @@ Feature: An alert on the batch results of an online evaluation
     And the next delivery sends the email once
 
   @unit
+  Scenario: A window settled while the flag cannot be read is delivered again
+    Given the project's online evaluation editor flag cannot be read for a moment
+    When a window settles under the line
+    Then nothing is sent and the fact is handed back to be delivered again
+    When the fact is delivered again and the flag reads on
+    Then the email is sent once
+
+  @unit
   Scenario: A batch alert whose incident cannot be freed is sent on a later delivery
     Given the email for a window fails
     And freeing the window's incident fails too, so it stays open with its send pending

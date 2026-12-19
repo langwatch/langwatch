@@ -1,4 +1,6 @@
 import {
+  BatchAlertFlagUnreadableError,
+  BatchAlertNotDeliveredError,
   isBatchAlertRule,
   parseValueAlertRule,
   type BatchAlertRule,
@@ -38,14 +40,6 @@ export type BatchAlertDeps = Readonly<{
 
 type Window = Omit<EvaluationBatchWindowSettledEventData, "tenantId" | "occurredAt">;
 
-/** Thrown so the settled fact is delivered again: a retryable notification failed. */
-export class BatchAlertNotDeliveredError extends Error {
-  constructor(readonly triggerId: string) {
-    super("A batch alert's notification failed; the settled window is delivered again");
-    this.name = "BatchAlertNotDeliveredError";
-  }
-}
-
 /**
  * Alerts on the batch results of an online evaluation: each settled window is checked once
  * against every active batch alert following that evaluation. A window opens its own incident,
@@ -60,7 +54,9 @@ export class BatchAlertService {
 
   async handleWindowSettled(window: Window): Promise<void> {
     const { projectId, monitorId } = window;
-    if (!(await this.deps.flag.isOn(projectId))) return;
+    const flag = await this.deps.flag.readState(projectId);
+    if (flag === "unreadable") throw new BatchAlertFlagUnreadableError(projectId);
+    if (flag === "off") return;
     const following = (await this.deps.triggers.findActiveForProject(projectId)).filter(
       (trigger) => trigger.monitorId === monitorId && readBatchRule(trigger).isBatch,
     );

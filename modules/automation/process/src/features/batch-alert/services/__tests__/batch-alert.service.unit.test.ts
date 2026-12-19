@@ -24,6 +24,7 @@ import {
   fixedQueryFlag,
   followUpMonitor,
   monitorGateOver,
+  unreadableQueryFlag,
 } from "../../../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerLatestEvaluationRepository } from "../../../../repositories/memory/memory.trigger-latest-evaluation.repository.ts";
@@ -51,7 +52,7 @@ describe("BatchAlertService", () => {
   let notifier: RecordingNotifier;
   let latest: TriggerLatestEvaluationService;
   let monitors: Monitor[];
-  let flagOn: boolean;
+  let flagOn: boolean | "unreadable";
   let now: Instant;
 
   beforeEach(() => {
@@ -69,7 +70,7 @@ describe("BatchAlertService", () => {
 
   function service() {
     return BatchAlertService.create({
-      flag: fixedQueryFlag(flagOn),
+      flag: flagOn === "unreadable" ? unreadableQueryFlag() : fixedQueryFlag(flagOn),
       triggers: MemoryTriggerRepository.create(store),
       monitorGate: monitorGateOver(monitors, () => now),
       incidents,
@@ -201,6 +202,21 @@ describe("BatchAlertService", () => {
     expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toEqual([]);
 
     await service().handleWindowSettled(windowOf());
+    await service().handleWindowSettled(windowOf());
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  /** @scenario "A window settled while the flag cannot be read is delivered again" */
+  it("hands the fact back when the flag cannot be read and sends once when it can", async () => {
+    store.triggers.set("trigger-1", batchTrigger());
+    flagOn = "unreadable";
+
+    await expect(service().handleWindowSettled(windowOf())).rejects.toMatchObject({
+      name: "BatchAlertFlagUnreadableError",
+    });
+    expect(notifier.sent).toEqual([]);
+
+    flagOn = true;
     await service().handleWindowSettled(windowOf());
     expect(notifier.sent).toHaveLength(1);
   });

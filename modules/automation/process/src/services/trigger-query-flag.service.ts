@@ -16,6 +16,9 @@ type TriggerQueryFlagDeps = Readonly<{
   now?: () => number;
 }>;
 
+/** The flag as read: on, off, or not readable right now (never cached). */
+export type TriggerQueryFlagState = "on" | "off" | "unreadable";
+
 /** Whether a project's triggers may hold a query and match by its plan. */
 export class TriggerQueryFlagService {
   static create(deps: TriggerQueryFlagDeps): TriggerQueryFlagService {
@@ -26,16 +29,21 @@ export class TriggerQueryFlagService {
 
   private constructor(private readonly deps: TriggerQueryFlagDeps) {}
 
-  /** A read answer is reused for a short while; an unreadable flag reads as off, never cached. */
+  /** An unreadable flag reads as off. */
   async isOn(projectId: string): Promise<boolean> {
+    return (await this.readState(projectId)) === "on";
+  }
+
+  /** A read answer is reused for a short while; an unreadable one is never cached. */
+  async readState(projectId: string): Promise<TriggerQueryFlagState> {
     const now = (this.deps.now ?? Date.now)();
     const hit = this.cached.get(projectId);
-    if (hit && hit.until > now) return hit.isOn;
+    if (hit && hit.until > now) return hit.isOn ? "on" : "off";
     const read = await this.read(projectId);
-    if (read.kind === "unreadable") return false;
+    if (read.kind === "unreadable") return "unreadable";
     if (this.cached.size >= MAX_CACHED_PROJECTS) this.cached.clear();
     this.cached.set(projectId, { isOn: read.isOn, until: now + TRIGGER_QUERY_FLAG_TTL_MS });
-    return read.isOn;
+    return read.isOn ? "on" : "off";
   }
 
   private async read(
@@ -61,4 +69,4 @@ export class TriggerQueryFlagService {
 }
 
 /** The flag as the save and the runtime read it. */
-export type TriggerQueryFlag = Pick<TriggerQueryFlagService, "isOn">;
+export type TriggerQueryFlag = Pick<TriggerQueryFlagService, "isOn" | "readState">;
