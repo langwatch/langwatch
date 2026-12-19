@@ -46,7 +46,7 @@ export function resolveProviderSecrets({
 }
 
 /** A value the caller actually typed: never empty, never the mask a read hands out. */
-function isGiven(value: unknown): value is string {
+export function isGivenValue(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && value !== MASKED_KEY_PLACEHOLDER;
 }
 
@@ -72,15 +72,18 @@ function resolveKeys({
     ([key, value]) => !isSecretCredentialField(key) && value !== MASKED_KEY_PLACEHOLDER,
   );
   const given = Object.entries(incoming).filter(
-    ([key, value]) => isSecretCredentialField(key) && isGiven(value),
+    ([key, value]) => isSecretCredentialField(key) && isGivenValue(value),
   );
   const givenNames = new Set(given.map(([key]) => key));
   const kept = Object.entries(storedKeys).filter(
     ([key, value]) =>
-      isSecretCredentialField(key) && isGiven(value) && !cleared.has(key) && !givenNames.has(key),
+      isSecretCredentialField(key) &&
+      isGivenValue(value) &&
+      !cleared.has(key) &&
+      !givenNames.has(key),
   );
 
-  if (stated && stored?.unreadable && !Object.values(incoming).some(isGiven)) {
+  if (stored?.unreadable && !Object.values(incoming).some(isGivenValue)) {
     throw new ModelProviderCredentialsUnreadableError(write.provider);
   }
 
@@ -120,18 +123,53 @@ function resolveHeaders({
   }
 
   let keptValues = 0;
-  const extraHeaders = write.extraHeaders.flatMap((header): Header[] => {
+  const sentKeys = new Set(write.extraHeaders.map(({ key }) => key.trim()));
+  const extraHeaders = write.extraHeaders.flatMap((header, index): Header[] => {
     const key = header.key.trim();
     if (key === "") return [];
-    if (isGiven(header.value)) return [{ key, value: header.value.trim() }];
+    if (isGivenValue(header.value)) return [{ key, value: header.value.trim() }];
 
-    const source = (header.storedKey ?? header.key).trim();
-    const kept = storedHeaders.find((each) => each.key === source);
-    if (!kept) {
-      throw new ModelProviderHeaderValueRequiredError({ provider: write.provider, header: key });
-    }
+    const kept = getStoredHeader({
+      provider: write.provider,
+      header,
+      index,
+      storedHeaders,
+      sentKeys,
+    });
     keptValues += 1;
     return [{ key, value: kept.value }];
   });
   return { extraHeaders, keptValues };
+}
+
+/**
+ * The stored header a valueless one keeps: by `storedKey`, else by its own name. A masked one with
+ * no `storedKey` is the previous release's rename: it takes the unclaimed stored header at its
+ * position. Drop that with the masked-placeholder tolerance (provider-configuration.feature).
+ */
+function getStoredHeader({
+  provider,
+  header,
+  index,
+  storedHeaders,
+  sentKeys,
+}: {
+  provider: string;
+  header: ModelProviderHeaderWrite;
+  index: number;
+  storedHeaders: readonly Header[];
+  sentKeys: ReadonlySet<string>;
+}): Header {
+  const source = (header.storedKey ?? header.key).trim();
+  const byName = storedHeaders.find((each) => each.key === source);
+  if (byName) return byName;
+
+  const atPosition = storedHeaders[index];
+  const legacyRename =
+    header.value === MASKED_KEY_PLACEHOLDER &&
+    header.storedKey === undefined &&
+    atPosition !== undefined &&
+    !sentKeys.has(atPosition.key);
+  if (legacyRename) return atPosition;
+  throw new ModelProviderHeaderValueRequiredError({ provider, header: header.key.trim() });
 }

@@ -1859,7 +1859,7 @@ const presentations = {
   model_provider_header_value_required: {
     title: "Type the header value again",
     describe: () =>
-      "A header left without a value keeps the value stored under its name. This one has no stored value to keep, so type its value, then save.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
   },
   model_provider_key_required_for_new_endpoint: {
     title: "Type the API key again for the new endpoint",

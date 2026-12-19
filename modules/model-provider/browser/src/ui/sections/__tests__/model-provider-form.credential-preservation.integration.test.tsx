@@ -323,6 +323,39 @@ describe("Feature: the drawer never sends a stored secret back", () => {
     expect(payload.extraHeaders).toEqual([{ key: "x-renamed", storedKey: "x-acme" }]);
   });
 
+  /** @scenario A typed secret replaces the stored one */
+  it("sends only what was typed after a masked header value", async () => {
+    const user = await openStoredAzure();
+    await user.click(headerValues()[0]!);
+    await user.keyboard("{End}typed-header");
+
+    const payload = await saveAndReadPayload(user);
+    expect(payload.extraHeaders).toEqual([{ key: "x-acme", value: "typed-header" }]);
+  });
+
+  /** @scenario Saving with nothing typed keeps every stored secret */
+  it("leaves out the api-key row the gateway switch added and nobody filled", async () => {
+    primeQueries([
+      keyedRow({
+        providerKey: "azure",
+        apiKey: "AZURE_OPENAI_API_KEY",
+        baseUrl: "AZURE_OPENAI_ENDPOINT",
+        storedBaseUrl: ENDPOINT,
+      }),
+    ]);
+    renderDrawer({ modelProviderId: "row-azure", providerKey: "azure" });
+    await screen.findByText("AZURE_OPENAI_API_KEY");
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Use API Gateway"));
+    await user.click(screen.getByText("Use API Gateway"));
+    const name = screen.getByDisplayValue("azure");
+    await user.clear(name);
+    await user.type(name, "Azure EU");
+
+    const payload = await saveAndReadPayload(user);
+    expect(payload.extraHeaders).toEqual([]);
+  });
+
   /** @scenario Removing a stored secret is an explicit action */
   it("removes the stored key only through its Remove action", async () => {
     const user = await openStoredAzure();

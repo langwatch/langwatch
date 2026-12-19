@@ -1,6 +1,7 @@
 import {
   findModelProviderDefinition,
   ModelProviderCredentialsRequiredError,
+  ModelProviderCredentialsUnreadableError,
   ModelProviderInvalidError,
   type ModelProvider,
   type ModelProviderWriteInput,
@@ -9,7 +10,7 @@ import {
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
 import { isUnpinnableBoundEndpoint } from "../rules/private-endpoint-providers.rules.ts";
-import { resolveProviderSecrets } from "../rules/provider-secrets.rules.ts";
+import { isGivenValue, resolveProviderSecrets } from "../rules/provider-secrets.rules.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -63,9 +64,10 @@ export class ModelProviderCredentialWriteService {
     customKeys: Record<string, unknown> | null;
     extraHeaders: { key: string; value: string }[];
   }> {
+    const keysUnchanged = input.customKeys === undefined && !input.clearedSecrets?.length;
     const unreadable = Boolean(
       existing &&
-      input.customKeys !== undefined &&
+      !keysUnchanged &&
       existing.customKeys === null &&
       (await this.options.repository.hasStoredCredentials(existing.id)),
     );
@@ -75,7 +77,6 @@ export class ModelProviderCredentialWriteService {
         ? { customKeys: existing.customKeys, extraHeaders: existing.extraHeaders, unreadable }
         : null,
     });
-    const keysUnchanged = input.customKeys === undefined && !input.clearedSecrets?.length;
     if (keysUnchanged) {
       this.assertRetainedEndpointPinnable({ provider: input.provider, existing, privateEndpoints });
       return resolved;
@@ -83,6 +84,9 @@ export class ModelProviderCredentialWriteService {
 
     const customKeys =
       this.options.credentialPolicy.normalizeKeys(input.provider, resolved.customKeys) ?? {};
+    if (unreadable && !Object.values(customKeys).some(isGivenValue)) {
+      throw new ModelProviderCredentialsUnreadableError(input.provider);
+    }
     await this.options.catalog.assertEndpointAllowed(input.provider, customKeys, privateEndpoints);
     return { customKeys, extraHeaders: resolved.extraHeaders };
   }

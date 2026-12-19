@@ -459,6 +459,84 @@ describe.skipIf(!DB_URL)("provider secrets on every save shape (real Postgres)",
       ).rejects.toMatchObject({ code: "model_provider_header_value_required" });
       expect(await read(created.id)).toEqual(before);
     });
+
+    /** @scenario A save from the previous release's drawer keeps every masked secret */
+    it("keeps the value of a header the previous drawer renamed with the mask", async () => {
+      const created = await save("custom", {
+        name: "custom header 2",
+        customKeys: { CUSTOM_BASE_URL: "https://vllm.acme.example/v1" },
+        extraHeaders: [{ key: "x-old", value: "stored" }],
+      });
+
+      await save("custom", {
+        id: created.id,
+        extraHeaders: [{ key: "x-new", value: MASKED_KEY_PLACEHOLDER }],
+      });
+
+      expect((await read(created.id)).extraHeaders).toEqual([{ key: "x-new", value: "stored" }]);
+    });
+
+    /** @scenario A header sent without a value must name a stored header */
+    it("refuses a masked header whose stored position another sent header claims", async () => {
+      const created = await save("custom", {
+        name: "custom header 3",
+        customKeys: { CUSTOM_BASE_URL: "https://vllm.acme.example/v1" },
+        extraHeaders: [{ key: "x-old", value: "stored" }],
+      });
+      const before = await read(created.id);
+
+      await expect(
+        save("custom", {
+          id: created.id,
+          extraHeaders: [
+            { key: "x-new", value: MASKED_KEY_PLACEHOLDER },
+            { key: "x-old", value: "typed" },
+          ],
+        }),
+      ).rejects.toMatchObject({ code: "model_provider_header_value_required" });
+      expect(await read(created.id)).toEqual(before);
+    });
+  });
+
+  describe("given stored credentials that cannot be read", () => {
+    const unreadable = async (provider: string, customKeys: Record<string, string>) => {
+      sequence += 1;
+      const created = await save(provider, {
+        name: `${provider} unreadable ${sequence}`,
+        customKeys,
+      });
+      await prisma.modelProvider.update({ where: { id: created.id }, data: { customKeys: 7 } });
+      return created.id;
+    };
+    const storedColumn = async (id: string) =>
+      (await prisma.modelProvider.findUnique({ where: { id }, select: { customKeys: true } }))
+        ?.customKeys;
+
+    /** @scenario Removing a stored secret is an explicit action */
+    it("refuses a removal that would replace them with nothing", async () => {
+      const id = await unreadable("azure", {
+        AZURE_OPENAI_API_KEY: "az-stored",
+        AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com",
+      });
+
+      await expect(
+        save("azure", { id, clearedSecrets: ["AZURE_OPENAI_API_KEY"] }),
+      ).rejects.toMatchObject({ code: "model_provider_credentials_unreadable" });
+      expect(await storedColumn(id)).toBe(7);
+    });
+
+    /** @scenario Saving with nothing typed keeps every stored secret */
+    it("refuses a replacement whose only value no provider field takes", async () => {
+      const id = await unreadable("custom", {
+        CUSTOM_API_KEY: "custom-stored",
+        CUSTOM_BASE_URL: "https://vllm.acme.example/v1",
+      });
+
+      await expect(
+        save("custom", { id, customKeys: { UNRECOGNIZED: "replacement" } }),
+      ).rejects.toMatchObject({ code: "model_provider_credentials_unreadable" });
+      expect(await storedColumn(id)).toBe(7);
+    });
   });
 
   describe.each(all)("given a stored %s provider", (label, fixtureFor) => {

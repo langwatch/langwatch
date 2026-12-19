@@ -1,8 +1,17 @@
 import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "@langwatch/model-provider-contract";
 import { useCallback, useState } from "react";
 
+import { withoutMask } from "../model/model-provider-helpers.ts";
+
 /** One header row; `storedKey` names the stored header whose value an untyped row keeps. */
-export type ExtraHeader = { key: string; value: string; concealed?: boolean; storedKey?: string };
+export type ExtraHeader = {
+  key: string;
+  value: string;
+  concealed?: boolean;
+  storedKey?: string;
+  /** Added by the drawer, not the user: an untouched one is left out of a save. */
+  automatic?: boolean;
+};
 
 export type UseExtraHeadersState = {
   extraHeaders: ExtraHeader[];
@@ -29,7 +38,12 @@ function buildInitialHeaders(provider: MaybeStoredModelProvider): ExtraHeader[] 
   }));
 }
 
-const API_KEY_HEADER: ExtraHeader = { key: "api-key", value: "", concealed: false };
+const API_KEY_HEADER: ExtraHeader = {
+  key: "api-key",
+  value: "",
+  concealed: false,
+  automatic: true,
+};
 
 function replaceHeaderAt(
   headers: ExtraHeader[],
@@ -82,7 +96,9 @@ export function useExtraHeaders({
   }, []);
 
   const setExtraHeaderValue = useCallback((index: number, value: string) => {
-    setExtraHeaders((prev) => replaceHeaderAt(prev, index, (h) => ({ ...h, value })));
+    setExtraHeaders((prev) =>
+      replaceHeaderAt(prev, index, (h) => ({ ...h, value: withoutMask(value) })),
+    );
   }, []);
 
   const ensureApiKeyHeader = useCallback(() => {

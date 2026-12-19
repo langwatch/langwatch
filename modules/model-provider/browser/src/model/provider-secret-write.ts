@@ -54,12 +54,16 @@ export function clearedSecretsFor({
   );
 }
 
-/** The headers a save sends: a typed value, or the stored header whose value to keep. */
+/**
+ * The headers a save sends: a typed value, or the stored header whose value to keep. A row the
+ * drawer added itself goes only once a value is typed in it.
+ */
 export function headersForWire(
-  headers: readonly { key: string; value: string; storedKey?: string }[],
+  headers: readonly { key: string; value: string; storedKey?: string; automatic?: boolean }[],
 ): ModelProviderHeaderWrite[] {
   return headers
     .filter(({ key }) => key.trim() !== "")
+    .filter(({ value, automatic }) => !automatic || isTypedSecret(value))
     .map(({ key, value, storedKey }) => {
       if (isTypedSecret(value)) return { key, value };
       if (storedKey && storedKey !== key) return { key, storedKey };
