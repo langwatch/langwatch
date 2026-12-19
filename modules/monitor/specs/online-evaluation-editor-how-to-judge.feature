@@ -299,8 +299,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A test with no matching traces says so
-    When Test it finds no trace of the last 7 days the query matches
-    Then the panel says no trace matches
+    When Test it finds no trace in its window the query matches
+    Then the panel says no trace in this window matches, whether the window is the last 7 days or a batch
 
   @integration
   Scenario: Changing the draft clears the results of an earlier test

@@ -1000,7 +1000,7 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-empty")).toHaveTextContent(
-      "No trace of the last 7 days matches the query.",
+      "No trace in this window matches the query.",
     );
   });
 

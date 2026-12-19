@@ -208,6 +208,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then the keys pass also reads each matched trace's ConversationId
     And the page pass names those conversations, so it reads below the view's grouping
     And a listed conversation tested on its own names the conversation the preview listed it with
+    And each judged trace in the answer names its conversation, so the panel never looks it up in a preview
 
   @unit
   Scenario: A conversation-level preview lists the matched conversations

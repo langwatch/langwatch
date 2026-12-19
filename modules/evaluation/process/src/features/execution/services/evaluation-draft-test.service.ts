@@ -28,6 +28,7 @@ import {
   DRAFT_TEST_WINDOW_MS,
   draftTestIssues,
   draftTestTraceOf,
+  type DraftTestTraceInput,
   draftTraceIdsOf,
   draftVariablesOf,
   OUT_OF_TIME,
@@ -394,7 +395,7 @@ export class EvaluationDraftTestService {
     draft: Draft;
     userId: string;
     signal: AbortSignal;
-    inputs: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+    inputs: readonly DraftTestTraceInput[];
     tooLarge: ReadonlySet<string>;
   }): Promise<OnlineEvaluationTestTrace[]> {
     const traces: OnlineEvaluationTestTrace[] = [];

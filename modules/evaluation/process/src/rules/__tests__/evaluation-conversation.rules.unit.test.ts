@@ -19,6 +19,11 @@ describe("readsConversationsView", () => {
       readsConversationsView("SELECT TraceId FROM traces WHERE TraceName = 'from conversations'"),
     ).toBe(false);
     expect(readsConversationsView("SELECT TraceId FROM conversations_archive")).toBe(false);
+    expect(readsConversationsView('SELECT TraceId FROM "conversations"')).toBe(true);
+    expect(
+      readsConversationsView("SELECT UserId AS `user (`, TraceId FROM conversations WHERE 1"),
+    ).toBe(true);
+    expect(readsConversationsView('SELECT "from conversations" FROM traces')).toBe(false);
     expect(
       readsConversationsView(
         "SELECT TraceId FROM traces WHERE ConversationId IN (SELECT ConversationId FROM conversations)",

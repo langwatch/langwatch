@@ -848,13 +848,17 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     it("reads the keys with their conversation and pages by those conversations", async () => {
       const { service, keyPasses, pages } = harness({ traces: conversations });
 
-      await service.test({
+      const result = await service.test({
         input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
         by: USER,
       });
 
       expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", keyColumns: ["ConversationId"] });
       expect(pages[0]?.conversationIds).toEqual(["conversation-a", "conversation-b"]);
+      expect(result.traces.map((trace) => trace.conversationId)).toEqual([
+        "conversation-a",
+        "conversation-b",
+      ]);
     });
 
     /** @scenario "A conversation-level draft reads its page by the matched conversations" */

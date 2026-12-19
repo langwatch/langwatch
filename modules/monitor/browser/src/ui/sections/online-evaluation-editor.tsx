@@ -176,12 +176,14 @@ function useEditorTest({
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
+  const run = test.runFor(draft);
+  const runWindow = run.status === "done" ? run.result.window : undefined;
   return {
-    run: test.runFor(draft),
+    run,
     rows: test.rowsOf(draft),
     preview: listed,
     windowLine: testWindowLineOf({
-      window: schedule ? preview.data?.window : undefined,
+      window: schedule ? (runWindow ?? preview.data?.window) : undefined,
       timeZone: schedule?.timezone ?? "UTC",
     }),
     blockedReason,

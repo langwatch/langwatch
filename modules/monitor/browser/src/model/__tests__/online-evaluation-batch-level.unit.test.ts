@@ -117,6 +117,11 @@ describe("batchItemOf", () => {
       ),
     ).toBe("trace");
     expect(batchItemOf("SELECT TraceId FROM conversations_archive")).toBe("trace");
+    expect(batchItemOf('SELECT TraceId FROM "conversations"')).toBe("conversation");
+    expect(batchItemOf("SELECT UserId AS `user (`, TraceId FROM conversations")).toBe(
+      "conversation",
+    );
+    expect(batchItemOf('SELECT "from conversations" FROM traces')).toBe("trace");
     expect(batchItemOf(undefined)).toBe("trace");
   });
 });

@@ -128,7 +128,7 @@ describe("a batch window's counts", () => {
 
   /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
   it("reads the runs first, then the tally, then the sent items once the tally expired", () => {
-    const window = { sent: 7, finishedAtMs: 0 };
+    const window = { sent: 7, startedAtMs: 0 };
     const counts = { judged: 5, capped: 0, skipped: 1, failed: 1 };
     const tally = { judged: 4, capped: 0, skipped: 0, failed: 0 };
     const nowMs = BATCH_TALLY_TTL_MS + 1;
@@ -137,5 +137,12 @@ describe("a batch window's counts", () => {
     expect(batchCountsOf({ window, counts: null, tally, nowMs })).toEqual(tally);
     expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
     expect(batchCountsOf({ window, counts: null, tally: null, nowMs: 1 }).judged).toBe(0);
+  });
+
+  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
+  it("counts the expiry from the window's start, so a window that finished late reads its sent items", () => {
+    const window = { sent: 7, startedAtMs: 0 };
+    const nowMs = BATCH_TALLY_TTL_MS + 60_000;
+    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
   });
 });

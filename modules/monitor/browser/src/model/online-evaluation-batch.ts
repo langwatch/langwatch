@@ -119,14 +119,27 @@ export function isPeriodCondition(text: string): boolean {
   return PERIOD_CONDITION.test(text.trim());
 }
 
-const COMMENTS_AND_STRINGS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
-const FROM_CONVERSATIONS = /\bfrom\s+`?conversations`?(?![\w`])/i;
+/** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
+const COMMENTS_STRINGS_AND_IDENTIFIERS =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
+
+function unquotedOf(statement: string): string {
+  return statement.replace(
+    COMMENTS_STRINGS_AND_IDENTIFIERS,
+    (_, backticked?: string, doubleQuoted?: string) => {
+      const identifier = backticked ?? doubleQuoted;
+      return identifier === undefined ? " " : ` ${identifier.replace(/\W/g, "_")} `;
+    },
+  );
+}
+
+const FROM_CONVERSATIONS = /\bfrom\s+conversations(?!\w)/i;
 
 /** The statement's own text: no comments, literals or anything inside parentheses. */
 function outerTextOf(statement: string): string {
   let depth = 0;
   let outer = "";
-  for (const char of statement.replace(COMMENTS_AND_STRINGS, " ")) {
+  for (const char of unquotedOf(statement)) {
     if (char === "(") depth += 1;
     if (depth === 0) outer += char;
     if (char === ")") depth = Math.max(0, depth - 1);

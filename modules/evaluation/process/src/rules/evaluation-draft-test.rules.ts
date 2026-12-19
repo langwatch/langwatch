@@ -129,21 +129,27 @@ export function draftPageConversationIdsOf(input: {
   return draftConversationIdsOf(input);
 }
 
+/** A matched trace a draft test judges, with the conversation it ends at conversation level. */
+export type DraftTestTraceInput = Readonly<{
+  traceId: string;
+  conversationId?: string;
+  variables: Record<string, unknown>;
+}>;
+
 /** One trace's answer row: the verdict fields of a processed run, the reason of any other. */
 export function draftTestTraceOf({
-  traceId,
-  variables,
   result,
-}: {
-  traceId: string;
-  variables: Record<string, unknown>;
-  result: SingleEvaluationResult;
-}): OnlineEvaluationTestTrace {
+  ...input
+}: DraftTestTraceInput & { result: SingleEvaluationResult }): OnlineEvaluationTestTrace {
+  const { traceId, variables } = input;
+  const conversation =
+    input.conversationId === undefined ? {} : { conversationId: input.conversationId };
   const cost = result.status === "error" ? undefined : result.cost;
   const costUsd = cost?.currency.toUpperCase() === "USD" ? cost.amount : null;
   if (result.status !== "processed") {
     return {
       traceId,
+      ...conversation,
       variables,
       status: result.status,
       passed: null,
@@ -155,6 +161,7 @@ export function draftTestTraceOf({
   }
   return {
     traceId,
+    ...conversation,
     variables,
     status: "processed",
     passed: result.passed ?? null,

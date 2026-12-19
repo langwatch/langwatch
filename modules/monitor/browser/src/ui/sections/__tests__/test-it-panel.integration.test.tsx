@@ -6,11 +6,12 @@ import { TestItPanel } from "../test-it-panel.tsx";
 
 const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
 const TRANSCRIPT = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
+const OTHER_TRACE_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
 const WINDOW = { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" };
 
 describe("TestItPanel after Run all at conversation level", () => {
   /** @scenario "A judged Test it row keeps its conversation name after Run all" */
-  it("names the judged row by its conversation and turns, not its transcript", () => {
+  it("names the judged row by the conversation the run answered, not the preview's", () => {
     const variables = { conversation: TRANSCRIPT };
     renderWithMonitorHost(
       <TestItPanel
@@ -24,6 +25,7 @@ describe("TestItPanel after Run all at conversation level", () => {
             traces: [
               {
                 traceId: TRACE_ID,
+                conversationId: "qa-run4",
                 variables,
                 status: "processed",
                 passed: true,
@@ -38,7 +40,7 @@ describe("TestItPanel after Run all at conversation level", () => {
         rows={{}}
         preview={{
           status: "ready",
-          traces: [{ traceId: TRACE_ID, conversationId: "qa-run4", variables }],
+          traces: [{ traceId: OTHER_TRACE_ID, conversationId: "qa-run5", variables }],
         }}
         windowLine="Last 7 days, matching the filters"
         blockedReason={undefined}

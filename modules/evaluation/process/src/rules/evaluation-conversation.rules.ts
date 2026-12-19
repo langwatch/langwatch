@@ -35,8 +35,20 @@ export const CONVERSATION_SKIP = {
 } as const;
 
 /** `FROM conversations`, read only after comments and string literals are taken out. */
-const READS_CONVERSATIONS = /\bfrom\s+`?conversations`?(?![\w`])/i;
-const COMMENTS_AND_STRINGS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
+const READS_CONVERSATIONS = /\bfrom\s+conversations(?!\w)/i;
+/** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
+const COMMENTS_STRINGS_AND_IDENTIFIERS =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
+
+function unquotedOf(statement: string): string {
+  return statement.replace(
+    COMMENTS_STRINGS_AND_IDENTIFIERS,
+    (_, backticked?: string, doubleQuoted?: string) => {
+      const identifier = backticked ?? doubleQuoted;
+      return identifier === undefined ? " " : ` ${identifier.replace(/\W/g, "_")} `;
+    },
+  );
+}
 
 /** A monitor whose conversation level runs its query: stored as thread, with a current plan. */
 export type ConversationMonitor = Pick<MonitorWithEvaluator, "level" | "endRule"> & {
@@ -70,7 +82,7 @@ export function countsLatestPerConversation(
 export function readsConversationsView(query: string): boolean {
   let depth = 0;
   let outer = "";
-  for (const char of query.replace(COMMENTS_AND_STRINGS, " ")) {
+  for (const char of unquotedOf(query)) {
     if (char === "(") depth += 1;
     if (depth === 0) outer += char;
     if (char === ")") depth = Math.max(0, depth - 1);

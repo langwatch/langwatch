@@ -325,9 +325,9 @@ Feature: An online evaluation is defined by a LangWatchQL query
 
   @unit
   Scenario: A batch statement bounds its window in the WHERE
-    When a batch monitor is saved with the period end only in the SELECT, inside an OR, or with the bounds on the wrong sides
+    When a batch monitor is saved with the period end only in the SELECT, inside an OR, with the bounds on the wrong sides, or with each bound on a different column
     Then the save is refused with batch_query_needs_period
-    And a statement whose WHERE ANDs a column at or after the period start, minus 28 days for a baseline, and before the period end is accepted
+    And a statement whose WHERE ANDs one column at or after the period start, minus 28 days for a baseline, and the same column before the period end is accepted
 
   @integration
   Scenario: A batch online evaluation never runs as a guardrail

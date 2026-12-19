@@ -249,7 +249,8 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given a window none of whose runs carries the window, such as runs written before the column
     When a member reads the evaluation's batches
     Then that window reads the tally its items kept
-    And once that tally expired, 90 days after the window finished, it reads its sent items as judged
+    And once that tally expired, 90 days after the window started, it reads its sent items as judged
+    And the 90 days count from the start, since every tally write comes after it
     And a window that finished recently with no settled item yet still reads 0 judged
 
   @unit

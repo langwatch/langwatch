@@ -428,6 +428,10 @@ describe("given a new online evaluation", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
       draft: { level: "batch", schedule: hourly, query: expect.stringContaining(TRACE_PERIOD) },
     });
+    expect(await screen.findByText(/^Latest batch, .* matching the filters$/)).toBeTruthy();
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(
+      "No trace in this window matches the query.",
+    );
   });
 });
 

@@ -147,3 +147,4 @@ Feature: Conversation level in the online evaluation editor
     Given Test it lists a conversation whose transcript has 3 turns
     When the member runs every listed row and the test answers
     Then the judged row still reads "Conversation <id> · 3 turns"
+    And the conversation is the one the run answered, even when the list has moved on to other traces

@@ -175,3 +175,5 @@ Feature: A conversation-level online evaluation is judged once per end
     Given a conversation-level evaluation saved with a query FROM traces
     When a trace of its conversation settles
     Then it is skipped as saved before conversation-level queries, with no run
+    And a query whose own FROM names conversations bare, in backticks or in double quotes is not skipped
+    And a bracket inside a quoted alias does not hide that FROM

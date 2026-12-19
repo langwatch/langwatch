@@ -941,13 +941,19 @@ describe("OnlineEvaluationEstimateService", () => {
   });
 
   /** @scenario "A batch over conversations counts conversations, not traces" */
-  it("counts conversation groups for a batch over conversations, traces for one over traces", async () => {
+  it("counts a batch over conversations on the conversations view, one over traces on traces", async () => {
     const overConversations = analyticsOf();
-    await serviceOf({ analytics: overConversations }).service.estimate(
+    await serviceOf({
+      analytics: overConversations,
+      plan: planOf([condition("TraceCount >= 2")]),
+    }).service.estimate(
       inputOf({ level: "batch", query: "SELECT TraceId, ConversationId FROM conversations" }),
       BY,
     );
-    expect(overConversations.counts()[1]).toContain("GROUP BY");
+    const counted = overConversations.counts()[1];
+    expect(counted).toContain("FROM conversations WHERE (TraceCount >= 2)");
+    expect(counted).toContain("LastTraceAt >=");
+    expect(counted).not.toContain("FROM traces");
 
     const overTraces = analyticsOf();
     await serviceOf({ analytics: overTraces }).service.estimate(
@@ -970,11 +976,30 @@ describe("OnlineEvaluationEstimateService", () => {
         BY,
       );
       expect(estimate.valid).toBe(true);
-      expect(analytics.counts()[1]).toContain("GROUP BY");
-      expect(analytics.counts()[1]).not.toContain("LastTraceAt");
+      expect(analytics.counts()[1]).toContain("FROM conversations");
+      expect(analytics.counts()[1]).not.toContain("dashboard_context_period");
     } finally {
       await runtime.stop();
     }
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("reads the turns and sizes a call from the traces of the matched conversations", async () => {
+    const analytics = analyticsOf({ turns: 6 });
+    await serviceOf({ analytics, plan: planOf([condition("TraceCount >= 2")]) }).service.estimate(
+      inputOf({
+        level: "batch",
+        query: "SELECT TraceId, ConversationId FROM conversations",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      }),
+      BY,
+    );
+    const statements = analytics.passes.map((pass) => pass.sql);
+    const overMatched = statements.filter((sql) =>
+      sql.includes("IN (SELECT ConversationId FROM conversations WHERE (TraceCount >= 2)"),
+    );
+    expect(overMatched.length).toBeGreaterThanOrEqual(2);
+    expect(statements.filter((sql) => sql.includes("FROM traces WHERE (TraceCount"))).toEqual([]);
   });
 
   /** @scenario "A batch evaluation's period condition is left out of the count" */

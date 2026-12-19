@@ -127,6 +127,10 @@ const END_IN_OR =
 const BOUNDS_SWAPPED =
   "SELECT TraceId FROM traces WHERE OccurredAt < {dashboard_context_period_start:DateTime64(3)} " +
   "AND OccurredAt >= {dashboard_context_period_end:DateTime64(3)}";
+const BOUNDS_ON_TWO_COLUMNS =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND FirstTraceAt < {dashboard_context_period_end:DateTime64(3)}";
 const WITH_BASELINE =
   "SELECT TraceId FROM traces " +
   "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} - INTERVAL 28 DAY " +
@@ -221,6 +225,18 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
       },
     ],
     parameters: PERIOD,
+  }),
+  [BOUNDS_ON_TWO_COLUMNS]: described({
+    view: "conversations",
+    conditions: [
+      compared("greaterOrEquals", atColumn("LastTraceAt"), START),
+      compared("less", atColumn("FirstTraceAt"), END),
+    ],
+    parameters: PERIOD,
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
   }),
   [CONVERSATIONS_IN_WINDOW]: described({
     view: "conversations",
@@ -694,10 +710,10 @@ describe("the online evaluation query on a monitor", () => {
     });
 
     /** @scenario "A batch statement bounds its window in the WHERE" */
-    it("refuses a period read only in the SELECT, inside an OR, or on the wrong side", async () => {
+    it("refuses a period read only in the SELECT, inside an OR, on the wrong side or two columns", async () => {
       const { app } = harness();
 
-      for (const query of [END_ONLY_IN_SELECT, END_IN_OR, BOUNDS_SWAPPED]) {
+      for (const query of [END_ONLY_IN_SELECT, END_IN_OR, BOUNDS_SWAPPED, BOUNDS_ON_TWO_COLUMNS]) {
         await expect(refusalOf(app.create({ ...batch, query }))).resolves.toMatchObject({
           code: "validation_error",
           issues: ["batch_query_needs_period"],

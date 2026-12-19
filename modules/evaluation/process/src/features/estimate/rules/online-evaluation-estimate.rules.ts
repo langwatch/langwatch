@@ -101,9 +101,34 @@ export function countedConditions(
     .toSorted();
 }
 
+/** The window over the conversations view: a conversation is in it when its last trace is. */
+const CONVERSATION_WINDOW_BOUND =
+  `LastTraceAt >= {${FROM_PARAMETER}:DateTime64(3)} ` +
+  `AND LastTraceAt < {${TO_PARAMETER}:DateTime64(3)}`;
+
 /** The WHERE of an estimate statement: each condition in parentheses, then the window. */
-function whereOf(conditions: readonly string[]): string {
-  return [...conditions.map((condition) => `(${condition})`), WINDOW_BOUND].join(" AND ");
+function whereOf(conditions: readonly string[], bound = WINDOW_BOUND): string {
+  return [...conditions.map((condition) => `(${condition})`), bound].join(" AND ");
+}
+
+/** The view a draft's conditions read: a statement over conversations names its columns. */
+export type EstimateView = "traces" | "conversations";
+
+export function estimateViewOf(query: string): EstimateView {
+  return readsConversationsView(query) ? "conversations" : "traces";
+}
+
+/** The traces in the window of the conversations a conversations-view draft matches. */
+function tracesOfMatchedConversations({
+  conditions,
+  select,
+}: {
+  conditions: readonly string[];
+  select: string;
+}): string {
+  const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
+  const matched = `SELECT ConversationId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+  return `SELECT ${select} FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN (${matched})`;
 }
 
 /** Every trace in the window: the project's traffic. */
@@ -135,10 +160,15 @@ export function estimateCountLevelOf({
 export function matchStatement({
   conditions,
   level,
+  view = "traces",
 }: {
   conditions: readonly string[];
   level: "trace" | "conversation" | "batch";
+  view?: EstimateView;
 }): string {
+  if (view === "conversations") {
+    return `SELECT TraceId FROM conversations WHERE ${whereOf(conditions, CONVERSATION_WINDOW_BOUND)}`;
+  }
   if (level !== "conversation") return `SELECT TraceId FROM traces WHERE ${whereOf(conditions)}`;
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
   return (
@@ -147,15 +177,32 @@ export function matchStatement({
   );
 }
 
+/** The first matches whose size a call is measured on: traces, never a view's grouped rows. */
+export function sampleStatement({
+  conditions,
+  view,
+}: {
+  conditions: readonly string[];
+  view: EstimateView;
+}): string {
+  return view === "conversations"
+    ? tracesOfMatchedConversations({ conditions, select: "TraceId" })
+    : matchStatement({ conditions, level: "trace" });
+}
+
 /**
  * Every trace in the window of the conversations a conversation-level draft matches: a call
  * reads the whole conversation, so the turns per conversation scale what one call sends.
  */
 export function conversationTurnsStatement({
   conditions,
+  view = "traces",
 }: {
   conditions: readonly string[];
+  view?: EstimateView;
 }): string {
+  if (view === "conversations")
+    return tracesOfMatchedConversations({ conditions, select: "TraceId" });
   const conversation = TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION;
   return (
     `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND} AND ${conversation} IN ` +
@@ -191,10 +238,17 @@ export function turnsPerConversation({
 export function sizingStatement({
   conditions,
   variables,
+  view = "traces",
 }: {
   conditions: readonly string[];
   variables: readonly string[];
+  view?: EstimateView;
 }): string {
+  // Over conversations a call reads each turn's text; the turns count scales one trace's size.
+  if (view === "conversations") {
+    const select = "TraceId, CapturedInput AS input, CapturedOutput AS output";
+    return tracesOfMatchedConversations({ conditions, select });
+  }
   const selected =
     variables.length > 0
       ? variables.join(", ")

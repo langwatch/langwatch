@@ -225,8 +225,8 @@ export type BatchItemCounts = Readonly<Record<BatchItemOutcome, number>>;
 
 /**
  * A window's counts as read (ADR-261 §7): its runs when any recorded the window; else the tally,
- * kept for a window whose runs predate the column; once that expired, {@link BATCH_TALLY_TTL_MS}
- * after the window finished, its sent items read as judged.
+ * kept for a window whose runs predate the column; once that expired, its sent items read as
+ * judged. Expiry counts from the window's start: every tally write comes later and outlives it.
  */
 export function batchCountsOf({
   window,
@@ -234,14 +234,14 @@ export function batchCountsOf({
   tally,
   nowMs,
 }: {
-  window: { sent: number; finishedAtMs: number | null };
+  window: { sent: number; startedAtMs: number };
   counts: BatchItemCounts | null;
   tally: BatchItemCounts | null;
   nowMs: number;
 }): BatchItemCounts {
   if (counts) return counts;
   if (tally) return tally;
-  const expired = window.finishedAtMs !== null && nowMs - window.finishedAtMs > BATCH_TALLY_TTL_MS;
+  const expired = nowMs - window.startedAtMs > BATCH_TALLY_TTL_MS;
   return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
 }
 

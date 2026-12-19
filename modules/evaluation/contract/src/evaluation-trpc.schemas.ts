@@ -205,6 +205,8 @@ export type OnlineEvaluationTestPreview = z.infer<typeof onlineEvaluationTestPre
 /** One trace the draft ran on: its variables and the verdict, never reported. */
 const onlineEvaluationTestTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the judged trace ends. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
   status: z.enum(["processed", "skipped", "error"]),
   passed: z.boolean().nullable(),

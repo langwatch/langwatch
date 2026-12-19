@@ -83,7 +83,7 @@ level, customer copy says traces or conversations, never "runs".
    item still adds to (kept 90 days, one script per item, retried when refused) is read only for a
    window none of whose runs carries the window: runs written before the column, or a target that
    lacks it while an upgrade rolls. A window whose runs have not landed yet reads 0 until the fold
-   writes them, seconds behind. Once the tally also expired, 90 days after the window finished, the
+   writes them, seconds behind. Once the tally also expired, 90 days after the window started, the
    window reads its sent items as judged. `BatchPeriodEnd` stays out of the LangWatchQL
    `evaluations` view, like the judge token columns.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch

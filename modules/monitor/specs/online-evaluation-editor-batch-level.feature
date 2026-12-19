@@ -25,7 +25,8 @@ Feature: Batch level in the online evaluation editor
   @unit
   Scenario: A saved batch statement opens at the item its own FROM reads
     When a saved batch statement is read for the item it judges
-    Then one whose FROM reads conversations opens at Conversation
+    Then one whose FROM reads conversations opens at Conversation, the view named bare, in backticks or in double quotes
+    And a bracket inside a quoted alias does not hide that FROM
     And one over traces that names conversations only in a literal, a comment or a nested query opens at Trace
 
   @unit
@@ -109,6 +110,8 @@ Feature: Batch level in the online evaluation editor
     When the member picks Batch and Hourly
     Then Test it previews the bounded statement at batch level with the hourly schedule
     And a test run sends the hourly schedule on the draft
+    And once the run answers, the window line reads the window the run read, not the preview's
+    And a run with no match says no trace in this window matches the query
 
   @integration
   Scenario: A saved batch-level evaluation opens with its period and item

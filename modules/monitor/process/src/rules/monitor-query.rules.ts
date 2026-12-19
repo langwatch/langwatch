@@ -259,8 +259,8 @@ function readsParameter({
   );
 }
 
-/** Whether a conjunct puts a column above (`lower`) or below the bound parameter `name`. */
-function bounds({
+/** The column sides a conjunct puts above (`lower`) or below the bound parameter `name`. */
+function boundSidesOf({
   conjunct,
   name,
   lower,
@@ -268,28 +268,28 @@ function bounds({
   conjunct: LangWatchQLExpression;
   name: string;
   lower: boolean;
-}): boolean {
-  if (conjunct.kind !== "call" || conjunct.arguments.length !== 2) return false;
+}): string[] {
+  if (conjunct.kind !== "call" || conjunct.arguments.length !== 2) return [];
   const [left, right] = conjunct.arguments as [LangWatchQLExpression, LangWatchQLExpression];
   const isBound = (side: LangWatchQLExpression) =>
     readsParameter({ expression: side, name }) && !readsColumn(side);
-  const columnFirst = lower ? ABOVE : BELOW;
-  const boundFirst = lower ? BELOW : ABOVE;
-  if (columnFirst.has(conjunct.name)) return readsColumn(left) && isBound(right);
-  if (boundFirst.has(conjunct.name)) return isBound(left) && readsColumn(right);
-  return false;
+  const columnFirst = (lower ? ABOVE : BELOW).has(conjunct.name);
+  const boundFirst = (lower ? BELOW : ABOVE).has(conjunct.name);
+  const [column, bound] = columnFirst ? [left, right] : [right, left];
+  if (!columnFirst && !boundFirst) return [];
+  return readsColumn(column) && isBound(bound) ? [JSON.stringify(column)] : [];
 }
 
 /**
- * Whether the WHERE's own AND chain bounds a column from below by the period start and from
- * above by its end; a bound inside an OR or only in the SELECT leaves the window open (ADR-261).
+ * Whether the WHERE's own AND chain bounds one column from below by the period start and from
+ * above by its end; a bound inside an OR, only in the SELECT or on two columns leaves it open.
  */
 function isBoundedByWindow(conditions: readonly LangWatchQLCondition[]): boolean {
   const conjuncts = conditions.flatMap((condition) => conjunctsOf(condition.expression));
-  return (
-    conjuncts.some((conjunct) => bounds({ conjunct, name: PERIOD_START, lower: true })) &&
-    conjuncts.some((conjunct) => bounds({ conjunct, name: PERIOD_END, lower: false }))
-  );
+  const sidesOf = (name: string, lower: boolean) =>
+    new Set(conjuncts.flatMap((conjunct) => boundSidesOf({ conjunct, name, lower })));
+  const above = sidesOf(PERIOD_START, true);
+  return [...sidesOf(PERIOD_END, false)].some((side) => above.has(side));
 }
 
 /**

@@ -335,18 +335,7 @@ function listedTraces({
   rows: Readonly<Record<string, RowRun>>;
 }): ListedTrace[] {
   if (result) {
-    // A run answers by trace; the listed row still names the conversation the trace ends.
-    const conversations = new Map(
-      listed.status === "ready"
-        ? listed.traces.map((trace) => [trace.traceId, trace.conversationId] as const)
-        : [],
-    );
-    return result.traces.map((trace) => ({
-      ...trace,
-      conversationId: conversations.get(trace.traceId),
-      judged: trace,
-      row: undefined,
-    }));
+    return result.traces.map((trace) => ({ ...trace, judged: trace, row: undefined }));
   }
   if (listed.status !== "ready") return [];
   return listed.traces.map((trace) => {
@@ -452,7 +441,7 @@ function YourTraces({
       )}
       {hasNoMatch && (
         <Text textStyle="xs" color="fg.muted" data-testid="test-empty">
-          No trace of the last 7 days matches the query.
+          No trace in this window matches the query.
         </Text>
       )}
       {!isRunning && traces.length > 0 && (
