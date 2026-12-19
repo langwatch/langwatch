@@ -12,6 +12,7 @@ export abstract class AutomationPersistActionRepository {
     datasetId: string;
     projectId: string;
     triggerId: string;
+    traceId: string;
     datasetRecords: DatasetRecordEntry[];
     /** A statement's selected columns may land in a column written another way; a mapping never. */
     matchesLooseNames?: boolean;

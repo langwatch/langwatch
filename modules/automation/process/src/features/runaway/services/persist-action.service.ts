@@ -346,6 +346,7 @@ export class AutomationPersistActionService {
       datasetId: input.datasetId,
       projectId: input.tenantId,
       triggerId: input.trigger.id,
+      traceId: input.traceId,
       datasetRecords,
     });
 
