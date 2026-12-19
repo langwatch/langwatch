@@ -22,6 +22,7 @@ Feature: The self-hosted Docker Compose stack publishes only the app to the netw
     Then Postgres takes its password from POSTGRES_PASSWORD
     And the app and the workers connect with that same password
     And an unset POSTGRES_PASSWORD falls back to the password existing installs were created with
+    And langwatch_nlp, which never connects to the datastores, gets neither datastore password
 
   @unit
   Scenario: Development and test compose files publish datastores on loopback only

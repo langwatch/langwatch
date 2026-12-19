@@ -96,6 +96,9 @@ services:
       # The engine verifies private endpoint bindings and must never sign them (ADR-203):
       # blank the signing key the shared .env files hold.
       - LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY=
+      # It never connects to the datastores, so it does not get their passwords.
+      - POSTGRES_PASSWORD=
+      - CLICKHOUSE_PASSWORD=
 
   langevals:
     image: langwatch/langevals:latest
@@ -118,9 +121,9 @@ services:
       # it creates the volume; the `prisma` fallback keeps existing installs
       # starting and goes in the next major release.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prisma}
-    # Loopback only: host tools (psql, pg_dump) still connect on localhost:5432,
-    # other machines cannot. Docker writes its own iptables rules, so a host
-    # firewall such as ufw does not cover a port published on every interface.
+    # Loopback only: host tools (psql, pg_dump) still connect on localhost:5432.
+    # Docker Engine 28+ refuses other machines; older engines let hosts on the
+    # same L2 network in. A port on every interface bypasses ufw entirely.
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

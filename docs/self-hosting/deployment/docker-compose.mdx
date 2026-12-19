@@ -44,7 +44,9 @@ Docker Compose starts the following services:
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
 
-Only the app listens on every interface. Postgres and ClickHouse listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `clickhouse-client`, backup scripts) connect on `localhost` and other machines cannot connect at all.
+Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8123) listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `curl`, backup scripts) connect on `localhost`. For the ClickHouse native client, run `docker compose -f infra/compose.yml --project-directory . exec clickhouse clickhouse-client`.
+
+Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
 
 Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
 
@@ -129,15 +131,24 @@ The workers run `pnpm task upgrade` on the new image when they start, and the ap
 
 ### Set a Postgres password on an existing install
 
-Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An install that started without it keeps the published `prisma` password, and setting the variable afterwards makes the app fail to connect. Change the password inside Postgres first, then set the same value in `.env` and recreate the services:
+Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An install that started without it keeps the published `prisma` password, and setting the variable afterwards makes the app fail to connect. With the stack running, change the password inside Postgres first, then set the same value in `.env` and recreate the services. Each step runs only if the one before it succeeded:
 
 ```bash
-NEW_PASSWORD=$(openssl rand -hex 24)
-docker compose -f infra/compose.yml --project-directory . exec postgres \
-  psql -U prisma -d mydb -c "ALTER USER prisma WITH PASSWORD '$NEW_PASSWORD';"
-echo "POSTGRES_PASSWORD=$NEW_PASSWORD" >> .env
-docker compose -f infra/compose.yml --project-directory . up -d
+(
+  set -e
+  unset POSTGRES_PASSWORD
+  NEW_PASSWORD=$(openssl rand -hex 24)
+  docker compose -f infra/compose.yml --project-directory . exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U prisma -d mydb -c "ALTER USER prisma WITH PASSWORD '$NEW_PASSWORD';"
+  printf '\nPOSTGRES_PASSWORD=%s\n' "$NEW_PASSWORD" >> .env
+  docker compose -f infra/compose.yml --project-directory . up -d
+  docker compose -f infra/compose.yml --project-directory . logs --tail 50 workers
+)
 ```
+
+A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If the workers log an authentication error, `.env` and the database disagree: run the `ALTER USER` step again with the value in `.env`.
+
+To go back to a compose file from before this setting existed, set the password back to `prisma` with the same `ALTER USER` command first, since older files always connect with `prisma`.
 
 ### Reach a datastore from another machine
 

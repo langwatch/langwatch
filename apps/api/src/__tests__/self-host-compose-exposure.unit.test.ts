@@ -29,9 +29,11 @@ function publishedPorts({ text, name }: { text: string; name: string }): string[
   if (inline) return inline[1]!.split(",").map((entry) => entry.trim().replace(/^"|"$/g, ""));
   const ports: string[] = [];
   for (const line of lines.slice(start + 1)) {
-    const entry = line.match(/^ {6}- "([^"]+)"/);
-    if (!entry) break;
-    ports.push(entry[1]!);
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (!/^ {6}/.test(line)) break;
+    const entry = line.match(/^ {6}- (?:"([^"]+)"|'([^']+)'|([^\s#]+))\s*(#.*)?$/);
+    if (!entry) throw new Error(`unsupported ports entry in ${name}: ${line}`);
+    ports.push((entry[1] ?? entry[2] ?? entry[3])!);
   }
   return ports;
 }
@@ -63,6 +65,9 @@ describe("the self-hosted compose stack", () => {
         );
       }
       expect(text).not.toContain("prisma:prisma@");
+      const nlp = composeService({ text, name: "langwatch_nlp" });
+      expect(nlp).toMatch(/^ {6}- POSTGRES_PASSWORD=$/m);
+      expect(nlp).toMatch(/^ {6}- CLICKHOUSE_PASSWORD=$/m);
     });
   });
 
