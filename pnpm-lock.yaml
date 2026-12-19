@@ -5704,6 +5704,9 @@ importers:
       ajv:
         specifier: 'catalog:'
         version: 8.20.0
+      safe-regex2:
+        specifier: 'catalog:'
+        version: 5.1.1
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -12299,6 +12302,9 @@ importers:
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../contract
+      '@langwatch/redaction':
+        specifier: workspace:*
+        version: link:../../../packages/redaction
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -12397,6 +12403,9 @@ importers:
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
+      '@langwatch/model-provider-contract':
+        specifier: workspace:*
+        version: link:../../model-provider/contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
@@ -12446,6 +12455,9 @@ importers:
       '@langwatch/mail':
         specifier: workspace:*
         version: link:../../../packages/mail
+      '@langwatch/model-provider-contract':
+        specifier: workspace:*
+        version: link:../../model-provider/contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
@@ -19749,6 +19761,9 @@ importers:
 
   packages/redaction:
     dependencies:
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../time
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0

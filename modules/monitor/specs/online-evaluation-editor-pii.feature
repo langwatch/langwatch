@@ -34,6 +34,12 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     And a kind its settings do not name keeps the catalogue default
 
   @unit
+  Scenario: A PII evaluator saved before the national ID kinds opens with them ticked
+    Given a saved PII evaluator whose settings turn Aadhaar numbers off and name no CPF or other national ID
+    When the editor reads it
+    Then Aadhaar numbers, CPF and every other national ID kind are ticked
+
+  @unit
   Scenario: A save keeps the settings the PII body does not show
     Given a saved PII evaluator whose settings hold a key the body does not edit
     When the member saves a new threshold

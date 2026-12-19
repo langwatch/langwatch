@@ -1898,6 +1898,8 @@ export interface LwqlPrismaRows {
     readonly engine: "Json?";
     readonly workflowId: "String?";
     readonly copiedFromEvaluatorId: "String?";
+    readonly templateId: "String?";
+    readonly templateVersion: "Int?";
     readonly archivedAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";

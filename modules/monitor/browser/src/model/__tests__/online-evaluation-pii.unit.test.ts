@@ -69,6 +69,18 @@ describe("a saved PII evaluator", () => {
     expect(reading.judge.pii.entities).not.toContain("location");
   });
 
+  /** @scenario "A PII evaluator saved before the national ID kinds opens with them ticked" */
+  it("ticks Aadhaar, CPF and every national ID kind on a check saved before they existed", () => {
+    const reading = judgeOfEvaluator(
+      savedPii({ entities: { email_address: true, in_aadhaar: false }, min_threshold: 0.5 }),
+    );
+    if (reading.kind !== "editable") throw new Error("not editable");
+
+    expect(reading.judge.pii.entities).toEqual(
+      expect.arrayContaining(["in_aadhaar", "br_cpf", "es_nif", "uk_nino", "ru_snils"]),
+    );
+  });
+
   /** @scenario "A save keeps the settings the PII body does not show" */
   it("keeps a settings key the body does not edit when the threshold changes", () => {
     const reading = judgeOfEvaluator(
