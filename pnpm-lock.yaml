@@ -12296,6 +12296,9 @@ importers:
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../contract
+      '@langwatch/redaction':
+        specifier: workspace:*
+        version: link:../../../packages/redaction
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -19752,6 +19755,9 @@ importers:
 
   packages/redaction:
     dependencies:
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../time
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0

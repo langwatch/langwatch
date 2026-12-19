@@ -298,3 +298,78 @@ describe("maskNationalIdsInText", () => {
     );
   });
 });
+
+describe("national ID and tax numbers from other countries", () => {
+  describe("when the check asks for the Spanish DNI and the model missed it", () => {
+    /** @scenario "The evaluator reports a national ID number the model missed" */
+    it("adds the number and masks it in the model's rewritten answer", () => {
+      const text = "Mi DNI es 69631780Q, gracias";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: ["es_nif"],
+        findings: [],
+        anonymized: "Mi DNI es 69631780Q, ¡gracias!",
+      });
+
+      expect(merged).toEqual({
+        findings: [{ entity_type: "ES_NIF", score: 1, start: 10, end: 19 }],
+        anonymized: "Mi DNI es <ES_NIF>, ¡gracias!",
+      });
+    });
+  });
+
+  describe("when the model's rewrite writes a found number in lower case", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("still masks it", () => {
+      const merged = withNationalIdFindings({
+        text: "Mi DNI es 69631780Q",
+        entities: ["es_nif"],
+        findings: [],
+        anonymized: "mi dni es 69631780q",
+      });
+
+      expect(merged.anonymized).toBe("mi dni es <ES_NIF>");
+    });
+  });
+
+  describe("when the model's rewrite regroups a fiscal code whose digit groups are short", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("rebuilds the answer from the original text instead of returning the code", () => {
+      const merged = withNationalIdFindings({
+        text: "Codice UUEJJQ53S68R411P",
+        entities: ["it_fiscal_code"],
+        findings: [],
+        anonymized: "Il codice è uuejjq 53s68 r411p",
+      });
+
+      expect(merged.anonymized).toBe("Codice <IT_FISCAL_CODE>");
+    });
+  });
+
+  describe("when the check did not ask for that document", () => {
+    it("adds no finding", () => {
+      const text = "PESEL 79032641910";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: ["es_nif"],
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged.findings).toEqual([]);
+    });
+  });
+
+  /** @scenario "Other countries' national IDs are masked when the project's policy cannot be read" */
+  it("masks every proven number when telemetry cannot read its policy", () => {
+    expect(maskNationalIdsInText("NINO SX 08 50 75 D, SIN 736-320-045, BSN 4197.00.407")).toBe(
+      "NINO [UK_NINO], SIN [CA_SIN], BSN [NL_BSN]",
+    );
+  });
+
+  it("leaves a number whose check character is wrong", () => {
+    expect(maskNationalIdsInText("DNI 69631780A")).toBe("DNI 69631780A");
+  });
+});

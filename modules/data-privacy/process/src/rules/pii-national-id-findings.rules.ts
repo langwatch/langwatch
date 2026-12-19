@@ -4,18 +4,31 @@
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
-import { aadhaarValid, cpfValid, findEssentialPii } from "@langwatch/redaction/pii";
+import { NATIONAL_ID_PII_ENTITIES } from "@langwatch/redaction";
+import {
+  aadhaarValid,
+  cpfValid,
+  findEssentialPii,
+  NATIONAL_ID_VALIDATORS,
+} from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
 import { rebuiltModelMask } from "./pii-redaction-split.rules.ts";
 
 /** The national IDs the native engine proves by check digit, which the model may not know. */
-const NATIONAL_ID_ENTITIES: readonly string[] = ["IN_AADHAAR", "BR_CPF"];
+export const NATIONAL_ID_ENTITIES: readonly string[] = [
+  "IN_AADHAAR",
+  "BR_CPF",
+  ...NATIONAL_ID_PII_ENTITIES,
+];
 
 /** Each national ID's check-digit test: a finding is reported only on proof, never on context. */
 const CHECK_DIGIT_VALID: Readonly<Record<string, (raw: string) => boolean>> = {
   IN_AADHAAR: aadhaarValid,
   BR_CPF: cpfValid,
+  ...Object.fromEntries(
+    NATIONAL_ID_PII_ENTITIES.map((entity) => [entity, NATIONAL_ID_VALIDATORS.get(entity)!]),
+  ),
 };
 
 /** How much text one native scan reads, below the engine's own limit, and how far scans overlap. */
@@ -165,19 +178,18 @@ export function withNationalIdFindings({
     end,
   }));
   const merged = [...findings, ...added].toSorted((a, b) => a.start - b.start);
-  return {
-    findings: merged,
-    anonymized:
-      anonymized === undefined
-        ? undefined
-        : maskedAnswer({ text, anonymized, findings, merged, missed }),
-  };
+  if (anonymized === undefined) return { findings: merged, anonymized };
+  const answer = maskedAnswer({ text, anonymized, findings, merged, missed });
+  return { findings: merged, anonymized: answer.kind === "masked" ? answer.text : undefined };
 }
+
+/** The anonymized text to return, or none when no copy hides every added number. */
+type MaskedAnswer = { kind: "masked"; text: string } | { kind: "withheld" };
 
 /**
  * The anonymized text with the added numbers masked: rebuilt at the merged offsets when the
  * model's text is its findings' mask, else each written number made only of added ones is masked,
- * and rebuilt from the original after all if one still shows.
+ * and rebuilt from the original after all if one still shows; withheld when it cannot be rebuilt.
  */
 function maskedAnswer({
   text,
@@ -191,16 +203,41 @@ function maskedAnswer({
   findings: readonly PiiModelFinding[];
   merged: readonly PiiModelFinding[];
   missed: readonly Located[];
-}): string {
+}): MaskedAnswer {
   const all = rebuiltModelMask({ text, findings: merged });
   const model = rebuiltModelMask({ text, findings });
   if (model.kind === "rebuilt" && model.masked === anonymized && all.kind === "rebuilt") {
-    return all.masked;
+    return { kind: "masked", text: all.masked };
   }
   const entityOf = new Map(missed.map(({ found }) => [found.raw, found.entity]));
-  const masked = anonymized.replace(DIGIT_RUN, (run) => maskedRun({ run, entityOf }));
-  const stillShown = missed.some(({ found }) => showsDigits({ text: masked, raw: found.raw }));
-  return stillShown && all.kind === "rebuilt" ? all.masked : masked;
+  const masked = withWrittenIdsMasked({ text: anonymized, entityOf }).replace(DIGIT_RUN, (run) =>
+    maskedRun({ run, entityOf }),
+  );
+  const stillShown = missed.some(({ found }) => stillShows({ text: masked, raw: found.raw }));
+  if (!stillShown) return { kind: "masked", text: masked };
+  return all.kind === "rebuilt" ? { kind: "masked", text: all.masked } : { kind: "withheld" };
+}
+
+/** Text with each found number that carries a letter or a slash masked where it stands alone. */
+function withWrittenIdsMasked({
+  text,
+  entityOf,
+}: {
+  text: string;
+  entityOf: ReadonlyMap<string, string>;
+}): string {
+  let out = text;
+  for (const [raw, entity] of entityOf) {
+    if (!/[A-Za-z/()+]/.test(raw)) continue;
+    out = out.replaceAll(
+      new RegExp(
+        `(?<![0-9A-Za-z])${raw.replaceAll(/[.*+?^${}()|[\]\\/-]/g, "\\$&")}(?![0-9A-Za-z])`,
+        "gi",
+      ),
+      `<${entity}>`,
+    );
+  }
+  return out;
 }
 
 /**
@@ -239,10 +276,23 @@ const SHOWN_DIGITS = 4;
  */
 function showsDigits({ text, raw }: { text: string; raw: string }): boolean {
   const digits = raw.replaceAll(/\D/g, "");
+  if (digits.length < SHOWN_DIGITS) return false;
   return [...text.matchAll(DIGIT_RUN)].some(([run]) => {
     const shown = run.replaceAll(/\D/g, "");
     return shown.length >= SHOWN_DIGITS && digits.includes(shown);
   });
+}
+
+/** Letters and digits only, upper-cased: a number as written in any case and grouping. */
+const compactUpper = (value: string): string => value.replaceAll(/[^0-9A-Za-z]/g, "").toUpperCase();
+
+/**
+ * Whether `text` still shows the number `raw`: its digits as `showsDigits` reads them, or, for a
+ * number with letters, its letters and digits in any case and grouping.
+ */
+function stillShows({ text, raw }: { text: string; raw: string }): boolean {
+  if (showsDigits({ text, raw })) return true;
+  return /[A-Za-z]/.test(raw) && compactUpper(text).includes(compactUpper(raw));
 }
 
 /**
