@@ -148,7 +148,9 @@ Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An inst
 )
 ```
 
-A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If any step fails, `.env` already holds the new value: run the `ALTER USER` step again with that value before `up -d`. The same applies if the workers log an authentication error.
+A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If the script stops before or while writing `.env`, Postgres is unchanged: remove any partial `POSTGRES_PASSWORD` line from `.env` and run the script again.
+
+If it stops later, `.env` already holds the new value: run the `ALTER USER` step again with that value before `up -d`. The same applies if the workers log an authentication error.
 
 To go back to a compose file from before this setting existed, set the password back to `prisma` with the same `ALTER USER` command first, since older files always connect with `prisma`.
 
