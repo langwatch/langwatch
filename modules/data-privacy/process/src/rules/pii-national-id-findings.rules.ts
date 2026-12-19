@@ -3,11 +3,7 @@
  * the same native recognizers Strict redaction runs as its floor.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import {
-  PLATFORM_DEFAULT_DATA_PRIVACY,
-  type PiiModelFinding,
-  type ResolvedDataPrivacy,
-} from "@langwatch/data-privacy-contract";
+import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { aadhaarValid, cpfValid, findEssentialPii } from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
@@ -31,17 +27,8 @@ const CUT_EDGE_MARGIN = 2;
 /** A run of digit groups, each split from the next by one separator, as a number is written. */
 const DIGIT_RUN = /\d+(?:[ .-]\d+)*/g;
 
-/**
- * The native pass a span still gets when its project's policy could not be read: only the
- * national IDs, which need no policy, so they never wait on the analysis service alone.
- */
-export function checkDigitFloorPolicy(): ResolvedDataPrivacy {
-  return {
-    ...PLATFORM_DEFAULT_DATA_PRIVACY,
-    pii: { level: "custom", entities: [...NATIONAL_ID_ENTITIES], exceptPatterns: [] },
-    secrets: { enabled: false, customPatterns: [] },
-  };
-}
+/** Most digit groups one national ID is written in when its groups are split by spaces. */
+const MAX_SPACED_GROUPS = 3;
 
 /** The national IDs a check asked for, its entity names given in any case. */
 function requestedNationalIds(entities: readonly string[]): string[] {
@@ -50,6 +37,32 @@ function requestedNationalIds(entities: readonly string[]): string[] {
 }
 
 type FoundId = Readonly<{ start: number; end: number; entity: string; raw: string }>;
+
+const isDigit = (char: string | undefined): boolean =>
+  char !== undefined && char >= "0" && char <= "9";
+
+/**
+ * Whether the number at [start, end) continues into a neighbouring digit, or into a neighbouring
+ * group joined by one of its own separators (a bare number by "." or "-"), so it is part of more.
+ */
+function embeddedInLongerNumber({
+  text,
+  start,
+  end,
+}: {
+  text: string;
+  start: number;
+  end: number;
+}): boolean {
+  const own = new Set(text.slice(start, end).match(/[ .-]/g) ?? []);
+  const joins = own.size > 0 ? own : new Set([".", "-"]);
+  const before = text[start - 1];
+  const after = text[end];
+  if (isDigit(before) || isDigit(after)) return true;
+  const joinedBefore = before !== undefined && joins.has(before) && isDigit(text[start - 2]);
+  const joinedAfter = after !== undefined && joins.has(after) && isDigit(text[end + 1]);
+  return joinedBefore || joinedAfter;
+}
 
 /** Whether a match reaches an edge where the window cut the text, so it may be part of more. */
 function touchesCutEdge({
@@ -85,6 +98,7 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
       const edge = { from, windowLength: window.length, textLength: text.length };
       if (touchesCutEdge({ start: found.start, end: found.end, ...edge })) continue;
       const start = from + found.start;
+      if (embeddedInLongerNumber({ text, start, end: start + raw.length })) continue;
       byStart.set(start, { start, end: start + raw.length, entity: found.entity, raw });
     }
     if (from + SCAN_WINDOW >= text.length) break;
@@ -95,10 +109,10 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
 type Located = Readonly<{ found: FoundId; start: number; end: number }>;
 
 /**
- * The located numbers no model finding overlaps, in one sweep: both lists sorted, the model's
- * findings let in by start as the numbers' ends grow, tracking the furthest end let in.
+ * The located numbers no single model finding fully covers, in one sweep: both lists sorted by
+ * start, the model's findings let in as the numbers' starts grow, tracking the furthest end.
  */
-function notOverlapping({
+function notCovered({
   located,
   findings,
 }: {
@@ -109,14 +123,14 @@ function notOverlapping({
   let next = 0;
   let furthestEnd = -1;
   const kept: Located[] = [];
-  for (const item of located.toSorted((a, b) => a.end - b.end)) {
-    while (next < byStart.length && byStart[next]!.start < item.end) {
+  for (const item of located.toSorted((a, b) => a.start - b.start)) {
+    while (next < byStart.length && byStart[next]!.start <= item.start) {
       furthestEnd = Math.max(furthestEnd, byStart[next]!.end);
       next++;
     }
-    if (furthestEnd <= item.start) kept.push(item);
+    if (furthestEnd < item.end) kept.push(item);
   }
-  return kept.toSorted((a, b) => a.start - b.start);
+  return kept;
 }
 
 /**
@@ -142,7 +156,7 @@ export function withNationalIdFindings({
     start: toCodePoint(found.start),
     end: toCodePoint(found.end),
   }));
-  const missed = notOverlapping({ located, findings });
+  const missed = notCovered({ located, findings });
   if (missed.length === 0) return { findings: [...findings], anonymized };
   const added = missed.map(({ found, start, end }) => ({
     entity_type: found.entity,
@@ -161,9 +175,9 @@ export function withNationalIdFindings({
 }
 
 /**
- * The anonymized text with the added numbers masked. When the model's text is exactly the text
- * masked at its findings' offsets, it is rebuilt the same way with the added ones; otherwise each
- * whole written number that is one of them is masked, never digits inside a longer number.
+ * The anonymized text with the added numbers masked: rebuilt at the merged offsets when the
+ * model's text is its findings' mask, else each written number made only of added ones is masked,
+ * and rebuilt from the original after all if one still shows.
  */
 function maskedAnswer({
   text,
@@ -178,14 +192,72 @@ function maskedAnswer({
   merged: readonly PiiModelFinding[];
   missed: readonly Located[];
 }): string {
+  const all = rebuiltModelMask({ text, findings: merged });
   const model = rebuiltModelMask({ text, findings });
-  if (model.kind === "rebuilt" && model.masked === anonymized) {
-    const all = rebuiltModelMask({ text, findings: merged });
-    if (all.kind === "rebuilt") return all.masked;
+  if (model.kind === "rebuilt" && model.masked === anonymized && all.kind === "rebuilt") {
+    return all.masked;
   }
   const entityOf = new Map(missed.map(({ found }) => [found.raw, found.entity]));
-  return anonymized.replace(DIGIT_RUN, (run) => {
-    const entity = entityOf.get(run);
-    return entity === undefined ? run : `<${entity}>`;
+  const masked = anonymized.replace(DIGIT_RUN, (run) => maskedRun({ run, entityOf }));
+  const stillShown = missed.some(({ found }) => showsDigits({ text: masked, raw: found.raw }));
+  return stillShown && all.kind === "rebuilt" ? all.masked : masked;
+}
+
+/**
+ * A digit run with each found number in it masked, when the run splits on single spaces into
+ * found numbers only; otherwise the run is unchanged, so no digits inside a longer number go.
+ */
+function maskedRun({
+  run,
+  entityOf,
+}: {
+  run: string;
+  entityOf: ReadonlyMap<string, string>;
+}): string {
+  const whole = entityOf.get(run);
+  if (whole !== undefined) return `<${whole}>`;
+  const parts = run.split(" ");
+  const out: string[] = [];
+  let at = 0;
+  while (at < parts.length) {
+    const size = [MAX_SPACED_GROUPS, 2, 1].find(
+      (take) => at + take <= parts.length && entityOf.has(parts.slice(at, at + take).join(" ")),
+    );
+    if (size === undefined) return run;
+    out.push(`<${entityOf.get(parts.slice(at, at + size).join(" "))}>`);
+    at += size;
+  }
+  return out.join(" ");
+}
+
+/** Fewest digits of a found number a written number must hold to count as part of it. */
+const SHOWN_DIGITS = 4;
+
+/**
+ * Whether `text` still writes the number `raw`, or a part of it of four digits or more, in any
+ * grouping; a longer number that merely holds its digits does not count.
+ */
+function showsDigits({ text, raw }: { text: string; raw: string }): boolean {
+  const digits = raw.replaceAll(/\D/g, "");
+  return [...text.matchAll(DIGIT_RUN)].some(([run]) => {
+    const shown = run.replaceAll(/\D/g, "");
+    return shown.length >= SHOWN_DIGITS && digits.includes(shown);
   });
+}
+
+/**
+ * The text with every check-digit-valid national ID masked as `[ENTITY]`, read in windows to its
+ * end: the pass telemetry gets when its project's policy could not be read, which needs no policy.
+ */
+export function maskNationalIdsInText(text: string): string {
+  const found = findNationalIds({ text, wanted: NATIONAL_ID_ENTITIES });
+  if (found.length === 0) return text;
+  let out = "";
+  let at = 0;
+  for (const id of found) {
+    if (id.start < at) continue;
+    out += `${text.slice(at, id.start)}[${id.entity}]`;
+    at = id.end;
+  }
+  return out + text.slice(at);
 }

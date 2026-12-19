@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  checkDigitFloorPolicy,
+  maskNationalIdsInText,
   withNationalIdFindings,
 } from "../pii-national-id-findings.rules.ts";
 
@@ -56,6 +56,92 @@ describe("withNationalIdFindings", () => {
       const merged = withNationalIdFindings({ text, entities: BOTH, findings, anonymized: text });
 
       expect(merged.findings).toEqual(findings);
+    });
+  });
+
+  describe("when a model finding covers only part of the number", () => {
+    /** @scenario "A found number the model only partly covered is masked whole" */
+    it("adds the whole number and masks the digits the model left", () => {
+      const text = "CPF 123.456.789-09";
+      const findings = [{ entity_type: "US_BANK_NUMBER", score: 0.6, start: 4, end: 11 }];
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings,
+        anonymized: "CPF <US_BANK_NUMBER>.789-09",
+      });
+
+      expect(merged.findings).toContainEqual({
+        entity_type: "BR_CPF",
+        score: 1,
+        start: 4,
+        end: 18,
+      });
+      expect(merged.anonymized).toBe("CPF <BR_CPF>");
+    });
+
+    /** @scenario "A found number the model only partly covered is masked whole" */
+    it("masks the digits left when the model's text cannot be rebuilt from offsets", () => {
+      const text = "CPF 123.456.789-09";
+      const findings = [{ entity_type: "US_BANK_NUMBER", score: 0.6, start: 4, end: 11 }];
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings,
+        anonymized: "Cpf <US_BANK_NUMBER>.789-09",
+      });
+
+      expect(merged.anonymized).toBe("CPF <BR_CPF>");
+    });
+  });
+
+  describe("when a grouped Aadhaar shape is the start of a longer grouped number", () => {
+    /** @scenario "A number inside a longer grouped number is not a national ID finding" */
+    it("adds no finding for the twelve digits inside it", () => {
+      const text = "Aadhaar 2345 6789 0124 5678";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: text,
+      });
+
+      expect(merged).toEqual({ findings: [], anonymized: text });
+    });
+  });
+
+  describe("when two CPF numbers stand side by side in a rewritten answer", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("masks each of them", () => {
+      const text = "CPF 123.456.789-09 529.982.247-25";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: "Cpf 123.456.789-09 529.982.247-25",
+      });
+
+      expect(merged.anonymized).toBe("Cpf <BR_CPF> <BR_CPF>");
+    });
+  });
+
+  describe("when the model's rewrite writes a found number in other groups", () => {
+    /** @scenario "Found numbers stay masked however the model rewrote the text" */
+    it("masks it by rebuilding the answer from the original text", () => {
+      const text = "Aadhaar 2345 6789 0124";
+
+      const merged = withNationalIdFindings({
+        text,
+        entities: BOTH,
+        findings: [],
+        anonymized: "The id is 234567890124",
+      });
+
+      expect(merged.anonymized).toBe("Aadhaar <IN_AADHAAR>");
     });
   });
 
@@ -195,15 +281,20 @@ describe("withNationalIdFindings", () => {
   });
 });
 
-describe("checkDigitFloorPolicy", () => {
-  it("asks only for the national IDs, with secrets and every other identifier off", () => {
-    const policy = checkDigitFloorPolicy();
+describe("maskNationalIdsInText", () => {
+  it("masks a CPF that stands past the native engine's scan limit", () => {
+    const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 
-    expect(policy.pii).toEqual({
-      level: "custom",
-      entities: ["IN_AADHAAR", "BR_CPF"],
-      exceptPatterns: [],
-    });
-    expect(policy.secrets.enabled).toBe(false);
+    expect(maskNationalIdsInText(text)).toBe(`${"a".repeat(250_001)} CPF [BR_CPF]`);
+  });
+
+  it("leaves a number beside the word Aadhaar whose check digit fails", () => {
+    expect(maskNationalIdsInText("Aadhaar 2345 6789 0125")).toBe("Aadhaar 2345 6789 0125");
+  });
+
+  it("masks a grouped Aadhaar number and a CPF with typed markers", () => {
+    expect(maskNationalIdsInText("id 2345 6789 0124, CPF 529.982.247-25")).toBe(
+      "id [IN_AADHAAR], CPF [BR_CPF]",
+    );
   });
 });

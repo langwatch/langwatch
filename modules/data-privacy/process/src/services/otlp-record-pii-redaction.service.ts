@@ -19,6 +19,7 @@ import {
   scopedTextOf,
   UNSCOPED_PII_MODEL,
 } from "../rules/pii-model-scope.rules.ts";
+import { maskNationalIdsInText } from "../rules/pii-national-id-findings.rules.ts";
 import {
   budgetedTextOf,
   budgetUsedAfter,
@@ -159,7 +160,11 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      if (native.floor) this.applyNativeLogPass(log, native.floor);
+      if (native.nationalIdFloor) {
+        log.body = maskNationalIdsInText(log.body);
+        maskRecordNationalIds(log.attributes);
+        maskRecordNationalIds(log.resourceAttributes);
+      }
       await this.lambdaRedactLog(log, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -251,7 +256,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      if (native.floor) this.applyNativeMetricPass(metric, native.floor);
+      if (native.nationalIdFloor) {
+        maskRecordNationalIds(metric.attributes);
+        maskRecordNationalIds(metric.resourceAttributes);
+      }
       await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -415,5 +423,13 @@ export class OtlpRecordPiiRedactionService {
     batch.writes.forEach((write, index) => {
       write(results[index] ?? null);
     });
+  }
+}
+
+/** Masks check-digit-valid national IDs in every value of a flattened attribute record. */
+function maskRecordNationalIds(record: Record<string, string>): void {
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (value) record[key] = maskNationalIdsInText(value);
   }
 }

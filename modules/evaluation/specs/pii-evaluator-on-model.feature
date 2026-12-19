@@ -550,6 +550,25 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the PII evaluator checks a text holding an Aadhaar-shaped number with a wrong check digit
       Then the answer holds only the model's findings
 
+    @unit
+    Scenario: A number inside a longer grouped number is not a national ID finding
+      Given a Cloud organization on a paid plan
+      When the PII evaluator checks "Aadhaar 2345 6789 0124 5678"
+      Then the answer adds no national ID finding
+
+    @unit
+    Scenario: A found number the model only partly covered is masked whole
+      Given a Cloud organization on a paid plan
+      When the model reports part of a valid CPF under another entity
+      Then the CPF is added as a finding over the whole number
+      And the anonymized text shows none of its digits
+
+    @unit
+    Scenario: Found numbers stay masked however the model rewrote the text
+      Given a Cloud organization on a paid plan
+      When the model's anonymized text writes two side-by-side CPFs or regroups an Aadhaar number
+      Then each found number is masked in the anonymized text
+
   Rule: Every Presidio PII call that remains is logged at error and counted
 
     @unit

@@ -128,6 +128,14 @@ Feature: Redacting personal data from traces
     When a strict span, log record or metric point holds a valid Aadhaar number and a valid CPF
     Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
 
+  @unit
+  Scenario: The unread-policy pass reads a long value to its end and only on the check digit
+    Given the privacy policy for "web-app" cannot be read
+    When a strict span holds a valid CPF after 260,000 other characters
+    And another holds the word Aadhaar beside a number whose check digit fails
+    Then the CPF is masked as [BR_CPF]
+    And the number that fails its check digit reaches the analysis service unchanged
+
   # The custom level redacts exactly the identifiers a team selects. The
   # pattern-based selections run natively; selections that need the analysis
   # service are sent there only when chosen, so a custom level made entirely of

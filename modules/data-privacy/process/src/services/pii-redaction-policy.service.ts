@@ -20,7 +20,6 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { checkDigitFloorPolicy } from "../rules/pii-national-id-findings.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import type { PiiAnalysisService } from "./pii-analysis.service.ts";
 
@@ -61,8 +60,8 @@ type NativeContext =
   | {
       kind: "analysis";
       levelUnresolved?: true | undefined;
-      /** The check-digit pass to run first when the policy could not be read. */
-      floor?: ResolvedDataPrivacy | undefined;
+      /** Whether check-digit-valid national IDs are masked first, the policy being unread. */
+      nationalIdFloor?: true | undefined;
     };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
@@ -279,7 +278,7 @@ export class PiiRedactionPolicyService {
       return {
         kind: "analysis",
         levelUnresolved: true,
-        floor: requestLevel === "DISABLED" ? undefined : checkDigitFloorPolicy(),
+        nationalIdFloor: requestLevel === "DISABLED" ? undefined : true,
       };
     }
 

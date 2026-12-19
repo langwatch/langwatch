@@ -246,7 +246,15 @@ class PresidioPIIDetectionEvaluator(
 
         # Content that is not JSON keeps its escapes; detection reads them (escaped_line_breaks.py).
         detected, runs = (content, []) if is_valid_json else read_escapes(content)
-        results = self.analyzer.analyze(text=detected, entities=entities, language="en")
+        # Entities with no English recognizer (BR_CPF is proven on the platform side) are dropped;
+        # Presidio refuses a request that none of its recognizers can serve.
+        supported = set(self.analyzer.get_supported_entities(language="en"))
+        entities = [entity for entity in entities if entity in supported]
+        results = (
+            self.analyzer.analyze(text=detected, entities=entities, language="en")
+            if entities
+            else []
+        )
         results = [
             result for result in results if result.score >= self.settings.min_threshold
         ]
