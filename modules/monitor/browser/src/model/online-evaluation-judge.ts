@@ -103,12 +103,55 @@ export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>>
   category: "Read {{output}} and say which one it is: on-topic, off-topic or unsafe.",
 };
 
-export const DEFAULT_CODE = `class Code:
-    def __call__(self, input: str = None, output: str = None):
+/** The default prompts at conversation level, which read the whole conversation. */
+export const CONVERSATION_DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
+  pass_fail:
+    "Read {{conversation}}.\nPass if the agent resolved what the user asked. Fail if it did not.",
+  score: "Score from 1 to 5 how well the agent handled {{conversation}}.",
+  category: "Read {{conversation}} and say how it ended: resolved, escalated or abandoned.",
+};
+
+const ALL_DEFAULT_PROMPTS: readonly string[] = [
+  ...Object.values(DEFAULT_PROMPTS),
+  ...Object.values(CONVERSATION_DEFAULT_PROMPTS),
+];
+
+/** A prompt nobody edited follows the level: a conversation's default reads the conversation. */
+export function withLevelPrompt({
+  judge,
+  level,
+}: {
+  judge: JudgeDraft;
+  level: "trace" | "conversation";
+}): JudgeDraft {
+  if (!ALL_DEFAULT_PROMPTS.includes(judge.prompt)) return judge;
+  const prompts = level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
+  const prompt = prompts[judge.resultType];
+  return prompt === judge.prompt ? judge : { ...judge, prompt };
+}
+
+/** A starter's body: it passes when `variable` holds any text. */
+function starterBodyOf(variable: string): string {
+  return `
         # Return any subset of: passed, score, label, details.
-        passed = len((output or "").strip()) > 0
-        return {"passed": passed, "details": "The output is empty" if not passed else ""}
+        passed = len((${variable} or "").strip()) > 0
+        return {"passed": passed, "details": "The ${variable} is empty" if not passed else ""}
 `;
+}
+
+/** The starter code reading `variable`, taking `inputs`. */
+function starterCodeOf({ inputs, variable }: { inputs: readonly string[]; variable: string }) {
+  const parameters = inputs.map((name) => `${name}: str = None`).join(", ");
+  return `class Code:\n    def __call__(self, ${parameters}):${starterBodyOf(variable)}`;
+}
+
+export const DEFAULT_CODE = starterCodeOf({ inputs: ["input", "output"], variable: "output" });
+
+/** The code a conversation-level evaluation starts from: it reads the whole conversation. */
+export const DEFAULT_CONVERSATION_CODE = starterCodeOf({
+  inputs: ["conversation"],
+  variable: "conversation",
+});
 
 export const DEFAULT_JUDGE: JudgeDraft = {
   engine: null,
@@ -162,13 +205,22 @@ export function promptVariablesOf(prompt: string): string[] {
   return [...new Set(names)];
 }
 
+/** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
+function defaultPromptsHolding(
+  prompt: string,
+): Readonly<Record<EvaluatorJudgeResultType, string>> | undefined {
+  return [DEFAULT_PROMPTS, CONVERSATION_DEFAULT_PROMPTS].find((prompts) =>
+    Object.values(prompts).includes(prompt),
+  );
+}
+
 /** The result type moved, with the failing answers it can still give and its default prompt. */
 export function withResultType(
   judge: JudgeDraft,
   resultType: EvaluatorJudgeResultType,
 ): JudgeDraft {
-  const isDefaultPrompt = Object.values(DEFAULT_PROMPTS).includes(judge.prompt);
-  const prompt = isDefaultPrompt ? DEFAULT_PROMPTS[resultType] : judge.prompt;
+  const prompts = defaultPromptsHolding(judge.prompt);
+  const prompt = prompts ? prompts[resultType] : judge.prompt;
   const failOn = resultType === "pass_fail" ? ["false"] : [];
   return {
     ...judge,
@@ -213,14 +265,46 @@ export function isEditableQuestion(question: DecisionQuestion): question is Edit
   return question.kind === "boolean";
 }
 
+const CODE_ENTRY_LINE = /def __call__\([\s\S]*?\)(\s*->\s*[^:\n]+)?:/;
+
 /** The code's entry line rewritten to take the query's variables, the body kept. */
 export function withCodeInputs(code: string, variables: readonly string[]): string {
   if (variables.length === 0) return code;
   return code.replace(
-    /def __call__\([\s\S]*?\)(\s*->\s*[^:\n]+)?:/,
+    CODE_ENTRY_LINE,
     (_match, returnType: string | undefined) =>
       `def __call__(self, ${variables.map((name) => `${name}: str = None`).join(", ")})${returnType ?? ""}:`,
   );
+}
+
+const STARTER_VARIABLE = /passed = len\(\((\w+) or ""\)/;
+
+/** Whether the code is a starter nobody edited past its entry line, whatever it reads. */
+export function isStarterCode(code: string): boolean {
+  const body = code.replace(CODE_ENTRY_LINE, "");
+  const variable = STARTER_VARIABLE.exec(body)?.[1];
+  return variable !== undefined && `class Code:\n    ${starterBodyOf(variable)}` === body;
+}
+
+/** The variable a starter checks: the output, else the conversation, else the first one. */
+function starterVariableOf(variables: readonly string[]): string | undefined {
+  return ["output", "conversation"].find((name) => variables.includes(name)) ?? variables[0];
+}
+
+/**
+ * The code taking the query's variables. A starter nobody edited is swapped for one whose body
+ * reads one of them, so it never names a variable the query does not give.
+ */
+export function codeForVariables({
+  code,
+  variables,
+}: {
+  code: string;
+  variables: readonly string[];
+}): string {
+  const variable = starterVariableOf(variables);
+  if (!isStarterCode(code) || variable === undefined) return withCodeInputs(code, variables);
+  return starterCodeOf({ inputs: variables, variable });
 }
 
 /** Something that stops a save, on the part of How to judge it is about. */

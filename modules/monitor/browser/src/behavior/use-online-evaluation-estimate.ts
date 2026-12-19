@@ -36,12 +36,15 @@ export type CostEstimate =
 export function useOnlineEvaluationEstimate({
   projectId,
   statement,
+  level = "trace",
   parses,
   engine,
   sample,
 }: {
   projectId: string;
   statement: string;
+  /** The level the statement is written for; a conversation counts conversations. */
+  level?: "trace" | "conversation";
   /** Whether describe accepted this statement; a refused one is never counted. */
   parses: boolean;
   /** The engine How to judge picked; absent, priced as the hosted decision model. */
@@ -49,13 +52,14 @@ export function useOnlineEvaluationEstimate({
   /** The share of matches judged, 0 to 1. */
   sample?: number | undefined;
 }): CostEstimate {
-  const draft = JSON.stringify({ statement, engine: engine ?? null, sample: sample ?? 1 });
+  const draft = JSON.stringify({ statement, level, engine: engine ?? null, sample: sample ?? 1 });
   const debounced = useDebouncedValue({
     value: draft,
     delayMs: ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
   });
   const settled = JSON.parse(debounced) as {
     statement: string;
+    level: "trace" | "conversation";
     engine: EstimatedEngine | null;
     sample: number;
   };
@@ -64,7 +68,7 @@ export function useOnlineEvaluationEstimate({
   const estimate = monitorApi.evaluations.estimateOnlineEvaluationCost.useQuery(
     {
       projectId,
-      level: "trace",
+      level: settled.level,
       query: settled.statement.trim(),
       engine: settled.engine ?? UNPICKED_ENGINE,
       ...(settled.sample < 1 ? { sample: settled.sample } : {}),

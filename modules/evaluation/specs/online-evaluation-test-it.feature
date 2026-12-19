@@ -11,7 +11,10 @@ Feature: Test an unsaved online evaluation on the project's own traces
   written as a Cost row of type EVALUATION_TEST. Nothing is reported, no action fires, and the
   calls never count toward a monitor's daily cap. ADR-244.
 
-  `evaluations.previewOnlineEvaluationTest` takes the query alone and makes the same reads,
+  A conversation-level draft reads its statement over `conversations` the same way: each row is
+  one conversation keyed by its latest trace, so the test judges a few recent conversations.
+
+  `evaluations.previewOnlineEvaluationTest` takes the query and its level and makes the same reads,
   listing the traces a test would run on with their variables before any judge runs. A test may
   then name some of them in `traceIds` to judge only those.
 
@@ -179,9 +182,36 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And no trace is read
 
   @unit
-  Scenario: Only a trace-level draft can be tested
-    When the member tests a conversation or batch level draft
+  Scenario: A batch-level draft cannot be tested
+    When the member tests a batch level draft
     Then the test is refused as invalid, naming the level
+
+  @unit
+  Scenario: A conversation-level draft is judged on recent conversations its query matches
+    Given conversations of the last 7 days, two of which the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the query is described at conversation level
+    And each matched conversation is judged once, keyed by its latest trace, with its variables
+
+  @unit
+  Scenario: A conversation-level draft reads its page by the matched conversations
+    Given conversations of the last 7 days the query over conversations matches
+    When the member tests a conversation-level draft
+    Then the keys pass also reads each matched trace's ConversationId
+    And the page pass names those conversations, so it reads below the view's grouping
+    And a listed conversation tested on its own names the conversation the preview listed it with
+
+  @unit
+  Scenario: A conversation-level preview lists the matched conversations
+    Given conversations of the last 7 days, one of which the query over conversations matches
+    When the member previews the query at conversation level
+    Then the query is described at conversation level
+    And the conversation is listed by its latest trace with its variables, and nothing is judged
+
+  @unit
+  Scenario: A preview with no level reads at trace level
+    When the member previews a query without naming a level
+    Then the query is described at trace level
 
   @unit
   Scenario: A query that does not select TraceId is refused
