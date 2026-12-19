@@ -3,6 +3,7 @@
 exports[`group-queue Lua fingerprint > given every CachedLuaScript and exported Lua constant > matches the committed name to sha1 map 1`] = `
 {
   "cached:02e0372c95a0330c1c8297f97bc401331ba4dff2": "14809b #!lua flags=allow-oom",
+  "cached:06aa5af4a4759020c22e01d7322f67472a47f05b": "25370b #!lua",
   "cached:24a72043eec736f1aba410b89f64332417032b92": "369b local keyPrefix = ARGV[1]",
   "cached:287a7250f0d88b8aee3d58468ed6e5421901f3d8": "28274b #!lua flags=allow-oom",
   "cached:37a7f174ef9925356450f1d605b2cbeb703da88b": "294b #!lua flags=allow-oom",
@@ -20,13 +21,12 @@ exports[`group-queue Lua fingerprint > given every CachedLuaScript and exported 
   "cached:bb2ea64eeb9c0db00ea45e49150bc1238447704d": "8429b #!lua flags=allow-oom",
   "cached:bc6d120758910fc494ed2b82317076f196099e83": "957b #!lua flags=no-writes,allow-oom",
   "cached:bdc920da027d970a2d49b2f8b576c2cb21654138": "7298b #!lua flags=allow-oom",
-  "cached:c2cda5854bbb646c2ad2644ee9351eced18cd72c": "23436b #!lua",
   "cached:d308cc8eff38ffafc3360cfb20a2dd512a61313c": "447b local indexKey = KEYS[1]",
   "cached:d735222712b50c24e35a7aee18ba3309ab63dd80": "1560b #!lua flags=allow-oom",
   "cached:f528bb578703a54ec6778ff72d1733931e37417b": "2392b #!lua",
   "cached:f682e35d2aafa233c38c2b9bee363261d9f12135": "1247b #!lua flags=no-writes,allow-oom",
   "cached:f69f024c3b420d4907203cb2805d402d28af20ff": "2851b #!lua flags=allow-oom",
-  "cached:f6a5027bc296824acc0823c22863e733775d9da0": "24968b #!lua",
+  "cached:f7798c46c9835d296d51d12dc2772df4ebadd620": "23702b #!lua",
   "const:BLOB_OPERATOR_DELETE_LUA": "94a7248a62498fbc6e86f3653100add21a8f6419",
   "const:BLOB_SWEEP_LUA": "3d4d61a5a70aa9ec846c507b1fc1c0ee12a8f62a",
   "const:DISCARD_FROM_DLQ_LUA": "959a1573364c70527ce737d9e5e6e930f08d930e",

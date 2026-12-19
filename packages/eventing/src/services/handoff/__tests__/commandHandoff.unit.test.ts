@@ -188,7 +188,7 @@ describe("a command sent after the queue drain has finished", () => {
 
   describe("when the tenant's queue backlog is full", () => {
     /** @scenario "A command refused over its tenant's backlog bound is kept in the outbox until it stages" */
-    it("records the command, keeps the row while the backlog stays full, then stages it once", async () => {
+    it("records the command, keeps the row however long the backlog stays full, then stages it once", async () => {
       const handoffStore = InMemoryProcessStore.createForTesting();
       const full = sharedQueue();
       full.send.mockRejectedValue(backlogFull());
@@ -200,14 +200,16 @@ describe("a command sent after the queue drain has finished", () => {
       ).resolves.toBeUndefined();
       expect(await rows(handoffStore)).toHaveLength(1);
 
-      await first.drain(refusedAt + 1_000);
+      // More refusals than the outbox's ten delivery attempts: a wait on capacity spends none.
+      const looks = 15;
+      for (let look = 1; look <= looks; look++) await first.drain(refusedAt + look * 61_000);
+      expect(full.send.mock.calls.length).toBeGreaterThan(10);
       const [stillWaiting] = await rows(handoffStore);
-      expect(stillWaiting).toMatchObject({ status: "pending" });
-      expect(stillWaiting?.attempts).toBeGreaterThan(0);
+      expect(stillWaiting).toMatchObject({ status: "pending", attempts: 0 });
 
       const open = sharedQueue();
       const next = processWith({ queue: open, handoffStore });
-      await next.drain(refusedAt + 10 * 60_000);
+      await next.drain(refusedAt + (looks + 1) * 61_000);
       expect(open.send).toHaveBeenCalledTimes(1);
       expect(open.send.mock.calls[0]?.[0]).toMatchObject({ tenantId, aggregateId: "eval-backlog" });
     });

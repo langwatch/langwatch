@@ -33,6 +33,20 @@ Feature: One tenant's parked backlog on a queue is bounded at staging
     And a tenant below its bound opens new groups as before, by one job or a batch
 
   @integration
+  Scenario: A repeat its dedup key squashes is never refused
+    Given a tenant whose parked groups reached the backlog bound
+    And a job of a new group dispatched while its dedup key, kept past dispatch, is still alive
+    When a fresh send repeats that job
+    Then the repeat is squashed, not refused
+
+  @integration
+  Scenario: A group whose claim outlived its active key still takes jobs at the bound
+    Given a tenant whose parked groups reached the backlog bound
+    And a group whose only job sits in a claim record after its active key expired
+    When a fresh send stages a job for that group
+    Then the job is staged into that group
+
+  @integration
   Scenario: A restage and a send that does not ask for the bound are never refused
     Given a tenant whose parked groups reached the backlog bound
     When a job is staged by a caller that does not ask for the bound, such as a retry restage
@@ -62,7 +76,7 @@ Feature: One tenant's parked backlog on a queue is bounded at staging
     Given a command send the queue refused because the tenant's backlog is full
     When the command sender handles the refusal
     Then the send succeeds and the command is recorded in the hand-off outbox
-    And the row stays pending while the queue keeps refusing it
+    And the row stays pending while the queue keeps refusing it, spending none of its delivery attempts
     And it is staged once when the queue accepts it again
 
   @unit

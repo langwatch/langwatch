@@ -22,7 +22,7 @@ projects were delayed.
    maintains. No new counter can drift. A tenant under its in-flight cap parks nothing, and its
    groups are dispatched rather than held.
 2. **Refuse only new groups.** A job for a group that has jobs, is claimed or is blocked is always
-   staged. Work in flight keeps its per-group order, and the bound cannot strand a running group.
+   staged, and so is a job its dedup key squashes. Work in flight keeps its per-group order, and the bound cannot strand a running group.
 3. **Only fresh sends ask.** `send`, `sendBatch` and `sendEach` pass the bound. Retry restages,
    redrives and claim restages never do, so the bound never loses a job the queue already holds.
    `sendBatch` is refused whole because its callers treat a batch as one hand-off. `sendEach`
@@ -32,13 +32,17 @@ projects were delayed.
    sends refused by a finished drain, and an event lane whose send failed is re-driven from the
    event log. A backlog refusal takes the same path. `withCommandHandoff` records refused commands,
    lane hand-offs record failed lanes, and the outbox re-sends each row with backoff, at least the
-   30 s the refusal names, until the tenant's backlog drains below the bound.
+   30 s the refusal names, until the tenant's backlog drains below the bound. A backlog refusal
+   hands back the delivery attempt it took, so a long backlog never retires a row as dead.
 5. **Operator setting.** `LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND`: absent keeps 20000, and `0`
    turns the bound off.
 
 ## Consequences
 
-- Redis memory per tenant per queue is bounded by roughly the bound times a group's keys.
+- The bound is an admission threshold on parked groups, not a cap on Redis memory: past it a
+  tenant opens no new group. Groups already in the ready set and more jobs in a group the tenant
+  already holds stay outside it. Parking is what holds a heavy tenant's backlog, so this covers
+  the case that filled Redis.
 - A tenant past the bound moves its overflow to Postgres outbox rows. Those rows re-drive in
   order of arrival, so a refused group may stage after a later send that found room.
 - Callers outside eventing that send without a hand-off see the retryable error and must keep the

@@ -10,7 +10,8 @@ import { GroupStagingScripts, type StageBatchJob } from "../scripts.ts";
 let redis: Redis;
 
 beforeAll(() => {
-  redis = new IORedis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+  const url = process.env.LANGWATCH_TEST_REDIS_URL ?? process.env.REDIS_URL;
+  redis = new IORedis(url ?? "redis://localhost:6379", {
     maxRetriesPerRequest: 0,
   });
 });
@@ -102,6 +103,36 @@ describe("staging under a tenant backlog bound", () => {
     it("stages another tenant's new group", async () => {
       const result = await scripts.stage({
         ...job({ groupId: "proj_quiet/trace-1" }),
+        boundTenantBacklog: true,
+      });
+
+      expect(result).toMatchObject({ isNew: true, refused: false });
+    });
+
+    /** @scenario "A repeat its dedup key squashes is never refused" */
+    it("squashes a repeat of a dispatched job whose dedup key is still alive", async () => {
+      await redis.set(`${prefix}dedup:trace-done`, "dispatched-job", "PX", 30_000);
+      const repeat = job({
+        groupId: "proj_noisy/trace-done",
+        dedupId: "trace-done",
+        dedupTtlMs: 30_000,
+        shouldSurviveDispatch: true,
+      });
+
+      const single = await scripts.stage({ ...repeat, boundTenantBacklog: true });
+      const batch = await scripts.stageBatch([repeat], { boundTenantBacklog: "whole" });
+
+      expect(single).toMatchObject({ isNew: false, refused: false });
+      expect(batch).toMatchObject({ refused: false, outcomes: ["deduplicated"] });
+      expect(await redis.exists(`${prefix}group:proj_noisy/trace-done:jobs`)).toBe(0);
+    });
+
+    /** @scenario "A group whose claim outlived its active key still takes jobs at the bound" */
+    it("stages a job into a group held only by a claim record", async () => {
+      await redis.hset(`${prefix}group:proj_noisy/trace-claimed:claimed`, "token", "worker-1");
+
+      const result = await scripts.stage({
+        ...job({ groupId: "proj_noisy/trace-claimed" }),
         boundTenantBacklog: true,
       });
 

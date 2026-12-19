@@ -813,14 +813,16 @@ end
 
 /**
  * Whether a job would open a new group for a tenant whose parked groups reached the backlog bound
- * (specs/tenant-backlog-bound.feature). A group with jobs, a claim or a block is never new.
+ * (specs/tenant-backlog-bound.feature). A group with jobs, a claim or a block is never new, and a
+ * job its live dedup key squashes after dispatch (`squashKey`) opens nothing.
  */
 const TENANT_BACKLOG_HELPER_LUA = `
-local function opensGroupOverBacklog(keyPrefix, groupId, bound)
+local function opensGroupOverBacklog(keyPrefix, groupId, bound, squashKey)
   if bound <= 0 then return false end
   local groupPrefix = keyPrefix .. "group:" .. groupId
   if redis.call("ZCARD", groupPrefix .. ":jobs") > 0 then return false end
-  if redis.call("EXISTS", groupPrefix .. ":active") == 1 then return false end
+  if redis.call("EXISTS", groupPrefix .. ":active", groupPrefix .. ":claimed") > 0 then return false end
+  if squashKey and redis.call("EXISTS", squashKey) == 1 then return false end
   if redis.call("SISMEMBER", keyPrefix .. "blocked", groupId) == 1 then return false end
   return redis.call("ZCARD", keyPrefix .. "parked:" .. parkTenantOf(groupId)) >= bound
 end
@@ -873,7 +875,9 @@ local backlogBound   = tonumber(ARGV[15]) or 0
 if claimToken ~= "" and redis.call("HGET", claimedKey, "token") ~= claimToken then
   return {-1, ""}
 end
-if opensGroupOverBacklog(parkKeyPrefixOf(readyKey), groupId, backlogBound) then
+local survivingDedupKey = nil
+if dedupId ~= "" and dedupTtlMs > 0 and tonumber(ARGV[11]) == 1 then survivingDedupKey = dedupKey end
+if opensGroupOverBacklog(parkKeyPrefixOf(readyKey), groupId, backlogBound, survivingDedupKey) then
   return {-2, ""}
 end
 if globalBudget > 0 then
@@ -1031,8 +1035,14 @@ end
 local refusedJobs = {}
 if boundMode > 0 and backlogBound > 0 then
   for i = 1, count do
-    local groupId = ARGV[2 + (i - 1) * 11 + 2]
-    if opensGroupOverBacklog(keyPrefix, groupId, backlogBound) then
+    local offset = 2 + (i - 1) * 11
+    local groupId = ARGV[offset + 2]
+    local dedupId = ARGV[offset + 4]
+    local survivingDedupKey = nil
+    if dedupId ~= "" and (tonumber(ARGV[offset + 5]) or 0) > 0 and tonumber(ARGV[offset + 9]) == 1 then
+      survivingDedupKey = keyPrefix .. "dedup:" .. dedupId
+    end
+    if opensGroupOverBacklog(keyPrefix, groupId, backlogBound, survivingDedupKey) then
       if boundMode == 2 then return {-2, {}, {}} end
       refusedJobs[i] = true
     end

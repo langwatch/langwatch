@@ -1030,7 +1030,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       (_, index) => outcomes[index] !== "deduplicated" && outcomes[index] !== "refused",
     );
     this.recordStagedEach(staged);
-    const dedupedCount = batch.length - staged.length;
+    const dedupedCount = outcomes.filter((outcome) => outcome === "deduplicated").length;
     if (dedupedCount > 0) {
       gqJobsDedupedTotal.inc({ queue_name: this.queueName }, dedupedCount);
     }
