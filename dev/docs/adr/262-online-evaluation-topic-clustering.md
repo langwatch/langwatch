@@ -48,7 +48,7 @@ compared with them.
    `batch.topic` carries the item's topic. The run reports it with no judge call. The window
    counts, dedup and replay rules of ADR-261 hold unchanged.
 4. **The numerics are scipy's.** `pdist` (Euclidean, summed in index order), `linkage(..,
-   "ward")` as scipy's nearest-neighbour chain with Lance-Williams on non-squared distances, the
+"ward")` as scipy's nearest-neighbour chain with Lance-Williams on non-squared distances, the
    stable height sort and `label()` renumbering, `fcluster(.., criterion="distance")`, centroids
    as a sequential mean, cosine distance clipped to ±1 and the 95th percentile with numpy's
    `linear` method. Unit tests compare merge order, heights, flat labels, centroids and p95
@@ -62,7 +62,8 @@ compared with them.
    stored topics' mean p95 as the ceiling and named away from the existing names; 100 or fewer
    read "Other". A topic found once keeps its name, so this week compares with the last.
 6. **Naming.** langevals' prompts byte for byte, one forced `topicNames` tool call per split of at
-   most 150 samples (5 per subtopic, 140 characters each, 30 per topic at most), up to 3 rounds
+   most 150 samples (5 per subtopic, 140 characters each, 30 per topic at most; a split closes
+   before a topic would take it past 150, where langevals overshoots), up to 3 rounds
    that rename the closest pair of names when their cosine distance is 0.6 or less. Sampling is
    seeded by the evaluation and the window, so a replay asks the same. A split that fails twice
    leaves its topics unnamed, and their items read "Other".
@@ -70,20 +71,27 @@ compared with them.
    judged"). Ward runs on at most 2,000 of them, an even spread across the window: the condensed
    distance matrix is n(n-1)/2 doubles, 16 MB at 2,000 (100 MB at 5,000, 400 MB at 10,000), plus
    the vectors as float32, 31 MB for 5,000 items at 1,536 dimensions. The other items are only
-   assigned. Embeddings go in calls of 100 texts, 4 in flight, so a full window is 50 calls. A
-   first window needs at least 10 items with text; with fewer, each item is skipped and says so.
+   assigned. Embeddings go in calls of 100 texts, 4 in flight, so a full window is 50 calls; the
+   first failed call stops the rest. A first window needs at least 10 items with text; with fewer,
+   each item is skipped and says so.
 8. **Cost and the cap.** The cost is the naming calls as `judgeStructured` priced them plus the
    embeddings at the model's input rate when the catalogue has one. Before the window embeds, the
-   daily cap is probed as for any batch (ADR-261 decision 6); the window's whole cost is then
-   counted against the day as one spend. Each item's result carries an equal share in `CostUsd`,
-   so the Results tab's cost sums to the window's.
+   daily cap is probed as for any batch (ADR-261 decision 6). The window's whole cost is written
+   once as a cost row keyed by project, evaluation and window end, on the cap day, so a reseeded
+   counter finds it, then counted against the day as one spend. Embeddings spent before a window
+   turns out too small still count. Each embedding call is metered on the platform spend ledger
+   (ADR-193). Each item's result carries an equal share in `CostUsd`, so the Results tab's cost
+   sums to the window's; an unpriced window leaves its items unpriced. An organization nobody
+   confirmed spends nothing: the topic module is not called and each item's run skips it.
 9. **Results.** Each item's result is processed with `Label` set to its topic name (or "Other"),
    no verdict and no score, on its trace with `ConversationId` and `BatchPeriodEnd`. An item with
    no text is skipped. Topics are queryable in LangWatchQL as any label:
    `SELECT Label, count() FROM evaluations WHERE EvaluatorId = '<id>' GROUP BY Label`.
 10. **Topics and Resolved.** `listOnlineEvaluationTopics` reads, for the Results tab's period,
     each item's latest topic and its share. Items are keyed by `ConversationId`, or `TraceId`
-    when there is none. Resolved is the share of a topic's items whose latest result of another
+    when there is none, each key prefixed by its kind so a trace never meets a conversation of
+    the same id. A topic opens the trace explorer filtered to the evaluation's results with that
+    label; its trace time reaches back one batch window, over the traces those results read. Resolved is the share of a topic's items whose latest result of another
     online evaluation passed, joined on the same key. The outcome evaluation is the one the member
     picks, by default the one with a verdict sharing the most items with the topics. With none,
     the column is not shown.

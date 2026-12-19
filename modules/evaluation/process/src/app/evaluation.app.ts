@@ -559,6 +559,11 @@ export class EvaluationModule implements EvaluationApiContract {
       monitors: dependencies.monitors,
       editorFlag,
     });
+    const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      mail: dependencies.notifications,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       clock: EvaluationBatchClockService.create({
@@ -568,6 +573,8 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           dailyCap,
+          costs,
+          confirmedOrganization,
           topics: channels.topics,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
@@ -722,11 +729,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        confirmedOrganization: EvaluationConfirmedOrganizationService.create({
-          projects: dependencies.projects,
-          organizations: dependencies.organizations,
-          mail: dependencies.notifications,
-        }),
+        confirmedOrganization,
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,

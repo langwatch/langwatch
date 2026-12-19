@@ -44,6 +44,8 @@ describe("a topic clustering window", () => {
   let holds: number;
   let settled: (number | undefined)[];
   let released: number;
+  let confirmed: boolean;
+  let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
 
   function run() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -114,6 +116,13 @@ describe("a topic clustering window", () => {
           released += 1;
         },
       },
+      costs: {
+        recordCost: async ({ idempotencyKey, amount, capDay }) => {
+          costRows.push({ idempotencyKey, amount, capDay });
+          return `evaluation-cost:${idempotencyKey}`;
+        },
+      },
+      confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
       topics,
       dispatch: async (data) => {
         sent.push(data);
@@ -143,6 +152,8 @@ describe("a topic clustering window", () => {
     holds = 0;
     settled = [];
     released = 0;
+    confirmed = true;
+    costRows = [];
   });
 
   /** @scenario "A topic window groups its items once and sends each item with its topic" */
@@ -186,14 +197,46 @@ describe("a topic clustering window", () => {
   /** @scenario "A first window with too few items skips each item and says why" */
   it("sends each item with the count and the minimum when there are too few texts", async () => {
     matching = traceIds(6);
-    topics.answerWith(async () => ({ kind: "too_few_texts", count: 6, minimum: 10 }));
+    topics.answerWith(async () => ({ kind: "too_few_texts", count: 6, minimum: 10, costUsd: 0 }));
 
     await run();
 
     expect(sent).toHaveLength(6);
-    expect(sent.every((item) => item.batch?.topic?.kind === "too_few_texts")).toBe(true);
+    expect(sent.map((item) => item.batch?.topic)).toEqual(
+      sent.map(() => ({ kind: "too_few_texts", count: 6, minimum: 10 })),
+    );
     expect(released).toBe(1);
     expect(settled).toEqual([]);
+    expect(costRows).toEqual([]);
+  });
+
+  /** @scenario "Too few texts after a model change still counts the embeddings spent" */
+  it("writes and settles the embeddings already spent when the skip comes after them", async () => {
+    matching = traceIds(6);
+    topics.answerWith(async () => ({
+      kind: "too_few_texts",
+      count: 6,
+      minimum: 10,
+      costUsd: 0.02,
+    }));
+
+    await run();
+
+    expect(costRows.map(({ amount }) => amount)).toEqual([0.02]);
+    expect(settled).toEqual([0.02]);
+    expect(released).toBe(0);
+  });
+
+  /** @scenario "An organization nobody confirmed spends nothing on topics" */
+  it("asks the topic module nothing and leaves each item to its run's skip", async () => {
+    confirmed = false;
+
+    await run();
+
+    expect(topics.calls).toHaveLength(0);
+    expect(holds).toBe(0);
+    expect(sent).toHaveLength(300);
+    expect(sent.every((item) => item.batch?.topic === undefined)).toBe(true);
   });
 
   /** @scenario "A topic window reads at most 5,000 items" */
@@ -226,6 +269,19 @@ describe("a topic clustering window", () => {
 
     expect(holds).toBe(1);
     expect(settled).toEqual([0.3]);
+  });
+
+  /** @scenario "A topic window writes its cost once, where a reseeded daily counter finds it" */
+  it("writes one cost row under the window's own key and cap day", async () => {
+    await run();
+
+    expect(costRows).toEqual([
+      {
+        idempotencyKey: expect.stringMatching(new RegExp(`^${PROJECT}:topics:${MONITOR}:\\d+$`)),
+        amount: 0.3,
+        capDay: "2026-12-18",
+      },
+    ]);
   });
 
   /** @scenario "A grouping that fails fails the window with its reason" */

@@ -21,6 +21,7 @@ const { state, calls } = vi.hoisted(() => ({
   state: {
     topics: null as Record<string, unknown> | null,
     topicsError: null as unknown,
+    keepsTopicsOnError: false,
   },
   calls: { topicsQuery: vi.fn(), topicsRefetch: vi.fn() },
 }));
@@ -136,7 +137,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           useQuery: (input, options) => {
             if (options.enabled) calls.topicsQuery(input);
             return {
-              data: state.topicsError ? undefined : (state.topics ?? undefined),
+              data:
+                state.topicsError && !state.keepsTopicsOnError
+                  ? undefined
+                  : (state.topics ?? undefined),
               error: state.topicsError,
               isError: !!state.topicsError,
               isLoading: false,
@@ -168,6 +172,7 @@ beforeAll(() => {
 beforeEach(() => {
   state.topics = topicsRead({ withOutcome: true });
   state.topicsError = null;
+  state.keepsTopicsOnError = false;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -231,7 +236,7 @@ describe("given a topic clustering evaluation", () => {
 
   describe("when the member clicks a topic", () => {
     /** @scenario "Clicking a topic opens the traces filtered to it" */
-    it("opens the traces of the window filtered to this evaluation's label", async () => {
+    it("opens the traces filtered to this evaluation's label, reaching back one weekly window", async () => {
       const fake = host();
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
@@ -241,7 +246,7 @@ describe("given a topic clustering evaluation", () => {
       expect(to).toMatch(/^\/[^/]+\/traces#all-traces\?/);
       const params = new URLSearchParams(to?.split("#all-traces?")[1]);
       expect(params.get("q")).toBe('(evaluator:mon_topics AND evaluatorLabel:"Refund requests")');
-      expect(params.get("from")).toBe(String(DAY_ONE));
+      expect(params.get("from")).toBe(String(DAY_ONE - 7 * DAY));
       expect(params.get("to")).toBe(String(DAY_ONE + 7 * DAY));
     });
   });
@@ -256,6 +261,16 @@ describe("given a topic clustering evaluation", () => {
       expect(alert).toHaveTextContent("Couldn't load the topics of this online evaluation");
       await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       expect(calls.topicsRefetch).toHaveBeenCalled();
+    });
+
+    /** @scenario "A topics refetch that fails keeps the topics already shown" */
+    it("keeps the topics it had under the error", () => {
+      state.topicsError = new Error("boom");
+      state.keepsTopicsOnError = true;
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      expect(screen.getByTestId("results-topics-error")).toBeInTheDocument();
+      expect(rows()).toHaveLength(3);
     });
   });
 });

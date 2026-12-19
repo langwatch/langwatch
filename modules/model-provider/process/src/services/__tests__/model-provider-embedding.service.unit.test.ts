@@ -1,5 +1,6 @@
 /**
- * Embeddings for topic clustering: calls of 100 texts, 4 in flight, priced at the input rate.
+ * Embeddings for topic clustering: calls of 100 texts, 4 in flight, priced at the input rate,
+ * each answered call on the spend ledger, and the first failed call stopping the rest.
  * Spec: modules/topic/specs/topic-window-clustering.feature.
  */
 import { findMatchingModelCost, getStaticModelCostRates } from "@langwatch/model-provider-contract";
@@ -8,20 +9,32 @@ import { describe, expect, it } from "vitest";
 
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderEmbeddingService } from "../model-provider-embedding.service.ts";
+import type { MeteredCall } from "../model-provider-usage-metering.service.ts";
 
 const MODEL = "openai/text-embedding-3-small";
 const FEATURE = "analytics.topic_clustering_embeddings";
 
-function harness(listCosts: () => Promise<never[]> = async () => []) {
+function harness({
+  listCosts = async () => [],
+  failOnCall,
+}: {
+  listCosts?: () => Promise<never[]>;
+  failOnCall?: number;
+} = {}) {
   let inFlight = 0;
   let mostInFlight = 0;
+  let calls = 0;
+  const metered: { call: MeteredCall; tokens: number }[] = [];
   const handle = new MockEmbeddingModelV3({
     maxEmbeddingsPerCall: 100,
     doEmbed: async ({ values }) => {
+      calls += 1;
+      const failing = calls === failOnCall;
       inFlight += 1;
       mostInFlight = Math.max(mostInFlight, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight -= 1;
+      if (failing) throw new Error("provider unavailable");
       return {
         embeddings: values.map((value) => [value.length, 1]),
         usage: { tokens: values.length * 3 },
@@ -30,18 +43,27 @@ function harness(listCosts: () => Promise<never[]> = async () => []) {
     },
   });
   const service = ModelProviderEmbeddingService.create({
-    execution: { resolveEmbedding: async () => ({ handle, model: MODEL }) },
+    execution: {
+      resolveEmbedding: async () => ({ handle, model: MODEL, modelProviderId: "provider_1" }),
+    },
     aiCallFailures: AiCallFailureService.create(),
     costRules: { listCosts },
+    metering: {
+      recordEmbeddings: async ({ call, tokens }) => {
+        metered.push({ call, tokens });
+      },
+    },
   });
-  return { service, handle, mostInFlight: () => mostInFlight };
+  return { service, handle, metered, mostInFlight: () => mostInFlight, calls: () => calls };
 }
+
+const textsOf = (count: number) => Array.from({ length: count }, (_, i) => "x".repeat(i + 1));
 
 describe("ModelProviderEmbeddingService", () => {
   /** @scenario "The cost is the naming calls plus the embeddings at the model's input rate" */
   it("embeds in calls of 100 texts, 4 at a time, in order, at the model's input rate", async () => {
     const { service, handle, mostInFlight } = harness();
-    const texts = Array.from({ length: 950 }, (_, index) => "x".repeat(index + 1));
+    const texts = textsOf(950);
 
     const answer = await service.embed({ projectId: "project_1", featureKey: FEATURE, texts });
 
@@ -55,9 +77,36 @@ describe("ModelProviderEmbeddingService", () => {
     expect(answer.costUsd).toBeCloseTo(950 * 3 * (rate?.inputCostPerToken ?? 0), 12);
   });
 
+  it("writes each answered call's tokens to the spend ledger under the provider row", async () => {
+    const { service, metered } = harness();
+
+    await service.embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(250) });
+
+    expect(metered.map(({ tokens }) => tokens).toSorted((a, b) => a - b)).toEqual([150, 300, 300]);
+    expect(metered[0]!.call).toEqual({
+      projectId: "project_1",
+      model: MODEL,
+      modelProviderId: "provider_1",
+      featureKey: FEATURE,
+    });
+  });
+
+  it("stops sending the remaining calls once one fails, and rethrows that failure", async () => {
+    const { service, calls } = harness({ failOnCall: 1 });
+
+    await expect(
+      service.embed({ projectId: "project_1", featureKey: FEATURE, texts: textsOf(2_000) }),
+    ).rejects.toMatchObject({ code: "ai_call_failed" });
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls()).toBeLessThanOrEqual(4);
+  });
+
   it("leaves the embeddings unpriced when the project's cost rules cannot be read", async () => {
-    const { service } = harness(async () => {
-      throw new Error("database unavailable");
+    const { service } = harness({
+      listCosts: async () => {
+        throw new Error("database unavailable");
+      },
     });
 
     const answer = await service.embed({

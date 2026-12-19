@@ -16,6 +16,10 @@ import { embedMany, type EmbeddingModel } from "ai";
 
 import { judgeCostOf } from "../rules/judge-structured.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
+import type {
+  MeteredCall,
+  ModelProviderUsageMeteringService,
+} from "./model-provider-usage-metering.service.ts";
 
 const logger = createLogger("langwatch:model-provider:embedding");
 
@@ -28,11 +32,15 @@ type EmbeddingDependencies = Readonly<{
     resolveEmbedding(input: {
       projectId: string;
       featureKey: string;
-    }): Promise<{ handle: EmbeddingModel; model: string }>;
+    }): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }>;
   };
   aiCallFailures: AiCallFailureService;
   costRules: { listCosts(input: { projectId: string }): Promise<ModelCost[]> };
+  /** Writes each answered call's tokens to the spend ledger (ADR-193). */
+  metering?: Pick<ModelProviderUsageMeteringService, "recordEmbeddings">;
 }>;
+
+type EmbeddedBatch = { embeddings: number[][]; tokens: number };
 
 export class ModelProviderEmbeddingService {
   static create(deps: EmbeddingDependencies): ModelProviderEmbeddingService {
@@ -46,32 +54,17 @@ export class ModelProviderEmbeddingService {
     // A missing registry entry is a build-time mistake, not a customer-actionable cause.
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
     const answered = await this.deps.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model } = await this.deps.execution.resolveEmbedding({
+      const { handle, model, modelProviderId } = await this.deps.execution.resolveEmbedding({
         projectId: input.projectId,
         featureKey: input.featureKey,
       });
-      const batches: string[][] = [];
-      for (let start = 0; start < input.texts.length; start += EMBEDDING_BATCH_SIZE) {
-        batches.push(input.texts.slice(start, start + EMBEDDING_BATCH_SIZE));
-      }
-      const results: { embeddings: number[][]; tokens: number }[] = Array.from({
-        length: batches.length,
-      });
-      let next = 0;
-      const worker = async () => {
-        while (next < batches.length) {
-          const index = next++;
-          const answer = await embedMany({
-            model: handle,
-            values: batches[index]!,
-            ...(input.signal ? { abortSignal: input.signal as AbortSignal } : {}),
-          });
-          results[index] = { embeddings: answer.embeddings, tokens: answer.usage.tokens ?? 0 };
-        }
+      const call = {
+        projectId: input.projectId,
+        model,
+        modelProviderId,
+        featureKey: input.featureKey,
       };
-      await Promise.all(
-        Array.from({ length: Math.min(EMBEDDING_CALLS_IN_FLIGHT, batches.length) }, worker),
-      );
+      const results = await this.embedBatches({ input, handle, call });
       return {
         model,
         embeddings: results.flatMap((result) => result.embeddings),
@@ -79,6 +72,56 @@ export class ModelProviderEmbeddingService {
       };
     });
     return { ...answered, costUsd: await this.priceOf(input.projectId, answered) };
+  }
+
+  /** The batches in order, 4 in flight; the first failure stops the rest and is rethrown. */
+  private async embedBatches({
+    input,
+    handle,
+    call,
+  }: {
+    input: ModelProviderEmbeddingInput;
+    handle: EmbeddingModel;
+    call: MeteredCall;
+  }): Promise<EmbeddedBatch[]> {
+    const batches = Array.from(
+      { length: Math.ceil(input.texts.length / EMBEDDING_BATCH_SIZE) },
+      (_, index) =>
+        input.texts.slice(index * EMBEDDING_BATCH_SIZE, (index + 1) * EMBEDDING_BATCH_SIZE),
+    );
+    const stop = new AbortController();
+    const signal = input.signal
+      ? AbortSignal.any([input.signal as AbortSignal, stop.signal])
+      : stop.signal;
+    const results: EmbeddedBatch[] = Array.from({ length: batches.length });
+    let next = 0;
+    const worker = async () => {
+      while (next < batches.length && !signal.aborted) {
+        const index = next++;
+        const startedAt = performance.now();
+        const answer = await embedMany({
+          model: handle,
+          values: batches[index]!,
+          abortSignal: signal,
+        });
+        const tokens = answer.usage.tokens ?? 0;
+        await this.deps.metering?.recordEmbeddings({ call, tokens, startedAt });
+        results[index] = { embeddings: answer.embeddings, tokens };
+      }
+    };
+    const workers = Array.from(
+      { length: Math.min(EMBEDDING_CALLS_IN_FLIGHT, batches.length) },
+      () =>
+        worker().catch((error: unknown) => {
+          stop.abort(error);
+          throw error;
+        }),
+    );
+    const settled = await Promise.allSettled(workers);
+    const failed = settled.find((one) => one.status === "rejected");
+    if (failed) throw failed.reason;
+    if (signal.aborted) throw signal.reason;
+    return results;
   }
 
   /** The embedded tokens at the model's input rate; unpriced, or unreadable rules, is null. */

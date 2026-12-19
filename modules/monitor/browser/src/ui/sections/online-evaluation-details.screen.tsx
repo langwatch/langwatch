@@ -43,6 +43,7 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import {
   isTopicClusteringEvaluator,
+  batchSourceSpanMsOf,
   topicTracesHrefOf,
 } from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
@@ -201,11 +202,13 @@ function TopicsSection({
   projectSlug,
   monitorId,
   window,
+  sourceSpanMs,
 }: {
   projectId: string;
   projectSlug: string;
   monitorId: string;
   window: { start: number; end: number };
+  sourceSpanMs: number;
 }) {
   const { topics, pickOutcome } = useOnlineEvaluationTopics({
     projectId,
@@ -214,24 +217,30 @@ function TopicsSection({
     end: window.end,
     enabled: true,
   });
-  if (topics.isError) {
-    return (
-      <Box data-testid="results-topics-error">
-        <HandledErrorAlert
-          error={topics.error}
-          fallbackTitle="Couldn't load the topics of this online evaluation"
-          onRetry={() => void topics.refetch()}
-        />
-      </Box>
-    );
+  // A failed refetch keeps the topics it had: the alert sits above them.
+  const failure = topics.isError ? (
+    <Box data-testid="results-topics-error">
+      <HandledErrorAlert
+        error={topics.error}
+        fallbackTitle="Couldn't load the topics of this online evaluation"
+        onRetry={() => void topics.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!topics.data) {
+    return failure ?? <Skeleton height="200px" data-testid="results-topics-loading" />;
   }
-  if (!topics.data) return <Skeleton height="200px" data-testid="results-topics-loading" />;
   return (
-    <OnlineEvaluationTopicsCard
-      topics={topics.data}
-      onPickOutcome={pickOutcome}
-      hrefOf={(topic) => topicTracesHrefOf({ projectSlug, monitorId, topic, ...window })}
-    />
+    <>
+      {failure}
+      <OnlineEvaluationTopicsCard
+        topics={topics.data}
+        onPickOutcome={pickOutcome}
+        hrefOf={(topic) =>
+          topicTracesHrefOf({ projectSlug, monitorId, topic, sourceSpanMs, ...window })
+        }
+      />
+    </>
   );
 }
 
@@ -251,7 +260,13 @@ function TopicsWhenClustering({
 }: {
   projectId: string;
   projectSlug: string;
-  monitor: { id: string; evaluator: Parameters<typeof isTopicClusteringEvaluator>[0] } | undefined;
+  monitor:
+    | {
+        id: string;
+        schedule: unknown;
+        evaluator: Parameters<typeof isTopicClusteringEvaluator>[0];
+      }
+    | undefined;
   window: { start: number; end: number } | undefined;
 }) {
   if (!monitor || !window || !isTopicClusteringEvaluator(monitor.evaluator)) return null;
@@ -261,6 +276,7 @@ function TopicsWhenClustering({
       projectSlug={projectSlug}
       monitorId={monitor.id}
       window={window}
+      sourceSpanMs={batchSourceSpanMsOf(monitor.schedule)}
     />
   );
 }

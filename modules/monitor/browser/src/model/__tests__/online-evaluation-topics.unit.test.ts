@@ -13,7 +13,11 @@ import {
   type JudgeDraft,
 } from "../online-evaluation-judge.ts";
 import { testBlockedReason } from "../online-evaluation-test-gate.ts";
-import { isTopicClusteringEvaluator, topicTracesHrefOf } from "../online-evaluation-topics.ts";
+import {
+  batchSourceSpanMsOf,
+  isTopicClusteringEvaluator,
+  topicTracesHrefOf,
+} from "../online-evaluation-topics.ts";
 
 const TOPICS: JudgeDraft = { ...DEFAULT_JUDGE, engine: "topics" };
 
@@ -59,11 +63,24 @@ describe("given Topic clustering picked", () => {
       projectSlug: "web-app",
       monitorId: "mon_1",
       topic: 'Say "hi"',
-      start: 1,
-      end: 2,
+      start: 10,
+      end: 20,
+      sourceSpanMs: 5,
     });
     const params = new URLSearchParams(href.split("#all-traces?")[1]);
     expect(href.startsWith("/web-app/traces#all-traces?")).toBe(true);
     expect(params.get("q")).toBe('(evaluator:mon_1 AND evaluatorLabel:"Say \\"hi\\"")');
+    expect(params.get("from")).toBe("5");
+    expect(params.get("to")).toBe("20");
+  });
+
+  it("reaches back the window days, else one period, else the longest window", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const zone = "Europe/Amsterdam";
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * *", timezone: zone })).toBe(day);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone })).toBe(7 * day);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone, windowDays: 3 })).toBe(3 * day);
+    expect(batchSourceSpanMsOf({ cron: "0 9 * * 1-5", timezone: zone })).toBe(90 * day);
+    expect(batchSourceSpanMsOf(null)).toBe(90 * day);
   });
 });

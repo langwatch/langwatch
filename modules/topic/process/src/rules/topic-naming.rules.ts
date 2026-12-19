@@ -102,7 +102,10 @@ export function topicSamplesOf({
   return shuffled(perSubtopic, random).slice(0, NAMING_SAMPLES_PER_TOPIC);
 }
 
-/** Topic indexes per naming call: a call closes once it holds the split's share of samples. */
+/**
+ * Topic indexes per naming call: a call closes once it holds the split's share of samples, and
+ * before a topic would take it past 150, where langevals would overshoot.
+ */
 export function namingSplitsOf(topicSamples: readonly (readonly string[])[]): number[][] {
   const total = topicSamples.reduce((sum, samples) => sum + samples.length, 0);
   const splitPoint = Math.min(
@@ -113,6 +116,11 @@ export function namingSplitsOf(topicSamples: readonly (readonly string[])[]): nu
   let batch: number[] = [];
   let count = 0;
   topicSamples.forEach((samples, index) => {
+    if (batch.length > 0 && count + samples.length > NAMING_SPLIT_MAX_SAMPLES) {
+      splits.push(batch);
+      batch = [];
+      count = 0;
+    }
     batch.push(index);
     count += samples.length;
     if (count >= splitPoint) {

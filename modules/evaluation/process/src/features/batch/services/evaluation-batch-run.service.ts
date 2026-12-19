@@ -13,10 +13,7 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import {
-  TOPIC_WINDOW_MAX_ITEMS,
-  type TopicWindowClusteringResult,
-} from "@langwatch/topic-contract";
+import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
@@ -45,8 +42,11 @@ import {
   draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
+import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
+import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-run");
 
@@ -83,6 +83,9 @@ type EvaluationBatchRunDeps = Readonly<{
     | "hydrateLangWatchQLTextPage"
   >;
   dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
+  /** The window's cost row and the unconfirmed-organization check (ADR-262). */
+  costs: Pick<EvaluationCostService, "recordCost">;
+  confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
@@ -95,10 +98,6 @@ type EvaluationBatchRunDeps = Readonly<{
 type PassCaller = Pick<LangWatchQLRunCaller, "project" | "protections"> & {
   isInstantEvalsEnabled: false;
 };
-
-/** A topic clustering window's item, held until the whole window is grouped, and its text. */
-type TopicItem = Readonly<{ item: ExecuteEvaluationCommandData; text: string }>;
-type TopicAnswer = NonNullable<NonNullable<ExecuteEvaluationCommandData["batch"]>["topic"]>;
 
 /** How a window's paging stopped. */
 type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean; limit?: number }>;
@@ -116,7 +115,11 @@ export class EvaluationBatchRunService {
     return new EvaluationBatchRunService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationBatchRunDeps) {}
+  private readonly topicWindows: EvaluationBatchTopicsService;
+
+  private constructor(private readonly deps: EvaluationBatchRunDeps) {
+    this.topicWindows = EvaluationBatchTopicsService.create(deps);
+  }
 
   async runMonitor({
     projectId,
@@ -308,7 +311,12 @@ export class EvaluationBatchRunService {
     });
     if (paged.capped) return { matched, sent, capped: true };
     if (groupsTopics) {
-      const topics = await this.sendTopics({ monitor, window, items: grouped, progress });
+      const topics = await this.topicWindows.send({
+        monitor,
+        window,
+        items: grouped,
+        onSent: (count) => (progress.sent = count),
+      });
       if (topics.capped) return { matched, sent: 0, capped: true };
       sent = topics.sent;
     }
@@ -383,82 +391,6 @@ export class EvaluationBatchRunService {
       after = traceIds.at(-1);
     }
     return { capped: false };
-  }
-
-  /**
-   * Groups the window's items once and sends each with its topic, the whole cost counted once
-   * against the daily cap. A first window with too few texts sends each item skipped. ADR-262.
-   */
-  private async sendTopics({
-    monitor,
-    window,
-    items,
-    progress,
-  }: {
-    monitor: MonitorWithEvaluator;
-    window: BatchWindow;
-    items: readonly TopicItem[];
-    progress: WindowProgress;
-  }): Promise<{ sent: number; capped: boolean }> {
-    const withText = items.filter(({ text }) => text.length > 0);
-    const answers =
-      withText.length > 0
-        ? await this.topicAnswersOf({ monitor, window, items: withText })
-        : { kind: "answered" as const, answers: [] };
-    if (answers.kind === "capped") return { sent: 0, capped: true };
-    const byItem = new Map(withText.map((item, index) => [item, answers.answers[index]!]));
-    let sent = 0;
-    for (const item of items) {
-      const topic: TopicAnswer = byItem.get(item) ?? { kind: "no_text" };
-      await this.deps.dispatch({ ...item.item, batch: { ...item.item.batch!, topic } });
-      sent += 1;
-      progress.sent = sent;
-    }
-    return { sent, capped: false };
-  }
-
-  /** Each item's topic from one grouping call, held against the cap; a failure releases it. */
-  private async topicAnswersOf({
-    monitor,
-    window,
-    items,
-  }: {
-    monitor: MonitorWithEvaluator;
-    window: BatchWindow;
-    items: readonly TopicItem[];
-  }): Promise<{ kind: "answered"; answers: TopicAnswer[] } | { kind: "capped" }> {
-    const hold = await this.deps.dailyCap.hold({
-      data: { ...items[0]!.item, evaluationId: `topics:${monitor.id}:${window.endMs}` },
-      monitor,
-      spendId: generate(EVALUATION_KSUID_RESOURCE).toString(),
-    });
-    if (hold.kind === "capped") return { kind: "capped" };
-    let clustered: TopicWindowClusteringResult;
-    try {
-      clustered = await this.deps.topics.clusterWindow({
-        projectId: monitor.projectId,
-        monitorId: monitor.id,
-        seed: `${monitor.id}:${window.endMs}`,
-        texts: items.map(({ text }) => text),
-      });
-    } catch (error) {
-      await this.deps.dailyCap.release(hold);
-      throw error;
-    }
-    if (clustered.kind === "too_few_texts") {
-      await this.deps.dailyCap.release(hold);
-      return { kind: "answered", answers: items.map(() => clustered) };
-    }
-    await this.deps.dailyCap.settle({ hold, costUsd: clustered.costUsd ?? 0 });
-    const costUsd = clustered.costUsd === null ? null : clustered.costUsd / items.length;
-    return {
-      kind: "answered",
-      answers: items.map((_, index) => ({
-        kind: "topic",
-        name: clustered.assignments[index] ?? null,
-        costUsd,
-      })),
-    };
   }
 
   /** The page's rows; a cut page reads the rows it left out again until none come back. */

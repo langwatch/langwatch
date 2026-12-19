@@ -122,10 +122,10 @@ const SEEDS: Seed[] = [
     conversationId: conv(index),
     score: 1,
   })),
-  // The lonely topics: two conversations and a trace without one, keyed by its trace.
+  // The lonely topics: two conversations and a trace without one whose id equals a conversation's.
   { evaluatorId: LONELY_TOPICS, hoursAgo: 2, conversationId: `lonely-1-${suffix}`, label: "Setup" },
   { evaluatorId: LONELY_TOPICS, hoursAgo: 2, conversationId: `lonely-2-${suffix}`, label: "Setup" },
-  { evaluatorId: LONELY_TOPICS, hoursAgo: 2, traceId: `lonely-trace-${suffix}`, label: "Other" },
+  { evaluatorId: LONELY_TOPICS, hoursAgo: 2, traceId: `lonely-1-${suffix}`, label: "Other" },
   // Another project's results under the same ids are never read.
   { ...topic(1, "Refund requests"), tenant: otherTenantId },
   { tenant: otherTenantId, evaluatorId: RESOLUTION, hoursAgo: 1, conversationId: conv(9) },
@@ -277,7 +277,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation topics on ClickHouse", () => 
 
   describe("when no other evaluation has results on the topics' conversations", () => {
     /** @scenario "Without an evaluation sharing conversations there is no Resolved" */
-    it("names no outcome and reads no resolved share, keying a trace without a conversation by its trace", async () => {
+    it("names no outcome and reads no resolved share, keeping a trace apart from a conversation with the same id", async () => {
       const read = await serviceOver({ monitorIds: ALL }).listTopics({
         ...window,
         monitorId: LONELY_TOPICS,

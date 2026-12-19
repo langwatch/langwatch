@@ -699,6 +699,7 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
+      metering,
     });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,

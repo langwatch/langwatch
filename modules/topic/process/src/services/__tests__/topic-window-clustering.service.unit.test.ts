@@ -139,6 +139,7 @@ describe("TopicWindowClusteringService", () => {
         kind: "too_few_texts",
         count: 6,
         minimum: 10,
+        costUsd: 0,
       });
       expect(calls.embeds).toHaveLength(0);
       expect(calls.judges).toHaveLength(0);
@@ -237,6 +238,19 @@ describe("TopicWindowClusteringService", () => {
       expect(result).toMatchObject({ kind: "clustered", mode: "first" });
       const stored = await topics.findForEvaluation(SCOPE);
       expect(stored.map((row) => row.name).toSorted()).toEqual(["Pricing", "Returns"]);
+    });
+
+    it("answers too few texts with the embeddings cost when a model change finds 6", async () => {
+      const { models } = modelsOver({});
+      const topics = await seeded("openai/text-embedding-ada-002");
+      const { service } = serviceOver(models, topics);
+
+      await expect(service.cluster(window(textsOf("billing", 6)))).resolves.toEqual({
+        kind: "too_few_texts",
+        count: 6,
+        minimum: 10,
+        costUsd: 0.01,
+      });
     });
   });
 

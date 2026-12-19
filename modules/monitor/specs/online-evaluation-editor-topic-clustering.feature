@@ -80,9 +80,16 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given a topic clustering evaluation with the topic "Refund requests"
     When the member clicks that topic
     Then the traces open filtered to this evaluation's results labelled "Refund requests"
+    And the trace time reaches back one batch window, over the traces those results read
 
   @integration
   Scenario: A topics read that fails says so and offers to retry
     Given the topics read fails
     When the member opens the Results tab
     Then the topics card says the topics could not be loaded and offers to try again
+
+  @integration
+  Scenario: A topics refetch that fails keeps the topics already shown
+    Given the topics card already shows its topics
+    When reading them again fails
+    Then the error and its retry sit above the topics, which stay shown

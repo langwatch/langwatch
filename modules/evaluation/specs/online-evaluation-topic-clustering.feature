@@ -66,6 +66,34 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Then 0.30 USD is counted toward the evaluation's spend that day
 
   @unit
+  Scenario: A topic window writes its cost once, where a reseeded daily counter finds it
+    Given the window's grouping cost 0.30 USD
+    When the window runs
+    Then one cost row of 0.30 USD is written under a key the window fixes, with its cap day
+    And a replay of the window writes no second row
+
+  @unit
+  Scenario: Too few texts after a model change still counts the embeddings spent
+    Given the evaluation's embeddings model changed and the window has 6 texts
+    And embedding them cost 0.02 USD
+    When the window runs
+    Then each item is skipped as too few
+    And 0.02 USD is written and counted toward the day
+
+  @unit
+  Scenario: An organization nobody confirmed spends nothing on topics
+    Given the project's organization has no confirmed member on an installation that sends email
+    When the window runs
+    Then the topic module is not asked and nothing is held against the cap
+    And each item's run records the unconfirmed-organization skip
+
+  @unit
+  Scenario: An unpriced window leaves its items unpriced
+    Given the window's grouping could not be priced
+    When an item is run
+    Then its result carries no cost, not a zero
+
+  @unit
   Scenario: A grouping that fails fails the window with its reason
     Given the topic module fails because the project has no embeddings model
     When the window runs

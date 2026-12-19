@@ -42,6 +42,7 @@ export function topicResultOf({
   return {
     status: "processed",
     label: topic.name ?? TOPIC_OTHER_LABEL,
-    cost: { amount: topic.costUsd ?? 0, currency: "USD" },
+    // An unpriced window stays unpriced, not a known zero.
+    ...(topic.costUsd === null ? {} : { cost: { amount: topic.costUsd, currency: "USD" } }),
   };
 }

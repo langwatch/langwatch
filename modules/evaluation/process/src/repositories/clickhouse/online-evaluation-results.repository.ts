@@ -246,8 +246,10 @@ const TOPIC_LATE_COLUMNS = {
   ConversationId: "CAST(NULL AS Nullable(String))",
 } as const;
 
-/** An item is its conversation, or its trace when it has none (ADR-262 §10). */
-const ITEM_KEY = "if(ifNull(ConversationId, '') = '', ifNull(TraceId, ''), ConversationId)";
+/** An item is its conversation, or its trace when it has none, the kind kept apart (ADR-262). */
+const ITEM_KEY = `if(ifNull(ConversationId, '') = '',
+    if(ifNull(TraceId, '') = '', '', concat('trace:', TraceId)),
+    concat('conversation:', ConversationId))`;
 
 /** Each processed online result of the named evaluations in the window, latest revision, keyed. */
 const keyedResultsSql = (late: string): string => `

@@ -138,7 +138,7 @@ export class TopicWindowClusteringService {
     const sameModel = stored.length > 0 && stored.every((row) => row.embeddingsModel === model);
 
     if (!sameModel) {
-      if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length);
+      if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
       const named = await this.findAndName({
         input,
         items,
@@ -328,8 +328,9 @@ const CONFIGURATION_REFUSALS = new Set<string>([
   "model_execution_unavailable",
 ]);
 
-function tooFew(count: number): TopicWindowClusteringResult {
-  return { kind: "too_few_texts", count, minimum: TOPIC_FIRST_WINDOW_MIN_TEXTS };
+function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {
+  const costUsd = cost ? resultCostUsd(cost).costUsd : 0;
+  return { kind: "too_few_texts", count, minimum: TOPIC_FIRST_WINDOW_MIN_TEXTS, costUsd };
 }
 
 function rowsOf(

@@ -151,7 +151,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
   ): Map<string, EvaluationRunData> {
     const latest = new Map<string, EvaluationRunData>();
     for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
-      const key = run.conversationId || run.traceId || "";
+      const key = itemKeyOf(run);
       if (run.status !== "processed" || key === "") continue;
       if (input.withVerdict && run.passed == null) continue;
       const known = latest.get(key);
@@ -223,6 +223,12 @@ function countedRuns({
 }
 
 /** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */
+/** An item is its conversation, or its trace when it has none, the kind kept apart. */
+function itemKeyOf(run: EvaluationRunData): string {
+  if (run.conversationId) return `conversation:${run.conversationId}`;
+  return run.traceId ? `trace:${run.traceId}` : "";
+}
+
 function compareLatest(left: EvaluationRunData, right: EvaluationRunData): number {
   const leftAt = left.scheduledAt ?? left.createdAt;
   const rightAt = right.scheduledAt ?? right.createdAt;

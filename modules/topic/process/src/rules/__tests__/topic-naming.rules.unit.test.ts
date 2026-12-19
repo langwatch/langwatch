@@ -63,6 +63,14 @@ describe("topic naming samples and splits", () => {
       [0, 1, 2, 3],
       [4, 5, 6],
     ]);
+    const samples = (count: number) => Array.from({ length: count }, () => "s");
+    const uneven = [25, 30, 30, 30, 30, 30, 30, 30, 30, 30, 5].map(samples);
+    const splits = namingSplitsOf(uneven);
+    expect(splits.flat()).toEqual(uneven.map((_, index) => index));
+    const sizes = splits.map((split) =>
+      split.reduce((sum, index) => sum + uneven[index]!.length, 0),
+    );
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(150);
   });
 
   /** @scenario "Similar names are told apart at most three times" */

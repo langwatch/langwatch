@@ -18,6 +18,16 @@ describe("a topic clustering item's result", () => {
     });
   });
 
+  /** @scenario "An unpriced window leaves its items unpriced" */
+  it("carries no cost when the window could not be priced", () => {
+    expect(
+      topicResultOf({
+        topic: { kind: "topic", name: "Refund requests", costUsd: null },
+        isConversation: true,
+      }),
+    ).toEqual({ status: "processed", label: "Refund requests" });
+  });
+
   /** @scenario "An item that fits no topic reads Other" */
   it("reads Other when the item fits no topic", () => {
     expect(

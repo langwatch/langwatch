@@ -198,7 +198,7 @@ export class ModelProviderExecutionHandleService {
   static async prepareEmbeddingModel(
     input: ModelProviderExecutionHandleInput &
       ModelProviderExecutionHandleOptions & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string }> {
+  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
     const { projectId } = input;
     const resolved = await ModelProviderExecutionHandleService.resolveProvider(input);
     const handle = embeddingHandleForParameters({
@@ -215,7 +215,7 @@ export class ModelProviderExecutionHandleService {
         input.privateEndpointsHeaders ??
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
-    return { handle, model: resolved.model };
+    return { handle, model: resolved.model, modelProviderId: resolved.modelProvider.id };
   }
 
   /** The model the cascade resolved and its enabled provider row; refuses a missing one. */
@@ -314,7 +314,7 @@ export class ModelProviderExecutionHandleService {
 
   resolveEmbedding(
     input: ModelProviderExecutionHandleInput & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string }> {
+  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
     return ModelProviderExecutionHandleService.prepareEmbeddingModel({ ...this.options, ...input });
   }
 
