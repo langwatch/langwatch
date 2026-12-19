@@ -326,6 +326,11 @@
       "seed": "unplanned",
       "note": "needs evaluation lifecycle_completed facts since 2026-10-19 in the event log; no seed records one yet"
     },
+    "nurturing:replay-evaluation-reported-days": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs evaluation_reported facts in the event log; no seed records one yet"
+    },
     "nurturing:replay-trace-day-spans": {
       "status": "pending",
       "seed": "unplanned",

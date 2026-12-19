@@ -9,7 +9,7 @@ import { TRACE_CORRELATION_COALESCE_MAX_BATCH } from "@langwatch/trace-contract"
 import { describe, expect, it } from "vitest";
 
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
-import { evaluationOutcomeGroupOf } from "../../rules/trace-evaluation-analytics.rules.ts";
+import { evaluationOutcomeGroupOf } from "../../rules/trace-evaluation-outcome-group.rules.ts";
 import type { TraceEvaluationOutcomeService } from "../../services/trace-evaluation-outcome.service.ts";
 import type { EventingRecordSpanAdapter } from "../record-span.commands.ts";
 import {

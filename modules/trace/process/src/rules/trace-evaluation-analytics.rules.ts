@@ -58,23 +58,6 @@ export function evaluatedTraceWaitOf(traceId: string | null | undefined): Evalua
   return ALL_ZERO_TRACE_ID.test(traceId.trim()) ? "once" : "ladder";
 }
 
-/**
- * The queue group of an evaluation's outcome: its tenant and trace, so a trace still waiting to be
- * stored holds back only outcomes of that trace. One that names no trace goes by its evaluation.
- */
-export function evaluationOutcomeGroupOf(event: {
-  tenantId: string;
-  aggregateId: string;
-  data: unknown;
-}): string {
-  const traceId =
-    typeof event.data === "object" && event.data !== null && "traceId" in event.data
-      ? event.data.traceId
-      : undefined;
-  const key = typeof traceId === "string" && traceId !== "" ? traceId : event.aggregateId;
-  return `trace-evaluation-outcome:${event.tenantId}:${key}`;
-}
-
 /** Evaluator clocks may run ahead of ours; a time further ahead is a bad or hostile clock. */
 export const EVALUATION_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
