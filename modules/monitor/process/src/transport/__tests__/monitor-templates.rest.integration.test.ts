@@ -30,7 +30,7 @@ function selectionsOf(
 }
 
 /** Analytics accepting every template statement, and answering span names for the project. */
-function analyticsWith(spanRows: Record<string, unknown>[] = []): {
+function analyticsWith(spanRows: Record<string, unknown>[] | "unreadable" = []): {
   analytics: AnalyticsApi;
   statements: string[];
 } {
@@ -49,14 +49,17 @@ function analyticsWith(spanRows: Record<string, unknown>[] = []): {
     },
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "lwql-key" }),
     resolveProjectProtections: async () => ({ catalogue: { permissions: [] } }),
-    executeLangWatchQL: async () => ({
-      columns: [],
-      rows: spanRows,
-      statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: spanRows.length },
-      diagnostics: [],
-      followsTimeWindow: false,
-      followsGranularity: false,
-    }),
+    executeLangWatchQL: async () => {
+      if (spanRows === "unreadable") throw new Error("ClickHouse is not answering");
+      return {
+        columns: [],
+        rows: spanRows,
+        statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: spanRows.length },
+        diagnostics: [],
+        followsTimeWindow: false,
+        followsGranularity: false,
+      };
+    },
   });
   return { analytics, statements };
 }
@@ -83,7 +86,7 @@ function mount(
   options: {
     editor?: boolean;
     holds?: (permission: string) => boolean;
-    spanRows?: Record<string, unknown>[];
+    spanRows?: Record<string, unknown>[] | "unreadable";
     /** The create call, counted from 1, that is refused as if the evaluator cap were reached. */
     refuseCreate?: number;
   } = {},
@@ -315,6 +318,17 @@ describe("turning evaluator templates on over REST", () => {
           { name: "cancel_appointment", count: 3 },
         ],
       });
+    });
+  });
+
+  describe("when the span names cannot be read", () => {
+    /** @scenario "A failed span name read is an error, not an empty list" */
+    it("answers an error, so the editor offers Retry instead of claiming no spans", async () => {
+      const { api } = mount({ spanRows: "unreadable" });
+
+      const response = await api.get("/api/monitors/template-span-names");
+
+      expect(response.status).toBeGreaterThanOrEqual(500);
     });
   });
 });

@@ -72,6 +72,12 @@ Feature: Start an online evaluation from templates
     When the span names for the slot are asked for
     Then both names are listed, the most sent first
 
+  @integration
+  Scenario: A failed span name read is an error, not an empty list
+    Given the project's spans cannot be read
+    When the span names for the slot are asked for
+    Then the request fails, so the editor offers Retry rather than saying no spans were sent
+
   @unit
   Scenario: A ticked template that needs a span fills it only when one span name fits
     When Turn on reads a ticked template that needs a span

@@ -43,8 +43,10 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
    pick is checked first (the template exists, its span is named, its query describes as valid at
    its level), then each becomes an evaluator and an enabled online evaluation: sample 1, a 1 USD
    daily cap (none for a query judge, which calls no model), the conversation end rule of ADR-260
-   at conversation level. A refusal during the checks creates nothing; a monitor that fails to save
-   archives the evaluator made for it. A taken name gets ` (2)` and up.
+   at conversation level. A refusal during the checks creates nothing. A refusal while creating
+   deletes the monitors and archives the evaluators the batch already made, each step tried on
+   its own and logged when it fails; a monitor that fails to save archives the evaluator made
+   for it. A taken name gets ` (2)` and up.
 4. **Models.** An LLM judge runs on the editor's default model, a decision judge on
    `langwatch/instant-evals`, unless the request names others; a decision override must be a
    decision model.

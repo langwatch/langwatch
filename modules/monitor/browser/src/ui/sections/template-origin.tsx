@@ -42,6 +42,7 @@ function SpanPicker({ projectId, what }: { projectId: string; what: WhatToEvalua
   const names = useTemplateSpanNames({ projectId, enabled: true });
   const listed = names.data?.names ?? [];
   const failed = !names.data && names.isError;
+  const retry = names.isError;
   return (
     <Alert.Root status="warning" size="sm" data-testid="template-span-needed">
       <Alert.Indicator />
@@ -51,7 +52,7 @@ function SpanPicker({ projectId, what }: { projectId: string; what: WhatToEvalua
           {spanPickLineOf({ loaded: Boolean(names.data), failed, listed })}
         </Alert.Description>
       </Alert.Content>
-      {failed && (
+      {retry && (
         <Button size="xs" variant="outline" onClick={() => void names.refetch()}>
           Retry
         </Button>

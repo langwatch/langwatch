@@ -64,9 +64,9 @@ def sync_detailed(
     """Turn on templates
 
      Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every
-    match with a 1 USD daily cap. Every template is checked first, so a refusal creates nothing. A
-    template that reads a span needs `span`; without it the request answers 422
-    monitor_template_needs_span.
+    match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates
+    nothing; a refusal while creating removes what the request already turned on. A template that reads
+    a span needs `span`; without it the request answers 422 monitor_template_needs_span.
 
     Args:
         body (PostApiMonitorsTemplatesApplyBody):
@@ -98,9 +98,9 @@ def sync(
     """Turn on templates
 
      Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every
-    match with a 1 USD daily cap. Every template is checked first, so a refusal creates nothing. A
-    template that reads a span needs `span`; without it the request answers 422
-    monitor_template_needs_span.
+    match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates
+    nothing; a refusal while creating removes what the request already turned on. A template that reads
+    a span needs `span`; without it the request answers 422 monitor_template_needs_span.
 
     Args:
         body (PostApiMonitorsTemplatesApplyBody):
@@ -127,9 +127,9 @@ async def asyncio_detailed(
     """Turn on templates
 
      Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every
-    match with a 1 USD daily cap. Every template is checked first, so a refusal creates nothing. A
-    template that reads a span needs `span`; without it the request answers 422
-    monitor_template_needs_span.
+    match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates
+    nothing; a refusal while creating removes what the request already turned on. A template that reads
+    a span needs `span`; without it the request answers 422 monitor_template_needs_span.
 
     Args:
         body (PostApiMonitorsTemplatesApplyBody):
@@ -159,9 +159,9 @@ async def asyncio(
     """Turn on templates
 
      Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every
-    match with a 1 USD daily cap. Every template is checked first, so a refusal creates nothing. A
-    template that reads a span needs `span`; without it the request answers 422
-    monitor_template_needs_span.
+    match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates
+    nothing; a refusal while creating removes what the request already turned on. A template that reads
+    a span needs `span`; without it the request answers 422 monitor_template_needs_span.
 
     Args:
         body (PostApiMonitorsTemplatesApplyBody):

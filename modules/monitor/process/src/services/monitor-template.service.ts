@@ -109,11 +109,15 @@ export class MonitorTemplateService {
     for (const item of created) {
       await this.options
         .deleteMonitor({ id: item.monitorId, projectId })
-        .then(() => this.options.evaluators.archive({ id: item.evaluatorId, projectId }))
+        .catch((error: unknown) =>
+          logger.warn({ monitorId: item.monitorId, error }, "Could not undo a template's monitor"),
+        );
+      await this.options.evaluators
+        .archive({ id: item.evaluatorId, projectId })
         .catch((error: unknown) =>
           logger.warn(
-            { monitorId: item.monitorId, error },
-            "Could not undo a template turned on before the batch was refused",
+            { evaluatorId: item.evaluatorId, error },
+            "Could not undo a template's evaluator",
           ),
         );
     }
@@ -121,35 +125,27 @@ export class MonitorTemplateService {
 
   /**
    * The tool span names the project sent lately, read as the project: names only, no content.
-   * None when they cannot be read, so the editor asks for one.
+   * A failed read is an error, so the editor offers Retry rather than claiming none were sent.
    */
   async findSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
     if (!(await this.options.isEnabled(input.projectId))) {
       throw new MonitorTemplatesNotEnabledError();
     }
-    try {
-      const [project, protections] = await Promise.all([
-        this.options.analytics.resolveApiKeyRunCaller({ projectId: input.projectId }),
-        this.options.analytics.resolveProjectProtections({ projectId: input.projectId }),
-      ]);
-      const result = await this.options.analytics.executeLangWatchQL({
-        project,
-        protections,
-        sql: SPAN_NAMES_SQL,
-      });
-      const names = result.rows.flatMap((row) =>
-        typeof row.name === "string" && row.name.length > 0
-          ? [{ name: row.name, count: Number(row.count ?? 0) }]
-          : [],
-      );
-      return { names };
-    } catch (error) {
-      logger.warn(
-        { projectId: input.projectId, error: error instanceof Error ? error.message : error },
-        "Could not read the span names for a template; the editor asks for one instead",
-      );
-      return { names: [] };
-    }
+    const [project, protections] = await Promise.all([
+      this.options.analytics.resolveApiKeyRunCaller({ projectId: input.projectId }),
+      this.options.analytics.resolveProjectProtections({ projectId: input.projectId }),
+    ]);
+    const result = await this.options.analytics.executeLangWatchQL({
+      project,
+      protections,
+      sql: SPAN_NAMES_SQL,
+    });
+    const names = result.rows.flatMap((row) =>
+      typeof row.name === "string" && row.name.length > 0
+        ? [{ name: row.name, count: Number(row.count ?? 0) }]
+        : [],
+    );
+    return { names };
   }
 
   async #check({
