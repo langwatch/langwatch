@@ -28,13 +28,11 @@
 
 ### Bug Fixes
 
-* **aigateway:** take the fake control plane down before the revoke event in the concurrent revoke test ([70f585b](https://github.com/langwatch/langwatch/commit/70f585b813d1156d8b83edba6a69b092f1f59340))
 * **aigateway:** take the fake control plane down before the revoke in the concurrent revoke test ([#10753](https://github.com/langwatch/langwatch/issues/10753)) ([70f585b](https://github.com/langwatch/langwatch/commit/70f585b813d1156d8b83edba6a69b092f1f59340))
 * **automation:** online evaluation follow-up actions, fixes from a dogfood ([#10708](https://github.com/langwatch/langwatch/issues/10708)) ([e7087a2](https://github.com/langwatch/langwatch/commit/e7087a23e8b88d36fb4f59104d93ad4f7cf42bca))
 * **billing:** count a connected contract's PII usage for the whole month ([#10457](https://github.com/langwatch/langwatch/issues/10457)) ([dd200d9](https://github.com/langwatch/langwatch/commit/dd200d9678052294671c9e292a6269073510f9a1))
 * **clickhouse:** drop the cold-storage move clause from table TTLs when cold storage is off ([#10704](https://github.com/langwatch/langwatch/issues/10704)) ([dc9643d](https://github.com/langwatch/langwatch/commit/dc9643df7efc84d5253e0d239096d6eb29c55865))
 * **coding-agent:** charge a subagent's work to the branch it declared ([#10707](https://github.com/langwatch/langwatch/issues/10707)) ([fcbe164](https://github.com/langwatch/langwatch/commit/fcbe16427780663b594a59d01dac04cef49557f0))
-* **evaluation:** a failing judge provider hands the run back to the queue instead of holding its slot ([18fd07c](https://github.com/langwatch/langwatch/commit/18fd07c2351ee59c680495fdfdaa5ff9a358786e))
 * **evaluation:** a failing judge provider no longer holds the queue slots trace ingestion shares ([#10718](https://github.com/langwatch/langwatch/issues/10718)) ([18fd07c](https://github.com/langwatch/langwatch/commit/18fd07c2351ee59c680495fdfdaa5ff9a358786e))
 * **evaluation:** match online evaluation preconditions with the same registry the preview reads ([#10745](https://github.com/langwatch/langwatch/issues/10745)) ([cd2b6ae](https://github.com/langwatch/langwatch/commit/cd2b6aebbae0ea1ee14390824f78bf40748f043a))
 * **infra:** publish self-host datastores on loopback only and read the Postgres password from .env ([#10728](https://github.com/langwatch/langwatch/issues/10728)) ([c3d2a6c](https://github.com/langwatch/langwatch/commit/c3d2a6c51331d2f5bd258e9d4cff1b2397c91ab2))
@@ -52,7 +50,6 @@
 * **security:** fix CVE-2026-137194, CVE-2026-137193, CVE-2026-137192 (protobufjs) ([#10433](https://github.com/langwatch/langwatch/issues/10433)) ([aef800c](https://github.com/langwatch/langwatch/commit/aef800caa59c6eb36fc7d4184df7db9e56aea401))
 * **security:** fix CVE-2026-137201 (semver) ([#10665](https://github.com/langwatch/langwatch/issues/10665)) ([e76199b](https://github.com/langwatch/langwatch/commit/e76199b61e7aa2d04c7c8e93827ae165f195b6da))
 * **security:** fix GHSA-49PP-H3PG-V763, GHSA-FJHJ-HVGG-J937 (go otel exporters) ([#10291](https://github.com/langwatch/langwatch/issues/10291)) ([10278f5](https://github.com/langwatch/langwatch/commit/10278f50fdcfc23361c2f7cc601405399ee0d783))
-* **security:** fix GHSA-773W-M6CF-WW8G, GHSA-C66R-83J7-MW2J, GHSA-W6CG-JJ4J-V96R and 6 more (opentelemetry core, sanitize-html, launder) ([d339a85](https://github.com/langwatch/langwatch/commit/d339a8566747f09e326b6ddd22f7b02c595db7aa))
 * **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
 * **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
 * tidy LangWatch models pickers, search and self-hosted states after the UI review ([#10674](https://github.com/langwatch/langwatch/issues/10674)) ([0b910be](https://github.com/langwatch/langwatch/commit/0b910be1dd89f231406ff10ef6454d3d6d270d15))
