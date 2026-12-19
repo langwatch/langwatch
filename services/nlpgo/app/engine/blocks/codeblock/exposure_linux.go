@@ -40,6 +40,14 @@ const (
 // to every code block, so finding one disables code blocks.
 var ambientCredentialVariables = cloudcredentials.Names()
 
+// credentialFileVariables and credentialFilePaths say where a workload
+// identity file may be: the path a variable in the engine's environment names,
+// or a path a platform mounts one at.
+var (
+	credentialFileVariables = cloudcredentials.FileNames()
+	credentialFilePaths     = cloudcredentials.UsualFiles()
+)
+
 // detectExposure names the first thing a code block could read that it must
 // not, or returns "" when there is none. python is the interpreter the
 // executor starts; fenced says the runner keeps user code off the Lambda
@@ -56,7 +64,43 @@ func detectExposure(python string, fenced bool) string {
 	if pid, name, found := readableCredentialHolder(); found {
 		return credentialHolderExposure(pid, name)
 	}
+	if exposure := readableCredentialFile(); exposure != "" {
+		return exposure
+	}
 	return fencedInterpreterExposure(python, fenced)
+}
+
+// credentialFileAdvice is the one way out of a readable identity file: the
+// engine may need it, so code blocks go to a service that has none.
+const credentialFileAdvice = "run code blocks on an NLP service without that workload identity"
+
+// readableCredentialFile names a workload identity file this user can read.
+// The engine's environment is hidden from user code, but a file it names is
+// not: user code runs as the same user and could open it.
+func readableCredentialFile() string {
+	for _, name := range credentialFileVariables {
+		if path := os.Getenv(name); path != "" && fileReadable(path) {
+			return fmt.Sprintf("%s names %s, a cloud credential file user code can read; %s", name, path, credentialFileAdvice)
+		}
+	}
+	for _, path := range credentialFilePaths {
+		if fileReadable(path) {
+			return fmt.Sprintf("%s is where a platform mounts a workload identity, and user code can read it; %s", path, credentialFileAdvice)
+		}
+	}
+	return ""
+}
+
+// fileReadable reports whether path opens for reading as something other
+// than a directory, following symlinks as a platform's mounted tokens use.
+func fileReadable(path string) bool {
+	file, err := os.Open(path) //nolint:gosec // a path the platform names; it is opened, never read
+	if err != nil {
+		return false
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	return err == nil && !info.IsDir()
 }
 
 // fencedInterpreterExposure names a readable interpreter where the runner

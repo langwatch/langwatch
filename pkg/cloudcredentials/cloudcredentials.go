@@ -1,7 +1,8 @@
-// Package cloudcredentials names the environment variables a cloud platform
-// puts a workload's own identity in. The code-block engine refuses to run code
-// beside a readable process holding one, and the Lambda extension launcher
-// starts the web adapter without them: one list, so the two never drift.
+// Package cloudcredentials names where a cloud platform puts a workload's own
+// identity: variables holding it, variables naming a file holding it, and the
+// paths it mounts such files at. The code-block engine refuses to run code where
+// one is readable, and the Lambda extension launcher starts the web adapter
+// without the variables: one list, so the two never drift.
 package cloudcredentials
 
 import "slices"
@@ -23,4 +24,32 @@ func Names() []string {
 // IsAmbient reports whether name is one of the variables.
 func IsAmbient(name string) bool {
 	return slices.Contains(names, name)
+}
+
+// fileNames is every variable a platform fills with the path of a file that
+// holds the workload's credentials or a token exchangeable for them.
+var fileNames = []string{
+	"AWS_WEB_IDENTITY_TOKEN_FILE",
+	"AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+	"AWS_SHARED_CREDENTIALS_FILE",
+	"AZURE_FEDERATED_TOKEN_FILE",
+	"AZURE_CLIENT_CERTIFICATE_PATH",
+	"GOOGLE_APPLICATION_CREDENTIALS",
+}
+
+// usualFiles are the paths platforms mount a workload identity token at.
+var usualFiles = []string{
+	"/var/run/secrets/eks.amazonaws.com/serviceaccount/token",
+	"/var/run/secrets/pods.eks.amazonaws.com/serviceaccount/eks-pod-identity-token",
+	"/var/run/secrets/azure/tokens/azure-identity-token",
+}
+
+// FileNames returns the file variables, as a copy the caller may change.
+func FileNames() []string {
+	return slices.Clone(fileNames)
+}
+
+// UsualFiles returns the usual paths, as a copy the caller may change.
+func UsualFiles() []string {
+	return slices.Clone(usualFiles)
 }
