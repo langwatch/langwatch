@@ -1095,6 +1095,31 @@ describe("given Test it", () => {
     expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
   });
 
+  /** @scenario "Test it runs one listed trace on its own" */
+  it("sends the conversation a listed row was previewed with", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [
+        {
+          traceId: "trace_2",
+          conversationId: "conversation_2",
+          variables: { input: "Where is it?", output: "Here." },
+        },
+      ],
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_2"));
+
+    await waitFor(() =>
+      expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+        traceIds: ["trace_2"],
+        conversationIds: ["conversation_2"],
+      }),
+    );
+  });
+
   /** @scenario "Test it says when a listed trace no longer matches the query" */
   it("marks the row when the test leaves the trace out", async () => {
     store.preview = {
@@ -1445,8 +1470,8 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query, threads and a guardrail", async () => {
-    const cases = [{ query: null }, { level: "thread" }, { executionMode: "AS_GUARDRAIL" }];
+  it("says why and offers the drawer for no query, batches and a guardrail", async () => {
+    const cases = [{ query: null }, { level: "batch" }, { executionMode: "AS_GUARDRAIL" }];
     for (const overrides of cases) {
       store.saved = { kind: "found", monitor: savedMonitor(overrides) };
       const view = renderEdit();

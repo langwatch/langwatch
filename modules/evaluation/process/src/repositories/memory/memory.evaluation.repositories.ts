@@ -20,6 +20,7 @@ import {
   type MonitorPerformanceBucket,
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
+import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
 import { MemoryEvaluationDailySpendRepository } from "./memory.evaluation-daily-spend.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
@@ -237,6 +238,7 @@ export class MemoryEvaluationRepositories {
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
       dailySpend: MemoryEvaluationDailySpendRepository.create(),
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
+      conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       inputs: MemoryEvaluationInputRepository.create(),

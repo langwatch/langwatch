@@ -180,6 +180,7 @@ function TraceDetail({
 /** One listed trace: what it was run on, and its verdict once judged. */
 type ListedTrace = Readonly<{
   traceId: string;
+  conversationId?: string;
   variables: Readonly<Record<string, unknown>>;
   judged: OnlineEvaluationTestTrace | undefined;
   row: RowRun | undefined;
@@ -245,7 +246,7 @@ function TraceRows({
   reading: VerdictReading;
   canViewCost: boolean;
   canRun: boolean;
-  onRunOne: (traceId: string) => void;
+  onRunOne: (row: ListedRow) => void;
 }) {
   const [openId, setOpenId] = useState<string | undefined>(undefined);
   return (
@@ -298,7 +299,14 @@ function TraceRows({
                 trace={trace}
                 reading={reading}
                 canRun={canRun}
-                onRun={() => onRunOne(trace.traceId)}
+                onRun={() =>
+                  onRunOne({
+                    traceId: trace.traceId,
+                    ...(trace.conversationId === undefined
+                      ? {}
+                      : { conversationId: trace.conversationId }),
+                  })
+                }
               />
             </HStack>
             {isOpen && trace.judged && (
@@ -458,6 +466,9 @@ function YourTraces({
   );
 }
 
+/** A listed trace run on its own, with the conversation it ends at conversation level. */
+export type ListedRow = Readonly<{ traceId: string; conversationId?: string }>;
+
 /** The query's matches before a run: not asked for yet, being read, or read. */
 export type TestPreview =
   | Readonly<{ status: "idle" }>
@@ -465,7 +476,11 @@ export type TestPreview =
   | Readonly<{ status: "failed"; retry: () => void }>
   | Readonly<{
       status: "ready";
-      traces: readonly Readonly<{ traceId: string; variables: Record<string, unknown> }>[];
+      traces: readonly Readonly<{
+        traceId: string;
+        conversationId?: string;
+        variables: Record<string, unknown>;
+      }>[];
     }>;
 
 type TestItPanelProps = Readonly<{
@@ -477,7 +492,7 @@ type TestItPanelProps = Readonly<{
   canViewCost: boolean;
   blockedReason: string | undefined;
   onRun: () => void;
-  onRunOne: (traceId: string) => void;
+  onRunOne: (row: ListedRow) => void;
   reading: VerdictReading;
 }>;
 

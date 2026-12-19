@@ -18,6 +18,7 @@ import type {
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
+import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   activeDays,
   bucketStartsIn,
@@ -89,6 +90,9 @@ export class OnlineEvaluationResultsService {
             granularity: "day",
             timeZone,
             byVersion: false,
+            conversationMonitorIds: monitors
+              .filter((monitor) => countsLatestPerConversation(monitor))
+              .map((monitor) => monitor.id),
           });
     const days = bucketStartsIn({
       startMs: window.start,
@@ -156,11 +160,13 @@ export class OnlineEvaluationResultsService {
         granularity,
         timeZone,
         byVersion: true,
+        ...(countsLatestPerConversation(monitor) ? { conversationMonitorIds: [monitor.id] } : {}),
       }),
       this.deps.repository.findScoreSpread({
         ...query,
         monitorId: monitor.id,
         bins: SCORE_HISTOGRAM_BINS,
+        byConversation: countsLatestPerConversation(monitor),
       }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
