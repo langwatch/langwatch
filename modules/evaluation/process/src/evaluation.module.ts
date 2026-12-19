@@ -1,5 +1,6 @@
 import type { EvaluationApi, EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { EvaluationModule } from "./app/evaluation.app.ts";
 import { evaluationChannels } from "./channels/evaluation-channels.registry.ts";
@@ -12,6 +13,7 @@ import {
   EVALUATION_SECOND_ID_INDEXES,
 } from "./repositories/clickhouse/clickhouse.evaluation-id-indexes.database.ts";
 import { evaluationRepositories } from "./repositories/evaluation-repositories.registry.ts";
+import { EvaluationStoredErrorRedactionService } from "./services/evaluation-stored-error-redaction.service.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
 
@@ -28,6 +30,26 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withEventing(evaluationLifecycleEventing)
   .withEventing(evaluationMicrobatchEventing)
   .withEventing(evaluationBatchEventing)
+  .withMigrations(({ repositories, dependencies }) => [
+    defineMigrationStep({
+      id: "evaluation:redact-stored-evaluator-errors",
+      kind: "data",
+      mode: "background",
+      description:
+        "Replaces API keys and tokens quoted in stored evaluation run errors with [redacted].",
+      needsOldWritersGone: true,
+      run: ({ checkpoint, dryRun, signal }) =>
+        EvaluationStoredErrorRedactionService.create({
+          storedErrors: repositories.storedErrors,
+          traces: dependencies.traces,
+        }).redact({
+          dryRun,
+          signal,
+          resumeFrom: checkpoint.resumeFrom,
+          save: (report) => checkpoint.save({ report }),
+        }),
+    }),
+  ])
   .withIdIndexes(EVALUATION_ID_INDEXES, {
     after: ["trace:fill-id-indexes"],
     description:

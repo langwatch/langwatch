@@ -2,6 +2,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
+  evaluatorErrorTextOf,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
@@ -9,6 +10,7 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
@@ -385,7 +387,7 @@ export class EvaluationExecutionOutcomeService {
           evaluationId: data.evaluationId,
           evaluatorId: data.evaluatorId,
           traceId: data.traceId,
-          error: error.message,
+          error: redactSecretFragments(error.message),
         },
         "Customer-fixable evaluator failure — skipping evaluation",
       );
@@ -405,7 +407,7 @@ export class EvaluationExecutionOutcomeService {
         evaluationId: data.evaluationId,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
-        error: message,
+        error: redactSecretFragments(message),
       },
       "Evaluation execution failed",
     );
@@ -458,7 +460,7 @@ export class EvaluationExecutionOutcomeService {
         evaluatorId: data.evaluatorId,
         attempt: retry.attempt,
         nextAttemptAt: retry.nextAttemptAt,
-        error: error.message,
+        error: redactSecretFragments(error.message),
       },
       "The evaluator could not answer; the evaluation is retried",
     );
@@ -481,7 +483,7 @@ export class EvaluationExecutionOutcomeService {
         traceId: data.traceId,
         isGuardrail: data.isGuardrail,
         attempt: retry.attempt,
-        error: error.message,
+        error: evaluatorErrorTextOf(error.message),
         nextAttemptAt: retry.nextAttemptAt,
       }),
       idempotencyKey: `${data.tenantId}:${data.evaluationId}:attempt_failed:${retry.attempt}`,

@@ -2,6 +2,7 @@
  * When an on-message monitor's runs are mostly errors.
  * Spec: modules/evaluation/specs/monitor-error-rate.feature
  */
+import { redactSecretFragments } from "@langwatch/evaluation-contract";
 
 /** The window the counts cover, and the bucket width they are kept in. */
 export const MONITOR_ERROR_RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -90,7 +91,7 @@ function readableLine(message: string): string {
  * numbers folded so the same failure reads as one message, at most 160 characters.
  */
 export function normalizeMonitorErrorMessage(message: string): string {
-  let normalized = readableLine(message);
+  let normalized = redactSecretFragments(readableLine(message));
   for (const [pattern, replacement] of REDACTIONS) {
     normalized = normalized.replace(pattern, replacement);
   }

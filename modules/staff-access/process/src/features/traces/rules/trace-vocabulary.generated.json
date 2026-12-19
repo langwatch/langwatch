@@ -1360,6 +1360,7 @@
     "StoreError",
     "StoreNotAnsweringError",
     "StoreTierUnstatedError",
+    "StoredErrorRowKeptChangingError",
     "StoredObjectBytesMissingError",
     "StoredObjectCapabilityUnavailableError",
     "StoredObjectDeletedError",

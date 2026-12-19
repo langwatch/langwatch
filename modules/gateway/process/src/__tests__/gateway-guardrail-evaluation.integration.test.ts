@@ -331,7 +331,8 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
       );
 
       expect(verdict.decision).toBe("block");
-      expect(verdict.reason).toContain("evaluator exploded");
+      expect(verdict.reason).toContain("could not run");
+      expect(verdict.reason).not.toContain("evaluator exploded");
     });
 
     /** @scenario "a fail-open guardrail allows when its evaluator errors" */

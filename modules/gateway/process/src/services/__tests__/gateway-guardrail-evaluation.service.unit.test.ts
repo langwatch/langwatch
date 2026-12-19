@@ -616,6 +616,41 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a guardrail's judge cannot run because its provider key is invalid", () => {
+    const keyRejected: SingleEvaluationResult = {
+      status: "error",
+      error_type: "AuthenticationError",
+      details:
+        "Error code: 401 - Incorrect API key provided: sk-proj-abcd************wxyz. You can find your API key at https://platform.openai.com/account/api-keys.",
+      traceback: [],
+    };
+
+    /** @scenario "a fail-closed guardrail whose judge key is rejected blocks with a named reason and no key text" */
+    it("blocks a fail-closed guardrail with a named reason that echoes nothing of the provider", async () => {
+      const { service } = serviceWith({ runs: { judge: async () => keyRejected } });
+
+      const answer = await service.check(checkOf({ names: ["judge"], direction: "request" }));
+
+      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision: "block" } });
+      const reason = answer.status === "evaluated" ? (answer.verdict.reason ?? "") : "";
+      expect(reason).not.toMatch(/sk-|abcd|wxyz|Incorrect API key/);
+      expect(reason).toContain("could not run");
+      expect(reason).toContain("Model Providers");
+    });
+
+    /** @scenario "a fail-open guardrail whose judge key is rejected lets the request through" */
+    it("allows a fail-open guardrail", async () => {
+      const { service } = serviceWith({
+        runs: { judge: async () => keyRejected },
+        failureMode: "FAIL_OPEN",
+      });
+
+      await expect(
+        service.check(checkOf({ names: ["judge"], direction: "request" })),
+      ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
+    });
+  });
+
   describe("when every guardrail passes", () => {
     it("allows", async () => {
       const { service } = serviceWith({
