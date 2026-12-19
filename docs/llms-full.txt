@@ -26102,6 +26102,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |
@@ -45574,7 +45575,7 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `conversations`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
 
 A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
@@ -53198,6 +53199,12 @@ Set the reserved span attribute `langwatch.conversation.ended` to `true` (a bool
 
 ```typescript
 span.setAttribute("langwatch.conversation.ended", true);
+```
+
+The SDKs have helpers that set it. In Python, `langwatch.end_conversation()` marks the current span. In TypeScript, `span.endConversation()` marks the span you call it on, and the exported `endConversation()` marks the active span. A conversation-level online evaluation whose end rule includes this attribute (the default) then judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation.
+
+```python
+langwatch.end_conversation()
 ```
 
 ## SDK Examples
@@ -62630,6 +62637,24 @@ async def chat(request: ChatRequest):
 
 The `thread_id` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `langwatch.end_conversation()` inside the trace that ends it. It sets the reserved span attribute `langwatch.conversation.ended` to `true` on the current span.
+
+```python
+import langwatch
+
+@langwatch.trace()
+def handle_goodbye(thread_id: str, message: str):
+    langwatch.get_current_trace().update(metadata={"thread_id": thread_id})
+
+    # your LLM pipeline logic here...
+
+    langwatch.end_conversation()
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. `end_conversation()` is also a method on the trace and span objects. With no span recording, it sets no attribute and raises no error.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:
@@ -70276,6 +70301,28 @@ app.post("/chat", async (req, res) => {
 ```
 
 The `threadId` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
+
+## Ending a conversation
+
+When your application knows a conversation is over, call `span.endConversation()` on a span of the trace that ends it, or the exported `endConversation()` to mark the active span. Both set the reserved span attribute `langwatch.conversation.ended` to `true`.
+
+```typescript
+import { endConversation, getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("my-chatbot");
+
+async function handleGoodbye(threadId: string, message: string) {
+  return await tracer.withActiveSpan("HandleGoodbye", async (span) => {
+    span.setAttributes({ "langwatch.thread.id": threadId });
+
+    // your LLM pipeline logic here...
+
+    span.endConversation(); // or endConversation() anywhere inside the active span
+  });
+}
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. With no active span, `endConversation()` sets no attribute and throws no error.
 
 ## What You Get
 

@@ -35,6 +35,7 @@ const LATE_COLUMNS = {
   CostUsd: "CAST(NULL AS Nullable(Float64))",
   JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
   JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
 } as const;
 
 /**
@@ -78,7 +79,9 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 9) AS CostUsd,
     tupleElement(Latest, 10) AS IsGuardrail,
     tupleElement(Latest, 11) AS JudgeInputTokens,
-    tupleElement(Latest, 12) AS JudgeCacheReadTokens
+    tupleElement(Latest, 12) AS JudgeCacheReadTokens,
+    tupleElement(Latest, 13) AS ConversationId,
+    EvaluationId
   FROM (
     SELECT
       EvaluationId,
@@ -86,7 +89,7 @@ const latestRunsSql = (late: string): string => `
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
           EvaluatorVersion, Origin, CostUsd, IsGuardrail,
-          JudgeInputTokens, JudgeCacheReadTokens
+          JudgeInputTokens, JudgeCacheReadTokens, ConversationId
         ),
         UpdatedAt
       ) AS Latest
@@ -107,6 +110,28 @@ const latestRunsSql = (late: string): string => `
   )
 `;
 
+/**
+ * The online runs, each marked whether its result counts: for a conversation-level evaluation
+ * only the latest run of each conversation does, every run's cost still does (ADR-260).
+ */
+const countedRunsSql = (late: string): string => `
+  SELECT
+    *,
+    ConversationId IS NULL
+      OR NOT has({conversationMonitorIds:Array(String)}, EvaluatorId)
+      OR ConversationRank = 1 AS Counted
+  FROM (
+    SELECT
+      *,
+      row_number() OVER (
+        PARTITION BY EvaluatorId, ConversationId
+        ORDER BY ScheduledAt DESC, EvaluationId DESC
+      ) AS ConversationRank
+    FROM (${latestRunsSql(late)})
+    WHERE ${ONLINE_ORIGINS}
+  )
+`;
+
 const bucketsSql = ({
   late,
   granularity,
@@ -120,31 +145,30 @@ const bucketsSql = ({
     EvaluatorId,
     toInt64(toUnixTimestamp(${BUCKET_START[granularity]})) * 1000 AS BucketStart,
     ${byVersion ? "EvaluatorVersion" : "CAST(NULL AS Nullable(UInt32))"} AS Version,
-    countIf(Status = 'processed') AS Runs,
-    countIf(Status = 'error') AS Errors,
-    countIf(Status = 'skipped') AS Skipped,
-    countIf(Status = 'processed' AND Passed = 1) AS PassedRuns,
-    countIf(Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
-    countIf(Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
-    sumIf(ifNull(Score, 0), Status = 'processed') AS ScoreSum,
-    countIf(Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
-    sumMapIf([ifNull(Label, '')], [toUInt64(1)], Status = 'processed') AS LabelCounts,
+    countIf(Counted AND Status = 'processed') AS Runs,
+    countIf(Counted AND Status = 'error') AS Errors,
+    countIf(Counted AND Status = 'skipped') AS Skipped,
+    countIf(Counted AND Status = 'processed' AND Passed = 1) AS PassedRuns,
+    countIf(Counted AND Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
+    countIf(Counted AND Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
+    sumIf(ifNull(Score, 0), Counted AND Status = 'processed') AS ScoreSum,
+    countIf(Counted AND Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
+    sumMapIf([ifNull(Label, '')], [toUInt64(1)], Counted AND Status = 'processed') AS LabelCounts,
     sum(ifNull(CostUsd, 0)) AS CostSum,
     count(CostUsd) AS CostCount,
     sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
     sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
     toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS}
+  FROM (${countedRunsSql(late)})
   GROUP BY EvaluatorId, BucketStart, Version
   ORDER BY EvaluatorId, BucketStart, Version
 `;
 
 const scoreBoundsSql = (late: string): string => `
   SELECT min(Score) AS Low, max(Score) AS High, count() AS Scored
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+  FROM (${countedRunsSql(late)})
+  WHERE Counted AND Status = 'processed' AND Score IS NOT NULL
 `;
 
 const scoreBinsSql = (late: string): string => `
@@ -155,8 +179,8 @@ const scoreBinsSql = (late: string): string => `
       least(toUInt32(floor((Score - {low:Float64}) / ({high:Float64} - {low:Float64}) * {bins:UInt32})), {bins:UInt32} - 1)
     ) AS Bin,
     count() AS Count
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+  FROM (${countedRunsSql(late)})
+  WHERE Counted AND Status = 'processed' AND Score IS NOT NULL
     AND Score >= {low:Float64} AND Score <= {high:Float64}
   GROUP BY Bin
   ORDER BY Bin
@@ -241,6 +265,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         end: clickHouseMomentOf(input.endMs),
         timeZone: input.timeZone,
         matchedLabel: MATCHED_RESULT_LABEL,
+        conversationMonitorIds: [...(input.conversationMonitorIds ?? [])],
       },
     });
     return rows.map((row): OnlineEvaluationResultBucket => ({
@@ -276,6 +301,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     const late = await this.lateColumns(input.tenantId);
     const window = {
       monitorIds: [input.monitorId],
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
       start: clickHouseMomentOf(input.startMs),
       end: clickHouseMomentOf(input.endMs),
     };

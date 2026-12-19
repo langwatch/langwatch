@@ -33,6 +33,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
+  conversationStatementIssues,
   endConditionIssues,
   endConditionStatement,
   MONITOR_QUERY_FIELDS,
@@ -299,11 +300,14 @@ export class MonitorQueryService {
       endRule: state.endRule,
       endConditions: ending?.valid ? ending.conditions : ([] as LangWatchQLCondition[]),
     });
-    const refused = microbatchStatementIssues({
-      mode: matchPlan.mode,
-      selections: statement.selections,
-      isDeterministic: input.isDeterministic,
-    });
+    const refused = [
+      ...microbatchStatementIssues({
+        mode: matchPlan.mode,
+        selections: statement.selections,
+        isDeterministic: input.isDeterministic,
+      }),
+      ...conversationStatementIssues({ level: state.level, selections: statement.selections }),
+    ];
     return refused.length > 0
       ? { issues: refused }
       : { matchPlan, selections: statement.selections };
@@ -319,8 +323,9 @@ type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
   Partial<Pick<Monitor, "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel">>;
 
 /**
- * Only the fields the write names, so one it leaves out stays as stored; and the idle timeout an
- * end rule's quiet minutes imply when the write does not set one.
+ * Only the fields the write names, so one it leaves out stays as stored. A write that
+ * sends the end rule or moves a query monitor's level sets the idle timeout from the quiet
+ * minutes, null when there are none or the level is not conversation, unless it sets one itself.
  */
 function writtenColumns(input: {
   touched: readonly MonitorQueryStateField[];
@@ -328,15 +333,18 @@ function writtenColumns(input: {
   write: MonitorWriteQueryFields;
 }): MonitorQueryColumns {
   const { touched, state, write } = input;
-  const quietMinutes = state.level === "conversation" ? state.endRule?.quietMinutes : null;
+  const quietMinutes =
+    state.level === "conversation" ? (state.endRule?.quietMinutes ?? null) : null;
+  const ownsIdleTimeout =
+    write.threadIdleTimeout === undefined &&
+    (touched.includes("endRule") ||
+      (write.level !== undefined && (state.query !== null || state.endRule !== null)));
   return {
     ...(touched.includes("query") ? { query: state.query } : {}),
     ...(touched.includes("endRule") ? { endRule: state.endRule } : {}),
     ...(touched.includes("schedule") ? { schedule: state.schedule } : {}),
     ...(touched.includes("dailyCapUsd") ? { dailyCapUsd: state.dailyCapUsd } : {}),
-    ...(quietMinutes && write.threadIdleTimeout === undefined
-      ? { threadIdleTimeout: quietMinutes * 60 }
-      : {}),
+    ...(ownsIdleTimeout ? { threadIdleTimeout: quietMinutes ? quietMinutes * 60 : null } : {}),
   };
 }
 
