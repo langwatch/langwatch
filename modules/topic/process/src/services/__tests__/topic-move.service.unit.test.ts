@@ -12,7 +12,16 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { dailySlotCron } from "../../rules/topic-clustering-process.rules.ts";
-import { assigned, DAY, harness, MODEL, MOVE_MONITOR, NOW, PROJECT } from "./topic-move.fixture.ts";
+import {
+  assigned,
+  BEFORE,
+  DAY,
+  harness,
+  MODEL,
+  MOVE_MONITOR,
+  NOW,
+  PROJECT,
+} from "./topic-move.fixture.ts";
 
 describe("TopicMoveService", () => {
   describe("when the step moves a project", () => {
@@ -37,6 +46,7 @@ describe("TopicMoveService", () => {
         evaluatorId: h.evaluators[0]?.id,
         schedule: { cron: dailySlotCron(PROJECT), timezone: "UTC" },
         systemCreated: true,
+        batchStartsAt: new Date(BEFORE),
       });
       expect(h.store.clusteringProject(PROJECT).seedTopics).toEqual(before);
     });

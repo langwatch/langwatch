@@ -2360,6 +2360,7 @@ model Monitor {
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])

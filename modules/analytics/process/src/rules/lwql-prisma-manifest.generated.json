@@ -8594,6 +8594,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "batchStartsAt",
+          "columnName": "batchStartsAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         }
       ]
     },

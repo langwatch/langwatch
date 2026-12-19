@@ -96,28 +96,37 @@ export function getLatestClosedBatchWindow({
 }
 
 /**
- * The windows due at `nowMs`, oldest first: with none run yet, only the latest closed one; after
- * the last window that ran, every slot since, at most the newest {@link BATCH_CATCH_UP_WINDOWS}.
+ * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start and no run yet, it catches
+ * up from that start and stretches the oldest window back to it, so no gap opens (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
   nowMs,
   lastEndMs,
+  firstStartMs,
 }: {
   schedule: MonitorSchedule;
   nowMs: number;
   lastEndMs: number | null;
+  /** Where the first window starts, when the evaluation was created with one. */
+  firstStartMs?: number | null;
 }): BatchWindow[] {
+  const startsAtMs = lastEndMs === null ? (firstStartMs ?? undefined) : undefined;
+  const after = lastEndMs ?? startsAtMs ?? null;
   const ends = cronFireTimesAtOrBefore({
     cron: schedule.cron,
     timezone: schedule.timezone,
     atOrBeforeMs: nowMs,
-    count: lastEndMs === null ? 1 : BATCH_CATCH_UP_WINDOWS,
+    count: after === null ? 1 : BATCH_CATCH_UP_WINDOWS,
   });
-  return ends
-    .filter((end) => lastEndMs === null || end > lastEndMs)
+  const due = ends
+    .filter((end) => after === null || end > after)
     .toSorted((left, right) => left - right)
     .map((endMs) => batchWindowEndingAt({ schedule, endMs }));
+  const [first, ...rest] = due;
+  if (startsAtMs === undefined || !first) return due;
+  return [{ startMs: startsAtMs, endMs: first.endMs }, ...rest];
 }
 
 /** A millisecond instant as an ISO string with its milliseconds, as a dashboard window has. */

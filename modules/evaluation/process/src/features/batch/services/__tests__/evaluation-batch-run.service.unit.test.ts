@@ -47,6 +47,7 @@ type Overrides = {
   dailyCapUsd?: number;
   checkType?: string;
   systemCreated?: boolean;
+  batchStartsAt?: Date;
 };
 
 function monitorOf(overrides: Overrides = {}) {
@@ -61,6 +62,7 @@ function monitorOf(overrides: Overrides = {}) {
     schedule: { cron: "0 0 * * *", timezone: "UTC" },
     ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
     ...(overrides.systemCreated === undefined ? {} : { systemCreated: overrides.systemCreated }),
+    ...(overrides.batchStartsAt === undefined ? {} : { batchStartsAt: overrides.batchStartsAt }),
     ...(overrides.checkType === undefined
       ? {}
       : { checkType: overrides.checkType, evaluator: null }),
@@ -445,6 +447,21 @@ describe("a batch window's run", () => {
       batch: { periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"), periodEndMs: WINDOW_END },
     });
     expect(sent[0]).not.toHaveProperty("systemCreated");
+  });
+
+  /** @scenario "A first live run that is late still gives every trace exactly one result" */
+  it("runs its first windows from the evaluation's first window start", async () => {
+    const firstStart = Date.parse("2026-12-15T00:00:00.000Z");
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+
+    await run();
+
+    const windows = (await recorded()).toSorted((a, b) => a.periodStartMs - b.periodStartMs);
+    expect(windows[0]?.periodStartMs).toBe(firstStart);
+    expect(windows.at(-1)?.periodEndMs).toBe(WINDOW_END);
+    windows.slice(1).forEach((window, index) => {
+      expect(window.periodStartMs).toBe(windows[index]!.periodEndMs);
+    });
   });
 
   /** @scenario "Results of the online evaluation the move created are not billed" */

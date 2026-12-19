@@ -10,6 +10,7 @@ import {
   backfillCheckpointOf,
   parseBackfillCheckpoint,
   topicMoveBackfillWindow,
+  topicMoveFirstWindowStartMs,
   topicMoveDailyCapUsd,
   topicMoveObjectId,
 } from "../topic-move.rules.ts";
@@ -91,19 +92,33 @@ describe("the backfill's saved position", () => {
   });
 });
 
-describe("topicMoveBackfillWindow", () => {
+describe("the first live window and the backfill window", () => {
+  const projectId = "project_a";
+  const slotMs = nextDailySlot({ projectId, afterMs: Date.UTC(2026, 11, 19) });
+
   /** @scenario "A held backfill that runs after live windows gives each trace exactly one result" */
-  it("ends where the first live window starts: one day before the last slot at or before creation", () => {
-    const projectId = "project_a";
-    const createdAtMs = Date.UTC(2026, 11, 19, 12, 0);
-    const lastSlotMs = nextDailySlot({ projectId, afterMs: createdAtMs - DAY_MS });
+  it("starts the first window one day before the last slot at or before creation", () => {
+    const createdAtMs = slotMs + 5 * 60 * 60 * 1000;
 
-    const window = topicMoveBackfillWindow({ projectId, createdAtMs });
+    expect(topicMoveFirstWindowStartMs({ projectId, createdAtMs })).toBe(slotMs - DAY_MS);
+  });
 
-    expect(lastSlotMs).toBeLessThanOrEqual(createdAtMs);
-    expect(window).toEqual({
-      sinceMs: lastSlotMs - DAY_MS - 30 * DAY_MS,
-      beforeMs: lastSlotMs - DAY_MS,
+  /** @scenario "The backfill and the live windows meet whenever the evaluation was created" */
+  it("moves the first window by one day between creation a minute before and after the slot", () => {
+    const before = topicMoveFirstWindowStartMs({ projectId, createdAtMs: slotMs - 60_000 });
+    const onSlot = topicMoveFirstWindowStartMs({ projectId, createdAtMs: slotMs });
+    const after = topicMoveFirstWindowStartMs({ projectId, createdAtMs: slotMs + 60_000 });
+
+    expect(before).toBe(slotMs - 2 * DAY_MS);
+    expect(onSlot).toBe(slotMs - DAY_MS);
+    expect(after).toBe(slotMs - DAY_MS);
+  });
+
+  /** @scenario "The backfill and the live windows meet whenever the evaluation was created" */
+  it("reads the 30 days that end exactly where the first window starts", () => {
+    expect(topicMoveBackfillWindow({ beforeMs: slotMs })).toEqual({
+      sinceMs: slotMs - 30 * DAY_MS,
+      beforeMs: slotMs,
     });
   });
 });

@@ -159,17 +159,26 @@ export function topicBackfillEvaluationId({
 export type TopicMoveBackfillWindow = Readonly<{ sinceMs: number; beforeMs: number }>;
 
 /**
- * The 30 days before the online evaluation's first live window, which starts one day before the
- * last daily slot at or before its creation: the history and the live windows never overlap.
+ * Where the online evaluation's first window starts, saved on it at creation: one day before the
+ * last daily slot at or before then. The batch clock catches up from it however late it first
+ * runs, and the backfill ends there, so history and live windows meet without gap or overlap.
  */
-export function topicMoveBackfillWindow({
+export function topicMoveFirstWindowStartMs({
   projectId,
   createdAtMs,
 }: {
   projectId: string;
   createdAtMs: number;
+}): number {
+  return nextDailySlot({ projectId, afterMs: createdAtMs - DAY_MS }) - DAY_MS;
+}
+
+/** The 30 days the backfill reads, ending where the first live window starts. */
+export function topicMoveBackfillWindow({
+  beforeMs,
+}: {
+  beforeMs: number;
 }): TopicMoveBackfillWindow {
-  const beforeMs = nextDailySlot({ projectId, afterMs: createdAtMs - DAY_MS }) - DAY_MS;
   return { sinceMs: beforeMs - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS, beforeMs };
 }
 

@@ -117,3 +117,10 @@ Feature: Monitor service boundary
     Given a process whose deployment named a public base URL
     When the monitor app builds a monitor's platform link
     Then the link starts with that base URL, the project slug and the monitor path
+
+  @unit
+  Scenario: A system-created evaluation a member repurposes is billed
+    Given an online evaluation the system created, whose results are not billed
+    When a member changes its check, evaluator, query, filters, level or schedule
+    Then it is no longer marked system-created, so its results are billed from that write on
+    And renaming it, pausing it, enabling it or changing its daily cap keeps the mark

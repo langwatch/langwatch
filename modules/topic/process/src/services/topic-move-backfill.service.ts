@@ -8,6 +8,7 @@ import {
   TOPIC_MOVE_BACKFILL_PAGES_PER_PASS,
   topicBackfillEvaluationId,
   topicMoveBackfillWindow,
+  topicMoveFirstWindowStartMs,
   topicLabelOf,
   type TopicMoveBackfillCheckpoint,
   type TopicMoveBackfillWindow,
@@ -98,7 +99,10 @@ export class TopicMoveBackfillService {
     // The mark saves the window; a row without one gets it here, ending before any live window.
     const at: Cursor = {
       window:
-        resumeFrom.window ?? topicMoveBackfillWindow({ projectId, createdAtMs: this.deps.now() }),
+        resumeFrom.window ??
+        topicMoveBackfillWindow({
+          beforeMs: topicMoveFirstWindowStartMs({ projectId, createdAtMs: this.deps.now() }),
+        }),
       after: resumeFrom.after,
     };
     // The window is saved before the first result, so a retry reads the same 30 days

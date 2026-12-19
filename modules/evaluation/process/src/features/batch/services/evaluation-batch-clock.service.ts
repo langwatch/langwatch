@@ -97,6 +97,7 @@ export class EvaluationBatchClockService {
           schedule: monitor.schedule,
           nowMs,
           lastEndMs: latestOf.get(monitor.id) ?? null,
+          firstStartMs: monitor.batchStartsAtMs ?? null,
         });
         const last = due.at(-1);
         if (!last || !(await isOn(monitor.projectId))) continue;

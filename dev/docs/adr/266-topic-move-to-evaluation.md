@@ -94,11 +94,20 @@ daily clustering and langevals can be removed later (row 9.3).
    origin `backfill`, labelled by their top-level topic's name, carrying the conversation id. A
    result is dated at its trace: the run is scheduled, started and completed at the trace's time,
    as the online run would have been, so the results chart spreads the history over the window.
-   A trace whose topic is gone gets none. The window is saved with the mark that records the
-   evaluation as created: the 30 days before its first live window, which starts one day before
-   the last daily slot at or before its creation. History and live windows never overlap, however
-   long the backfill is held. Pages of 500, newest first; the cursor is saved after each page, so
-   a resumed pass reads the window it started with.
+   A trace whose topic is gone gets none. The first live window's start is one value, chosen once:
+   one day before the last daily slot at or before the evaluation's creation. The move stores it
+   on the online evaluation (`Monitor.batchStartsAt`) when it creates it, and the backfill window
+   saved with the created mark is the 30 days before that same value. The batch clock reads it
+   until the evaluation's first window has run: it catches up from that start within its normal
+   limit, and stretches the oldest window it keeps back to it, so a late first run, a worker that
+   was down, or a schedule a member changed before the first run leaves no gap. Once a window has
+   run, the clock goes on from the last one and ignores it. Waiting to save the backfill window
+   until the first live window ran was weighed and not taken: it needs a new read of evaluation's
+   windows from topic and holds the history on that run; one stored value closes the gap with
+   neither. Windows and the backfill are half-open on trace time, so a trace on the boundary is
+   read once. At conversation level the history is still per trace and the live result per
+   conversation, so a conversation crossing the boundary has both. Pages of 500, newest first; the
+   cursor is saved after each page, so a resumed pass reads the window it started with.
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
@@ -123,7 +132,8 @@ the `specialised` kind it already parses, and the evaluation is a batch-level mo
 lists. The report command's new `conversationId` is dropped by an older worker's parse, and the
 event already carried `conversationId`. The previous release ignores `Monitor.systemCreated` and
 drops `systemCreated` from batch items and reported results, so after a rollback the move's live
-results are billed like any online result. The previous release does not know `origin: backfill` is
+results are billed like any online result. It ignores `Monitor.batchStartsAt`, so an evaluation
+whose first window has not run when it rolls back starts at the latest closed window instead. The previous release does not know `origin: backfill` is
 history, so it must never meet one: backfill results are written only once
 `release_topic_move_backfill` is on, which happens after a release with the guards is serving
 everywhere. A rollback from then on lands on a release that has the guards.
@@ -136,7 +146,9 @@ everywhere. A rollback from then on lands on a release that has the guards.
   `systemCreated` on its `Monitor` row, which no route can set; its batch items and reported
   results carry the mark, and the billing meter skips them as it skips backfill results. Only the
   evaluation the move creates is marked: a topic clustering evaluation a member creates bills like
-  any other. The marked results still reach alerts, automations and dependent evaluations.
+  any other. A member's edit that changes what it runs (check type, evaluator, query, filters,
+  level or schedule) clears the mark in the same write, so a repurposed evaluation bills from then
+  on; renaming, pausing, enabling or a new daily cap keeps it. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
 - Nothing is deleted. `Topic`, `TopicId` and the daily clustering remain until row 9.3.

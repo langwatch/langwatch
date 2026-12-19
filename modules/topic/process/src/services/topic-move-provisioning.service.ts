@@ -1,8 +1,9 @@
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { getEnvironment } from "@langwatch/ksuid";
-import type { MonitorApi, MonitorCreateInput } from "@langwatch/monitor-contract";
+import type { Monitor, MonitorApi, MonitorCreateInput } from "@langwatch/monitor-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
+import { Temporal, toDate } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { TopicClusteringRepository } from "../repositories/topic-clustering.repository.ts";
@@ -21,6 +22,7 @@ import {
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
   topicMoveBackfillWindow,
+  topicMoveFirstWindowStartMs,
   topicMoveDailyCapUsd,
   topicMoveObjectId,
   type TopicMoveBackfillWindow,
@@ -124,7 +126,7 @@ export class TopicMoveProvisioningService {
         continue;
       }
       // The backfill's window is fixed with the mark: it ends where the first live window starts.
-      const window = topicMoveBackfillWindow({ projectId, createdAtMs: created.createdAtMs });
+      const window = topicMoveBackfillWindow({ beforeMs: created.firstStartMs });
       const result = await this.deps.defaults.save({
         ...row,
         monitorId,
@@ -148,11 +150,11 @@ export class TopicMoveProvisioningService {
     row: TopicDefaultEvaluationRow;
     monitorId: string;
   }): Promise<
-    { createdAtMs: number } | { stale: TopicDefaultEvaluationRow } | TenantMigrationOutcome
+    { firstStartMs: number } | { stale: TopicDefaultEvaluationRow } | TenantMigrationOutcome
   > {
     const { projectId, evaluatorId } = row;
     const existing = await this.deps.monitors.findById({ id: monitorId, projectId });
-    if (existing) return { createdAtMs: existing.createdAt.getTime() };
+    if (existing) return { firstStartMs: firstStartOf({ projectId, monitor: existing }) };
     const input = await this.monitorInput({ projectId, evaluatorId, id: monitorId });
     const current = await this.deps.defaults.find({ projectId });
     if (!current) return TOPIC_MOVE_TAKEN_OVER;
@@ -161,10 +163,12 @@ export class TopicMoveProvisioningService {
       (monitor) => monitor,
       (error: unknown) => error as Error,
     );
-    if (!(created instanceof Error)) return { createdAtMs: created.createdAt.getTime() };
+    if (!(created instanceof Error)) {
+      return { firstStartMs: firstStartOf({ projectId, monitor: created }) };
+    }
     // A pass creating under the same id at once wins the insert; the other then finds it.
     const raced = await this.deps.monitors.findById({ id: monitorId, projectId });
-    if (raced) return { createdAtMs: raced.createdAt.getTime() };
+    if (raced) return { firstStartMs: firstStartOf({ projectId, monitor: raced }) };
     if (isEvaluatorGone(created)) return this.finishWithoutEvaluation(current);
     return {
       status: "migrated",
@@ -307,6 +311,11 @@ export class TopicMoveProvisioningService {
       query: topicMoveStatement(presence.hasConversations ? "conversation" : "trace"),
       endRule: null,
       schedule: { cron: dailySlotCron(projectId), timezone: "UTC" },
+      batchStartsAt: toDate(
+        Temporal.Instant.fromEpochMilliseconds(
+          topicMoveFirstWindowStartMs({ projectId, createdAtMs: now }),
+        ),
+      ),
       systemCreated: true,
       dailyCapUsd: topicMoveDailyCapUsd(maxDailyUsd),
     };
@@ -316,4 +325,18 @@ export class TopicMoveProvisioningService {
 /** The monitor refused its evaluator as archived or gone (ADR-266, decision 5). */
 function isEvaluatorGone(error: Error): boolean {
   return (error as { code?: unknown }).code === "evaluator_not_found";
+}
+
+/** The first window start saved on the evaluation; one saved without it reads its creation. */
+function firstStartOf({
+  projectId,
+  monitor,
+}: {
+  projectId: string;
+  monitor: Pick<Monitor, "batchStartsAt" | "createdAt">;
+}): number {
+  return (
+    monitor.batchStartsAt?.getTime() ??
+    topicMoveFirstWindowStartMs({ projectId, createdAtMs: monitor.createdAt.getTime() })
+  );
 }

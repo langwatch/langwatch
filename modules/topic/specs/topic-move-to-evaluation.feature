@@ -193,6 +193,22 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a trace a live window already judged gets no backfill result
 
   @unit
+  Scenario: The backfill and the live windows meet whenever the evaluation was created
+    Given the move creates the evaluation a minute before, on or a minute after the project's daily slot
+    When it saves the evaluation's first window start and the backfill's window
+    Then the backfill window ends exactly where the first live window starts
+    And a trace exactly on that boundary is read by the live window only
+    And a member who changes the schedule before the first run still starts there
+
+  @unit
+  Scenario: A first live run that is late still gives every trace exactly one result
+    Given the evaluation's first window start is saved on it
+    And its first run comes 2 slots late, or the worker was down longer than the catch-up keeps
+    When the batch clock runs it
+    Then the windows run back to back from the first window start up to the last slot
+    And every trace of the 30 days and after is read by the backfill or one window, never both
+
+  @unit
   Scenario: An evaluation deleted during the backfill stops it
     Given the step is writing backfill results
     When a member deletes the evaluation between two pages

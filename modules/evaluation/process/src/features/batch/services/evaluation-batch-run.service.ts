@@ -141,6 +141,7 @@ export class EvaluationBatchRunService {
       schedule: batch.schedule,
       nowMs,
       lastEndMs: latest?.periodEndMs ?? null,
+      firstStartMs: batch.monitor.batchStartsAt?.getTime() ?? null,
     });
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     const callerOf = () => (caller ??= this.callerOf(projectId));

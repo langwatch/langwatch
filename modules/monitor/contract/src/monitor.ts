@@ -132,6 +132,8 @@ const monitorSchemaDefinition = z
     matchPlan: monitorMatchPlanSchema.nullish(),
     /** Made by the system, not a member; its results are not billed (ADR-266). */
     systemCreated: z.boolean().optional(),
+    /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
+    batchStartsAt: z.date().nullish(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -230,6 +232,8 @@ const monitorCreateInputSchemaDefinition = z
     actorId: z.string().min(1).nullable().optional(),
     /** Set only by a module caller creating it for the system; no route takes it (ADR-266). */
     systemCreated: z.boolean().optional(),
+    /** Where its first batch window starts; set only by a module caller (ADR-266). */
+    batchStartsAt: z.date().optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();

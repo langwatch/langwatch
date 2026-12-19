@@ -18,7 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal } from "@langwatch/time";
+import { fromDate, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -500,6 +500,44 @@ function contractCases(backend: Backend): void {
       expect(read?.endRule ?? null).toBeNull();
     });
 
+    /** @scenario "A first live run that is late still gives every trace exactly one result" */
+    it("lists a batch monitor with the first window start it was created with", async () => {
+      const schedule = { cron: "0 6 * * *", timezone: "UTC" };
+      const startsAt = Temporal.Instant.from("2026-12-18T06:00:00Z");
+      const written = await backend.repository().create({
+        ...creation(),
+        ...query,
+        schedule,
+        level: "batch" as const,
+        batchStartsAt: toDate(startsAt),
+      });
+
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: written.id.slice(0, -1),
+        limit: 1,
+      });
+      expect(read).toMatchObject({
+        id: written.id,
+        batchStartsAtMs: startsAt.epochMilliseconds,
+      });
+    });
+
+    /** @scenario "A system-created evaluation a member repurposes is billed" */
+    it("clears the system-created mark only when an update asks to", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, systemCreated: true });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const read = () =>
+        backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
+
+      await backend.repository().update({ ...rest, id: monitorId, slug });
+      expect((await read())?.systemCreated).toBe(true);
+
+      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      expect((await read())?.systemCreated).toBe(false);
+    });
+
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
     it("leaves a batch monitor out of the monitors run on each message", async () => {
       const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
@@ -746,7 +784,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       });
 
       await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
-        { id: readable.id, projectId, schedule },
+        { id: readable.id, projectId, schedule, batchStartsAtMs: null },
       ]);
     });
 
