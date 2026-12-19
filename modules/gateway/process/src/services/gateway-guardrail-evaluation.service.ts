@@ -23,10 +23,14 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import {
+  GUARDRAIL_ALLOW as ALLOW,
+  type GuardrailCheckVerdict,
+  guardrailFailureVerdict,
+  guardrailVerdictOf,
+} from "../rules/gateway-guardrail-verdict.rules.ts";
 
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
-
-type GuardrailDecision = "allow" | "block" | "modify";
 
 type GuardrailCheckContent = {
   messages?: unknown;
@@ -34,13 +38,6 @@ type GuardrailCheckContent = {
   chunk?: unknown;
   tools?: unknown;
   mcps?: unknown;
-};
-
-export type GuardrailCheckVerdict = {
-  decision: GuardrailDecision;
-  reason: string | null;
-  modified_content: Record<string, unknown> | null;
-  policies_triggered: string[];
 };
 
 const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailDirection> = {
@@ -74,13 +71,6 @@ type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
   | Readonly<{ status: "deadline_exceeded" }>;
-
-const ALLOW: GuardrailCheckVerdict = {
-  decision: "allow",
-  reason: null,
-  modified_content: null,
-  policies_triggered: [],
-};
 
 export class GatewayGuardrailEvaluationService {
   private constructor(
@@ -134,8 +124,9 @@ export class GatewayGuardrailEvaluationService {
     };
 
     if (direction === "request") {
-      // A request guardrail inspects tools and mcps too: scoring only the messages would let a
-      // policy that exists to catch a dangerous tool call pass on an empty string.
+      // tools and mcps are part of what a request-direction guardrail is meant
+      // to inspect. Scoring only the messages would let a policy that exists to
+      // catch a dangerous tool call pass on an empty string.
       const parts = (
         toolsFirst
           ? [content?.tools, content?.mcps, content?.messages]
@@ -267,7 +258,7 @@ export class GatewayGuardrailEvaluationService {
               deadline:
                 monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
             })
-          : this.onFailure({
+          : guardrailFailureVerdict({
               guardrail,
               reason: "guardrail evaluator is not enabled for guardrail execution",
             });
@@ -371,7 +362,7 @@ export class GatewayGuardrailEvaluationService {
         "guardrail evaluator threw",
       );
 
-      return this.onFailure({ guardrail, reason: "guardrail evaluator failed to run" });
+      return guardrailFailureVerdict({ guardrail, reason: "guardrail evaluator failed to run" });
     }
 
     if (outcome.status === "stopped") {
@@ -398,7 +389,7 @@ export class GatewayGuardrailEvaluationService {
       return guardrail.failureMode === "FAIL_OPEN" ? ALLOW : "deadline_exceeded";
     }
 
-    return this.onFailure({ guardrail, reason: "guardrail check was cancelled" });
+    return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
   }
 
   private verdictFor({
@@ -409,56 +400,11 @@ export class GatewayGuardrailEvaluationService {
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
-      // The provider's message can quote the key it refused, so a block carries only the hint.
-      const { kind, hint } = evaluatorFailureOf(result.details);
+      const { kind } = evaluatorFailureOf(result.details);
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
-
-      return this.onFailure({
-        guardrail,
-        reason: `Guardrail "${guardrail.name}" could not run (${kind}). ${hint}`,
-      });
     }
 
-    if (result.status === "skipped") {
-      return ALLOW;
-    }
-
-    if (result.passed === false) {
-      return {
-        decision: "block",
-        reason: result.details ?? `${guardrail.name} did not pass`,
-        modified_content: null,
-        policies_triggered: [guardrail.id],
-      };
-    }
-
-    return ALLOW;
-  }
-
-  /**
-   * An evaluator that cannot produce a verdict is not the same as one that
-   * passed. FAIL_CLOSED is the default precisely so that a broken evaluator
-   * cannot quietly disable the protection an operator switched on.
-   */
-  private onFailure({
-    guardrail,
-    reason,
-  }: {
-    guardrail: { id: string; failureMode: string };
-    reason: string;
-  }): GuardrailCheckVerdict {
-    if (guardrail.failureMode === "FAIL_OPEN") {
-      return ALLOW;
-    }
-
-    return {
-      decision: "block",
-      reason,
-      modified_content: null,
-      // The id, not the name: names are user-editable and not unique, while
-      // the data plane and the audit trail treat the id as the policy handle.
-      policies_triggered: [guardrail.id],
-    };
+    return guardrailVerdictOf({ guardrail, result });
   }
 }
 
