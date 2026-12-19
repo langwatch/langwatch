@@ -44,6 +44,13 @@ Feature: The temporary project key ops function
     Then it is refused with "staff_access_expired"
     And no key is minted
 
+  @unit
+  Scenario: project.temporary_api_key retires a key it minted but could not hand over
+    Given a call on an "org:support" and "org:content" session approved to spend
+    When recording the key on the session fails, or the session's access ends during the mint
+    Then the minted key is revoked
+    And the call is refused without the token
+
   @integration
   Scenario: project.temporary_api_key refuses a session not approved to spend
     Given a redeemed "org:support" session on ACME naming "project.temporary_api_key", approved without the spend tick

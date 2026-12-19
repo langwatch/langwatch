@@ -16,7 +16,17 @@ type Call = Parameters<
   StaffAccessProjectKeyFunctionService["reads"]["project.temporary_api_key"]
 >[0]["call"];
 
-function serviceWith({ now, mints }: { now: Instant; mints: unknown[] }) {
+function serviceWith({
+  now,
+  mints,
+  revoked = [],
+  attach = async () => undefined,
+}: {
+  now: Instant | (() => Instant);
+  mints: unknown[];
+  revoked?: string[];
+  attach?: () => Promise<void>;
+}) {
   return StaffAccessProjectKeyFunctionService.create({
     projects: createApiFixture<ProjectApi>({
       findIdentity: async (id: string) => ({
@@ -36,9 +46,13 @@ function serviceWith({ now, mints }: { now: Instant; mints: unknown[] }) {
         mints.push(input);
         return { token: "sk-lw-x", apiKeyId: "key_1" };
       },
+      revokeSystemManagedKey: async ({ apiKeyId }) => {
+        revoked.push(apiKeyId);
+        return true;
+      },
     }),
-    requests: { attachProjectApiKey: async () => undefined },
-    now: () => now,
+    requests: { attachProjectApiKey: attach },
+    now: typeof now === "function" ? now : () => now,
   });
 }
 
@@ -102,6 +116,36 @@ describe("StaffAccessProjectKeyFunctionService", () => {
         code: "staff_access_expired",
       });
       expect(mints).toEqual([]);
+    });
+  });
+
+  describe("when the key was minted but the call cannot finish", () => {
+    /** @scenario "project.temporary_api_key retires a key it minted but could not hand over" */
+    it("revokes the key when recording it on the session fails", async () => {
+      const revoked: string[] = [];
+      const service = serviceWith({
+        now: AT,
+        mints: [],
+        revoked,
+        attach: async () => {
+          throw new Error("store unavailable");
+        },
+      });
+
+      await expect(ask({ service, call: callOf({}) })).rejects.toThrow("store unavailable");
+      expect(revoked).toEqual(["key_1"]);
+    });
+
+    /** @scenario "project.temporary_api_key retires a key it minted but could not hand over" */
+    it("revokes the key and answers staff_access_expired when access ended during the mint", async () => {
+      const revoked: string[] = [];
+      const clock = [AT, ENDS];
+      const service = serviceWith({ now: () => clock.shift() ?? ENDS, mints: [], revoked });
+
+      await expect(ask({ service, call: callOf({}) })).rejects.toMatchObject({
+        code: "staff_access_expired",
+      });
+      expect(revoked).toEqual(["key_1"]);
     });
   });
 });

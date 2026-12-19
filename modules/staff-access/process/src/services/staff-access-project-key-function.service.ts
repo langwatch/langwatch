@@ -86,11 +86,16 @@ export class StaffAccessProjectKeyFunctionService {
       expiresAt: toDate(expiresAt),
       staffCallId: `${call.requestId}/${call.eventId}`,
     });
-    await this.deps.requests.attachProjectApiKey({ id: call.requestId, apiKeyId: minted.apiKeyId });
-    // A revoke that landed during the mint already ran its cleanup: retire this key here.
-    if (!(await call.isSessionLive?.())) {
+    try {
+      await this.deps.requests.attachProjectApiKey({
+        id: call.requestId,
+        apiKeyId: minted.apiKeyId,
+      });
+      // A revoke that landed during the mint already ran its cleanup: this call retires the key.
+      await this.refuseEndedSession({ call, expiresAt });
+    } catch (error) {
       await this.deps.apiKeys.revokeSystemManagedKey({ apiKeyId: minted.apiKeyId, organizationId });
-      throw new StaffAccessRevokedError();
+      throw error;
     }
     return {
       token: minted.token,

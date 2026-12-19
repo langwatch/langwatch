@@ -425,8 +425,9 @@ grant would mean changing what those product routes ask of every key.
   only `STAFF_PROJECT_KEY_PERMISSIONS` (`prompts:view`, `datasets:view`, `experiments:manage`,
   `evaluations:manage`, `traces:create`), expiring when the session's access does, within the hour.
 - **The session records the key.** Its id is appended to the request's `projectApiKeyIds`, and
-  revoking the session revokes every key listed there. A revoke that lands during the mint is
-  caught by a read after the record, which revokes the new key and answers `staff_access_revoked`.
+  revoking the session revokes every key listed there. A revoke or the end of access that lands
+  during the mint is caught by a read after the record, which revokes the new key and refuses
+  (`staff_access_revoked`, `staff_access_expired`); so does a failed record.
 - **The session is read again** right before the mint: a session revoked or ended during the call
   mints nothing (`staff_access_revoked`, `staff_access_expired`).
 - **The token** is answered once, in the output field `token`, the one secret the function
@@ -438,6 +439,10 @@ grant would mean changing what those product routes ask of every key.
 - The key is not a staff access key: the gate does not trail its requests, pin its address or
   refuse a confirmation. What it did is in the project like any SDK run, and its mint is in the
   organization's audit log and trail.
+- Every key expires with the session's access, within the hour, so revocation only shortens its
+  life. A process that dies between the mint and the record, a revoke that throws after the mint,
+  or an older image that ends the session after a rollback (it ignores `projectApiKeyIds`) leaves
+  an active key until that expiry. The first two never handed the token out.
 - Manage implies delete: for at most the hour the key can delete experiments and evaluators in
   that one project, and nothing else. Narrowing it means the experiment and evaluator routes
   asking create or update instead of manage, a change for every key that is its own decision.
