@@ -189,10 +189,11 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then it is dropped with no run
 
   @unit
-  Scenario: Each judged, capped or failed batch item counts toward its window
-    When the items of a window are judged, skipped for the daily cap, or fail
-    Then the window's tally counts them as judged, capped and failed
-    And an item skipped before its judge call, such as for missing safety credentials, counts as failed
+  Scenario: Each judged, capped, skipped or failed batch item counts toward its window
+    When the items of a window are judged, skipped for the daily cap, skipped for another reason, or fail
+    Then the window's tally counts them as judged, capped, skipped and failed
+    And only a run that ended with an error counts as failed
+    And an item skipped before its judge call, such as for missing safety credentials, counts as skipped
 
   @unit
   Scenario: A batch item counted again counts once, as its latest outcome

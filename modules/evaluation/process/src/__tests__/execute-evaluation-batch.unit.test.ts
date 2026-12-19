@@ -82,8 +82,8 @@ describe("a batch item of an online evaluation", () => {
     expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
   });
 
-  /** @scenario "Each judged, capped or failed batch item counts toward its window" */
-  it("counts an item skipped before its judge call as failed toward its window", async () => {
+  /** @scenario "Each judged, capped, skipped or failed batch item counts toward its window" */
+  it("counts an item skipped before its judge call as skipped toward its window", async () => {
     const monitor = buildMonitor({ id: "monitor-batch", projectId: PROJECT });
     const tallies = MemoryEvaluationBatchTallyRepository.create();
     const batches = EvaluationBatchResultsService.create({
@@ -118,7 +118,7 @@ describe("a batch item of an online evaluation", () => {
         monitorId: monitor.id,
         periodEndsMs: [WINDOW.periodEndMs],
       }),
-    ).resolves.toEqual([{ judged: 0, capped: 0, failed: 1 }]);
+    ).resolves.toEqual([{ judged: 0, capped: 0, skipped: 1, failed: 0 }]);
   });
 
   it("drops an item with the editor flag off", async () => {

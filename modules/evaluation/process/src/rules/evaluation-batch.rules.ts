@@ -48,7 +48,7 @@ export type BatchWindow = Readonly<{ startMs: number; endMs: number }>;
 export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
 
 /** What one batch item's judged run counted as, for its window's tally. */
-export type BatchItemOutcome = "judged" | "capped" | "failed";
+export type BatchItemOutcome = "judged" | "capped" | "skipped" | "failed";
 
 /** The window that ends at `endMs`: back to the slot before it, or `windowDays` when set. */
 export function batchWindowEndingAt({
@@ -159,7 +159,7 @@ export function batchWindowStatusOf({
   return "judged";
 }
 
-/** What a reported run counts as for its window: a daily cap skip is capped, the rest failed. */
+/** What a reported run counts as for its window: a cap skip is capped, an error failed. */
 export function batchItemOutcomeOf({
   status,
   details,
@@ -168,7 +168,7 @@ export function batchItemOutcomeOf({
   details: string | null | undefined;
 }): BatchItemOutcome {
   if (status === "processed") return "judged";
-  if (status === "skipped" && details === DAILY_CAP_SKIP.details) return "capped";
+  if (status === "skipped") return details === DAILY_CAP_SKIP.details ? "capped" : "skipped";
   return "failed";
 }
 
@@ -231,7 +231,7 @@ export function batchTallyOf({
 }): Readonly<Record<BatchItemOutcome, number>> {
   if (tally) return tally;
   const expired = window.finishedAtMs !== null && nowMs - window.finishedAtMs > BATCH_TALLY_TTL_MS;
-  return { judged: expired ? window.sent : 0, capped: 0, failed: 0 };
+  return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
 }
 
 /** The reason a member reads on a window that ran past {@link BATCH_STALE_RUNNING_MS}. */

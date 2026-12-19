@@ -39,6 +39,7 @@ Feature: Batch level in the online evaluation editor
     When a batch is judged, capped, limited, failed or still judging
     Then it reads "120 of 312 judged", "Capped, 120 of 312 judged", "Limited, 9,800 of 12,000 judged" and "Judging, 40 of 312 so far"
     And a failed one reads the reason it stopped, such as "Took longer than an hour"
+    And items skipped and items that failed with an error are named apart, as in "318 of 346 judged, 28 skipped, 2 failed with an error"
 
   @unit
   Scenario: Test it at batch level names the window it reads

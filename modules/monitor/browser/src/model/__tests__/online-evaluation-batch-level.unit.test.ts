@@ -147,6 +147,7 @@ function batch(overrides: Partial<OnlineEvaluationBatch>): OnlineEvaluationBatch
     sent: 312,
     judged: 120,
     capped: 0,
+    skipped: 0,
     failed: 0,
     error: null,
     startedAt: Date.UTC(2026, 11, 18, 0, 1),
@@ -171,6 +172,10 @@ describe("batchStatusOf", () => {
     expect(failed).toEqual({ badge: "Failed", tone: "red", line: "Took longer than an hour" });
     expect(line({ status: "running", judged: 40 })).toBe("Judging, 40 of 312 so far");
     expect(line({ failed: 3 })).toBe("120 of 312 judged, 3 failed with an error");
+    expect(line({ skipped: 28 })).toBe("120 of 312 judged, 28 skipped");
+    expect(line({ status: "capped", skipped: 10, failed: 2 })).toBe(
+      "Capped, 120 of 312 judged, 10 skipped, 2 failed with an error",
+    );
   });
 
   it("writes a day window with both dates and an hour window with one", () => {

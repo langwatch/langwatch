@@ -72,10 +72,11 @@ level, customer copy says traces or conversations, never "runs".
    item the cap refuses at its own judge call is a skipped run with reason `daily_cap_reached`, as
    at any level.
 7. **N of M.** The window row keeps matched (M) and sent. Each batch item's outcome adds one to
-   its window's tally in Redis (judged, capped, failed), kept 90 days, and the batches read joins the
+   its window's tally in Redis (judged, capped, skipped, failed), kept 90 days, and the batches read joins the
    two: "120 of 312 judged" is the tally's judged count over matched. One script records the item's
    outcome and moves its count, so an item counts once, as its latest outcome, and a refused write
-   is tried again without judging again. A skip reported before the judge call counts as failed. A
+   is tried again without judging again. A skip other than the cap's counts as skipped, before or
+   after the judge call; only a run that ended with an error counts as failed. A
    tally that expired, which only happens 90 days after its window finished, reads as sent.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch
    judges what it matched; the cap bounds what it spends), never queued for the micro-batch, and

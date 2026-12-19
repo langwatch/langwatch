@@ -278,6 +278,9 @@ const onlineEvaluationBatchSchemaDefinition = z.object({
   sent: z.number().int().nonnegative(),
   judged: z.number().int().nonnegative(),
   capped: z.number().int().nonnegative(),
+  /** Items skipped for a reason other than the daily cap, such as no content to judge. */
+  skipped: z.number().int().nonnegative(),
+  /** Items whose run ended with an error. */
   failed: z.number().int().nonnegative(),
   error: z.string().nullable(),
   startedAt: z.number().int(),

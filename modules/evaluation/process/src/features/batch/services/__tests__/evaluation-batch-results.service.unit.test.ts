@@ -57,8 +57,8 @@ async function ran(
 }
 
 describe("a batch evaluation's windows", () => {
-  /** @scenario "Each judged, capped or failed batch item counts toward its window" */
-  it("counts each item once as judged, capped or failed", async () => {
+  /** @scenario "Each judged, capped, skipped or failed batch item counts toward its window" */
+  it("counts each item once as judged, capped, skipped or failed", async () => {
     const { service, tallies } = harness();
     const observe = (id: string, status: string, details: string | null) =>
       service.observe({ data: itemOf(id), monitorId: MONITOR, status, details });
@@ -67,10 +67,11 @@ describe("a batch evaluation's windows", () => {
     await observe("eval-1", "processed", null);
     await observe("eval-2", "skipped", DAILY_CAP_SKIP.details);
     await observe("eval-3", "error", "judge failed");
+    await observe("eval-4", "skipped", "No content to evaluate");
 
     await expect(
       tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
-    ).resolves.toEqual([{ judged: 1, capped: 1, failed: 1 }]);
+    ).resolves.toEqual([{ judged: 1, capped: 1, skipped: 1, failed: 1 }]);
   });
 
   /** @scenario "A batch item counted again counts once, as its latest outcome" */
@@ -92,7 +93,7 @@ describe("a batch evaluation's windows", () => {
 
     await expect(
       tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
-    ).resolves.toEqual([{ judged: 1, capped: 0, failed: 0 }]);
+    ).resolves.toEqual([{ judged: 1, capped: 0, skipped: 0, failed: 0 }]);
   });
 
   /** @scenario "A tally write that fails is tried again without judging the item again" */
@@ -108,7 +109,7 @@ describe("a batch evaluation's windows", () => {
 
     await expect(
       tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
-    ).resolves.toEqual([{ judged: 1, capped: 0, failed: 0 }]);
+    ).resolves.toEqual([{ judged: 1, capped: 0, skipped: 0, failed: 0 }]);
   });
 
   /** @scenario "A window whose tally expired reads its sent items as judged" */

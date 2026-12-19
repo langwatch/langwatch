@@ -4,7 +4,7 @@ import type {
 } from "../evaluation-batch-tally.repository.ts";
 import type { BatchWindowKey } from "../evaluation-batch-window.repository.ts";
 
-type MutableTally = { judged: number; capped: number; failed: number };
+type MutableTally = { judged: number; capped: number; skipped: number; failed: number };
 
 function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
   return `${projectId}:${monitorId}:${periodEndMs}`;
@@ -32,7 +32,7 @@ export class MemoryEvaluationBatchTallyRepository implements EvaluationBatchTall
     const previous = this.#outcomes.get(id);
     if (previous === outcome) return;
     this.#outcomes.set(id, outcome);
-    const tally = this.#tallies.get(keyOf(key)) ?? { judged: 0, capped: 0, failed: 0 };
+    const tally = this.#tallies.get(keyOf(key)) ?? { judged: 0, capped: 0, skipped: 0, failed: 0 };
     if (previous) tally[previous] -= 1;
     tally[outcome] += 1;
     this.#tallies.set(keyOf(key), tally);

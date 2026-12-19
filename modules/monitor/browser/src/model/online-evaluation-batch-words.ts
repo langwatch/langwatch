@@ -26,7 +26,9 @@ const UNKNOWN_FAILURE = "Stopped before it finished";
 /** A window's status in one line: how many of its matches were judged, or why it stopped. */
 export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): BatchStatusWords {
   const nOfM = `${count(batch.judged)} of ${count(batch.matched)} judged`;
-  const errors = batch.failed > 0 ? `, ${count(batch.failed)} failed with an error` : "";
+  const skipped = batch.skipped > 0 ? `, ${count(batch.skipped)} skipped` : "";
+  const failed = batch.failed > 0 ? `, ${count(batch.failed)} failed with an error` : "";
+  const errors = `${skipped}${failed}`;
   switch (batch.status) {
     case "running":
       return {

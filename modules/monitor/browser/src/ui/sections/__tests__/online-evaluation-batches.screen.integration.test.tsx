@@ -112,6 +112,7 @@ const batch = (overrides: Record<string, unknown>) => ({
   sent: 312,
   judged: 312,
   capped: 0,
+  skipped: 0,
   failed: 0,
   error: null,
   startedAt: LATEST_END + 60_000,

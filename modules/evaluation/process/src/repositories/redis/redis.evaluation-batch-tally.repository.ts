@@ -81,6 +81,7 @@ export class RedisEvaluationBatchTallyRepository implements EvaluationBatchTally
         return {
           judged: countOf(stored.judged),
           capped: countOf(stored.capped),
+          skipped: countOf(stored.skipped),
           failed: countOf(stored.failed),
         };
       }),

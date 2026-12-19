@@ -39,6 +39,7 @@ describe.skipIf(!redisUrl)("the batch tally over Redis", () => {
     await tallies.increment({ ...KEY, evaluationId: "eval-1", outcome: "judged", ttlMs: TTL_MS });
     await tallies.increment({ ...KEY, evaluationId: "eval-1", outcome: "judged", ttlMs: TTL_MS });
     await tallies.increment({ ...KEY, evaluationId: "eval-2", outcome: "capped", ttlMs: TTL_MS });
+    await tallies.increment({ ...KEY, evaluationId: "eval-3", outcome: "skipped", ttlMs: TTL_MS });
 
     await expect(
       tallies.findTallies({
@@ -46,6 +47,6 @@ describe.skipIf(!redisUrl)("the batch tally over Redis", () => {
         monitorId: MONITOR,
         periodEndsMs: [END, END - 86_400_000],
       }),
-    ).resolves.toEqual([{ judged: 1, capped: 1, failed: 0 }, null]);
+    ).resolves.toEqual([{ judged: 1, capped: 1, skipped: 1, failed: 0 }, null]);
   });
 });

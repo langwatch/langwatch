@@ -102,6 +102,7 @@ export class EvaluationBatchResultsService {
           sent: window.sent,
           judged: tally.judged,
           capped: tally.capped,
+          skipped: tally.skipped,
           failed: tally.failed,
           error: window.error,
           startedAt: window.startedAtMs,
