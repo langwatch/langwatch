@@ -112,6 +112,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
           input.customEmbeddingsModels,
           "embedding",
         ),
+        clearedSecrets: input.clearedSecrets,
         extraHeaders: input.extraHeaders,
         defaultModel: input.defaultModel,
         routingHandle: input.routingHandle,

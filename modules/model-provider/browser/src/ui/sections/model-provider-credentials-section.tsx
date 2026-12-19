@@ -1,5 +1,5 @@
 import { Lent } from "@langwatch/browser-host/lent";
-import { Box, Field, Input, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, Field, HStack, Input, VStack } from "@langwatch/design-system/primitives";
 import { ManagedModelProviderAlertToken } from "@langwatch/enterprise-managed-provider-client";
 import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "@langwatch/model-provider-contract";
 import type React from "react";
@@ -12,7 +12,8 @@ import type {
 } from "../../behavior/use-model-provider-form.ts";
 import { useRequiredCredentialKeys } from "../../behavior/use-required-credential-keys.ts";
 import { fieldMetadataFor } from "../../model/model-provider-field-metadata.ts";
-import { isSecretCredentialField } from "../../model/model-provider-helpers.ts";
+import { isSecretCredentialField, isTypedSecret } from "../../model/model-provider-helpers.ts";
+import { storedSecretFields } from "../../model/provider-secret-write.ts";
 
 /**
  * One credential input. Requiredness is derived from the provider's own schema
@@ -27,6 +28,7 @@ const CredentialField = ({
   isOptional,
   onApiKeyValidationClear,
   onChange,
+  secretAction,
   setFieldErrors,
   value,
 }: {
@@ -37,11 +39,14 @@ const CredentialField = ({
   isOptional: boolean;
   onApiKeyValidationClear?: () => void;
   onChange: (value: string) => void;
+  /** For a stored secret: whether it is removed on save, and how to change that. */
+  secretAction?: { removed: boolean; onRemove: () => void; onKeep: () => void };
   setFieldErrors: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   value: string;
 }) => {
   const isPassword = isSecretCredentialField(credentialKey);
   const fieldError = fieldErrors[credentialKey];
+  const storedNote = secretAction && storedSecretNote({ removed: secretAction.removed, value });
 
   const handleChange = (nextValue: string) => {
     onChange(nextValue);
@@ -59,10 +64,22 @@ const CredentialField = ({
 
   return (
     <Field.Root required={!isOptional} invalid={Boolean(fieldError)} width="full">
-      <Field.Label textStyle="monoSm">
-        {credentialKey}
-        {!isOptional && <Field.RequiredIndicator />}
-      </Field.Label>
+      <HStack width="full" justify="space-between">
+        <Field.Label textStyle="monoSm">
+          {credentialKey}
+          {!isOptional && <Field.RequiredIndicator />}
+        </Field.Label>
+        {secretAction && !isTypedSecret(value) && (
+          <Button
+            size="xs"
+            variant="ghost"
+            data-testid={`model-provider-credential-${credentialKey}-${secretAction.removed ? "keep" : "remove"}`}
+            onClick={secretAction.removed ? secretAction.onKeep : secretAction.onRemove}
+          >
+            {secretAction.removed ? "Keep stored value" : "Remove stored value"}
+          </Button>
+        )}
+      </HStack>
       <Box width="full">
         <Input
           value={value}
@@ -73,15 +90,28 @@ const CredentialField = ({
           aria-label={credentialKey}
           data-testid={`model-provider-credential-${credentialKey}`}
           autoComplete="off"
-          placeholder={isOptional ? "optional" : undefined}
+          placeholder={placeholderFor({ stored: secretAction !== undefined, isOptional })}
           width="full"
         />
       </Box>
+      {storedNote && <Field.HelperText>{storedNote}</Field.HelperText>}
       {description && <Field.HelperText>{description}</Field.HelperText>}
       {fieldError && <Field.ErrorText>{fieldError}</Field.ErrorText>}
     </Field.Root>
   );
 };
+
+/** What happens to a stored secret on save, when the field alone does not show it. */
+function placeholderFor({ stored, isOptional }: { stored: boolean; isOptional: boolean }) {
+  if (stored) return "Stored. Type to replace";
+  return isOptional ? "optional" : undefined;
+}
+
+function storedSecretNote({ removed, value }: { removed: boolean; value: string }): string | null {
+  if (removed) return "The stored value is removed when you save.";
+  if (value === "") return "Left empty, the stored value is kept.";
+  return null;
+}
 
 /**
  * Renders credential input fields based on the provider's schema, or whatever the
@@ -117,6 +147,7 @@ export const CredentialsSection = ({
   const isManaged = managedProviderData?.managed ?? false;
 
   const fieldMetadata = fieldMetadataFor(provider.provider);
+  const storedSecrets = storedSecretFields(provider.customKeys as Record<string, unknown> | null);
 
   const requiredKeys = useRequiredCredentialKeys({
     providerKey: provider.provider,
@@ -153,6 +184,15 @@ export const CredentialsSection = ({
             isOptional={!requiredKeys.has(key)}
             onApiKeyValidationClear={onApiKeyValidationClear}
             onChange={(value) => actions.setCustomKey(key, value)}
+            secretAction={
+              storedSecrets.includes(key)
+                ? {
+                    removed: state.removedSecrets.includes(key),
+                    onRemove: () => actions.removeSecret(key),
+                    onKeep: () => actions.keepSecret(key),
+                  }
+                : undefined
+            }
             setFieldErrors={setFieldErrors}
             value={state.customKeys[key] ?? ""}
           />

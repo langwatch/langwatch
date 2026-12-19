@@ -1,10 +1,7 @@
 import {
   findModelProviderDefinition,
-  isSecretCredentialField,
-  MASKED_KEY_PLACEHOLDER,
   ModelProviderCredentialsRequiredError,
   ModelProviderInvalidError,
-  ModelProviderKeyRequiredForNewEndpointError,
   type ModelProvider,
   type ModelProviderWriteInput,
   type PrivateEndpointBindingWire,
@@ -12,6 +9,7 @@ import {
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
 import { isUnpinnableBoundEndpoint } from "../rules/private-endpoint-providers.rules.ts";
+import { resolveProviderSecrets } from "../rules/provider-secrets.rules.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -52,70 +50,8 @@ export class ModelProviderCredentialWriteService {
     if (!usable) throw new ModelProviderCredentialsRequiredError({ provider: provider.provider });
   }
 
-  headersForWrite({
-    input,
-    existing,
-  }: {
-    input: ModelProviderWriteInput;
-    existing: ModelProvider | null;
-  }): { key: string; value: string }[] {
-    const policy = this.options.credentialPolicy;
-    const endpointMoved = policy.endpointMoved({
-      incoming:
-        input.customKeys === undefined
-          ? null
-          : policy.normalizeKeys(input.provider, input.customKeys),
-      stored: existing?.customKeys ?? null,
-    });
-    if (input.extraHeaders === undefined) {
-      return endpointMoved ? [] : (existing?.extraHeaders ?? []);
-    }
-
-    return policy.mergeHeaders({
-      incoming: input.extraHeaders ?? [],
-      stored: existing?.extraHeaders ?? [],
-      endpointMoved,
-    });
-  }
-
-  /**
-   * A stored secret never follows the endpoint: a move that leaves a stored key or header value
-   * masked (or the headers out) is refused instead of dropping it; sending [] removes headers.
-   * A key field the save leaves out (an Azure gateway switch) is still dropped.
-   */
-  assertEndpointMoveRetypesSecrets({
-    input,
-    existing,
-  }: {
-    input: ModelProviderWriteInput;
-    existing: ModelProvider | null;
-  }): void {
-    if (!existing || input.customKeys === undefined) return;
-
-    const policy = this.options.credentialPolicy;
-    const incoming = policy.normalizeKeys(input.provider, input.customKeys) ?? {};
-    const stored = existing.customKeys ?? {};
-    if (!policy.endpointMoved({ incoming, stored })) return;
-
-    const keyLeftMasked = Object.entries(stored).some(
-      ([key, value]) =>
-        isSecretCredentialField(key) &&
-        typeof value === "string" &&
-        value !== "" &&
-        (incoming[key] === MASKED_KEY_PLACEHOLDER ||
-          (incoming[key] === undefined && endpointFieldRewritten({ incoming, stored }))),
-    );
-    const headerLeftMasked =
-      existing.extraHeaders.length > 0 &&
-      (input.extraHeaders == null ||
-        input.extraHeaders.some(({ value }) => value === MASKED_KEY_PLACEHOLDER));
-    if (keyLeftMasked || headerLeftMasked) {
-      throw new ModelProviderKeyRequiredForNewEndpointError({ provider: input.provider });
-    }
-  }
-
-  /** The keys a write stores, merged with the stored ones; the endpoint checked over bindings. */
-  async keysForWrite({
+  /** The keys and headers a write stores: the secrets rule, then the provider's schema. */
+  async credentialsForWrite({
     input,
     existing,
     privateEndpoints,
@@ -123,33 +59,32 @@ export class ModelProviderCredentialWriteService {
     input: ModelProviderWriteInput;
     existing: ModelProvider | null;
     privateEndpoints: readonly PrivateEndpointBindingWire[];
-  }): Promise<{ customKeys: Record<string, unknown> | null }> {
-    if (input.customKeys === undefined) {
+  }): Promise<{
+    customKeys: Record<string, unknown> | null;
+    extraHeaders: { key: string; value: string }[];
+  }> {
+    const unreadable = Boolean(
+      existing &&
+      input.customKeys !== undefined &&
+      existing.customKeys === null &&
+      (await this.options.repository.hasStoredCredentials(existing.id)),
+    );
+    const resolved = resolveProviderSecrets({
+      write: input,
+      stored: existing
+        ? { customKeys: existing.customKeys, extraHeaders: existing.extraHeaders, unreadable }
+        : null,
+    });
+    const keysUnchanged = input.customKeys === undefined && !input.clearedSecrets?.length;
+    if (keysUnchanged) {
       this.assertRetainedEndpointPinnable({ provider: input.provider, existing, privateEndpoints });
-      return { customKeys: existing?.customKeys ?? null };
+      return resolved;
     }
 
-    const normalized = this.options.credentialPolicy.normalizeKeys(
-      input.provider,
-      input.customKeys,
-    );
-    const storedCredentialsAreUnreadable =
-      existing &&
-      existing.customKeys === null &&
-      (await this.options.repository.hasStoredCredentials(existing.id));
-    this.options.credentialPolicy.assertCredentialsCanBeSaved({
-      provider: input.provider,
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-      storedCredentialsUnreadable: Boolean(storedCredentialsAreUnreadable),
-    });
-
-    const merged = this.options.credentialPolicy.merge({
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-    });
-    await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
-    return { customKeys: merged };
+    const customKeys =
+      this.options.credentialPolicy.normalizeKeys(input.provider, resolved.customKeys) ?? {};
+    await this.options.catalog.assertEndpointAllowed(input.provider, customKeys, privateEndpoints);
+    return { customKeys, extraHeaders: resolved.extraHeaders };
   }
 
   /** A kept Azure or Bedrock endpoint whose host was bound since is refused, as a new one is. */
@@ -169,24 +104,4 @@ export class ModelProviderCredentialWriteService {
       throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
     }
   }
-}
-
-const isEndpointField = (key: string): boolean => /_(BASE_URL|ENDPOINT)$/.test(key);
-
-/** The save names a stored endpoint field again, with another address. */
-function endpointFieldRewritten({
-  incoming,
-  stored,
-}: {
-  incoming: Record<string, unknown>;
-  stored: Record<string, unknown>;
-}): boolean {
-  return Object.entries(incoming).some(
-    ([key, value]) =>
-      isEndpointField(key) &&
-      typeof stored[key] === "string" &&
-      stored[key] !== "" &&
-      value !== MASKED_KEY_PLACEHOLDER &&
-      (value ?? "") !== stored[key],
-  );
 }

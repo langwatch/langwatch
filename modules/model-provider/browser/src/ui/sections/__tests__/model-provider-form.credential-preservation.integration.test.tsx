@@ -161,17 +161,14 @@ describe("Feature: edits beside a saved credential leave that credential intact"
          * reads as "this provider has no key", which is how a base-URL edit
          * came to delete it.
          */
-        /** @scenario Preserve original API key when saving with masked placeholder */
-        it("sends the untouched key back masked so the stored one survives", async () => {
+        /** @scenario Saving with nothing typed keeps every stored secret */
+        it("leaves the untouched key out of the save, so the stored one stays", async () => {
           await waitFor(() => {
             expect(mockMutateAsync).toHaveBeenCalledTimes(1);
           });
           expect(mockMutateAsync).toHaveBeenCalledWith(
             expect.objectContaining({
-              customKeys: {
-                [apiKey]: MASKED_KEY_PLACEHOLDER,
-                [baseUrl]: SELF_HOSTED_URL,
-              },
+              customKeys: { [baseUrl]: SELF_HOSTED_URL },
             }),
           );
         });
@@ -221,14 +218,118 @@ describe("Feature: edits beside a saved credential leave that credential intact"
           });
           expect(mockMutateAsync).toHaveBeenCalledWith(
             expect.objectContaining({
-              customKeys: {
-                [apiKey]: MASKED_KEY_PLACEHOLDER,
-                [baseUrl]: "",
-              },
+              customKeys: { [baseUrl]: "" },
             }),
           );
         });
       });
     },
   );
+});
+
+/**
+ * The Azure drawer through every shape a stored key was once lost on: a stored secret never
+ * leaves the browser, masked or not (specs/model-providers/provider-configuration.feature).
+ */
+describe("Feature: the drawer never sends a stored secret back", () => {
+  beforeEach(resetMocks);
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  const ENDPOINT = "https://acme.openai.azure.com";
+  const openStoredAzure = async () => {
+    // The stored row carries its masked headers next to the list entry's fields.
+    const stored = {
+      ...keyedRow({
+        providerKey: "azure",
+        apiKey: "AZURE_OPENAI_API_KEY",
+        baseUrl: "AZURE_OPENAI_ENDPOINT",
+        storedBaseUrl: ENDPOINT,
+      }),
+      extraHeaders: [{ key: "x-acme", value: MASKED_KEY_PLACEHOLDER }],
+    };
+    primeQueries([stored]);
+    renderDrawer({ modelProviderId: "row-azure", providerKey: "azure" });
+    await screen.findByText("AZURE_OPENAI_API_KEY");
+    return userEvent.setup();
+  };
+  const saveAndReadPayload = async (user: ReturnType<typeof userEvent.setup>) => {
+    const save = screen.getByRole("button", { name: /^save$/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    return mockMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
+  };
+  const headerNames = () => screen.getAllByPlaceholderText("Header name") as HTMLInputElement[];
+  const headerValues = () => screen.getAllByPlaceholderText("Header value") as HTMLInputElement[];
+
+  const edits: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
+    [
+      "a header is added",
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: /add header/i }));
+        await user.type(headerNames()[1]!, "x-added");
+        await user.type(headerValues()[1]!, "added-secret");
+      },
+    ],
+    [
+      "the stored header is renamed",
+      async (user) => {
+        await user.clear(headerNames()[0]!);
+        await user.type(headerNames()[0]!, "x-renamed");
+      },
+    ],
+    [
+      "the endpoint is changed",
+      async (user) => {
+        await user.clear(inputFor("AZURE_OPENAI_ENDPOINT"));
+        await user.type(inputFor("AZURE_OPENAI_ENDPOINT"), "https://acme-b.openai.azure.com");
+      },
+    ],
+    [
+      "a new key is typed into the masked field",
+      async (user) => {
+        await user.type(inputFor("AZURE_OPENAI_API_KEY"), "sk-typed");
+      },
+    ],
+    [
+      "the provider is renamed",
+      async (user) => {
+        const name = screen.getByDisplayValue("azure");
+        await user.clear(name);
+        await user.type(name, "Azure EU");
+      },
+    ],
+  ];
+
+  /** @scenario The drawer never sends a stored secret back */
+  it.each(edits)("puts no stored secret in the save when %s", async (_name, edit) => {
+    const user = await openStoredAzure();
+    await edit(user);
+
+    const payload = await saveAndReadPayload(user);
+    expect(JSON.stringify(payload)).not.toContain("••••");
+  });
+
+  /** @scenario A renamed header keeps its stored value */
+  it("names the stored header a renamed one keeps its value from", async () => {
+    const user = await openStoredAzure();
+    await user.clear(headerNames()[0]!);
+    await user.type(headerNames()[0]!, "x-renamed");
+
+    const payload = await saveAndReadPayload(user);
+    expect(payload.extraHeaders).toEqual([{ key: "x-renamed", storedKey: "x-acme" }]);
+  });
+
+  /** @scenario Removing a stored secret is an explicit action */
+  it("removes the stored key only through its Remove action", async () => {
+    const user = await openStoredAzure();
+    await user.click(screen.getByTestId("model-provider-credential-AZURE_OPENAI_API_KEY-remove"));
+
+    const payload = await saveAndReadPayload(user);
+    expect(payload.clearedSecrets).toEqual(["AZURE_OPENAI_API_KEY"]);
+    expect(payload.customKeys).not.toHaveProperty("AZURE_OPENAI_API_KEY");
+  });
 });

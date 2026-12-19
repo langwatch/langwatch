@@ -149,7 +149,7 @@ describe("Feature: the drawer asks for the credentials the provider actually nee
 
       describe("when only a base URL is entered and the form is saved", () => {
         /** @scenario A self-hosted endpoint is saved with no API key at all */
-        it("saves with an empty API key and never probes the endpoint with one", async () => {
+        it("saves with no API key and never probes the endpoint with one", async () => {
           primeQueries([]);
           renderDrawer({ modelProviderId: "new", providerKey });
           await screen.findByText(apiKey);
@@ -162,12 +162,7 @@ describe("Feature: the drawer asks for the credentials the provider actually nee
             expect(mockMutateAsync).toHaveBeenCalledTimes(1);
           });
           expect(mockMutateAsync).toHaveBeenCalledWith(
-            expect.objectContaining({
-              customKeys: expect.objectContaining({
-                [apiKey]: "",
-                [baseUrl]: SELF_HOSTED_URL,
-              }),
-            }),
+            expect.objectContaining({ customKeys: { [baseUrl]: SELF_HOSTED_URL } }),
           );
           expect(mockValidateApiKey).not.toHaveBeenCalled();
         });

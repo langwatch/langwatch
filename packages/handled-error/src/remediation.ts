@@ -1168,8 +1168,17 @@ const registry = {
   model_provider_key_required_for_new_endpoint: {
     tips: [
       "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
-      "Send each extra header with its value again; a masked header value is not carried to a new endpoint",
+      "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
+      "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
       "Leave the endpoint as it was to keep the stored key without retyping it",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  model_provider_header_value_required: {
+    tips: [
+      "Send the header with its value, for example { key: 'api-key', value: '...' }",
+      "To keep a stored value under a new name, send { key: 'new-name', storedKey: 'old-name' }",
     ],
     docsPath: "/platform/model-providers",
   },

@@ -11843,9 +11843,11 @@ export interface operations {
                         supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
                         multimodalInputs?: ("image" | "file" | "audio")[];
                     }[] | string[];
+                    clearedSecrets?: string[];
                     extraHeaders?: {
                         key: string;
-                        value: string;
+                        value?: string;
+                        storedKey?: string;
                     }[];
                     defaultModel?: string;
                 };
@@ -12100,9 +12102,11 @@ export interface operations {
                         supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
                         multimodalInputs?: ("image" | "file" | "audio")[];
                     }[] | string[];
+                    clearedSecrets?: string[];
                     extraHeaders?: {
                         key: string;
-                        value: string;
+                        value?: string;
+                        storedKey?: string;
                     }[];
                     defaultModel?: string;
                     id?: string;

@@ -1,7 +1,8 @@
 import type { ModelProviderEditorValue as MaybeStoredModelProvider } from "@langwatch/model-provider-contract";
 import { useCallback, useState } from "react";
 
-export type ExtraHeader = { key: string; value: string; concealed?: boolean };
+/** One header row; `storedKey` names the stored header whose value an untyped row keeps. */
+export type ExtraHeader = { key: string; value: string; concealed?: boolean; storedKey?: string };
 
 export type UseExtraHeadersState = {
   extraHeaders: ExtraHeader[];
@@ -24,6 +25,7 @@ function buildInitialHeaders(provider: MaybeStoredModelProvider): ExtraHeader[] 
     key: h.key,
     value: h.value,
     concealed: !!h.value,
+    storedKey: h.key,
   }));
 }
 
