@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.3.0...agent-plugin@v1.3.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **coding-agent:** charge a subagent's work to the branch it declared ([#10707](https://github.com/langwatch/langwatch/issues/10707)) ([fcbe164](https://github.com/langwatch/langwatch/commit/fcbe16427780663b594a59d01dac04cef49557f0))
+
 ## [1.3.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.1...agent-plugin@v1.3.0) (2026-12-07)
 
 
