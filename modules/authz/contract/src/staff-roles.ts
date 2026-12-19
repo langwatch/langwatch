@@ -139,14 +139,13 @@ export const STAFF_SUPPORT_WRITE_PERMISSIONS: readonly AuthzPermission[] = [
 
 /**
  * A temporary project key's whole reach in its one project (ADR-202, amendment 2026-12-19): read
- * prompts and datasets and run an SDK experiment, whose routes ask manage. No credential or member.
+ * prompts and datasets and run an SDK experiment. Those routes ask manage, which also deletes
+ * experiments and evaluators in that project; no other delete, credential or member permission.
  */
 export const STAFF_PROJECT_KEY_PERMISSIONS: readonly AuthzPermission[] = [
   "prompts:view",
   "datasets:view",
-  "experiments:view",
   "experiments:manage",
-  "evaluations:view",
   "evaluations:manage",
   "traces:create",
 ];

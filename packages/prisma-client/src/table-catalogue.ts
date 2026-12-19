@@ -3927,6 +3927,7 @@ export const prismaModelFieldCatalogue = {
     "redeemedAt",
     "pinnedIp",
     "apiKeyId",
+    "projectApiKeyIds",
     "hashedOpsToken",
     "opsTokenLookupId",
     "accessExpiresAt",

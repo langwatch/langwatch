@@ -147,6 +147,7 @@ function evaluatorErrorsOver({
     projectKey: StaffAccessProjectKeyFunctionService.create({
       projects: createApiFixture({}),
       apiKeys: createApiFixture({}),
+      requests: { attachProjectApiKey: async () => undefined },
     }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },

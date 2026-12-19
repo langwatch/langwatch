@@ -212,6 +212,13 @@ export class PrismaStaffAccessRequestRepository
     });
   }
 
+  async attachProjectApiKey(input: { id: string; apiKeyId: string }): Promise<void> {
+    await this.database.staffAccessRequest.update({
+      where: { id: input.id },
+      data: { projectApiKeyIds: { push: input.apiKeyId } },
+    });
+  }
+
   async revoke({
     id,
     at,

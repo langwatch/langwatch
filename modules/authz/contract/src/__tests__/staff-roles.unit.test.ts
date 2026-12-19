@@ -2,7 +2,11 @@
  * @see modules/staff-access/specs/staff-access-use.feature
  * @see modules/staff-access/specs/staff-access-functions-project-key.feature
  */
-import { isRegistryPermission } from "@langwatch/authorization";
+import {
+  isRegistryPermission,
+  permissionSatisfiedBy,
+  ALL_PERMISSIONS,
+} from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 
 import { bindingScopeCanGrantPermission } from "../scope.ts";
@@ -116,7 +120,7 @@ describe("staffAccessPermissions", () => {
 
 describe("the staff project key bag", () => {
   /** @scenario "The staff project key bag holds no credential, member or settings permission" */
-  it("reads prompts and datasets, runs experiments, and holds no credential or delete permission", () => {
+  it("reads prompts and datasets, runs experiments, and deletes nothing but experiments and evaluators", () => {
     expect(STAFF_PROJECT_KEY_PERMISSIONS).toEqual(
       expect.arrayContaining([
         "prompts:view",
@@ -127,9 +131,13 @@ describe("the staff project key bag", () => {
     );
     for (const permission of STAFF_PROJECT_KEY_PERMISSIONS) {
       expect(isRegistryPermission(permission), permission).toBe(true);
-      const [resource, action] = permission.split(":");
-      expect(FORBIDDEN_RESOURCES, permission).not.toContain(resource);
-      expect(action, permission).not.toBe("delete");
+      expect(FORBIDDEN_RESOURCES, permission).not.toContain(permission.split(":")[0]);
     }
+    const granted = new Set<string>(STAFF_PROJECT_KEY_PERMISSIONS);
+    const deletes = ALL_PERMISSIONS.filter(
+      (permission) =>
+        permission.endsWith(":delete") && permissionSatisfiedBy({ requested: permission, granted }),
+    );
+    expect(deletes.toSorted()).toEqual(["evaluations:delete", "experiments:delete"]);
   });
 });

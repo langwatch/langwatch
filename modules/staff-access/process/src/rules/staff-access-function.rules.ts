@@ -40,6 +40,8 @@ export type StaffAccessFunctionCall = Readonly<{
   approverUserId: string;
   eventId: string;
   signal?: AbortSignal | undefined;
+  /** The approved scopes; a function that needs one refuses when it is missing or unset. */
+  scopes?: readonly StaffAccessScope[] | undefined;
   /** Whether the session was approved to spend; a function that needs it refuses when unset. */
   spendApproved?: boolean | undefined;
   /** When the session's access ends; a credential a function mints never outlives it. */

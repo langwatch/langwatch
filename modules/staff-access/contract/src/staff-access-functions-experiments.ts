@@ -163,7 +163,7 @@ export const STAFF_ACCESS_PROJECT_KEY_FUNCTIONS = {
     output: z
       .object({
         /** The token, shown once; use it as LANGWATCH_API_KEY with LANGWATCH_PROJECT_ID. */
-        apiKey: z.string(),
+        token: z.string(),
         apiKeyId: z.string(),
         projectId: z.string(),
         expiresAt: isoTime,

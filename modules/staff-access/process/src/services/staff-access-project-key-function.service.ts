@@ -6,6 +6,7 @@
 import {
   StaffAccessExpiredError,
   StaffAccessRevokedError,
+  StaffContentNotApprovedError,
   StaffSpendNotApprovedError,
 } from "@langwatch/api";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
@@ -19,6 +20,7 @@ import {
 } from "@langwatch/staff-access-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import type { StaffAccessRequestRepository } from "../repositories/staff-access.repository.ts";
 import type {
   StaffAccessCalledFunctionRuns,
   StaffAccessFunctionCall,
@@ -29,7 +31,8 @@ type Input = StaffAccessFunctionInput<"project.temporary_api_key">;
 type Output = StaffAccessFunctionOutput<"project.temporary_api_key">;
 type ProjectKeyDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization" | "findIdentity">;
-  apiKeys: Pick<ApiKeyApi, "mintStaffProjectKey">;
+  apiKeys: Pick<ApiKeyApi, "mintStaffProjectKey" | "revokeSystemManagedKey">;
+  requests: Pick<StaffAccessRequestRepository, "attachProjectApiKey">;
   now?: () => Instant;
 }>;
 
@@ -46,9 +49,8 @@ export class StaffAccessProjectKeyFunctionService {
   }
 
   /**
-   * @throws {StaffSpendNotApprovedError} when the session was not approved to spend
-   * @throws {StaffAccessExpiredError} when the session's access has ended or has no end
-   * @throws {StaffAccessRevokedError} when the session was revoked since the call began
+   * @throws {StaffContentNotApprovedError} / {StaffSpendNotApprovedError} lacking content / spend
+   * @throws {StaffAccessExpiredError} / {StaffAccessRevokedError} once the session ended
    * @throws {StaffFunctionNotFoundError} for a project outside the organization, or personal
    */
   private async mint({
@@ -62,6 +64,8 @@ export class StaffAccessProjectKeyFunctionService {
     at: Instant;
     call: StaffAccessFunctionCall;
   }): Promise<Output> {
+    // The key reads prompts and datasets, and no gate refuses its content routes.
+    if (!call.scopes?.includes("org:content")) throw new StaffContentNotApprovedError();
     if (call.spendApproved !== true) throw new StaffSpendNotApprovedError();
     const expiresAt = call.accessExpiresAt ?? null;
     if (expiresAt === null || hasPassed({ moment: expiresAt, at })) {
@@ -74,11 +78,7 @@ export class StaffAccessProjectKeyFunctionService {
     }
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     if (!projectIds.includes(input.projectId)) throw new StaffFunctionNotFoundError();
-    // The audit write and the lookups took time: the session may have ended since `at`.
-    if (hasPassed({ moment: expiresAt, at: (this.deps.now ?? nowInstant)() })) {
-      throw new StaffAccessExpiredError();
-    }
-    if (!call.isSessionLive || !(await call.isSessionLive())) throw new StaffAccessRevokedError();
+    await this.refuseEndedSession({ call, expiresAt });
 
     const minted = await this.deps.apiKeys.mintStaffProjectKey({
       organizationId,
@@ -86,12 +86,32 @@ export class StaffAccessProjectKeyFunctionService {
       expiresAt: toDate(expiresAt),
       staffCallId: `${call.requestId}/${call.eventId}`,
     });
+    await this.deps.requests.attachProjectApiKey({ id: call.requestId, apiKeyId: minted.apiKeyId });
+    // A revoke that landed during the mint already ran its cleanup: retire this key here.
+    if (!(await call.isSessionLive?.())) {
+      await this.deps.apiKeys.revokeSystemManagedKey({ apiKeyId: minted.apiKeyId, organizationId });
+      throw new StaffAccessRevokedError();
+    }
     return {
-      apiKey: minted.token,
+      token: minted.token,
       apiKeyId: minted.apiKeyId,
       projectId: input.projectId,
       expiresAt: isoText(expiresAt),
       permissions: [...STAFF_PROJECT_KEY_PERMISSIONS],
     };
+  }
+
+  /** Reads the session again after the audit write and the lookups, then the clock. */
+  private async refuseEndedSession({
+    call,
+    expiresAt,
+  }: {
+    call: StaffAccessFunctionCall;
+    expiresAt: Instant;
+  }): Promise<void> {
+    if (!(await call.isSessionLive?.())) throw new StaffAccessRevokedError();
+    if (hasPassed({ moment: expiresAt, at: (this.deps.now ?? nowInstant)() })) {
+      throw new StaffAccessExpiredError();
+    }
   }
 }

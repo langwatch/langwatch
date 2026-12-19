@@ -431,6 +431,10 @@ export function staffAccessWorld({
       });
       return { token: `sk-lw-project-${keyCounter}`, apiKeyId };
     },
+    revokeSystemManagedKey: async ({ apiKeyId }) => {
+      state.revokedKeys.push(apiKeyId);
+      return true;
+    },
     revokeStaffAccessKey: async ({ apiKeyId }) => {
       if (state.keyRevokeRefused.has(apiKeyId)) throw new Error("api key store unavailable");
       state.revokedKeys.push(apiKeyId);

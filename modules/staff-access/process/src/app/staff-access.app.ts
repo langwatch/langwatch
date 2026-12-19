@@ -374,6 +374,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
         projectKey: StaffAccessProjectKeyFunctionService.create({
           projects: dependencies.projects,
           apiKeys: dependencies.apiKeys,
+          requests: repositories.requests,
           now,
         }),
       }),

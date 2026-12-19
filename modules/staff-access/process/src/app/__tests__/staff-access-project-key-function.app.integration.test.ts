@@ -12,6 +12,7 @@ import {
   codeOf,
   GLOBEX,
   OLIVIA,
+  PEDRO,
   redeemedSession,
   requestBody,
   staffAccessWorld,
@@ -26,10 +27,18 @@ function world(): World {
   return staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
 }
 
-async function supportCaller({ w, spendApproved }: { w: World; spendApproved: boolean }) {
+async function supportCaller({
+  w,
+  spendApproved,
+  scopes = ["org:support", "org:content"],
+}: {
+  w: World;
+  spendApproved: boolean;
+  scopes?: Parameters<typeof redeemedSession>[0]["scopes"];
+}) {
   const session = await redeemedSession({
     world: w,
-    scopes: ["org:support"],
+    scopes,
     functions: [NAME],
     typedOrganizationName: ACME.name,
     spendApproved,
@@ -64,7 +73,7 @@ describe("the project.temporary_api_key write function", () => {
       expect(minted?.staffCallId).toBe(`${requestId}/${called?.id}`);
       expect(minted?.expiresAt.getTime()).toBe(row?.accessExpiresAt?.epochMilliseconds);
       expect(answered.output).toEqual({
-        apiKey: expect.stringMatching(/^sk-lw-project-/),
+        token: expect.stringMatching(/^sk-lw-project-/),
         apiKeyId: minted?.apiKeyId,
         projectId: ACME_PROJECT,
         expiresAt: expect.any(String),
@@ -104,6 +113,35 @@ describe("the project.temporary_api_key write function", () => {
         "staff_function_not_found",
       );
       expect(w.state.projectKeys).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed org:support session on ACME approved without org:content", () => {
+    /** @scenario "project.temporary_api_key needs org:content as well as org:support" */
+    it("refuses with staff_content_not_approved and mints nothing", async () => {
+      const w = world();
+      const { call } = await supportCaller({ w, spendApproved: true, scopes: ["org:support"] });
+
+      await expect(codeOf(call({ projectId: ACME_PROJECT }))).resolves.toBe(
+        "staff_content_not_approved",
+      );
+      expect(w.state.projectKeys).toEqual([]);
+    });
+  });
+
+  describe("when the operator revokes the session", () => {
+    /** @scenario "Revoking the session revokes every project key it minted" */
+    it("revokes every project key the session minted", async () => {
+      const w = world();
+      const { requestId, call } = await supportCaller({ w, spendApproved: true });
+      await call({ projectId: ACME_PROJECT });
+      await call({ projectId: ACME_PROJECT });
+      const [row] = await w.repositories.requests.findById({ id: requestId });
+      expect(row?.projectApiKeyIds).toEqual(w.state.projectKeys.map((key) => key.apiKeyId));
+
+      await w.app.revokeSession({ ...w.operator(PEDRO), requestId });
+
+      for (const key of w.state.projectKeys) expect(w.state.revokedKeys).toContain(key.apiKeyId);
     });
   });
 

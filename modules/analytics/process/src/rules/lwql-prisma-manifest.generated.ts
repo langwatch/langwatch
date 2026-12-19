@@ -3344,6 +3344,7 @@ export interface LwqlPrismaRows {
     readonly redeemedAt: "DateTime?";
     readonly pinnedIp: "String?";
     readonly apiKeyId: "String?";
+    readonly projectApiKeyIds: "String[]";
     readonly hashedOpsToken: "String?";
     readonly opsTokenLookupId: "String?";
     readonly accessExpiresAt: "DateTime?";

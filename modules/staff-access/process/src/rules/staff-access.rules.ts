@@ -505,6 +505,7 @@ export function pendingRequestRow({
     redeemedAt: null,
     pinnedIp: null,
     apiKeyId: null,
+    projectApiKeyIds: [],
     hashedOpsToken: null,
     opsTokenLookupId: null,
     accessExpiresAt: null,

@@ -6,7 +6,9 @@ import { STAFF_ACCESS_FUNCTION_NAMES, STAFF_ACCESS_FUNCTIONS } from "../staff-ac
 
 /** Field names that read as what someone wrote, a way to reach them, or a credential. */
 const CONTENT_OR_SECRET =
-  /content|message|prompt|text|body|payload|transcript|input|output|answer|question|comment|description|note|secret|token|password|hash|salt|credential|signature|cookie|email|phone|address|url|ipaddress/i;
+  /content|message|prompt|text|body|payload|transcript|input|output|answer|question|comment|description|note|secret|token|password|hash|salt|credential|signature|cookie|email|phone|address|url|ipaddress|apikey(?!id)|accesskey|privatekey|signingkey/i;
+/** The one secret a function answers: the minted key, shown once and never trailed (ADR-202). */
+const ANSWERED_SECRETS = new Set(["project.temporary_api_key: token"]);
 /** What a function declared to answer a sign-up's identity may name (ADR-219). */
 const SIGNUP_IDENTITY = new Set(["email", "name"]);
 /** Fields an org function input could use to reach past the approved organization. */
@@ -72,6 +74,7 @@ describe("the ops function registry", () => {
     const offending = fields.filter(
       (field) =>
         !(identity && SIGNUP_IDENTITY.has(field.name)) &&
+        !ANSWERED_SECRETS.has(`${name}: ${field.path.join(".")}`) &&
         (CONTENT_OR_SECRET.test(field.name) || (fn.scope !== "lookup" && field.name === "name")),
     );
 
@@ -84,6 +87,10 @@ describe("the ops function registry", () => {
     });
 
     expect(fieldsOf(jsonOf(leaky)).some((field) => CONTENT_OR_SECRET.test(field.name))).toBe(true);
+    expect(["apiKey", "accessKey", "token"].every((name) => CONTENT_OR_SECRET.test(name))).toBe(
+      true,
+    );
+    expect(CONTENT_OR_SECRET.test("apiKeyId")).toBe(false);
   });
 
   it.each(entries)("%s refuses an input field it does not declare", (_name, fn) => {

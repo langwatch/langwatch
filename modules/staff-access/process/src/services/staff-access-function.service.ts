@@ -133,6 +133,7 @@ export class StaffAccessFunctionService {
           approverUserId: row.ownerUserId,
           eventId,
           signal,
+          scopes: row.scopes as StaffAccessScope[],
           spendApproved: row.spendApproved,
           accessExpiresAt: row.accessExpiresAt,
           isSessionLive: () => this.isSessionLive({ requestId: row.id }),
