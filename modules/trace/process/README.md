@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:223`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:224`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1191,6 +1191,14 @@ Sends trace_processing's assignTopic command; refuses where this process registe
 
 ```typescript
 assignTopic(input: AssignTopicCommandData): Promise<void>;
+```
+
+#### `assignEvaluationTopic`
+
+Labels one trace with a topic its project's default topic evaluation found (ADR-266).
+
+```typescript
+assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
 ```
 
 #### `deriveScenarioRoleMetrics`

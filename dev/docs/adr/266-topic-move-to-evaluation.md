@@ -12,8 +12,9 @@
 > One line: the tenant step `topic:move-daily-to-evaluation` gives each project with topics an
 > enabled, daily, batch-level topic clustering online evaluation, marks it as the project's
 > default topic evaluation, carries the top-level topic names over and writes the last 30 days of
-> topic labels as backfill results. It only adds: the daily clustering keeps running, and the
-> readers move to the evaluation in a later release.
+> topic labels as backfill results. Once a project's evaluation exists, its live results land in
+> the topic read model the readers already use (the `Topic` table and `TopicId`), and the daily
+> clustering writes nothing more for that project (decision 10).
 
 ## Context
 
@@ -24,14 +25,15 @@ daily clustering and langevals can be removed later (row 9.3).
 
 ## Decision
 
-1. **Two releases.** This release adds the step, the default mark, the seeded topics and the
-   backfill. The readers switch, and the daily clustering stops, in the next release. Between the
-   two, a moved project runs both.
+1. **Two releases.** The first release added the step, the default mark, the seeded topics and
+   the backfill. The second switches the readers and stops the daily clustering (decision 10).
+   Between the two, a moved project ran both.
 2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs
    only when the project's organization has `release_online_evaluations_editor` on; otherwise the
    project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
-   flag holds it as `pending`. Cloud enrols it automatically; self-hosted runs it only from the
-   release that removes the daily clustering, which turns the flag on there.
+   flag holds it as `pending`. Cloud and self-hosted both run it automatically from the second
+   release; a self-hosted project stays held, on the daily clustering, until an operator turns the
+   flag on (`FEATURE_FLAG_FORCE_ENABLE`) or the release that removes the daily clustering does.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
    `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
    the plan's custom-evaluator cap does not count against. The evaluation is created through
@@ -140,6 +142,46 @@ daily clustering and langevals can be removed later (row 9.3).
    written until the guards are serving: the backfill flag stays off through this release's
    rollout and is turned on after the next deploy, as with a new engine kind.
 
+10. **The readers switch by projection, not by rewrite.** Every topic reader (the topics page, the
+    trace filters, facet and list column, analytics group-by, exports, health, LWQL's `topics`
+    view and `TopicId` column) reads `trace_summaries.TopicId` and names it from the `Topic` table.
+    So instead of teaching each reader the evaluation's results, the topic module lands those
+    results in that same read model, through one peer subscriber on evaluation's REPORTED event:
+    - It acts only on a `processed` result of the project's default topic evaluation (the row's
+      `monitorId`, marked created) whose evaluator type is topic clustering, with a trace and a
+      label other than "Other". Backfill results are skipped: their traces already carry the topic
+      they were made from.
+    - The label's topic id is the daily clustering's top-level topic of the same name (ignoring
+      case and spacing) when there is one, so a carried-over topic keeps its id and saved filters,
+      charts and history stay continuous. Otherwise it is a KSUID derived from the project, the
+      evaluation and the normalised name, the same on every worker. A new id is merged into the
+      project's topic model (`topics_recorded`, mode `merge`, source `clustering`, after the
+      pre-ownership seed) with the evaluation's centroid, p95 and embeddings model. A label the
+      evaluation no longer keeps (a later window replaced it) has no centroid, so it is neither
+      recorded nor assigned: a `Topic` row never carries an empty centroid.
+    - The subscriber reads the project's move row and topics once per project per minute, in
+      process, so a burst of results costs one read instead of one per result.
+    - Trace gets a new operation, `TraceApi.assignEvaluationTopic`. It looks up the trace's
+      OccurredAt near the report (the anchor read the evaluation outcomes use) and sends the
+      existing `assignTopic` command at it, with an empty subtopic: the evaluation keeps no
+      subtopics, and a null would keep the old one. A trace not stored within reach is skipped.
+    - At conversation level the result sits on the conversation's end trace, so the topic lands
+      there only; the conversation's earlier traces keep what the daily clustering gave them.
+    - The daily clustering stops per project at the same moment: while the row marks the
+      evaluation created and that evaluation still exists, enabled, as the move's kind, its run
+      intent and the manual clustering task run no page and record no run event. A member who
+      deletes or disables the evaluation brings the daily clustering back at its next slot, so
+      topics never stop silently. A project not moved yet (its organization's flag off, or no
+      topics) keeps the daily clustering and its readers read it as before.
+    - **Run topic clustering** on such a project starts nothing. It answers
+      `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
+      topics come from the evaluation, with a link to it, in place of the manual run card.
+
+    Rewriting every reader against `evaluation_runs` was weighed and not taken: about a dozen
+    readers across trace, analytics, automation, evaluation preconditions and LWQL, each needing
+    a fallback to `TopicId` for history before the switch, and a previous release that could not
+    read any of it. The projection keeps one owned path and leaves every reader unchanged.
+
 ## Rollback
 
 The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
@@ -156,6 +198,17 @@ history, so it must never meet one: backfill results are written only once
 `release_topic_move_backfill` is on, which happens after a release with the guards is serving
 everywhere. A rollback from then on lands on a release that has the guards.
 
+After the second release ran, the previous release (the first) sees the same read model: every
+topic the evaluation added is a `Topic` row, every labelled trace a `TopicId` it can name, and the
+`topics_recorded` merges and `topic_assigned` events use shapes and enum values it already parses.
+Nothing is dropped or rewritten: `Topic` rows the daily clustering wrote stay, traces the
+evaluation does not label keep their topic and subtopic, and only traces it labels get a new
+`TopicId` with an empty subtopic. Its first window starts at `batchStartsAt`, which can fall shortly
+before the switch, so a few traces labelled just before it are relabelled. The previous release has no peer subscriber, so results reported
+while it serves are not projected, and its daily clustering resumes for moved projects, clustering
+over a model that now also holds the evaluation's topics. Every topic the evaluation added carries
+its centroid, so the previous release's incremental clustering can use it.
+
 ## Consequences
 
 - Between this release and the next, a moved project pays for both clusterings; the cap bounds
@@ -171,4 +224,6 @@ everywhere. A rollback from then on lands on a release that has the guards.
   the evaluator itself into another engine bills too. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
-- Nothing is deleted. `Topic`, `TopicId` and the daily clustering remain until row 9.3.
+- Nothing is deleted. `Topic`, `TopicId` and the daily clustering code remain until row 9.3.
+- Each topic result costs one Postgres read of the move's row and the project's topics and one
+  ClickHouse anchor read; a window holds at most 5,000 results a day per project.
