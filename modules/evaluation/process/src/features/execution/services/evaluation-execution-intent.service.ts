@@ -11,6 +11,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
@@ -49,6 +50,7 @@ export class EvaluationExecutionIntentService {
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
+        ...(deps.batches ? { batches: deps.batches } : {}),
       }),
       reportedEvents,
       erasedTraces,
@@ -158,4 +160,6 @@ export interface ExecuteEvaluationCommandDeps {
   >;
   /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+  /** Counts each batch item's outcome toward its window (ADR-261). */
+  batches?: Pick<EvaluationBatchResultsService, "observe">;
 }

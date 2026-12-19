@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:43`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:44`; nothing else in this package is public.
 
 #### `list`
 
@@ -142,6 +142,14 @@ delete(input: MonitorIdInput): Promise<{ success: true }>;
 
 ```typescript
 getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+```
+
+#### `listBatchSchedules`
+
+Every enabled, per-message batch evaluation with a query and a readable schedule, across projects, oldest id first, for the batch clock (ADR-261).
+
+```typescript
+listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
 ```
 
 #### `findDependents`
@@ -387,8 +395,8 @@ interface Input {
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:136
 
 // monitors.describeQuery
-type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:256
-type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:288
+type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:281
+type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:313
 ```
 
 ## Sockets

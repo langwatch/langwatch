@@ -246,6 +246,7 @@ function FollowUpChips({
   automationsHref,
   canEmail,
   canEdit,
+  isBatch,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -259,8 +260,10 @@ function FollowUpChips({
   canEmail: boolean;
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
+  isBatch: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
+  const kinds = isBatch ? KINDS.filter((kind) => kind === "alert" || state[kind].on) : KINDS;
   const test = useTestSend({ projectId });
   const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
   const datasetSummary = deliverySummary({
@@ -288,7 +291,7 @@ function FollowUpChips({
   };
   return (
     <>
-      {KINDS.map((kind) => (
+      {kinds.map((kind) => (
         <FollowUpActionChip
           key={kind}
           label={LABELS[kind]}
@@ -451,6 +454,7 @@ export function FollowUpActionsBlock({
   registerSave,
   showIssues,
   onBlockedChange,
+  isBatch = false,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -535,6 +539,7 @@ export function FollowUpActionsBlock({
       showIssues={showIssues}
       canEmail={canEmail}
       canEdit={canEdit}
+      isBatch={isBatch}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

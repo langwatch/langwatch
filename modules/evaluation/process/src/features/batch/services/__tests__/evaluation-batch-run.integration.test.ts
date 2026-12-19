@@ -1,0 +1,245 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * One batch window over ClickHouse: scratch `traces` and `conversations` tables, the period
+ * parameters bound to the window, each pass answered as the LangWatchQL passes read. ADR-261.
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLProtections,
+  LangWatchQLTimeWindow,
+} from "@langwatch/analytics-contract";
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { generate } from "@langwatch/ksuid";
+import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
+
+const clickHouseUrl =
+  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
+  process.env.TEST_CLICKHOUSE_URL ??
+  process.env.CI_CLICKHOUSE_URL;
+
+const RUN = generate("test").toString().toLowerCase();
+const DATABASE = `online_batch_${RUN}`;
+const NOW = Date.parse("2026-12-18T15:00:00.000Z");
+const START = Date.parse("2026-12-17T00:00:00.000Z");
+const END = Date.parse("2026-12-18T00:00:00.000Z");
+const PROTECTIONS: LangWatchQLProtections = {
+  catalogue: { permissions: [] },
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+const PERIOD =
+  ">= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND {column} < {dashboard_context_period_end:DateTime64(3)}";
+const TRACES_QUERY =
+  "SELECT TraceId, CapturedInput AS question FROM traces " +
+  `WHERE OccurredAt ${PERIOD.replace("{column}", "OccurredAt")}`;
+const CONVERSATIONS_QUERY =
+  "SELECT TraceId, ConversationId, LastInput AS question FROM conversations " +
+  `WHERE LastTraceAt ${PERIOD.replace("{column}", "LastTraceAt")}`;
+
+function planOf(text: string): MonitorMatchPlan {
+  return {
+    version: 2,
+    mode: "scheduled",
+    conditions: [],
+    end: null,
+    reads: [],
+    dependsOn: [],
+    variables: [{ name: "question", appFunction: null, text, source: null }],
+  };
+}
+
+/** A UTC instant as a DateTime64 column reads it. */
+const chTime = (ms: number) => new Date(ms).toISOString().replace("T", " ").replace("Z", "");
+
+/** The statement with its period parameters bound to the window, as the pass binds them. */
+function boundTo(sql: string, timeWindow: LangWatchQLTimeWindow | undefined): string {
+  if (!timeWindow) throw new Error("A batch pass is always bound to its window");
+  const at = (iso: string) => `fromUnixTimestamp64Milli(toInt64(${Date.parse(iso)}), 'UTC')`;
+  return sql
+    .replace("{dashboard_context_period_start:DateTime64(3)}", at(timeWindow.start))
+    .replace("{dashboard_context_period_end:DateTime64(3)}", at(timeWindow.end));
+}
+
+describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
+  let client: ClickHouseClient;
+  let inDatabase: ClickHouseClient;
+  let project: string;
+  let countPasses: number[];
+
+  async function rowsOf(query: string, params: Record<string, unknown>) {
+    const result = await inDatabase.query({ query, format: "JSONEachRow", query_params: params });
+    return (await result.json()) as Record<string, unknown>[];
+  }
+
+  /** The project's rows of the statement: each scratch table holds every test's project. */
+  const ownRows = (sql: string) =>
+    `SELECT * FROM (${sql}) AS q WHERE q.TraceId IN ` +
+    "(SELECT TraceId FROM traces WHERE TenantId = {tenant:String} " +
+    "UNION ALL SELECT TraceId FROM conversations WHERE TenantId = {tenant:String})";
+
+  const analytics = createApiFixture<AnalyticsApi>({
+    resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
+    resolveProjectProtections: async () => PROTECTIONS,
+    assertLangWatchQLWithinBounds: async () => undefined,
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
+      const own = ownRows(boundTo(input.sql, input.timeWindow));
+      const tenant = { tenant: input.project.id };
+      if (input.pass.kind === "count") {
+        const [row] = await rowsOf(`SELECT count() AS total FROM (${own})`, tenant);
+        countPasses.push(Number(row?.total));
+        return { columns: [], rows: [{ total: Number(row?.total) }] } as never;
+      }
+      if (input.pass.kind !== "keys") throw new Error("A batch reads count and keys passes");
+      const keys = ["TraceId", ...input.pass.keyColumns].join(", ");
+      const after = input.pass.after?.traceId;
+      const rows = await rowsOf(
+        `SELECT ${keys} FROM (${own}) ${after ? "WHERE TraceId > {after:String}" : ""} ` +
+          `ORDER BY TraceId LIMIT ${input.pass.limit}`,
+        { ...tenant, ...(after ? { after } : {}) },
+      );
+      return { columns: [], rows } as never;
+    },
+    hydrateLangWatchQLTextPage: async ({ project: caller, sql, traceIds, timeWindow }) => ({
+      rows: await rowsOf(
+        `SELECT * FROM (${ownRows(boundTo(sql, timeWindow))}) WHERE TraceId IN {ids:Array(String)}`,
+        { tenant: caller.id, ids: [...traceIds] },
+      ),
+      isComplete: true,
+    }),
+  });
+
+  async function runWindow(input: { query: string; plan: MonitorMatchPlan }) {
+    const windows = MemoryEvaluationBatchWindowRepository.create();
+    const sent: ExecuteEvaluationCommandData[] = [];
+    const monitor = buildMonitor({
+      id: "monitor-batch",
+      projectId: project,
+      executionMode: "ON_MESSAGE",
+      enabled: true,
+      level: "batch",
+      query: input.query,
+      matchPlan: input.plan,
+      schedule: { cron: "0 0 * * *", timezone: "UTC" },
+    });
+    await EvaluationBatchRunService.create({
+      windows,
+      flag: { isOnStrictly: async () => true },
+      monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      analytics,
+      dailyCap: { isSpent: async () => false },
+      dispatch: async (data) => {
+        sent.push(data);
+      },
+      now: () => NOW,
+    }).runMonitor({ projectId: project, monitorId: monitor.id });
+    return { sent, windows: windows.all() };
+  }
+
+  beforeAll(async () => {
+    client = createClient({ url: clickHouseUrl });
+    await client.command({ query: `CREATE DATABASE IF NOT EXISTS ${DATABASE}` });
+    await client.command({
+      query:
+        `CREATE TABLE ${DATABASE}.traces (TenantId String, TraceId String, ` +
+        "OccurredAt DateTime64(3, 'UTC'), CapturedInput String) ENGINE = MergeTree ORDER BY TraceId",
+    });
+    await client.command({
+      query:
+        `CREATE TABLE ${DATABASE}.conversations (TenantId String, ConversationId String, ` +
+        "TraceId String, LastTraceAt DateTime64(3, 'UTC'), LastInput String) " +
+        "ENGINE = MergeTree ORDER BY ConversationId",
+    });
+    inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
+  });
+
+  beforeEach(() => {
+    project = `project_batch_${generate("test").toString().toLowerCase()}`;
+    countPasses = [];
+  });
+
+  afterAll(async () => {
+    await inDatabase?.close();
+    await client?.command({ query: `DROP DATABASE IF EXISTS ${DATABASE}` });
+    await client?.close();
+  });
+
+  /** @scenario "A window judges every trace its statement matches inside the window" */
+  it("judges the three traces inside the window and leaves the one after it", async () => {
+    await client.insert({
+      table: `${DATABASE}.traces`,
+      format: "JSONEachRow",
+      values: [
+        { at: START, id: "t1" },
+        { at: START + 3_600_000, id: "t2" },
+        { at: END - 1, id: "t3" },
+        { at: END, id: "t4" },
+      ].map(({ at, id }) => ({
+        TenantId: project,
+        TraceId: `${project}-${id}`,
+        OccurredAt: chTime(at),
+        CapturedInput: `refund ${id}`,
+      })),
+    });
+
+    const { sent, windows } = await runWindow({
+      query: TRACES_QUERY,
+      plan: planOf("CapturedInput"),
+    });
+
+    expect(countPasses).toEqual([3]);
+    expect(sent.map((item) => item.traceId).toSorted()).toEqual(
+      ["t1", "t2", "t3"].map((id) => `${project}-${id}`),
+    );
+    expect(sent.find((item) => item.traceId === `${project}-t2`)?.microbatch?.variables).toEqual({
+      question: "refund t2",
+    });
+    expect(sent[0]?.batch).toEqual({ periodStartMs: START, periodEndMs: END });
+    expect(windows).toEqual([expect.objectContaining({ status: "judged", matched: 3, sent: 3 })]);
+  });
+
+  /** @scenario "A batch over conversations judges each conversation whose last trace is in the window" */
+  it("sends each conversation that ended inside the window once, on its latest trace", async () => {
+    await client.insert({
+      table: `${DATABASE}.conversations`,
+      format: "JSONEachRow",
+      values: [
+        { id: "c1", trace: "c1-t3", at: START + 7_200_000 },
+        { id: "c2", trace: "c2-t1", at: END - 60_000 },
+        { id: "c3", trace: "c3-t5", at: END + 60_000 },
+      ].map(({ id, trace, at }) => ({
+        TenantId: project,
+        ConversationId: `${project}-${id}`,
+        TraceId: `${project}-${trace}`,
+        LastTraceAt: chTime(at),
+        LastInput: `last turn of ${id}`,
+      })),
+    });
+
+    const { sent, windows } = await runWindow({
+      query: CONVERSATIONS_QUERY,
+      plan: planOf("LastInput"),
+    });
+
+    expect(
+      sent
+        .map((item) => ({ traceId: item.traceId, threadId: item.threadId }))
+        .toSorted((a, b) => a.traceId.localeCompare(b.traceId)),
+    ).toEqual([
+      { traceId: `${project}-c1-t3`, threadId: `${project}-c1` },
+      { traceId: `${project}-c2-t1`, threadId: `${project}-c2` },
+    ]);
+    expect(windows).toEqual([expect.objectContaining({ status: "judged", matched: 2, sent: 2 })]);
+  });
+});

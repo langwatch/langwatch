@@ -122,18 +122,7 @@ export function monitorStatementIssues(input: {
       ...(issue.at ? { at: issue.at } : {}),
     }));
   }
-  const issues: MonitorQueryIssue[] = [];
-  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
-  if (description.view !== view) {
-    issues.push({
-      field,
-      code: "query_view_unsupported",
-      message:
-        field === "query" && level === "conversation"
-          ? `A conversation-level online evaluation reads FROM ${view}.`
-          : `An online evaluation at this level reads FROM ${view}.`,
-    });
-  }
+  const issues = viewIssues({ field, level, view: description.view });
   if (description.hasLimit) {
     issues.push({
       field,
@@ -142,6 +131,30 @@ export function monitorStatementIssues(input: {
     });
   }
   return [...issues, ...unboundParameterIssues({ field, level, description })];
+}
+
+/** A statement reading a view its level does not run over. */
+function viewIssues({
+  field,
+  level,
+  view: read,
+}: {
+  field: "query" | "endRule";
+  level: MonitorQueryLevel;
+  view: string;
+}): MonitorQueryIssue[] {
+  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
+  const atQuery = field === "query";
+  // A batch item is a trace or a conversation: the view a batch reads says which (ADR-261).
+  const isBatchView = atQuery && level === "batch" && read === MONITOR_CONVERSATION_QUERY_VIEW;
+  if (read === view || isBatchView) return [];
+  let message = `An online evaluation at this level reads FROM ${view}.`;
+  if (atQuery && level === "conversation") {
+    message = `A conversation-level online evaluation reads FROM ${view}.`;
+  } else if (atQuery && level === "batch") {
+    message = `A batch-level online evaluation reads FROM ${view} or FROM ${MONITOR_CONVERSATION_QUERY_VIEW}.`;
+  }
+  return [{ field, code: "query_view_unsupported", message }];
 }
 
 /** The statement's parameters nothing binds when it runs: the period binds only a batch query. */
@@ -209,6 +222,39 @@ export function conversationStatementIssues(input: {
     code,
     message: `Select ${column} as its own column: each run finds ${finds} by it.`,
   }));
+}
+
+/**
+ * A batch window pages its items by the `TraceId` the statement outputs (and a conversation's by
+ * its `ConversationId`), and is bounded by the period parameters the runtime binds. ADR-261.
+ */
+export function batchStatementIssues(input: {
+  level: MonitorQueryLevel;
+  description: LangWatchQLStatementDescription;
+}): MonitorQueryIssue[] {
+  const { level, description } = input;
+  if (level !== "batch" || !description.valid) return [];
+  const columns = [
+    TRACE_ID_COLUMN,
+    ...(description.view === MONITOR_CONVERSATION_QUERY_VIEW ? [CONVERSATION_ID_COLUMN] : []),
+  ];
+  const issues: MonitorQueryIssue[] = columns
+    .filter((column) => !outputsColumn(description.selections, column))
+    .map((column) => ({
+      field: "query",
+      code: column === TRACE_ID_COLUMN ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each batch finds its items by it.`,
+    }));
+  const declared = new Set(description.parameters.map((parameter) => parameter.name));
+  if (!MONITOR_PERIOD_PARAMETERS.every((name) => declared.has(name))) {
+    issues.push({
+      field: "query",
+      code: "batch_query_needs_period",
+      message:
+        "Bound the batch by its window: read {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)} in the WHERE.",
+    });
+  }
+  return issues;
 }
 
 /**

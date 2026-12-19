@@ -339,6 +339,7 @@ export class LangWatchQLService {
     parameters,
     pass,
     window: requested,
+    timeWindow,
     isInstantEvalsEnabled,
   }: LangWatchQLPassInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     const window = requested && isScopingWindow(requested) ? requested : undefined;
@@ -355,6 +356,7 @@ export class LangWatchQLService {
       sql,
       ...(parameters ? { parameters } : {}),
       lists: { sources: resolveRunSources(undefined), projects: [project.id] },
+      ...(timeWindow ? { timeWindow } : {}),
       isInstantEvalsEnabled: isInstantEvalsEnabled === true,
     });
     assertNoPostgresResidentDataset({ validation, views: this.views, database, capabilityDomain });
@@ -370,6 +372,7 @@ export class LangWatchQLService {
     timeWindows.resolveRunGranularityOrRefuseUnfilled({
       declared: validation.parameters,
       ...(parameters ? { parameters } : {}),
+      ...(timeWindow ? { timeWindow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
     // An unwindowed pass is not scoped, so the FINAL/SAMPLE refusal runs here too.

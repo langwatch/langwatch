@@ -1,6 +1,7 @@
 import { moduleApi } from "@langwatch/module";
 
 import type {
+  MonitorBatchSchedule,
   MonitorDescribeQueryInput,
   MonitorQueryDescription,
   MonitorStoredQuerySetting,
@@ -76,6 +77,11 @@ export interface MonitorApi {
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+  /**
+   * Every enabled, per-message batch evaluation with a query and a readable schedule, across
+   * projects, oldest id first, for the batch clock (ADR-261).
+   */
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
   /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(

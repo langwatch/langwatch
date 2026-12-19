@@ -450,6 +450,8 @@ export class OnlineEvaluationEstimateService {
       protections: run.caller.protections,
       sql,
       parameters: windowParameters(window),
+      // A batch statement reads the period parameters; the estimate's window binds them (ADR-261).
+      timeWindow: { start: window.start.toString(), end: window.end.toString() },
       pass,
       isInstantEvalsEnabled: false,
     });

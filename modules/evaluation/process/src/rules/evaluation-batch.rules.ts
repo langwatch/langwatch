@@ -1,0 +1,168 @@
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
+import type { LangWatchQLTimeWindow } from "@langwatch/analytics-contract";
+import type { MonitorSchedule } from "@langwatch/monitor-contract";
+import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
+
+import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How often the batch clock wakes. */
+export const BATCH_TICK_MS = 60_000;
+/** The most closed windows run at once after a gap, newest kept. */
+export const BATCH_CATCH_UP_WINDOWS = 7;
+/** Items one keys pass reads, by what a batch item is. */
+export const BATCH_KEYS_PER_PASS = { traces: 1_000, conversations: 200 } as const;
+/** The most items one window sends to the judge; past it the window reads limited. */
+export const BATCH_MAX_ITEMS = 10_000;
+/** The most matching rows the count pass counts. */
+export const BATCH_COUNT_LIMIT = 100_000;
+/** Batch evaluations the clock reads per page of its cross-project listing. */
+export const BATCH_SCHEDULES_PER_PAGE = 500;
+/** Pages of batch evaluations one tick reads: 200,000 evaluations across every project. */
+export const BATCH_SCHEDULE_PAGES_PER_TICK = 400;
+/** A window still running this long after it started stopped with its worker. */
+export const BATCH_STALE_RUNNING_MS = 60 * 60 * 1000;
+/** How long a window's judged, capped and failed tally is kept. */
+export const BATCH_TALLY_TTL_MS = 90 * DAY_MS;
+/** How long a sent batch item's job id absorbs a resend. */
+export const BATCH_ITEM_DEDUP_TTL_MS = 2 * DAY_MS;
+
+/** Why a batch item judged nothing, as the skipped run records it. */
+export const BATCH_SKIP = {
+  moved: "The online evaluation no longer runs at batch level",
+} as const;
+
+/** One window of a schedule, in epoch milliseconds, half-open: `[startMs, endMs)`. */
+export type BatchWindow = Readonly<{ startMs: number; endMs: number }>;
+
+/** How a window ended. */
+export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
+
+/** What one batch item's judged run counted as, for its window's tally. */
+export type BatchItemOutcome = "judged" | "capped" | "failed";
+
+/** The window that ends at `endMs`: back to the slot before it, or `windowDays` when set. */
+export function batchWindowEndingAt({
+  schedule,
+  endMs,
+}: {
+  schedule: MonitorSchedule;
+  endMs: number;
+}): BatchWindow {
+  if (schedule.windowDays !== undefined) {
+    return { startMs: endMs - schedule.windowDays * DAY_MS, endMs };
+  }
+  const [, previous] = cronFireTimesAtOrBefore({
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    atOrBeforeMs: endMs,
+    count: 2,
+  });
+  return { startMs: previous ?? endMs - DAY_MS, endMs };
+}
+
+/** The latest closed window at `nowMs`; a schedule that never fired before it closes a day. */
+export function getLatestClosedBatchWindow({
+  schedule,
+  nowMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+}): BatchWindow {
+  const [end] = cronFireTimesAtOrBefore({
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    atOrBeforeMs: nowMs,
+    count: 1,
+  });
+  return batchWindowEndingAt({ schedule, endMs: end ?? Math.floor(nowMs / DAY_MS) * DAY_MS });
+}
+
+/**
+ * The windows due at `nowMs`, oldest first: with none run yet, only the latest closed one; after
+ * the last window that ran, every slot since, at most the newest {@link BATCH_CATCH_UP_WINDOWS}.
+ */
+export function dueBatchWindows({
+  schedule,
+  nowMs,
+  lastEndMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+  lastEndMs: number | null;
+}): BatchWindow[] {
+  const ends = cronFireTimesAtOrBefore({
+    cron: schedule.cron,
+    timezone: schedule.timezone,
+    atOrBeforeMs: nowMs,
+    count: lastEndMs === null ? 1 : BATCH_CATCH_UP_WINDOWS,
+  });
+  return ends
+    .filter((end) => lastEndMs === null || end > lastEndMs)
+    .toSorted((left, right) => left - right)
+    .map((endMs) => batchWindowEndingAt({ schedule, endMs }));
+}
+
+/** A millisecond instant as an ISO string with its milliseconds, as a dashboard window has. */
+function isoOf(ms: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(ms).toString({ fractionalSecondDigits: 3 });
+}
+
+/** The period parameters a window binds, as a dashboard binds its own. */
+export function batchTimeWindowOf(window: BatchWindow): LangWatchQLTimeWindow {
+  return {
+    start: isoOf(window.startMs),
+    end: isoOf(window.endMs),
+  };
+}
+
+/** One run per evaluation, due window and tick: a window released for the next tick runs again. */
+export function batchRunDedupId(data: {
+  monitorId: string;
+  dueEndMs: number;
+  occurredAt: number;
+}): string {
+  return `batch:${data.monitorId}:${data.dueEndMs}:${data.occurredAt}`;
+}
+
+/** One batch item's job identity: the evaluation, the window and the trace. */
+export function batchItemJobId(data: {
+  tenantId: string;
+  evaluatorId: string;
+  traceId: string;
+  batch?: { periodEndMs: number } | undefined;
+}): string {
+  return `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+}
+
+/** The status a window ends with, from how its paging stopped. */
+export function batchWindowStatusOf({
+  capped,
+  sent,
+  matched,
+}: {
+  capped: boolean;
+  sent: number;
+  matched: number;
+}): Exclude<BatchWindowStatus, "running" | "failed"> {
+  if (capped) return "capped";
+  if (sent >= BATCH_MAX_ITEMS && matched > sent) return "limited";
+  return "judged";
+}
+
+/** What a reported run counts as for its window: a daily cap skip is capped, the rest failed. */
+export function batchItemOutcomeOf({
+  status,
+  details,
+}: {
+  status: string;
+  details: string | null | undefined;
+}): BatchItemOutcome {
+  if (status === "processed") return "judged";
+  if (status === "skipped" && details === DAILY_CAP_SKIP.details) return "capped";
+  return "failed";
+}

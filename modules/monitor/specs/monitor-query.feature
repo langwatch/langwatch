@@ -304,6 +304,19 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then only the trace monitor is among them
 
   @integration
+  Scenario: The batch clock lists only enabled per-message batch evaluations with a query
+    Given batch monitors that are on, off, moved to trace level, or saved without a query
+    When the batch clock lists the batch evaluations across projects
+    Then only the one that is on, at batch level, with a query and a schedule is listed
+    And the list comes in id order, a page after a given id at a time
+
+  @unit
+  Scenario: A batch statement reads FROM traces or FROM conversations and is bound to its window
+    When a batch monitor is saved with a statement that leaves out a period parameter or TraceId
+    Then the save is refused with batch_query_needs_period or query_trace_id_missing
+    And a batch statement over conversations that outputs TraceId and ConversationId is accepted
+
+  @integration
   Scenario: A batch online evaluation never runs as a guardrail
     Given a batch monitor stored as an enabled guardrail
     When the guardrails of its evaluator are read

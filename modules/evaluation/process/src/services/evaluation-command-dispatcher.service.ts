@@ -6,6 +6,7 @@ import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
 
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
+import { BATCH_ITEM_DEDUP_TTL_MS, batchItemJobId } from "../rules/evaluation-batch.rules.ts";
 import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 
 /** Main's trace-trigger dedup: outlasts trace's 5-minute deferred origin window by a minute. */
@@ -65,6 +66,24 @@ export class EvaluationCommandDispatcherService {
       deduplication: {
         makeId: microbatchMatchJobId,
         ttlMs: TRACE_EVALUATION_DEDUP_TTL_MS,
+        shouldSurviveDispatch: true,
+      },
+    });
+  }
+
+  /** Sends one batch window's item at once, keyed by its evaluation, window and trace (ADR-261). */
+  async sendBatchItem(data: ExecuteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no executeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.executeEvaluation.send(data, {
+      delay: 0,
+      deduplication: {
+        makeId: batchItemJobId,
+        ttlMs: BATCH_ITEM_DEDUP_TTL_MS,
         shouldSurviveDispatch: true,
       },
     });

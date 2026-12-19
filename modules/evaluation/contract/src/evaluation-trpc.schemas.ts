@@ -106,7 +106,8 @@ export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
- * the variables) and the evaluator it would run. A batch draft cannot be tested yet.
+ * the variables) and the evaluator it would run. A batch draft reads its schedule's latest
+ * closed window (ADR-261).
  */
 const onlineEvaluationDraftSchemaDefinition = z
   .object({
@@ -120,6 +121,15 @@ const onlineEvaluationDraftSchemaDefinition = z
     workflowId: z.string().nullable().optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
+    schedule: z
+      .object({
+        cron: z.string().trim().min(1).max(200),
+        timezone: z.string().min(1).max(100),
+        windowDays: z.number().int().min(1).max(90).optional(),
+      })
+      .nullable()
+      .optional(),
   })
   .strict();
 
@@ -154,6 +164,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     projectId: z.string().min(1),
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
+    schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
   .strict();

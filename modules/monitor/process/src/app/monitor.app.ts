@@ -33,6 +33,7 @@ import {
   type MonitorWithEvaluator,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
+  type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -376,6 +377,10 @@ export class MonitorModule implements MonitorApi {
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
     return this.#catalogue.getEnabledOnMessageMonitors(projectId);
+  }
+
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]> {
+    return this.#catalogue.listBatchSchedules(input);
   }
 
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {

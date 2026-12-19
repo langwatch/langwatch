@@ -135,12 +135,14 @@ function useEditorTest({
   form: OnlineEvaluationForm;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
-  const level = what.level;
+  const level = what.savedLevel;
+  const schedule = what.isBatch ? what.schedule : undefined;
   const parses = what.isConfirmed;
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.statement,
     level,
+    schedule,
     parses,
   });
   const savedCode = savedCodeOf(edit);
@@ -159,6 +161,7 @@ function useEditorTest({
     statement: what.statement,
     write: form.write,
     level,
+    schedule,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
@@ -319,6 +322,17 @@ function scrollToFirstIssue(pane: HTMLElement | null): void {
   });
 }
 
+/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
+function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
+  return what.isBatch ? 1 : sample;
+}
+
+/** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
+function batchItemsOf(what: WhatToEvaluate): string | undefined {
+  if (!what.isBatch) return undefined;
+  return what.level === "conversation" ? "conversations" : "traces";
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -337,6 +351,7 @@ export function OnlineEvaluationEditor({
     initialStatement: origin?.monitor.query ?? undefined,
     initialLevel: origin?.monitor.level,
     initialEndRule: origin?.monitor.endRule,
+    initialSchedule: origin?.monitor.schedule,
   });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -363,10 +378,10 @@ export function OnlineEvaluationEditor({
   const estimate = useOnlineEvaluationEstimate({
     projectId,
     statement: what.statement,
-    level: what.level,
+    level: what.savedLevel,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
-    sample: form.sample,
+    sample: judgedShareOf({ what, sample: form.sample }),
   });
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
@@ -455,6 +470,7 @@ export function OnlineEvaluationEditor({
                 sample={form.sample}
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
+                batchItems={batchItemsOf(what)}
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions
@@ -463,6 +479,7 @@ export function OnlineEvaluationEditor({
                       registerSave={followUps.register}
                       showIssues={form.hasAttempted}
                       onBlockedChange={followUps.setBlocked}
+                      isBatch={what.isBatch}
                     />
                   ) : undefined
                 }

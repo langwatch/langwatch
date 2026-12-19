@@ -21,14 +21,6 @@ export const DRAFT_TEST_KEY_PAGES = 3;
 
 const TRACE_ID_COLUMN = "TraceId";
 
-/** Why a batch draft cannot be tested: it judges a whole window, not one trace or conversation. */
-export const BATCH_NOT_TESTABLE: MonitorQueryIssue = {
-  field: "level",
-  code: "test_level_unsupported",
-  message:
-    "A batch-level online evaluation cannot be tested yet. Save it to run it on its schedule.",
-};
-
 /** The issues that keep a described statement from being tested, none when it can be. */
 export function draftTestIssues({
   selections,
@@ -117,7 +109,8 @@ export function draftPageConversationIdsOf(input: {
   traceIds: readonly string[];
   conversations: ReadonlyMap<string, string>;
 }): { conversationIds?: string[] } {
-  if (input.level === "conversation" && input.wanted !== undefined && input.wanted.length > 0) {
+  const isGrouped = input.level === "conversation" || input.level === "batch";
+  if (isGrouped && input.wanted !== undefined && input.wanted.length > 0) {
     return { conversationIds: [...new Set(input.wanted)] };
   }
   return draftConversationIdsOf(input);

@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+
+/**
+ * @vitest-environment node
+ * The batch window store's contract, run against the memory twin always and the Postgres one
+ * when `LANGWATCH_TEST_DATABASE_URL` names a test database. ADR-261.
+ */
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaQueryGuard,
+  type PrismaQueryContext,
+  type PrismaQueryExecutor,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
+import type { EvaluationBatchWindowRepository } from "../evaluation-batch-window.repository.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../memory/memory.evaluation-batch-window.repository.ts";
+import { PrismaEvaluationBatchWindowRepository } from "../prisma/prisma.evaluation-batch-window.repository.ts";
+
+const HOUR_MS = 3_600_000;
+const END = Date.parse("2026-12-18T00:00:00.000Z");
+
+type Backend = Readonly<{ repository: () => EvaluationBatchWindowRepository; projectId: string }>;
+
+function contractCases(backend: Backend): void {
+  const monitorId = `monitor-${randomUUID()}`;
+  const keyOf = (periodEndMs: number, monitor = monitorId) => ({
+    projectId: backend.projectId,
+    monitorId: monitor,
+    periodEndMs,
+  });
+  const claim = (periodEndMs: number, monitor = monitorId) =>
+    backend.repository().claim({
+      ...keyOf(periodEndMs, monitor),
+      periodStartMs: periodEndMs - 24 * HOUR_MS,
+      nowMs: periodEndMs + 1_000,
+    });
+
+  /** @scenario "The memory and Postgres batch window stores answer alike" */
+  it("claims a window end once and lists the windows newest first", async () => {
+    expect(await claim(END - 24 * HOUR_MS)).toBe(true);
+    expect(await claim(END)).toBe(true);
+    expect(await claim(END)).toBe(false);
+    await backend.repository().finish({
+      ...keyOf(END),
+      status: "capped",
+      matched: 312,
+      sent: 120,
+      error: null,
+      nowMs: END + 60_000,
+    });
+
+    const recent = await backend
+      .repository()
+      .findRecent({ projectId: backend.projectId, monitorId, limit: 10 });
+
+    expect(recent.map((window) => window.periodEndMs)).toEqual([END, END - 24 * HOUR_MS]);
+    expect(recent[0]).toMatchObject({
+      status: "capped",
+      matched: 312,
+      sent: 120,
+      periodStartMs: END - 24 * HOUR_MS,
+      finishedAtMs: END + 60_000,
+    });
+    expect(recent[1]).toMatchObject({ status: "running", finishedAtMs: null });
+  });
+
+  it("reads each evaluation's latest end across projects", async () => {
+    const other = `monitor-${randomUUID()}`;
+    await claim(END - HOUR_MS, other);
+    await claim(END - 2 * HOUR_MS, other);
+
+    const latest = await backend
+      .repository()
+      .findLatestEnds({ monitorIds: [other, `monitor-${randomUUID()}`] });
+
+    expect(latest).toEqual([{ monitorId: other, periodEndMs: END - HOUR_MS }]);
+  });
+
+  it("frees a released window for the next claim and fails a stale running one", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    await claim(END, monitor);
+    await backend.repository().release(keyOf(END, monitor));
+    expect(await claim(END, monitor)).toBe(true);
+
+    await backend.repository().failStale({
+      projectId: backend.projectId,
+      monitorId: monitor,
+      beforeMs: END + 2 * HOUR_MS,
+      error: "The window stopped before it finished",
+      nowMs: END + 3 * HOUR_MS,
+    });
+
+    const [window] = await backend
+      .repository()
+      .findRecent({ projectId: backend.projectId, monitorId: monitor, limit: 1 });
+    expect(window).toMatchObject({
+      status: "failed",
+      error: "The window stopped before it finished",
+    });
+  });
+}
+
+describe("given the memory batch window store", () => {
+  let repository: MemoryEvaluationBatchWindowRepository;
+
+  beforeEach(() => {
+    repository ??= MemoryEvaluationBatchWindowRepository.create();
+  });
+
+  contractCases({ repository: () => repository, projectId: "project-1" });
+});
+
+class AllowTestQueries extends PrismaQueryGuard {
+  execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
+    return next(context.args);
+  }
+}
+
+const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
+const connection = databaseUrl
+  ? PrismaConnectionService.create({
+      guard: new AllowTestQueries(),
+      logger: createLogger("evaluation-test"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }))
+  : null;
+
+function database(): PrismaClient {
+  if (connection === null) throw new Error("LANGWATCH_TEST_DATABASE_URL is required here");
+  return connection.client;
+}
+
+describe.skipIf(!databaseUrl)("given the Postgres batch window store", () => {
+  const projectId = `project-batch-window-${randomUUID()}`;
+
+  afterAll(async () => {
+    await cleanupTestRows(database(), [["onlineEvaluationBatchWindow", { projectId }]]);
+  });
+
+  contractCases({
+    repository: () => PrismaEvaluationBatchWindowRepository.create({ prisma: database() }),
+    projectId,
+  });
+});

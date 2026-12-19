@@ -1,0 +1,99 @@
+# ADR-261: A batch-level online evaluation judges each closed window of its schedule
+
+**Date:** 2026-12-18
+
+**Status:** Proposed
+
+**Builds on:** [ADR-235](235-online-evaluation-query.md) (the query, the level and the schedule),
+[ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
+[ADR-246](246-online-evaluation-microbatch.md) (the one-minute clock and its page passes),
+[ADR-260](260-online-evaluation-conversation-level.md) (the `conversations` view).
+
+> One line: behind `release_online_evaluations_editor`, a one-minute clock finds each batch-level
+> evaluation's windows that closed, and one command per evaluation and window counts the matching
+> items, pages them with `keys` passes bound to the window, reads their variables with `page`
+> passes and sends each to the judge as an online run on its trace; the daily cap stops the paging
+> and the window reads "Capped, N of M judged".
+
+## Context
+
+ADR-235 stores a batch level and a schedule (`{ cron, timezone, windowDays }`) and lets a batch
+statement read the period parameters `{dashboard_context_period_start}` and
+`{dashboard_context_period_end}`, but nothing ran a batch: the trace trigger leaves batch monitors
+out, and the editor showed Batch disabled. Plan row 5.2 asks for a schedule per batch evaluation,
+`keys` passes over `[period_start, period_end)`, previous windows run at once, and the cap stopping
+a window as "capped, N of M judged". Rogerio's rules: no new trace columns, Test it works at every
+level, customer copy says traces or conversations, never "runs".
+
+## Decision
+
+1. **The window.** A window is the time from the schedule's previous cron slot to the slot that
+   just passed, in the schedule's time zone. The editor offers every hour, every day (00:00) and
+   every week (Monday 00:00), written as cron. `windowDays`, when a writer still sends it, sets the
+   window's length back from the slot instead. Analytics passes take a `timeWindow`, which binds the
+   period parameters exactly as a dashboard binds them; the runtime never rewrites the statement.
+2. **The statement.** At batch level the statement reads `FROM traces` (one item per trace) or
+   `FROM conversations` (one item per conversation, keyed by its latest trace), must output
+   `TraceId` (and `ConversationId` over conversations), and must read both period parameters
+   (`batch_query_needs_period`), so every pass is bounded by its window. A conversation belongs to
+   the window its latest trace falls in: the view's upper bound filters the grouped `LastTraceAt`.
+3. **The clock, not a process per evaluation.** A scheduled singleton on the global
+   `evaluation_batch` pipeline wakes every 60 seconds, lists the enabled batch evaluations that
+   have a query and a schedule (`MonitorApi.listBatchSchedules`, one cross-project read), reads the
+   end of each one's latest window, and sends `runOnlineEvaluationBatchWindow` for each window due,
+   serialised per evaluation, its dedup id the evaluation and the window's end. The plan asked for a
+   process manager per evaluation. A per-evaluation instance would need monitor to record a fact on
+   every save and evaluation to configure the instance from it; a lost fact leaves an evaluation that
+   never runs. Reading the monitors as saved each minute is level-triggered: an edit, a pause or a
+   new schedule takes effect on the next tick with nothing to configure. The serialised command is
+   the per-evaluation process: one window at a time, in order.
+4. **Previous windows.** A new evaluation runs its latest closed window at once, so the member sees
+   results a minute after saving. After a gap (the worker down, the evaluation off, the flag off)
+   the closed windows since its latest one run at once, oldest first, at most 7; older ones are
+   left out, so turning an hourly evaluation back on after a month does not judge 720 windows.
+5. **One window.** The command claims the window (a row per evaluation and window end), then runs a
+   `count` pass (up to 100,000) for how many items match, then `keys` passes of 1,000 traces or 200
+   conversations, each going on after the last trace id, each followed by a `page` pass for the
+   variables. Every row is sent as `executeEvaluation` on its trace, carrying its variables and the
+   window, and is judged as an online run. A window judges at most 10,000 items and then reads
+   "limited". A pass the project's LangWatchQL limit refuses, or whose caller cannot be resolved,
+   releases the window for the next tick. Any other failure records the window as failed with the
+   message; it is not retried, and the next window runs on its own slot.
+6. **The cap.** Before each page the command asks the daily cap (ADR-241) whether the evaluation
+   has budget left today. When it has none, the paging stops and the window is recorded as capped,
+   with the items sent and matched. A sent item the cap refuses at its own judge call is a skipped
+   run with reason `daily_cap_reached`, as at any level.
+7. **N of M.** The window row keeps matched (M) and sent. Each batch item's outcome adds one to
+   its window's tally in Redis (judged, capped, failed), kept 90 days, and the batches read joins the
+   two: "120 of 312 judged" is the tally's judged count over matched. A tally that expired reads as
+   sent.
+8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch
+   judges what it matched; the cap bounds what it spends), never queued for the micro-batch, and
+   dropped when its evaluation left batch level or the flag is off. Its result lands in
+   `evaluation_runs` on its trace like any online run, so the list and the Results tab read it.
+9. **Test it.** At batch level Test it binds the latest closed window of the draft's schedule (a
+   day when the draft has none) and reads a few of its items, as at the other levels.
+10. **Flag.** Everything above reads `release_online_evaluations_editor`.
+
+## Rationale / Trade-offs
+
+Paging inside one command keeps the window's progress in one place and reuses the passes Test it
+and the micro-batch already use; the price is a long command for a large window, bounded at 10,000
+items. Keeping the tally in Redis avoids a write to Postgres per judged item; the window row stays
+the durable record of what was matched and sent. Binding the period parameters, rather than
+scoping every view, keeps a statement free to read before its window (a 4-week baseline).
+
+## Consequences
+
+- One Postgres read of the batch monitors per minute across projects, and one of their latest
+  windows.
+- A window row per evaluation and window (`OnlineEvaluationBatchWindow`), owned by evaluation.
+- A rollback leaves batch monitors unrun again; the window rows stay and are read again on return.
+- Plan row 5.3 (batch results as an automation subject) is not part of this decision.
+
+## References
+
+- Specs: `modules/evaluation/specs/online-evaluation-batch-level.feature`,
+  `modules/monitor/specs/monitor-query.feature`,
+  `modules/monitor/specs/online-evaluation-editor-batch-level.feature`
+- Plan row 5.2 of the online evaluations plan

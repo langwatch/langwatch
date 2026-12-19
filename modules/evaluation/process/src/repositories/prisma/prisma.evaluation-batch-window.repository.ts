@@ -1,0 +1,152 @@
+import { generate } from "@langwatch/ksuid";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
+
+import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
+import type {
+  BatchLatestEnd,
+  BatchWindowKey,
+  BatchWindowRecord,
+  EvaluationBatchWindowRepository,
+} from "../evaluation-batch-window.repository.ts";
+
+const STATUSES: readonly BatchWindowStatus[] = ["running", "judged", "capped", "limited", "failed"];
+
+function statusOf(value: string): BatchWindowStatus {
+  return STATUSES.find((status) => status === value) ?? "failed";
+}
+
+function whereOf({ projectId, monitorId, periodEndMs }: BatchWindowKey) {
+  return { projectId, monitorId, periodEnd: new Date(periodEndMs) };
+}
+
+export class PrismaEvaluationBatchWindowRepository
+  extends PrismaRepository.for("OnlineEvaluationBatchWindow")
+  implements EvaluationBatchWindowRepository
+{
+  static readonly create = this.factory(
+    (prisma) => new PrismaEvaluationBatchWindowRepository(prisma),
+  );
+
+  async findLatestEnds({
+    monitorIds,
+  }: {
+    monitorIds: readonly string[];
+  }): Promise<BatchLatestEnd[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.prisma.$queryRaw<{ monitorId: string; periodEnd: Date }[]>`
+      SELECT "monitorId", max("periodEnd") AS "periodEnd"
+      FROM "OnlineEvaluationBatchWindow"
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+      GROUP BY "monitorId"
+      ${skipTenantCheck({
+        // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => ({ monitorId: row.monitorId, periodEndMs: row.periodEnd.getTime() }));
+  }
+
+  async claim({
+    periodStartMs,
+    nowMs,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean> {
+    try {
+      await this.prisma.onlineEvaluationBatchWindow.create({
+        data: {
+          id: generate("batchwin").toString(),
+          ...whereOf(key),
+          periodStart: new Date(periodStartMs),
+          status: "running",
+          startedAt: new Date(nowMs),
+        },
+      });
+      return true;
+    } catch (error) {
+      if (isUniqueConstraintError(error)) return false;
+      throw error;
+    }
+  }
+
+  async finish({
+    status,
+    matched,
+    sent,
+    error,
+    nowMs,
+    ...key
+  }: BatchWindowKey & {
+    status: Exclude<BatchWindowStatus, "running">;
+    matched: number;
+    sent: number;
+    error: string | null;
+    nowMs: number;
+  }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { status, matched, sent, error, finishedAt: new Date(nowMs) },
+    });
+  }
+
+  async release(key: BatchWindowKey): Promise<void> {
+    await this.prisma.$executeRaw`
+      DELETE FROM "OnlineEvaluationBatchWindow"
+      WHERE "projectId" = ${key.projectId}
+        AND "monitorId" = ${key.monitorId}
+        AND "periodEnd" = ${new Date(key.periodEndMs)}
+        AND "status" = 'running'
+    `;
+  }
+
+  async failStale({
+    projectId,
+    monitorId,
+    beforeMs,
+    error,
+    nowMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    beforeMs: number;
+    error: string;
+    nowMs: number;
+  }): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE "OnlineEvaluationBatchWindow"
+      SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
+      WHERE "projectId" = ${projectId}
+        AND "monitorId" = ${monitorId}
+        AND "status" = 'running'
+        AND "startedAt" < ${new Date(beforeMs)}
+    `;
+  }
+
+  async findRecent({
+    projectId,
+    monitorId,
+    limit,
+  }: {
+    projectId: string;
+    monitorId: string;
+    limit: number;
+  }): Promise<BatchWindowRecord[]> {
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: { projectId, monitorId },
+      orderBy: { periodEnd: "desc" },
+      take: limit,
+    });
+    return rows.map((row) => ({
+      projectId: row.projectId,
+      monitorId: row.monitorId,
+      periodStartMs: row.periodStart.getTime(),
+      periodEndMs: row.periodEnd.getTime(),
+      status: statusOf(row.status),
+      matched: row.matched,
+      sent: row.sent,
+      error: row.error,
+      startedAtMs: row.startedAt.getTime(),
+      finishedAtMs: row.finishedAt?.getTime() ?? null,
+    }));
+  }
+}

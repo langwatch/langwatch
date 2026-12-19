@@ -735,16 +735,33 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    /** @scenario "A batch-level draft cannot be tested" */
-    it("refuses a batch draft, naming the level", async () => {
+    /** @scenario "A batch-level draft is judged on the latest closed window of its schedule" */
+    it("binds a batch draft's period to its schedule's latest closed window", async () => {
+      const { service, keyPasses, pages } = harness();
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+
+      const result = await service.test({
+        input: inputOf({ level: "batch", schedule }),
+        by: USER,
+      });
+
+      const day = { start: "2026-12-12T00:00:00.000Z", end: "2026-12-13T00:00:00.000Z" };
+      expect(keyPasses[0]?.timeWindow).toEqual(day);
+      expect(keyPasses[0]?.window).toBeUndefined();
+      expect(pages[0]?.timeWindow).toEqual(day);
+      expect(result.window).toEqual({ from: "2026-12-12T00:00:00Z", to: "2026-12-13T00:00:00Z" });
+    });
+
+    /** @scenario "A batch-level draft with no schedule reads the latest closed day" */
+    it("binds a batch draft without a schedule to the latest closed UTC day", async () => {
       const { service, keyPasses } = harness();
 
-      const error = await refusalOf(service.test({ input: inputOf({ level: "batch" }), by: USER }));
+      await service.test({ input: inputOf({ level: "batch" }), by: USER });
 
-      expect((error as MonitorQueryInvalidError).issues).toEqual([
-        expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
-      ]);
-      expect(keyPasses).toEqual([]);
+      expect(keyPasses[0]?.timeWindow).toEqual({
+        start: "2026-12-12T00:00:00.000Z",
+        end: "2026-12-13T00:00:00.000Z",
+      });
     });
 
     /** @scenario "A query that does not select TraceId is refused" */

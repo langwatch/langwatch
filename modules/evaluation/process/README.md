@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:21`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:22`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:73`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:75`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -160,6 +160,14 @@ One online evaluation's results over a window, split by evaluator version (ADR-2
 
 ```typescript
 getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationResults>;
+```
+
+#### `listOnlineEvaluationBatches`
+
+A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261).
+
+```typescript
+listOnlineEvaluationBatches(input: OnlineEvaluationBatchesInput): Promise<OnlineEvaluationBatches>;
 ```
 
 #### `countEvaluatorOutcomes`
@@ -381,7 +389,7 @@ type Response = unknown;
 
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:36`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:38`, router `src/transport/evaluation.trpc.ts:10`.
 
 | Procedure                                     | Kind     | Gate                                             | Input                                     | Output                              |
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | ----------------------------------- |
@@ -396,6 +404,7 @@ Contract `../contract/src/evaluation.trpc.ts:36`, router `src/transport/evaluati
 | `evaluations.estimateOnlineEvaluationCost`    | query    | Permission `evaluations:view and traces:view`    | `onlineEvaluationEstimateInputSchema`     | `onlineEvaluationEstimateSchema`    |
 | `evaluations.listOnlineEvaluationSummaries`   | query    | Permission `evaluations:view`                    | `onlineEvaluationSummariesInputSchema`    | `onlineEvaluationSummariesSchema`   |
 | `evaluations.getOnlineEvaluationResults`      | query    | Permission `evaluations:view`                    | `onlineEvaluationResultsInputSchema`      | `onlineEvaluationResultsSchema`     |
+| `evaluations.listOnlineEvaluationBatches`     | query    | Permission `evaluations:view`                    | `onlineEvaluationBatchesInputSchema`      | `onlineEvaluationBatchesSchema`     |
 
 ```typescript
 // evaluations.availableEvaluators
@@ -407,7 +416,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
-// Output: inline, ../contract/src/evaluation.trpc.ts:49
+// Output: inline, ../contract/src/evaluation.trpc.ts:51
 type Output = {
   id: string;
   name: string;
@@ -420,18 +429,23 @@ type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/e
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:70
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:148
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:222
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:158
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:233
 
 // evaluations.previewOnlineEvaluationTest
-// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:164
+// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:175
 interface Input {
   projectId: string;
   level?: "trace" | "thread" | "conversation" | "batch";
   query: string;
+  schedule?: {
+    cron: string;
+    timezone: string;
+    windowDays?: number;
+  } | null;
   limit?: number;
 }
-// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:191
+// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:202
 interface Output {
   window: {
     from: string;
@@ -463,7 +477,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:87)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:89)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
@@ -476,7 +490,7 @@ interface Input {
 type Output = Record<string, unknown> | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:265
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:276
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -489,7 +503,7 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:318
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:329
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:163
@@ -509,6 +523,15 @@ interface Input {
   timeZone?: string;
 }
 type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:244
+
+// evaluations.listOnlineEvaluationBatches
+// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:259
+interface Input {
+  projectId: string;
+  monitorId: string;
+  limit?: number;
+}
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:302
 ```
 
 ## Sockets
@@ -516,6 +539,15 @@ type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/
 None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
+
+### Pipeline `evaluation_batch` (aggregate `global`)
+
+Declared at `src/eventing/evaluation-batch.pipeline.ts:45`.
+
+| Kind            | Name                    | Handles                                                                                | Declared at                                    |
+| --------------- | ----------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| command         | –                       | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:51` |
+| process manager | `onlineEvaluationBatch` | every 1 min (`BATCH_CLOCK_EVERY_MS = BATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-batch.pipeline.ts:64` |
 
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
@@ -566,8 +598,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:170`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:335`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:336`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:345`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:346`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

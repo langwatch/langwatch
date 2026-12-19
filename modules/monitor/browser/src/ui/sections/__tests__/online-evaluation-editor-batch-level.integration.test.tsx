@@ -1,0 +1,428 @@
+/**
+ * @vitest-environment jsdom
+ * The batch level in the editor: settings, the bounded statement, Save, Test it and an edit, over
+ * a describe that refuses a batch statement without its period as the server does.
+ * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
+ */
+import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
+import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+
+type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
+type DescribeInput = { level: "trace" | "thread" | "conversation" | "batch"; query: string };
+
+const store = vi.hoisted(() => ({
+  writes: [] as { procedure: string; input: Record<string, unknown> }[],
+  saved: undefined as unknown,
+}));
+
+/** The selections between SELECT and FROM, split on the commas outside parentheses. */
+function selectionsOf(select: string): PlanInput["selections"] {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of select.replace(/^\s*SELECT\s+/i, "")) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      items.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  items.push(current.trim());
+  return items.map((text) => ({
+    text,
+    alias: /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null,
+    appFunction: null,
+  }));
+}
+
+/** Describe as the server answers: a batch statement must read both period parameters. */
+function describeStatement({ level, query }: DescribeInput) {
+  const isPeriodRead =
+    query.includes("{dashboard_context_period_start:DateTime64(3)}") &&
+    query.includes("{dashboard_context_period_end:DateTime64(3)}");
+  if (level === "batch" && !isPeriodRead) {
+    return {
+      valid: false as const,
+      issues: [
+        {
+          field: "query" as const,
+          code: "batch_query_needs_period",
+          message: "Bound the batch by its window.",
+        },
+      ],
+    };
+  }
+  const [select = "", rest = ""] = query.split(/\sFROM\s+/i);
+  const where = /\sWHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
+  const conditions = (where ? where.split(/\s+AND\s+/i) : []).map((text) => ({
+    text,
+    expression: { kind: "column" as const, name: text },
+  }));
+  return {
+    valid: true as const,
+    matchPlan: deriveMonitorMatchPlan({
+      level: level === "thread" ? "conversation" : level,
+      conditions,
+      selections: selectionsOf(select),
+      endRule: null,
+      endConditions: [],
+    }),
+    deterministicIssues: [],
+  };
+}
+
+const TEST_RESULT = {
+  window: { from: "2026-12-18T22:00:00Z", to: "2026-12-18T23:00:00Z" },
+  traces: [],
+  hasMore: false,
+  totalCostUsd: 0,
+  hasLateCosts: false,
+};
+
+vi.mock("../../../behavior/monitor-api.ts", () => {
+  const invalidate = { invalidate: () => Promise.resolve() };
+  const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
+    useMutation: () => ({
+      mutateAsync: async (input: Record<string, unknown>) => {
+        store.writes.push({ procedure, input });
+        return answer(input);
+      },
+    }),
+  });
+  const answered = (data: unknown) => ({
+    data,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: () => Promise.resolve(),
+  });
+  return {
+    monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
+      {
+        useUtils: (() => ({
+          monitors: { getAllForProject: invalidate, getById: invalidate },
+          evaluators: { listVersions: invalidate },
+        })) as never,
+        monitors: createApiFixture(
+          {
+            getAllForProject: { useQuery: () => answered([]) },
+            describeQuery: {
+              useQuery: (input: DescribeInput, options: { enabled: boolean }) => {
+                if (options.enabled) store.writes.push({ procedure: "describe", input });
+                return answered(options.enabled ? describeStatement(input) : undefined);
+              },
+            },
+            getById: { useQuery: () => answered(store.saved) },
+            create: mutation("monitors.create", () => ({ id: "monitor_new" })),
+            update: mutation("monitors.update", (input) => ({ id: input.id })),
+          } as never,
+          "monitorApi.monitors",
+        ),
+        evaluators: createApiFixture(
+          {
+            create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+            update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
+            assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            listVersions: {
+              useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
+            },
+          } as never,
+          "monitorApi.evaluators",
+        ),
+        evaluations: createApiFixture(
+          {
+            listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
+            estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => TEST_RESULT),
+            previewOnlineEvaluationTest: {
+              useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
+                if (options.enabled) store.writes.push({ procedure: "preview", input });
+                return answered(undefined);
+              },
+            },
+          } as never,
+          "monitorApi.evaluations",
+        ),
+        modelProvider: {
+          listDecisionModelsForProject: { useQuery: () => answered([]) },
+        } as never,
+        instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+      },
+      "monitorApi",
+    ),
+  };
+});
+
+const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
+const VIEWER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const TRACE_PERIOD =
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
+
+const CONVERSATION_BATCH_STATEMENT = [
+  "SELECT TraceId,",
+  "  ConversationId,",
+  "  conversation(ConversationId) AS conversation",
+  "FROM conversations",
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}",
+  "  AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}",
+].join("\n");
+
+const SAVED_SCHEDULE = { cron: "0 0 * * 1", timezone: "Europe/Amsterdam" };
+
+function savedMonitor() {
+  return {
+    id: "monitor_1",
+    name: "Weekly resolved",
+    checkType: "langevals/llm_boolean",
+    query: CONVERSATION_BATCH_STATEMENT,
+    endRule: null,
+    schedule: SAVED_SCHEDULE,
+    level: "batch",
+    executionMode: "ON_MESSAGE",
+    evaluatorId: "evaluator_saved",
+    evaluator: {
+      id: "evaluator_saved",
+      projectId: "proj-1",
+      name: "Resolved",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-5", prompt: "Was {{conversation}} resolved?" },
+      },
+      engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
+      workflowId: null,
+    },
+    preconditions: [],
+    mappings: { mapping: {}, expansions: [] },
+    sample: 1,
+    dailyCapUsd: null,
+    evaluatorLabel: null,
+  };
+}
+
+beforeEach(() => {
+  store.writes = [];
+  store.saved = undefined;
+});
+
+const user = () => userEvent.setup({ pointerEventsCheck: 0 });
+
+function renderNew() {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+  );
+}
+
+function renderEdit() {
+  return renderWithMonitorHost(
+    <EditOnlineEvaluationScreen />,
+    new FakeMonitorHost({
+      params: { monitorId: "monitor_1" },
+      grants: GRANTS,
+      editorEnabled: true,
+    }),
+  );
+}
+
+async function pause() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+}
+
+async function openTab(name: string) {
+  await user().click(screen.getByText(name, { selector: "span" }));
+}
+
+/** Picks a segment by its label inside the control with this test id. */
+async function pick(testId: string, label: string) {
+  await user().click(within(screen.getByTestId(testId)).getByText(label));
+}
+
+function segment(testId: string, label: string) {
+  return within(screen.getByTestId(testId)).getByText(label).closest("label");
+}
+
+async function pickBatch() {
+  await openTab("Variables");
+  await pick("level-picker", "Batch");
+}
+
+function statement() {
+  return (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+}
+
+function wrote(procedure: string) {
+  return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
+}
+
+describe("given a new online evaluation", () => {
+  /** @scenario "The level settings offer Batch" */
+  it("offers Trace, Conversation and Batch in the level token, with no Soon label", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    for (const label of ["Trace", "Conversation", "Batch"]) {
+      expect(within(settings).getByText(label).closest("label")).not.toHaveAttribute(
+        "data-disabled",
+      );
+    }
+    expect(settings).not.toHaveTextContent(/soon/i);
+  });
+
+  /** @scenario "Picking Batch shows the period and the item settings" */
+  it("shows Hourly, Daily and Weekly with Daily picked, the item and the hint", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    await user().click(within(settings).getByText("Batch"));
+    expect(within(settings).getByTestId("batch-controls")).toBeInTheDocument();
+    expect(segment("batch-period", "Daily")).toHaveAttribute("data-state", "checked");
+    expect(segment("batch-period", "Hourly")).toHaveAttribute("data-state", "unchecked");
+    expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "unchecked");
+    expect(segment("batch-item", "Trace")).toHaveAttribute("data-state", "checked");
+    expect(segment("batch-item", "Conversation")).toBeInTheDocument();
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
+      "Every day at 00:00, over the day before.",
+    );
+  });
+
+  /** @scenario "Picking Batch over traces bounds the statement by the window" */
+  it("reads FROM traces bounded by the period, and says it in plain words", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
+    expect(statement()).toContain("FROM traces");
+    expect(statement()).toContain(TRACE_PERIOD);
+    await pause();
+    await openTab("Plain words");
+    expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
+      /^Every day's traces, the judge reads the input and the output\./,
+    );
+    expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
+  });
+
+  /** @scenario "Picking Conversation as the batch item reads the conversations view" */
+  it("reads FROM conversations bounded on LastTraceAt, and Trace brings its statement back", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
+    const traceStatement = statement();
+    await openTab("Variables");
+    await pick("batch-item", "Conversation");
+    await openTab("Query");
+    expect(statement()).toBe(CONVERSATION_BATCH_STATEMENT);
+
+    await openTab("Variables");
+    await pick("batch-item", "Trace");
+    await openTab("Query");
+    expect(statement()).toBe(traceStatement);
+  });
+
+  /** @scenario "Saving a batch-level evaluation sends the level, the statement and the schedule" */
+  it("writes level batch, the bounded statement and the weekly cron in the viewer's zone", async () => {
+    renderNew();
+    await pickBatch();
+    await pick("batch-period", "Weekly");
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
+      "Every Monday at 00:00, over the week before.",
+    );
+    await pause();
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Weekly" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const written = wrote("monitors.create")[0];
+    expect(written).toMatchObject({
+      level: "batch",
+      schedule: { cron: "0 0 * * 1", timezone: VIEWER_ZONE },
+      endRule: null,
+      sample: 1,
+    });
+    expect(written?.query).toContain(TRACE_PERIOD);
+    expect(wrote("describe").at(-1)).toMatchObject({
+      level: "batch",
+      schedule: { cron: "0 0 * * 1", timezone: VIEWER_ZONE },
+    });
+  });
+
+  /** @scenario "At batch level the sample control and per-trace follow-up actions are hidden" */
+  it("hides the sample and offers only Send alert", async () => {
+    renderNew();
+    expect(screen.getByLabelText("Share of matches judged, slider")).toBeInTheDocument();
+    await pickBatch();
+    expect(screen.queryByLabelText("Share of matches judged, slider")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Runs on" })).toBeNull();
+    expect(screen.getByTestId("batch-runs-on")).toHaveTextContent(
+      "Every match in the batch, up to 10,000 traces.",
+    );
+    const followUps = screen.getByTestId("follow-up-actions");
+    expect(within(followUps).getAllByText("Send alert").length).toBeGreaterThan(0);
+    expect(within(followUps).queryAllByText("Add to dataset")).toEqual([]);
+    expect(within(followUps).queryAllByText("Add a label")).toEqual([]);
+  });
+
+  /** @scenario "Test it at batch level sends the schedule" */
+  it("previews and tests the bounded statement with the hourly schedule", async () => {
+    renderNew();
+    await pause();
+    await pickBatch();
+    await pick("batch-period", "Hourly");
+    await pause();
+    const hourly = { cron: "0 * * * *", timezone: VIEWER_ZONE };
+    expect(wrote("preview").at(-1)).toMatchObject({
+      level: "batch",
+      schedule: hourly,
+      query: expect.stringContaining(TRACE_PERIOD),
+    });
+
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { level: "batch", schedule: hourly, query: expect.stringContaining(TRACE_PERIOD) },
+    });
+  });
+});
+
+describe("given a saved batch-level evaluation", () => {
+  /** @scenario "A saved batch-level evaluation opens with its period and item" */
+  it("shows Batch, Weekly and Conversation, and saves the same schedule back", async () => {
+    store.saved = savedMonitor();
+    renderEdit();
+    await pause();
+    await openTab("Variables");
+    expect(segment("level-picker", "Batch")).toHaveAttribute("data-state", "checked");
+    expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "checked");
+    expect(segment("batch-item", "Conversation")).toHaveAttribute("data-state", "checked");
+    expect(screen.getByTestId("batch-hint")).toHaveTextContent(
+      VIEWER_ZONE === "Europe/Amsterdam"
+        ? "Every Monday at 00:00, over the week before."
+        : "Every Monday at 00:00 (Europe/Amsterdam), over the week before.",
+    );
+
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      level: "batch",
+      query: CONVERSATION_BATCH_STATEMENT,
+      schedule: SAVED_SCHEDULE,
+      endRule: null,
+    });
+  });
+});

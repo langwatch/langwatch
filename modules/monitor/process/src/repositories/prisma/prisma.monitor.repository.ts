@@ -10,6 +10,7 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -24,7 +25,7 @@ import {
   monitorScheduleSchema,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
-import { PrismaRepository } from "@langwatch/prisma-client";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
@@ -165,6 +166,34 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator);
+  }
+
+  async findBatchSchedules(input: {
+    afterId?: string;
+    limit: number;
+  }): Promise<MonitorBatchSchedule[]> {
+    const rows = await this.prisma.$queryRaw<
+      { id: string; projectId: string; schedule: unknown }[]
+    >`
+      SELECT "id", "projectId", "schedule"
+      FROM "Monitor"
+      WHERE "level" = 'batch'
+        AND "enabled" = true
+        AND "executionMode" = 'ON_MESSAGE'
+        AND "query" IS NOT NULL
+        AND "schedule" IS NOT NULL
+        AND "id" > ${input.afterId ?? ""}
+      ORDER BY "id" ASC
+      LIMIT ${input.limit}
+      ${skipTenantCheck({
+        // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.flatMap(({ schedule, ...row }) => {
+      const parsed = monitorScheduleSchema.safeParse(schedule);
+      return parsed.success ? [{ ...row, schedule: parsed.data }] : [];
+    });
   }
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {

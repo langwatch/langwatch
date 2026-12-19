@@ -115,6 +115,36 @@ export class EvaluationDailyCapService {
     return { kind: "capped" };
   }
 
+  /**
+   * Whether the monitor's spend today leaves no room for another call: a hold asked and given
+   * back at once, so a batch stops paging before it sends what its cap would skip (ADR-261).
+   */
+  async isSpent({
+    projectId,
+    monitor,
+  }: {
+    projectId: string;
+    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd">;
+  }): Promise<boolean> {
+    const capUsd = monitor.dailyCapUsd;
+    if (capUsd === null || capUsd === undefined) return false;
+    const now = nowEpochMs();
+    const day = dailyCapDayOf(now);
+    const key = { projectId, monitorId: monitor.id, day: day.day };
+    const holdId = `batch-probe:${generate("evaluation").toString()}`;
+    try {
+      const answer = await this.holdOnce({ key, day, holdId, spendId: holdId, capUsd, now });
+      if (answer.kind === "held") await this.deps.spend.release({ ...key, holdId });
+      return answer.kind === "refused" && answer.exhausted;
+    } catch (error) {
+      this.logger.warn(
+        { ...key, error: errorText(error) },
+        "The daily spend counter could not be read; the batch goes on",
+      );
+      return false;
+    }
+  }
+
   /** Drops the hold and counts the cost once per spend id. Never throws. */
   async settle({
     hold,

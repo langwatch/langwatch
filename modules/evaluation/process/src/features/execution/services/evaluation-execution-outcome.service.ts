@@ -39,6 +39,7 @@ import {
   type EvaluationReportedEventService,
   type EvaluationReportedResult,
 } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { DailyCapHold, EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
@@ -73,6 +74,8 @@ export class EvaluationExecutionOutcomeService {
     resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     /** Holds part of a monitor's daily cap around its judge call (ADR-241); absent, no cap. */
     dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+    /** Counts a batch item's outcome toward its window (ADR-261); absent, none counts. */
+    batches?: Pick<EvaluationBatchResultsService, "observe">;
   }): EvaluationExecutionOutcomeService {
     return new EvaluationExecutionOutcomeService(input);
   }
@@ -87,6 +90,7 @@ export class EvaluationExecutionOutcomeService {
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+      batches?: Pick<EvaluationBatchResultsService, "observe">;
     },
   ) {}
 
@@ -127,8 +131,10 @@ export class EvaluationExecutionOutcomeService {
   }): Promise<void> {
     const reported = events.find(isEvaluationReportedEvent);
     // A version the monitor no longer runs cannot pause the revision that replaced it.
-    if (!reported || !this.deps.monitorErrorRates || prepared.isHistorical) return;
-    const { status, error } = reported.data;
+    if (!reported) return;
+    const { status, error, details } = reported.data;
+    await this.deps.batches?.observe({ data, monitorId: prepared.monitor.id, status, details });
+    if (!this.deps.monitorErrorRates || prepared.isHistorical) return;
     await this.deps.monitorErrorRates.observe({
       projectId: data.tenantId,
       monitorId: prepared.monitor.id,

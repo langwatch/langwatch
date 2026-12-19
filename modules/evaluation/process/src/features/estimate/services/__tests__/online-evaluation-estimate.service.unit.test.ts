@@ -239,9 +239,10 @@ function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid:
 
 const BATCH_QUERY =
   "SELECT TraceId FROM traces WHERE Attributes['team'] = 'support' " +
-  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+  "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
 
-/** What analytics answers for the batch draft: the team condition and the period parameter. */
+/** What analytics answers for the batch draft: the team condition and the period parameters. */
 const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
   valid: true,
   view: "traces",
@@ -266,7 +267,10 @@ const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
     },
   ],
   selections: [{ text: "TraceId", alias: null, appFunction: null }],
-  parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
   hasLimit: false,
 };
 

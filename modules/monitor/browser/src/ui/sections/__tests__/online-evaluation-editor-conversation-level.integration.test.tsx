@@ -267,16 +267,14 @@ async function nameAndSave() {
 }
 
 describe("given a new online evaluation", () => {
-  /** @scenario "The level settings offer Conversation and leave Batch disabled" */
-  it("offers Trace and Conversation in the level token, and Batch disabled with no Soon label", async () => {
+  /** @scenario "The level settings offer Conversation" */
+  it("offers Trace and Conversation in the level token, and Conversation shows when it ends", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
     const settings = await screen.findByTestId("level-settings");
     const item = (label: string) => within(settings).getByText(label).closest("label");
     expect(item("Trace")).not.toHaveAttribute("data-disabled");
     expect(item("Conversation")).not.toHaveAttribute("data-disabled");
-    expect(item("Batch")).toHaveAttribute("data-disabled");
-    expect(settings).not.toHaveTextContent(/soon/i);
 
     await user().click(within(settings).getByText("Conversation"));
     expect(within(settings).getByTestId("end-rule")).toBeInTheDocument();

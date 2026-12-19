@@ -182,9 +182,17 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And no trace is read
 
   @unit
-  Scenario: A batch-level draft cannot be tested
-    When the member tests a batch level draft
-    Then the test is refused as invalid, naming the level
+  Scenario: A batch-level draft is judged on the latest closed window of its schedule
+    Given a batch level draft that runs every day at 00:00 UTC
+    When the member tests it at 12:00 UTC
+    Then its passes bind the period parameters to the day before, from 00:00 to 00:00
+    And no scoping window cuts the statement's views
+    And the answer names that day as the window it read
+
+  @unit
+  Scenario: A batch-level draft with no schedule reads the latest closed day
+    When the member tests a batch level draft that has no schedule yet
+    Then its passes bind the period parameters to the latest closed UTC day
 
   @unit
   Scenario: A conversation-level draft is judged on recent conversations its query matches

@@ -447,6 +447,38 @@ function contractCases(backend: Backend): void {
       expect(read).toMatchObject({ level: "thread", ...query });
     });
 
+    /** @scenario "The batch clock lists only enabled per-message batch evaluations with a query" */
+    it("lists enabled batch monitors with a query and schedule, by id, across projects", async () => {
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const batch = { ...creation(), ...query, schedule, level: "batch" as const };
+      const runs = await backend.repository().create(batch);
+      const off = await backend.repository().create({ ...batch, ...creation(), enabled: false });
+      const traced = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "trace" as const });
+      const queryless = await backend.repository().create({ ...batch, ...creation(), query: null });
+      const ours = new Set([runs.id, off.id, traced.id, queryless.id]);
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findBatchSchedules({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(...page.map((monitor) => monitor.id));
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([runs.id]);
+      expect(listed).toEqual(listed.toSorted());
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: listed[listed.indexOf(runs.id) - 1] ?? "",
+        limit: 1,
+      });
+      expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+    });
+
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
     it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
       const written = await backend.repository().create({ ...creation(), ...query });

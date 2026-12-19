@@ -1,0 +1,60 @@
+import type { BatchWindowStatus } from "../rules/evaluation-batch.rules.ts";
+
+/** One evaluation's window, by the end that identifies it. */
+export type BatchWindowKey = Readonly<{
+  projectId: string;
+  monitorId: string;
+  periodEndMs: number;
+}>;
+
+/** A window as stored: what it matched and sent, and how it ended. */
+export type BatchWindowRecord = BatchWindowKey &
+  Readonly<{
+    periodStartMs: number;
+    status: BatchWindowStatus;
+    matched: number;
+    sent: number;
+    error: string | null;
+    startedAtMs: number;
+    finishedAtMs: number | null;
+  }>;
+
+/** The end of an evaluation's latest window. */
+export type BatchLatestEnd = Readonly<{ monitorId: string; periodEndMs: number }>;
+
+/**
+ * The windows of batch-level online evaluations, one row per evaluation and window end (ADR-261).
+ * Spec: modules/evaluation/specs/online-evaluation-batch-level.feature
+ */
+export interface EvaluationBatchWindowRepository {
+  /** The latest window end of each listed evaluation that has one, across projects. */
+  findLatestEnds(input: { monitorIds: readonly string[] }): Promise<BatchLatestEnd[]>;
+  /** Records the window as running unless a row holds its end; true when this call claimed it. */
+  claim(input: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean>;
+  /** Records how the claimed window ended. */
+  finish(
+    input: BatchWindowKey & {
+      status: Exclude<BatchWindowStatus, "running">;
+      matched: number;
+      sent: number;
+      error: string | null;
+      nowMs: number;
+    },
+  ): Promise<void>;
+  /** Drops a claimed window that did not start reading, so the next tick runs it again. */
+  release(input: BatchWindowKey): Promise<void>;
+  /** Marks the evaluation's windows still running since before `beforeMs` as failed. */
+  failStale(input: {
+    projectId: string;
+    monitorId: string;
+    beforeMs: number;
+    error: string;
+    nowMs: number;
+  }): Promise<void>;
+  /** The evaluation's windows, newest first. */
+  findRecent(input: {
+    projectId: string;
+    monitorId: string;
+    limit: number;
+  }): Promise<BatchWindowRecord[]>;
+}

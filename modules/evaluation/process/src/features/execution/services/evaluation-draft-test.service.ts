@@ -2,6 +2,7 @@ import {
   type AnalyticsApi,
   type LangWatchQLPassWindow,
   type LangWatchQLRunCaller,
+  type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import {
   OnlineEvaluationTestUnavailableError,
@@ -14,12 +15,19 @@ import {
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   MonitorQueryInvalidError,
+  monitorScheduleSchema,
   type MonitorApi,
   type MonitorMatchPlan,
+  type MonitorSchedule,
 } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import {
+  batchTimeWindowOf,
+  getLatestClosedBatchWindow,
+} from "../../../rules/evaluation-batch.rules.ts";
+import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   deterministicResultOf,
   isQueryEngine,
@@ -37,7 +45,6 @@ import {
   OUT_OF_TIME,
   TIMED_OUT,
   TOO_LARGE,
-  BATCH_NOT_TESTABLE,
   DRAFT_CONVERSATION_KEY,
   draftPageConversationIdsOf,
   draftConversationsOf,
@@ -78,11 +85,22 @@ type EvaluationDraftTestDeps = Readonly<{
 type DraftRead = Readonly<{
   caller: LangWatchQLRunCaller;
   plan: MonitorMatchPlan;
-  window: LangWatchQLPassWindow;
+  /** What the passes read: a scoping window, or at batch level the period parameters. */
+  bound: Readonly<{ window: LangWatchQLPassWindow } | { timeWindow: LangWatchQLTimeWindow }>;
+  /** The window the member is shown as read. */
+  shown: Readonly<{ fromMs: number; toMs: number }>;
 }>;
+
+/** A batch draft with no schedule yet reads its latest closed day (ADR-261). */
+const DRAFT_BATCH_SCHEDULE: MonitorSchedule = { cron: "0 0 * * *", timezone: "UTC" };
 
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
+
+/** A conversation-level draft, or a batch one over the conversations view, keys by conversation. */
+function readsByConversation({ level, query }: { level: Draft["level"]; query: string }): boolean {
+  return level === "conversation" || (level === "batch" && readsConversationsView(query));
+}
 
 /**
  * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
@@ -124,12 +142,13 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, limit } = input;
+    const { projectId, level, query, schedule, limit } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, traces, hasMore } = await this.matched({
       projectId,
       level,
       query,
+      schedule,
       limit,
       userId: by.id,
       signal,
@@ -150,6 +169,7 @@ export class EvaluationDraftTestService {
       projectId,
       level: draft.level,
       query: draft.query,
+      schedule: draft.schedule,
       limit,
       ...(traceIds === undefined ? {} : { traceIds }),
       ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
@@ -185,12 +205,14 @@ export class EvaluationDraftTestService {
     limit,
     traceIds: wanted,
     conversationIds: wantedConversations,
+    schedule,
     userId,
     signal,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
+    schedule?: Draft["schedule"];
     limit: number;
     traceIds?: readonly string[];
     conversationIds?: readonly string[];
@@ -202,7 +224,7 @@ export class EvaluationDraftTestService {
     if (!(await bounded(this.deps.flag.isOn(projectId)))) {
       throw new OnlineEvaluationTestUnavailableError();
     }
-    const read = await bounded(this.readOf({ projectId, level, query, userId }));
+    const read = await bounded(this.readOf({ projectId, level, query, schedule, userId }));
     const sql = query;
     const matched =
       wanted === undefined
@@ -212,12 +234,12 @@ export class EvaluationDraftTestService {
               sql,
               want: limit + 1,
               signal,
-              byConversation: level === "conversation",
+              byConversation: readsByConversation({ level, query }),
             }),
           )
         : { ids: [...new Set(wanted)], more: false, conversations: new Map<string, string>() };
     const traceIds = wanted === undefined ? matched.ids.slice(0, limit) : matched.ids;
-    const window = { from: isoOf(read.window.fromMs), to: isoOf(this.now()) };
+    const window = { from: isoOf(read.shown.fromMs), to: isoOf(read.shown.toMs) };
     const hasMore = matched.ids.length > traceIds.length || matched.more;
     if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
 
@@ -240,7 +262,7 @@ export class EvaluationDraftTestService {
             traceIds: pending,
             conversations: matched.conversations,
           }),
-          window: read.window,
+          ...read.bound,
         }),
       );
       for (const row of page.rows) byTrace.set(String(row.TraceId), row);
@@ -300,7 +322,7 @@ export class EvaluationDraftTestService {
           limit: want,
           ...(after === undefined ? {} : { after: { traceId: after, spanId: null } }),
         },
-        window: read.window,
+        ...read.bound,
       });
       const pageIds = draftTraceIdsOf(keys.rows);
       ids.push(...pageIds.filter((id) => !ids.includes(id)));
@@ -320,14 +342,15 @@ export class EvaluationDraftTestService {
     projectId,
     level,
     query,
+    schedule,
     userId,
   }: {
     projectId: string;
     level: Draft["level"];
     query: string;
+    schedule: Draft["schedule"];
     userId: string;
   }): Promise<DraftRead> {
-    if (level === "batch") throw new MonitorQueryInvalidError([BATCH_NOT_TESTABLE]);
     const described = await this.deps.monitors.describeQuery({ projectId, level, query });
     if (!described.valid) throw new MonitorQueryInvalidError(described.issues);
     const statement = await this.deps.analytics.describeLangWatchQLStatement({
@@ -339,10 +362,26 @@ export class EvaluationDraftTestService {
       : statement.issues.map((issue) => ({ field: "query" as const, ...issue }));
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
+    const nowMs = this.now();
+    if (level === "batch") {
+      const parsed = monitorScheduleSchema.safeParse(schedule);
+      const period = getLatestClosedBatchWindow({
+        schedule: parsed.success ? parsed.data : DRAFT_BATCH_SCHEDULE,
+        nowMs,
+      });
+      return {
+        caller,
+        plan: described.matchPlan,
+        bound: { timeWindow: batchTimeWindowOf(period) },
+        shown: { fromMs: period.startMs, toMs: period.endMs },
+      };
+    }
+    const fromMs = nowMs - DRAFT_TEST_WINDOW_MS;
     return {
       caller,
       plan: described.matchPlan,
-      window: { fromMs: this.now() - DRAFT_TEST_WINDOW_MS },
+      bound: { window: { fromMs } },
+      shown: { fromMs, toMs: nowMs },
     };
   }
 
