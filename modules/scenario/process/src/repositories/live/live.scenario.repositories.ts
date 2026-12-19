@@ -47,7 +47,10 @@ export class LiveScenarioRepositories {
       ...PostgresScenarioRepositories.create({ prisma, encryption }),
       simulationRunProcessing: RedisSimulationRunProcessingRepository.create({ clickhouse, redis }),
       stalledRuns: ClickHouseStalledSimulationRunRepository.create(clickhouse),
-      storedErrors: ClickHouseSimulationStoredErrorRepository.create(clickhouse),
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: clickhouse,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
       tabs: RedisScenarioTabStoreRepository.create(redis),
       resultAtoms: ResultAtomsClickHouseRepository.create(sessions),
       runConfigurations: RunConfigurationsClickHouseRepository.create(sessions),

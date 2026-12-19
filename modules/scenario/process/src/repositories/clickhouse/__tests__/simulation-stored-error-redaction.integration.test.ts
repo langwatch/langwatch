@@ -6,10 +6,13 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
 import {
   migrateTestClickHouseOnce,
+  privateRouteOrgId,
+  routedTestQueryClient,
   startTestClickHouseEndpoints,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -90,9 +93,9 @@ const latestRows = () => Promise.all(["run_failed", "run_judged"].map(latest));
 
 function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
   return SimulationStoredErrorRedactionService.create({
-    storedErrors: ClickHouseSimulationStoredErrorRepository.create(
-      vendorQueryClient({ vendor: ch, indexes: [] }),
-    ),
+    storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+      client: vendorQueryClient({ vendor: ch, indexes: [] }),
+    }),
   }).redact({
     dryRun,
     signal: new AbortController().signal,
@@ -159,5 +162,79 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     const second = await sweep(false, []);
     expect(second.rowsRewritten).toBe(0);
     expect(await latestRows()).toEqual(stored);
+  });
+});
+
+const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");
+const PRIVATE_TENANT = `${randomUUID()}-stored-error-private`;
+const SHARED_TENANT = `${randomUUID()}-stored-error-shared`;
+
+describe("given leaked scenario runs on the shared instance and on an organization's private instance", () => {
+  let shared: ClickHouseClient;
+  let isolated: ClickHouseClient;
+  let routed: ReturnType<typeof routedTestQueryClient>;
+
+  const errorOn = async (client: ClickHouseClient, tenantId: string) => {
+    const result = await client.query({
+      query: `SELECT Error FROM simulation_runs FINAL WHERE TenantId = {tenantId:String}`,
+      query_params: { tenantId },
+      format: "JSONEachRow",
+    });
+    return ((await result.json()) as { Error: string }[]).map((row) => row.Error);
+  };
+
+  beforeAll(async () => {
+    const endpoints = await startMigratedTestClickHouses({
+      suite: "scenario-stored-error-placements",
+      names: ["shared", "private"],
+      environment: process.env,
+    });
+    const [sharedUrl, privateUrl] = endpoints.map((endpoint) => endpoint.url);
+    if (!sharedUrl || !privateUrl) throw new Error("Two ClickHouse endpoints were not provisioned");
+    shared = createClient({ url: sharedUrl });
+    isolated = createClient({ url: privateUrl });
+    routed = routedTestQueryClient({
+      sharedUrl,
+      privateUrls: { [PRIVATE_ORGANIZATION]: privateUrl },
+      directory: {
+        organizationForTenant: async (tenantId) =>
+          tenantId === PRIVATE_TENANT ? PRIVATE_ORGANIZATION : "organization-shared",
+      },
+    });
+    for (const [client, tenantId] of [
+      [shared, SHARED_TENANT],
+      [isolated, PRIVATE_TENANT],
+    ] as const) {
+      await client.insert({
+        table: "simulation_runs",
+        format: "JSONEachRow",
+        values: [{ ...run("run_failed", { Error: LEAKED }), TenantId: tenantId }],
+        clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+      });
+    }
+  }, 300_000);
+
+  afterAll(async () => {
+    await routed?.close();
+    await Promise.all([shared?.close(), isolated?.close()]);
+  });
+
+  /** @scenario "The stored-error cleanup reaches tenants on a private ClickHouse instance" */
+  it("redacts the run on each instance, each in place", async () => {
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: routed.client,
+        privateOrganizations: () => [...routed.client.privateRoutes().keys()],
+      }),
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(await errorOn(shared, SHARED_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(shared, PRIVATE_TENANT)).toEqual([]);
   });
 });

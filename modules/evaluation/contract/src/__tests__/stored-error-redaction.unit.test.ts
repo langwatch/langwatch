@@ -41,7 +41,7 @@ function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
     async rewriteErrorTexts({ tenantId, row }: { tenantId: string; row: Row }) {
       store.rewrites += 1;
       tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
-      return true;
+      return "written" as const;
     },
   };
   return store;
@@ -120,13 +120,33 @@ describe("redactStoredErrorTexts", () => {
     expect(report.tenants).toBe(2);
   });
 
-  it("counts only the rows a rewrite wrote, not the ones a newer version replaced", async () => {
+  it("stops before a row a newer version keeps replacing, counting nothing for it", async () => {
     const rows = rowsOf(seed);
-    const stale: StoredErrorRows<Row> = { ...rows, rewriteErrorTexts: async () => false };
+    const stale: StoredErrorRows<Row> = { ...rows, rewriteErrorTexts: async () => "replaced" };
 
-    const report = await sweep(stale);
+    const run = sweep(stale);
 
-    expect(report.rowsRewritten).toBe(0);
+    await expect(run).rejects.toMatchObject({ code: "stored_error_row_kept_changing" });
+    expect(run.saved.at(-1)).toMatchObject({
+      inTenant: { tenantId: "tenant_a", afterKey: "" },
+      rowsRewritten: 0,
+    });
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+  });
+
+  it("passes a row no copy can replace, counting nothing for it", async () => {
+    const rows = rowsOf(seed);
+    const kept: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) =>
+        params.row.key === "a1" ? "kept" : rows.rewriteErrorTexts(params),
+    };
+
+    const report = await sweep(kept);
+
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
   });
 
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {
@@ -137,7 +157,7 @@ describe("redactStoredErrorTexts", () => {
       rewriteErrorTexts: async (params) => {
         if (refusedOnce || params.row.key !== "a1") return rows.rewriteErrorTexts(params);
         refusedOnce = true;
-        return false;
+        return "replaced";
       },
     };
 

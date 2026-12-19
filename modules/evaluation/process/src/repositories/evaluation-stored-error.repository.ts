@@ -1,4 +1,4 @@
-import type { StoredErrorRows } from "@langwatch/evaluation-contract";
+import type { StoredErrorRewrite, StoredErrorRows } from "@langwatch/evaluation-contract";
 
 /** The latest version of one evaluation run, with the texts an evaluator error is stored in. */
 export interface EvaluationStoredErrorRow {
@@ -29,5 +29,5 @@ export abstract class EvaluationStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
-  }): Promise<boolean>;
+  }): Promise<StoredErrorRewrite>;
 }

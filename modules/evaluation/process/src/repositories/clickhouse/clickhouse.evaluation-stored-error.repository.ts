@@ -1,5 +1,5 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
-import { SECRET_SHAPED_TEXT_RE2 } from "@langwatch/evaluation-contract";
+import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
 
 import {
   EvaluationStoredErrorRepository,
@@ -17,13 +17,28 @@ const CANDIDATE = `(
 
 type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command">;
 
+export interface StoredErrorClickHouseOptions {
+  client: StoredErrorClient;
+  /** Organizations on a private ClickHouse: the sweep lists their tenants there too. */
+  privateOrganizations?: () => readonly string[];
+}
+
 /** Finds evaluation runs whose error texts may hold a key, and rewrites their latest version. */
 export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredErrorRepository {
-  static create(client: StoredErrorClient): ClickHouseEvaluationStoredErrorRepository {
-    return new ClickHouseEvaluationStoredErrorRepository(client);
+  static create({
+    client,
+    privateOrganizations,
+  }: StoredErrorClickHouseOptions): ClickHouseEvaluationStoredErrorRepository {
+    return new ClickHouseEvaluationStoredErrorRepository(
+      client,
+      privateOrganizations ?? (() => []),
+    );
   }
 
-  private constructor(private readonly client: StoredErrorClient) {
+  private constructor(
+    private readonly client: StoredErrorClient,
+    private readonly privateOrganizations: () => readonly string[],
+  ) {
     super();
   }
 
@@ -34,8 +49,27 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
     afterTenantId: string;
     limit: number;
   }): Promise<string[]> {
+    const placements = [undefined, ...this.privateOrganizations()];
+    const found = await Promise.all(
+      placements.map((organizationId) =>
+        this.findTenantsOn({ afterTenantId, limit, organizationId }),
+      ),
+    );
+    return [...new Set(found.flat())].toSorted().slice(0, limit);
+  }
+
+  private async findTenantsOn({
+    afterTenantId,
+    limit,
+    organizationId,
+  }: {
+    afterTenantId: string;
+    limit: number;
+    organizationId: string | undefined;
+  }): Promise<string[]> {
     const { rows } = await this.client.query<{ tenantId: string }>({
       tenantId: "",
+      ...(organizationId === undefined ? {} : { organizationId }),
       sql: `
         SELECT DISTINCT TenantId AS tenantId
         FROM ${TABLE_NAME}
@@ -105,7 +139,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
   }: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
-  }): Promise<boolean> {
+  }): Promise<StoredErrorRewrite> {
     const { rows: latest } = await this.client.query<{ version: string }>({
       tenantId,
       sql: `
@@ -118,7 +152,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       // One key's versions: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    if (latest[0]?.version !== row.version) return false;
+    if (latest[0]?.version !== row.version) return "replaced";
     await this.client.command({
       tenantId,
       sql: `
@@ -159,11 +193,24 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         WHERE TenantId = {tenantId:String}
           AND EvaluationId = {key:String}
           AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
+          AND Error <=> {error:Nullable(String)}
+          AND ErrorDetails <=> {errorDetails:Nullable(String)}
+          AND LastAttemptError <=> {lastAttemptError:Nullable(String)}
+          AND Details <=> {details:Nullable(String)}
       `,
-      params: { tenantId, key: row.key, next: String(BigInt(row.version) + 1n) },
+      // The copy this call wrote: a newer version and the texts it carries.
+      params: {
+        tenantId,
+        key: row.key,
+        next: String(BigInt(row.version) + 1n),
+        error: row.error,
+        errorDetails: row.errorDetails,
+        lastAttemptError: row.lastAttemptError,
+        details: row.details,
+      },
       // One key's versions: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return Number(written[0]?.n ?? 0) > 0;
+    return Number(written[0]?.n ?? 0) > 0 ? "written" : "replaced";
   }
 }

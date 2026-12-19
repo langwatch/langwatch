@@ -17,3 +17,10 @@ Feature: Experiment runs keep no key text in their errors
     Then each leaked result gets a newer version with "[redacted]" in place of the key
     And its retention is copied unchanged, and a judge's explanation is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
+
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked experiment result on the shared instance
+    And a leaked experiment result of an organization routed to its own private instance
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then both results read "[redacted]" in place of the key, each on its own instance

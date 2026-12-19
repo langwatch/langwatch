@@ -69,7 +69,10 @@ export class LiveExperimentRepositories {
         erasureClient: clickhouse,
       }),
       runSizes: ClickHouseExperimentRunSizeRepository.create(clickhouse),
-      storedErrors: ClickHouseExperimentStoredErrorRepository.create(clickhouse),
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create({
+        client: clickhouse,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
       dspySteps: ClickHouseExperimentDspyRepository.create({ resolveClient, telemetry }),
       people: PrismaExperimentPeopleRepository.create(prisma),
       resultFeedback: PrismaExperimentResultFeedbackRepository.create({ prisma }),

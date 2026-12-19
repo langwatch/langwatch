@@ -2,8 +2,13 @@
 /** Spec: modules/evaluation/specs/evaluation-service.feature */
 import { randomUUID } from "node:crypto";
 
-import type { ClickHouseClient } from "@clickhouse/client";
-import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import {
+  privateRouteOrgId,
+  routedTestQueryClient,
+  vendorQueryClient,
+} from "@langwatch/clickhouse-client/testing";
+import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -61,9 +66,9 @@ const latestRows = () => Promise.all(["eval_leaked", "eval_timeout", "eval_judge
 
 function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
   return EvaluationStoredErrorRedactionService.create({
-    storedErrors: ClickHouseEvaluationStoredErrorRepository.create(
-      vendorQueryClient({ vendor: ch, indexes: [] }),
-    ),
+    storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+      client: vendorQueryClient({ vendor: ch, indexes: [] }),
+    }),
   }).redact({
     dryRun,
     signal: new AbortController().signal,
@@ -114,5 +119,119 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
     const second = await sweep(false, []);
     expect(second.rowsRewritten).toBe(0);
     expect(await latestRows()).toEqual(stored);
+  });
+
+  it("does not count a row another writer put at the next version as its own copy", async () => {
+    await ch.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [run("eval_raced", { Error: LEAKED })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    // The read version is gone by the copy's INSERT; a projection wrote the next one instead.
+    const raced: Parameters<typeof ClickHouseEvaluationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async () => {
+          await ch.insert({
+            table: "evaluation_runs",
+            format: "JSONEachRow",
+            values: [run("eval_raced", { Status: "processed", UpdatedAt: time(1) })],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+    const repository = ClickHouseEvaluationStoredErrorRepository.create({ client: raced });
+
+    const written = await repository.rewriteErrorTexts({
+      tenantId: TENANT,
+      row: {
+        key: "eval_raced",
+        version: String(T0),
+        status: "error",
+        error: "Error code: 401 - Incorrect API key provided: [redacted]",
+        errorDetails: null,
+        lastAttemptError: null,
+        details: null,
+      },
+    });
+
+    expect(written).toBe("replaced");
+  });
+});
+
+const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");
+const PRIVATE_TENANT = `${randomUUID()}-stored-error-private`;
+const SHARED_TENANT = `${randomUUID()}-stored-error-shared`;
+
+describe("given leaked runs on the shared instance and on an organization's private instance", () => {
+  let shared: ClickHouseClient;
+  let isolated: ClickHouseClient;
+  let routed: ReturnType<typeof routedTestQueryClient>;
+
+  const errorOn = async (client: ClickHouseClient, tenantId: string) => {
+    const result = await client.query({
+      query: `SELECT Error FROM evaluation_runs FINAL WHERE TenantId = {tenantId:String}`,
+      query_params: { tenantId },
+      format: "JSONEachRow",
+    });
+    return ((await result.json()) as { Error: string }[]).map((row) => row.Error);
+  };
+
+  beforeAll(async () => {
+    const endpoints = await startMigratedTestClickHouses({
+      suite: "evaluation-stored-error-placements",
+      names: ["shared", "private"],
+      environment: process.env,
+    });
+    const [sharedUrl, privateUrl] = endpoints.map((endpoint) => endpoint.url);
+    if (!sharedUrl || !privateUrl) throw new Error("Two ClickHouse endpoints were not provisioned");
+    shared = createClient({ url: sharedUrl });
+    isolated = createClient({ url: privateUrl });
+    routed = routedTestQueryClient({
+      sharedUrl,
+      privateUrls: { [PRIVATE_ORGANIZATION]: privateUrl },
+      directory: {
+        organizationForTenant: async (tenantId) =>
+          tenantId === PRIVATE_TENANT ? PRIVATE_ORGANIZATION : "organization-shared",
+      },
+    });
+    for (const [client, tenantId] of [
+      [shared, SHARED_TENANT],
+      [isolated, PRIVATE_TENANT],
+    ] as const) {
+      await client.insert({
+        table: "evaluation_runs",
+        format: "JSONEachRow",
+        values: [{ ...run("eval_leaked", { Error: LEAKED }), TenantId: tenantId }],
+        clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+      });
+    }
+  }, 300_000);
+
+  afterAll(async () => {
+    await routed?.close();
+    await Promise.all([shared?.close(), isolated?.close()]);
+  });
+
+  /** @scenario "The stored-error cleanup reaches tenants on a private ClickHouse instance" */
+  it("redacts the run on each instance, each in place", async () => {
+    await EvaluationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+        client: routed.client,
+        privateOrganizations: () => [...routed.client.privateRoutes().keys()],
+      }),
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    const redacted = "Error code: 401 - Incorrect API key provided: [redacted]";
+    expect(await errorOn(shared, SHARED_TENANT)).toEqual([redacted]);
+    expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([redacted]);
+    expect(await errorOn(shared, PRIVATE_TENANT)).toEqual([]);
   });
 });

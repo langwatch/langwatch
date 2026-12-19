@@ -1,4 +1,4 @@
-import { SECRET_SHAPED_TEXT_RE2 } from "@langwatch/evaluation-contract";
+import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
 
 import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
@@ -89,9 +89,9 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
   }: {
     tenantId: string;
     row: SimulationStoredErrorRow;
-  }): Promise<boolean> {
+  }): Promise<StoredErrorRewrite> {
     const run = this.findRuns({ tenantId }).find((stored) => stored.aggregateId === row.key);
-    if (run === undefined || String(run.data.UpdatedAt) !== row.version) return false;
+    if (run === undefined || String(run.data.UpdatedAt) !== row.version) return "replaced";
     const data = {
       ...run.data,
       Error: row.error,
@@ -104,6 +104,6 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
       UpdatedAt: run.data.UpdatedAt + 1,
     };
     await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
-    return true;
+    return "written";
   }
 }

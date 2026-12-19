@@ -170,6 +170,13 @@ Feature: Evaluation service boundary
     And the judge explanation of a run that did not error is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
 
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked evaluation run on the shared instance
+    And a leaked evaluation run of an organization routed to its own private instance
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then both runs read "[redacted]" in place of the key, each on its own instance
+
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text
     Given an unsaved online evaluation whose judge provider rejects its API key

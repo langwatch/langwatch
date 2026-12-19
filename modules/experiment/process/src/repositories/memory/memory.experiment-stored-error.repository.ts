@@ -1,4 +1,4 @@
-import { SECRET_SHAPED_TEXT_RE2 } from "@langwatch/evaluation-contract";
+import { SECRET_SHAPED_TEXT_RE2, type StoredErrorRewrite } from "@langwatch/evaluation-contract";
 
 import {
   ExperimentStoredErrorRepository,
@@ -90,10 +90,10 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
   }: {
     tenantId: string;
     row: ExperimentStoredErrorRow;
-  }): Promise<boolean> {
+  }): Promise<StoredErrorRewrite> {
     const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
-    if (current?.version !== row.version) return false;
+    if (current?.version !== row.version) return "replaced";
     this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
-    return true;
+    return "written";
   }
 }

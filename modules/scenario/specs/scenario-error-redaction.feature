@@ -18,3 +18,10 @@ Feature: Scenario runs keep no key text in their errors
     Then each leaked run gets a newer version with "[redacted]" in place of the key
     And its retention is copied unchanged, and a passing judge's explanation is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
+
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked scenario run on the shared instance
+    And a leaked scenario run of an organization routed to its own private instance
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then both runs read "[redacted]" in place of the key, each on its own instance

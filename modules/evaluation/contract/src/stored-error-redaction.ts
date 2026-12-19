@@ -30,9 +30,15 @@ export interface StoredErrorRows<Row extends { key: string }> {
     afterKey: string;
     limit: number;
   }): Promise<Row[]>;
-  /** Writes the row's texts as a new version; false when a newer version replaced the one read. */
-  rewriteErrorTexts(params: { tenantId: string; row: Row }): Promise<boolean>;
+  /** Writes the row's texts as a new version (see `StoredErrorRewrite`). */
+  rewriteErrorTexts(params: { tenantId: string; row: Row }): Promise<StoredErrorRewrite>;
 }
+
+/**
+ * What a rewrite did: wrote a newer version; found a newer version than the one read (read the
+ * row again); or kept a row no copy can replace in place, which the sweep passes.
+ */
+export type StoredErrorRewrite = "written" | "replaced" | "kept";
 
 const TENANT_PAGE = 100;
 /** How often a page is read again for a row a newer version replaced while it was rewritten. */
@@ -72,8 +78,9 @@ async function rewriteAll<Row extends { key: string }>({
   let written = 0;
   let firstStaleKey: string | null = null;
   for (const row of changed) {
-    if (await rows.rewriteErrorTexts({ tenantId, row })) written += 1;
-    else firstStaleKey ??= row.key;
+    const outcome = await rows.rewriteErrorTexts({ tenantId, row });
+    if (outcome === "written") written += 1;
+    if (outcome === "replaced") firstStaleKey ??= row.key;
   }
   return { written, firstStaleKey };
 }
@@ -120,9 +127,8 @@ async function sweepTenant<Row extends { key: string }>({
     const { written, firstStaleKey } = dryRun
       ? { written: changed.length, firstStaleKey: null }
       : await rewriteAll({ rows, tenantId, changed });
-    const staleKey = rereads < STALE_REREADS ? firstStaleKey : null;
-    rereads = staleKey === null ? 0 : rereads + 1;
-    cursor = nextCursor({ page, cursor, staleKey });
+    rereads = firstStaleKey === null ? 0 : rereads + 1;
+    cursor = nextCursor({ page, cursor, staleKey: firstStaleKey });
     current = {
       ...current,
       inTenant: { tenantId, afterKey: cursor },
@@ -130,6 +136,20 @@ async function sweepTenant<Row extends { key: string }>({
       rowsRewritten: current.rowsRewritten + written,
     };
     if (!dryRun) await save(current);
+    if (firstStaleKey !== null && rereads > STALE_REREADS) {
+      throw new StoredErrorRowKeptChangingError({ tenantId, key: firstStaleKey });
+    }
+  }
+}
+
+/** A row a newer version replaced on every re-read; the checkpoint stays before it. */
+export class StoredErrorRowKeptChangingError extends Error {
+  readonly code = "stored_error_row_kept_changing" as const;
+  constructor(readonly at: { tenantId: string; key: string }) {
+    super(
+      `Stored row ${at.key} of tenant ${at.tenantId} changed on every rewrite; retry the step.`,
+    );
+    this.name = "StoredErrorRowKeptChangingError";
   }
 }
 

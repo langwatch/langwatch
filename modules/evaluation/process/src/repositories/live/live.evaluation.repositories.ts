@@ -70,7 +70,10 @@ export class LiveEvaluationRepositories {
         resolveClient,
         resolveQueryClient: async () => clickhouse,
       }),
-      storedErrors: ClickHouseEvaluationStoredErrorRepository.create(clickhouse),
+      storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+        client: clickhouse,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };
