@@ -43,6 +43,7 @@ import {
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
   type RemoveEvaluatorLabelInput,
+  EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
@@ -488,7 +489,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * with no program and a workflow that already answers for one.
    */
   async create(input: EvaluatorCreateInput): Promise<Evaluator> {
-    if (input.template) await this.getTemplate({ templateId: input.template.id });
+    await this.#assertTemplateShipped(input.template);
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     return this.#createGuarded(input);
   }
@@ -499,6 +500,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
     return this.#dependencies.templates.getById(input);
+  }
+
+  /** A recorded template is one that shipped: a known id, at a version no newer than it has. */
+  async #assertTemplateShipped(template: EvaluatorCreateInput["template"]): Promise<void> {
+    if (!template) return;
+    const shipped = await this.getTemplate({ templateId: template.id });
+    if (template.version > shipped.version) throw new EvaluatorTemplateNotFoundError(template.id);
   }
 
   /** The create guards without the plan's cap, which a copy asks for itself. */
@@ -594,6 +602,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /** Creates an evaluator against models already resolved by the caller. */
   async createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator> {
+    await this.#assertTemplateShipped(input.template);
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     return this.#recordCreated(await this.#dependencies.evaluators.createWithDefaults(input));
   }

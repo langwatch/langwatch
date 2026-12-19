@@ -32,6 +32,44 @@ describe("EvaluatorModule templates", () => {
       ).rejects.toMatchObject({ code: "evaluator_template_not_found", httpStatus: 404 });
       expect(await repository.findAll({ projectId: "project-1" })).toEqual([]);
     });
+
+    /** @scenario "An evaluator made from an unknown template is refused" */
+    it("refuses it the same way when created with defaults", async () => {
+      const repository = MemoryEvaluatorRepository.create();
+      const { app } = createEvaluatorTestApp({ repository });
+
+      await expect(
+        app.createWithDefaults({
+          id: "evaluator-1",
+          projectId: "project-1",
+          name: "Made up",
+          type: "evaluator",
+          config: JUDGE,
+          template: { id: "no-such-template", version: 1 },
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_template_not_found", httpStatus: 404 });
+      expect(await repository.findAll({ projectId: "project-1" })).toEqual([]);
+    });
+  });
+
+  describe("when a member creates an evaluator naming a version the template never shipped", () => {
+    /** @scenario "An evaluator made from an unknown template is refused" */
+    it("refuses it with evaluator_template_not_found and writes nothing", async () => {
+      const repository = MemoryEvaluatorRepository.create();
+      const { app } = createEvaluatorTestApp({ repository });
+
+      await expect(
+        app.create({
+          id: "evaluator-1",
+          projectId: "project-1",
+          name: "Task resolved",
+          type: "evaluator",
+          config: JUDGE,
+          template: { id: "task-resolved", version: 99 },
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_template_not_found" });
+      expect(await repository.findAll({ projectId: "project-1" })).toEqual([]);
+    });
   });
 
   describe("when a member creates an evaluator from a shipped template", () => {

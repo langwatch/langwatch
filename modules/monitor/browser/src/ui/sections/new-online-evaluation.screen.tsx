@@ -1,4 +1,5 @@
-import { Skeleton } from "@langwatch/design-system/primitives";
+import { Box, Skeleton } from "@langwatch/design-system/primitives";
+import { HandledErrorAlert } from "@langwatch/error-views";
 /**
  * `/:project/online-evaluations/new`: the online evaluation editor on a new evaluation, or on a
  * template when `?template=<id>` (and `&span=<name>`) names one, unsaved. The screen declares
@@ -44,7 +45,10 @@ function TemplateEditor({
   );
 }
 
-/** Reads the templates for the one the address names; an unknown id opens a blank editor. */
+/**
+ * Reads the templates for the one the address names: an unknown id opens a blank editor, a
+ * failed read offers Retry.
+ */
 function FromTemplate({
   projectId,
   projectSlug,
@@ -57,10 +61,17 @@ function FromTemplate({
   span: string | undefined;
 }) {
   const templates = useEvaluatorTemplates({ projectId });
-  if (!templates.data && !templates.isError) {
+  if (!templates.data && templates.isError) {
+    return (
+      <Box margin={4}>
+        <HandledErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
+      </Box>
+    );
+  }
+  if (!templates.data) {
     return <Skeleton height="240px" margin={4} data-testid="template-editor-loading" />;
   }
-  const template = templates.data?.find((candidate) => candidate.id === templateId);
+  const template = templates.data.find((candidate) => candidate.id === templateId);
   if (!template) return <OnlineEvaluationEditor projectId={projectId} projectSlug={projectSlug} />;
   return (
     <TemplateEditor

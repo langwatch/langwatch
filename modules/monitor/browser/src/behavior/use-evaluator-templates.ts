@@ -4,7 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import { templateNeedsSpan, type EvaluatorTemplate } from "@langwatch/evaluator-contract";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import {
@@ -36,6 +36,35 @@ export type TurnOnState =
   | Readonly<{ status: "turning_on" }>
   | Readonly<{ status: "failed"; error: unknown }>;
 
+/** The plan for the ticked templates, reading the span names only when one needs a span. */
+async function planOf({
+  utils,
+  projectId,
+  ticked,
+}: {
+  utils: ReturnType<typeof monitorApi.useUtils>;
+  projectId: string;
+  ticked: readonly EvaluatorTemplate[];
+}) {
+  const readsSpan = ticked.some((template) => templateNeedsSpan(template));
+  const spanNames = readsSpan
+    ? (await utils.monitors.templateSpanNames.fetch({ projectId })).names
+    : [];
+  return turnOnPlanOf({ ticked, spanNames });
+}
+
+/** Whether the component is still on screen; a StrictMode remount sets it back to true. */
+function useStillMounted(): Readonly<{ current: boolean }> {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+
 /**
  * Turn on for the ticked templates. A template whose span is one name the project sent is
  * filled with it; one alone with none or several opens in the editor; alongside others it is
@@ -53,33 +82,37 @@ export function useTurnOnTemplates({
   const apply = monitorApi.monitors.applyTemplates.useMutation();
   const [state, setState] = useState<TurnOnState>({ status: "idle" });
   const listHref = `/${projectSlug}/online-evaluations`;
+  // A Turn on still pending when the member leaves the gallery must not pull them back.
+  const mounted = useStillMounted();
+  const fail = (error: unknown) => {
+    if (mounted.current) setState({ status: "failed", error });
+  };
+  const goTo = (href: string) => {
+    if (!mounted.current) return;
+    setState({ status: "idle" });
+    host.navigate(href);
+  };
 
   const turnOn = async (ticked: readonly EvaluatorTemplate[]): Promise<void> => {
     if (ticked.length === 0 || state.status === "turning_on") return;
     setState({ status: "turning_on" });
     try {
-      const readsSpan = ticked.some((template) => templateNeedsSpan(template));
-      const spanNames = readsSpan
-        ? (await utils.monitors.templateSpanNames.fetch({ projectId })).names
-        : [];
-      const plan = turnOnPlanOf({ ticked, spanNames });
+      const plan = await planOf({ utils, projectId, ticked });
       const [first] = plan.needsSpan;
       if (plan.picks.length === 0 && first) {
-        setState({ status: "idle" });
-        host.navigate(templateEditorHrefOf({ listHref, templateId: first.id }));
+        goTo(templateEditorHrefOf({ listHref, templateId: first.id }));
         return;
       }
       const result = await apply.mutateAsync({ projectId, templates: [...plan.picks] });
       void utils.monitors.getAllForProject.invalidate({ projectId });
-      setState({ status: "idle" });
       const description = needsSpanLineOf(plan.needsSpan);
       host.succeeded({
         title: turnedOnTitleOf(result.created.length),
         ...(description ? { description } : {}),
       });
-      host.navigate(listHref);
+      goTo(listHref);
     } catch (error) {
-      setState({ status: "failed", error });
+      fail(error);
     }
   };
 

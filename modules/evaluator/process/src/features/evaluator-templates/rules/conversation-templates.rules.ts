@@ -16,7 +16,7 @@ export const taskResolvedTemplate: EvaluatorTemplate = {
   name: "Task resolved",
   question: "Did the user leave with what they came for, and who resolved it?",
   level: "conversation",
-  useCases: ["support", "voice", "sales", "back_office"],
+  useCases: ["support", "voice", "sales", "workflow"],
   security: false,
   query: CONVERSATION_QUERY,
   span: null,
@@ -65,7 +65,7 @@ export const readBackBeforeActingTemplate: EvaluatorTemplate = {
   question:
     "Did the agent read back dates, numbers and names before it booked or changed anything?",
   level: "conversation",
-  useCases: ["voice", "financial", "back_office"],
+  useCases: ["voice", "financial", "workflow"],
   security: false,
   query: CONVERSATION_QUERY,
   span: null,

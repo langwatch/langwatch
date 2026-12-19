@@ -4,9 +4,9 @@
 
 **Status:** Proposed
 
-**Builds on:** [ADR-234](234-evaluator-engine.md) (the engine union on an evaluator),
+**Builds on:** [ADR-234](234-evaluator-engine-union.md) (the engine union on an evaluator),
 [ADR-235](235-online-evaluation-query.md) (the query and the level),
-[ADR-240](240-decision-model-asks.md) (a decision judge's questions and reasons),
+[ADR-240](240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md) (a decision judge's questions and reasons),
 [ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
 [ADR-260](260-online-evaluation-conversation-level.md) (the conversation level and its end rule).
 

@@ -27,7 +27,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     name: "Task resolved",
     question: "Did the user leave with what they came for, and who resolved it?",
     level: "conversation",
-    useCases: ["support", "voice", "sales", "back_office"],
+    useCases: ["support", "voice", "sales", "workflow"],
     security: false,
     query:
       "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations",
@@ -67,7 +67,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     name: "Confirmation code matches",
     question: "Is the code the agent said the same as the one the booking tool returned?",
     level: "trace",
-    useCases: ["voice", "back_office"],
+    useCases: ["voice", "workflow"],
     security: false,
     query: `SELECT TraceId, CapturedOutput AS output, span_output(TraceId, '${SPAN_SLOT}', '$') AS tool_result FROM traces`,
     span: { kind: "tool", example: "book_appointment" },
@@ -273,7 +273,7 @@ describe("given a project with the online evaluation editor on", () => {
         "All templates",
         "Customer support agent",
         "Inbound voice agent",
-        "Back-office workflow agent",
+        "Workflow automation agent",
         "Security",
       ]) {
         expect(within(rail).getByText(label)).toBeInTheDocument();

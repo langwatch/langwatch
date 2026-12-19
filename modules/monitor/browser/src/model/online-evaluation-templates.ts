@@ -28,7 +28,7 @@ export const USE_CASE_LABELS: Readonly<Record<EvaluatorTemplateUseCase, string>>
   knowledge: "Knowledge assistant",
   copilot: "Analytics copilot",
   financial: "Regulated financial assistant",
-  back_office: "Back-office workflow agent",
+  workflow: "Workflow automation agent",
   coding: "Internal coding agents",
   sales: "Sales and lead qualification",
 };

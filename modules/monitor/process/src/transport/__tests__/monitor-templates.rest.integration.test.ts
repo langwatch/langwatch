@@ -61,15 +61,38 @@ function analyticsWith(spanRows: Record<string, unknown>[] = []): {
   return { analytics, statements };
 }
 
+/** The evaluator API with its `at`-th create refused, as a reached evaluator cap would. */
+function refusingCreate({ api, at }: { api: EvaluatorApi; at?: number }): EvaluatorApi {
+  if (at === undefined) return api;
+  let calls = 0;
+  return new Proxy(api, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== "function") return value;
+      if (property !== "create") return value.bind(target);
+      return (input: Parameters<EvaluatorApi["create"]>[0]) => {
+        calls += 1;
+        if (calls === at) throw new Error("The evaluator cap is reached");
+        return target.create(input);
+      };
+    },
+  });
+}
+
 function mount(
   options: {
     editor?: boolean;
     holds?: (permission: string) => boolean;
     spanRows?: Record<string, unknown>[];
+    /** The create call, counted from 1, that is refused as if the evaluator cap were reached. */
+    refuseCreate?: number;
   } = {},
 ) {
-  const evaluators: EvaluatorApi = evaluatorOverMemory({
-    enabledFlags: options.editor === false ? [] : ["release_online_evaluations_editor"],
+  const evaluators: EvaluatorApi = refusingCreate({
+    api: evaluatorOverMemory({
+      enabledFlags: options.editor === false ? [] : ["release_online_evaluations_editor"],
+    }),
+    at: options.refuseCreate,
   });
   const { analytics } = analyticsWith(options.spanRows);
   const api = mountMonitorRest({
@@ -226,6 +249,21 @@ describe("turning evaluator templates on over REST", () => {
       expect(await errorCodeOf(response)).toBe("evaluator_template_not_found");
       expect(await evaluatorsOf()).toEqual([]);
       expect(await api.repository.findAll({ projectId: TEST_PROJECT.id })).toEqual([]);
+    });
+  });
+
+  describe("when the second of two templates is refused while it is created", () => {
+    /** @scenario "A template refused while turning on undoes the ones before it" */
+    it("returns the refusal and removes the first template's online evaluation and evaluator", async () => {
+      const { api, evaluatorsOf } = mount({ refuseCreate: 2 });
+
+      const response = await api.post(APPLY, {
+        templates: [{ templateId: "task-resolved" }, { templateId: "prompt-injection" }],
+      });
+
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(await api.repository.findAll({ projectId: TEST_PROJECT.id })).toEqual([]);
+      expect((await evaluatorsOf()).filter((one) => one.archivedAt === null)).toEqual([]);
     });
   });
 

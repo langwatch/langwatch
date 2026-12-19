@@ -142,6 +142,7 @@ export class MonitorModule implements MonitorApi {
       describe: (input) => this.#queries.describe(input),
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
       createMonitor: (input) => this.create(input),
+      deleteMonitor: (input) => this.delete(input),
     });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;

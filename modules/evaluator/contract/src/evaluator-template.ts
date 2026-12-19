@@ -22,7 +22,7 @@ export const EVALUATOR_TEMPLATE_USE_CASES = [
   "knowledge",
   "copilot",
   "financial",
-  "back_office",
+  "workflow",
   "coding",
   "sales",
 ] as const;
@@ -145,7 +145,7 @@ export function fillTemplateQuery({
   if (!templateNeedsSpan(template)) return { kind: "filled", query: template.query };
   const name = span?.trim();
   if (!name) return { kind: "needs_span" };
-  const query = template.query.replaceAll(EVALUATOR_TEMPLATE_SPAN_SLOT, quotedBody(name));
+  const query = template.query.replaceAll(EVALUATOR_TEMPLATE_SPAN_SLOT, () => quotedBody(name));
   return { kind: "filled", query };
 }
 

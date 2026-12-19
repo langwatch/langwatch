@@ -1,4 +1,11 @@
-import { Alert, Badge, HStack, NativeSelect, VStack } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Badge,
+  Button,
+  HStack,
+  NativeSelect,
+  VStack,
+} from "@langwatch/design-system/primitives";
 /**
  * The editor's line for an evaluation started from a template: which template, and while the
  * query still holds the span slot, the tool spans the project sent to fill it with. ADR-265.
@@ -14,20 +21,41 @@ import {
   type TemplateStart,
 } from "../../model/online-evaluation-templates.ts";
 
+/** What the span pick says: the pick, still reading, a failed read, or no spans to pick from. */
+function spanPickLineOf({
+  loaded,
+  failed,
+  listed,
+}: {
+  loaded: boolean;
+  failed: boolean;
+  listed: readonly unknown[];
+}): string {
+  if (listed.length > 0)
+    return "It fills the span in the query, so the evaluation reads that tool's result.";
+  if (failed) return "The tool spans the project sent could not be read.";
+  if (!loaded) return "Reading the tool spans the project sent in the last 7 days.";
+  return `No tool spans in the last 7 days. Replace ${EVALUATOR_TEMPLATE_SPAN_SLOT} in the query with your tool's name.`;
+}
+
 function SpanPicker({ projectId, what }: { projectId: string; what: WhatToEvaluate }) {
   const names = useTemplateSpanNames({ projectId, enabled: true });
   const listed = names.data?.names ?? [];
+  const failed = !names.data && names.isError;
   return (
     <Alert.Root status="warning" size="sm" data-testid="template-span-needed">
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>Pick the tool span this evaluation reads</Alert.Title>
         <Alert.Description>
-          {listed.length > 0
-            ? "It fills the span in the query, so the evaluation reads that tool's result."
-            : `No tool spans in the last 7 days. Replace ${EVALUATOR_TEMPLATE_SPAN_SLOT} in the query with your tool's name.`}
+          {spanPickLineOf({ loaded: Boolean(names.data), failed, listed })}
         </Alert.Description>
       </Alert.Content>
+      {failed && (
+        <Button size="xs" variant="outline" onClick={() => void names.refetch()}>
+          Retry
+        </Button>
+      )}
       {listed.length > 0 && (
         <NativeSelect.Root size="sm" width="220px">
           <NativeSelect.Field

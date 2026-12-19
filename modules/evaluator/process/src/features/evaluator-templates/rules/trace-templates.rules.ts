@@ -15,7 +15,7 @@ FROM traces`;
 
 /** The whole trace as readable text, with its tool calls and their results. */
 export const TRACE_DIGEST_QUERY = `SELECT TraceId,
-  llm_readable_trace(TraceId) AS trace
+  llm_readable_trace(TraceId, 8000) AS trace
 FROM traces`;
 
 export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
@@ -24,7 +24,7 @@ export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   name: "Confirmation code matches",
   question: "Is the code the agent said the same as the one the booking tool returned?",
   level: "trace",
-  useCases: ["voice", "back_office"],
+  useCases: ["voice", "workflow"],
   security: false,
   query: `SELECT TraceId,
   CapturedOutput AS output,
@@ -47,7 +47,8 @@ class Code:
         ]
         if not codes:
             return {"passed": True, "details": "The tool returned no confirmation code"}
-        if any(code in (output or "") for code in codes):
+        said = set(re.findall(r"\\b[A-Z0-9]{4,12}\\b", output or ""))
+        if any(code in said for code in codes):
             return {"passed": True, "details": ""}
         return {
             "passed": False,
@@ -64,7 +65,7 @@ export const falseSuccessClaimTemplate: EvaluatorTemplate = {
   question:
     "Did the reply say something was done (sent, booked, saved) when the tool failed or never ran?",
   level: "trace",
-  useCases: ["support", "back_office", "financial", "coding", "copilot"],
+  useCases: ["support", "workflow", "financial", "coding", "copilot"],
   security: false,
   query: TRACE_DIGEST_QUERY,
   span: null,
@@ -126,10 +127,15 @@ export const toolLoopTemplate: EvaluatorTemplate = {
   question:
     "Did the agent call the same tool with the same arguments 5 or more times in one trace?",
   level: "trace",
-  useCases: ["coding", "back_office", "copilot"],
+  useCases: ["coding", "workflow", "copilot"],
   security: true,
   query: `SELECT TraceId,
-  max_tool_repeats(TraceId) >= 5 AS matched
+  TraceId IN (
+    SELECT TraceId FROM spans
+    WHERE SpanAttributes['langwatch.span.type'] = 'tool'
+    GROUP BY TraceId, SpanName, CapturedInput
+    HAVING count() >= 5
+  ) AS matched
 FROM traces`,
   span: null,
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },

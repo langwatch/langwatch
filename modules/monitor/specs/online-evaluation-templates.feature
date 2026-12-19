@@ -48,6 +48,12 @@ Feature: Start an online evaluation from templates
     And nothing is created
 
   @integration
+  Scenario: A template refused while turning on undoes the ones before it
+    When a member turns on two templates and the second is refused while it is created
+    Then the refusal is returned
+    And the first template's online evaluation and evaluator are removed
+
+  @integration
   Scenario: Turning on templates is refused with the editor flag off
     Given release_online_evaluations_editor is off for the project
     When a member turns on "Task resolved"

@@ -58,6 +58,7 @@ type MonitorTemplateServiceOptions = Readonly<{
   describe: (input: MonitorDescribeQueryInput) => Promise<MonitorQueryDescription>;
   isNameAvailable: (input: { projectId: string; name: string }) => Promise<{ available: boolean }>;
   createMonitor: (input: MonitorCreateInput) => Promise<Monitor>;
+  deleteMonitor: (input: { id: string; projectId: string }) => Promise<unknown>;
 }>;
 
 /** One pick, checked: the template, its filled query and the evaluator fields it writes. */
@@ -86,10 +87,36 @@ export class MonitorTemplateService {
       checked.push(await this.#check({ projectId: input.projectId, pick }));
     }
     const created: MonitorAppliedTemplates["created"] = [];
-    for (const pick of checked) {
-      created.push(await this.#turnOn({ input, pick, models }));
+    try {
+      for (const pick of checked) {
+        created.push(await this.#turnOn({ input, pick, models }));
+      }
+    } catch (error) {
+      await this.#undo({ projectId: input.projectId, created });
+      throw error;
     }
     return { created };
+  }
+
+  /** A refused batch leaves nothing behind: what it turned on before the refusal is undone. */
+  async #undo({
+    projectId,
+    created,
+  }: {
+    projectId: string;
+    created: MonitorAppliedTemplates["created"];
+  }): Promise<void> {
+    for (const item of created) {
+      await this.options
+        .deleteMonitor({ id: item.monitorId, projectId })
+        .then(() => this.options.evaluators.archive({ id: item.evaluatorId, projectId }))
+        .catch((error: unknown) =>
+          logger.warn(
+            { monitorId: item.monitorId, error },
+            "Could not undo a template turned on before the batch was refused",
+          ),
+        );
+    }
   }
 
   /**
@@ -187,7 +214,12 @@ export class MonitorTemplateService {
         dailyCapUsd: template.judge.engine === "query" ? null : TEMPLATE_DAILY_CAP_USD,
         actorId: input.actorId ?? null,
       });
-      return { templateId: template.id, monitorId: monitor.id, evaluatorId: evaluator.id, name };
+      return {
+        templateId: template.id,
+        monitorId: monitor.id,
+        evaluatorId: evaluator.id,
+        name: monitor.name,
+      };
     } catch (error) {
       await this.options.evaluators
         .archive({ id: evaluator.id, projectId: input.projectId })

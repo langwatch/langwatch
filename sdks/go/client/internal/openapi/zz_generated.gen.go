@@ -17510,21 +17510,19 @@ func (e GetApiEvaluatorsTemplates200JSONResponseBodySpanKind) Valid() bool {
 
 // Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyUseCases.
 const (
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesBackOffice GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "back_office"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "coding"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "copilot"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "financial"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "knowledge"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales      GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "sales"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "support"
-	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice      GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "voice"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "coding"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot   GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "copilot"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "financial"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "knowledge"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "sales"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport   GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "support"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "voice"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesWorkflow  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "workflow"
 )
 
 // Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyUseCases enum.
 func (e GetApiEvaluatorsTemplates200JSONResponseBodyUseCases) Valid() bool {
 	switch e {
-	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesBackOffice:
-		return true
 	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding:
 		return true
 	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot:
@@ -17538,6 +17536,8 @@ func (e GetApiEvaluatorsTemplates200JSONResponseBodyUseCases) Valid() bool {
 	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport:
 		return true
 	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesWorkflow:
 		return true
 	default:
 		return false

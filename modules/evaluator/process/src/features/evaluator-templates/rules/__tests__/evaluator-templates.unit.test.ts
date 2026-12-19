@@ -119,6 +119,10 @@ describe("fillTemplateQuery", () => {
       kind: "filled",
       query: "SELECT TraceId FROM traces WHERE x = 'it\\'s\\\\here'",
     });
+    expect(fillTemplateQuery({ template, span: "tool$&$$" })).toEqual({
+      kind: "filled",
+      query: "SELECT TraceId FROM traces WHERE x = 'tool$&$$'",
+    });
     expect(fillTemplateQuery({ template, span: "  " })).toEqual({ kind: "needs_span" });
     expect(fillTemplateQuery({ template })).toEqual({ kind: "needs_span" });
     expect(fillTemplateQuery({ template: { query: "SELECT TraceId FROM traces" } })).toEqual({
