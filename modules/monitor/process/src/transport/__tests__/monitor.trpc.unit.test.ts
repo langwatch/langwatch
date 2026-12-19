@@ -103,6 +103,7 @@ describe("the monitors tRPC namespace", () => {
       const { router } = mount();
 
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
+        "applyTemplates",
         "copy",
         "create",
         "delete",
@@ -110,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
         "getAllForProject",
         "getById",
         "isNameAvailable",
+        "templateSpanNames",
         "toggle",
         "update",
       ]);

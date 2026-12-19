@@ -3,6 +3,7 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
   EvaluatorWriteAuthor,
@@ -21,6 +22,8 @@ export type PersistEvaluatorInput = {
   engine?: EvaluatorEngine | null;
   workflowId?: string;
   copiedFromEvaluatorId?: string;
+  /** The shipped template the evaluator is made from (ADR-265). */
+  template?: EvaluatorTemplateRef;
   /** Authors version 1 and is recorded as the creator. */
   author?: EvaluatorWriteAuthor;
 };

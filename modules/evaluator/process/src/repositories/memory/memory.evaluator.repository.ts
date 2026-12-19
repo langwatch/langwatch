@@ -119,6 +119,8 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       engine: input.engine ?? null,
       workflowId: input.workflowId ?? null,
       copiedFromEvaluatorId: input.copiedFromEvaluatorId ?? null,
+      templateId: input.template?.id ?? null,
+      templateVersion: input.template?.version ?? null,
       archivedAt: null,
       createdAt: now,
       updatedAt: now,

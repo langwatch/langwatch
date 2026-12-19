@@ -240,3 +240,12 @@ export class EvaluatorDeployedLabelProtectedError extends HandledError {
     this.name = "EvaluatorDeployedLabelProtectedError";
   }
 }
+
+/** A template id no shipped evaluator template carries. ADR-265. */
+export class EvaluatorTemplateNotFoundError extends NotFoundError {
+  declare readonly code: "evaluator_template_not_found";
+  constructor(templateId: string) {
+    super("evaluator_template_not_found", { resource: "EvaluatorTemplate", id: templateId });
+    this.name = "EvaluatorTemplateNotFoundError";
+  }
+}

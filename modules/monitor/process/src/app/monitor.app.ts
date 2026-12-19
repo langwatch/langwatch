@@ -15,7 +15,10 @@ import {
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
   type Monitor,
+  type MonitorAppliedTemplates,
+  type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorTemplateSpanNames,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -64,6 +67,7 @@ import {
 } from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
 /** The app's KSUID resource for a monitor row (`KSUID_RESOURCES.MONITOR`). */
@@ -106,6 +110,7 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  #templates: MonitorTemplateService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -130,6 +135,15 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#templates = MonitorTemplateService.create({
+      evaluators: dependencies.evaluators,
+      analytics: dependencies.analytics,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      describe: (input) => this.#queries.describe(input),
+      isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
+      createMonitor: (input) => this.create(input),
+      deleteMonitor: (input) => this.delete(input),
+    });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -199,6 +213,14 @@ export class MonitorModule implements MonitorApi {
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
     return this.#queries.describe(input);
+  }
+
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
+    return this.#templates.applyTemplates(input);
+  }
+
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
+    return this.#templates.findSpanNames(input);
   }
 
   findByEvaluator(input: {
