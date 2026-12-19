@@ -36,6 +36,18 @@ export interface EvaluatorApiEvaluatorIdInputSchema extends Named<
 export const evaluatorApiEvaluatorIdInputSchema: EvaluatorApiEvaluatorIdInputSchema =
   evaluatorApiEvaluatorIdInputSchemaDefinition;
 
+/** A workflow evaluator to move to a workflow version; the published one when none is named. */
+const evaluatorApiUseWorkflowVersionInputSchemaDefinition = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  workflowVersionId: z.string().optional(),
+});
+export interface EvaluatorApiUseWorkflowVersionInputSchema extends Named<
+  typeof evaluatorApiUseWorkflowVersionInputSchemaDefinition
+> {}
+export const evaluatorApiUseWorkflowVersionInputSchema: EvaluatorApiUseWorkflowVersionInputSchema =
+  evaluatorApiUseWorkflowVersionInputSchemaDefinition;
+
 /**
  * One evaluator inside one project, addressed by `evaluatorId`. The same pair
  * as `evaluatorApiEvaluatorIdInputSchema` under the field name the copy-lineage

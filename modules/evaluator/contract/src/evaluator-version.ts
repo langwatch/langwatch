@@ -103,6 +103,8 @@ const evaluatorVersionSchemaDefinition = z.object({
   /** The engine this version snapshots; null for a version written before engines were recorded. */
   engine: storedEvaluatorEngineSchema,
   workflowId: z.string().nullable(),
+  /** The workflow version this version runs; null or absent runs the published one. */
+  workflowVersionId: z.string().nullable().optional(),
   commitMessage: z.string().nullable(),
   authorId: z.string().nullable(),
   authorKind: evaluatorVersionAuthorKindSchema.nullable(),

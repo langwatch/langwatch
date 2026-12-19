@@ -30,6 +30,11 @@ import type {
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
 import type { SingleEvaluationResult } from "./evaluators.generated.ts";
 
+/** Which workflow version a workflow evaluator's run uses. */
+export type EvaluatorWorkflowRun =
+  | { kind: "pinned"; workflowVersionId: string }
+  | { kind: "published" };
+
 /** One evaluator inside one project. */
 export type EvaluatorScope = Readonly<{ id: string; projectId: string }>;
 
@@ -157,6 +162,25 @@ export interface EvaluatorApi {
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+  /**
+   * Moves a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
+   * names it), as a new evaluator version; a publish alone never moves it. Refused when the
+   * workflow publishes none, or another version than the one named. Unchanged when it runs it.
+   */
+  useWorkflowVersion(
+    input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
+  /**
+   * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
+   * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only
+   * when that version ran `workflowId`. `published` when none is recorded.
+   */
+  resolveWorkflowVersion(input: {
+    projectId: string;
+    workflowId: string;
+    evaluatorId?: string;
+    version?: number | null;
+  }): Promise<EvaluatorWorkflowRun>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */
   archive(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
   /** Archives the evaluator and its workflow, and records `lw.evaluator.deleted`. */

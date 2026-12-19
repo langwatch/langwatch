@@ -287,8 +287,15 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorId:
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.monitor.evaluator.id
+            : undefined,
         evaluatorVersion:
-          prepared.monitor.evaluator?.type === "code" ? prepared.evaluatorVersion : undefined,
+          prepared.monitor.evaluator?.type === "code" ||
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.evaluatorVersion
+            : undefined,
         idempotencyKey: operationKey,
         ...judgedInputsOf({ variables: prepared.variables, dependency: data.dependency }),
         monitor: {

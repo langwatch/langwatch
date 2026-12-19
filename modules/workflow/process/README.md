@@ -172,10 +172,10 @@ executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; ori
 
 #### `getFields`
 
-The evaluator-fields shape a peer's guard and run read off this workflow.
+The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of the current version. Always says which version the workflow publishes.
 
 ```typescript
-getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+getFields(input: { workflowId: string; projectId: string; versionId?: string | null; }): Promise<WorkflowEvaluatorFields>;
 ```
 
 #### `prepareStudioDsl`

@@ -251,8 +251,16 @@ export interface WorkflowApi {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
   }): Promise<WorkflowRunAnswer>;
-  /** The evaluator-fields shape a peer's guard and run read off this workflow. */
-  getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+  /**
+   * The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when
+   * named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of
+   * the current version. Always says which version the workflow publishes.
+   */
+  getFields(input: {
+    workflowId: string;
+    projectId: string;
+    versionId?: string | null;
+  }): Promise<WorkflowEvaluatorFields>;
   prepareStudioDsl(input: { projectId: string; dsl: StudioWorkflow }): Promise<StudioWorkflow>;
   saveStudioVersion(
     input: {
