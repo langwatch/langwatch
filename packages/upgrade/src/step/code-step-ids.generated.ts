@@ -92,6 +92,7 @@ export type CodeStepId =
   | "suite:fill-id-indexes"
   | "topic:seed-topic-model-history"
   | "topic:seed-clustering-schedules"
+  | "topic:move-daily-to-evaluation"
   | "trace:link-unowned-trace-media"
   | "trace:track-updated-at-index-materialisation"
   | "trace:track-analytics-metadata-columns-materialisation"

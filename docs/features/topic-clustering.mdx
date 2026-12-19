@@ -32,3 +32,14 @@ A scheduled run with too few new traces, or too soon after the last rebuild, is 
 - **Run history**: the recent runs and their outcomes.
 
 There is no public REST, CLI or MCP endpoint to start a run or change the schedule. The topics themselves can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view) and used as trace filters.
+
+## Topics as an online evaluation
+
+Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces carry a conversation id. When the move reaches your project:
+
+- The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
+- Your topic names carry over, so later runs keep labelling similar traces with the same names. If you changed your embeddings model since the topics were made, the first run finds the topics again from scratch.
+- The topics of the last 30 days show up as results of the evaluation. These results are not billed and do not start automations or other evaluations.
+- Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
+
+Until the move finishes, the Trace Explorer, filters and analytics keep reading the topics from the daily clustering.

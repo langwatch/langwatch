@@ -59,6 +59,7 @@ export const prismaTableCatalogue = {
   "Cost": "Cost",
   "Topic": "Topic",
   "EvaluationTopic": "EvaluationTopic",
+  "TopicDefaultEvaluation": "TopicDefaultEvaluation",
   "Dataset": "Dataset",
   "DatasetRecord": "DatasetRecord",
   "DatasetVersion": "DatasetVersion",
@@ -1235,6 +1236,15 @@ export const prismaModelFieldCatalogue = {
     "p95Distance",
     "embeddingsModel",
     "createdAt"
+  ],
+  "TopicDefaultEvaluation": [
+    "projectId",
+    "evaluatorId",
+    "monitorId",
+    "backfillAfter",
+    "movedAt",
+    "createdAt",
+    "updatedAt"
   ],
   "Dataset": [
     "id",
@@ -4363,6 +4373,7 @@ export const prismaRelationCatalogue = {
     "subtopics": "Topic"
   },
   "EvaluationTopic": {},
+  "TopicDefaultEvaluation": {},
   "Dataset": {
     "project": "Project",
     "datasetRecords": "DatasetRecord",

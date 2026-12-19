@@ -2471,6 +2471,20 @@ model EvaluationTopic {
   @@index([projectId, monitorId])
 }
 
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// Null while the move has created the evaluator but not yet the online evaluation.
+  monitorId     String?
+  /// The last backfilled trace, as `<occurredAtMs>:<traceId>`; null before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+}
+
 model Dataset {
   id               String            @id @default(nanoid())
   projectId        String

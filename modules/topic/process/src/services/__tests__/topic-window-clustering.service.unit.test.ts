@@ -278,6 +278,39 @@ describe("TopicWindowClusteringService", () => {
       expect(stored.map((row) => row.name).toSorted()).toEqual(["Pricing", "Returns"]);
     });
 
+    describe("when the topics were carried over from the daily clustering", () => {
+      /** @scenario "The next window keeps the carried-over names" */
+      it("labels texts close to a carried-over topic with its old name", async () => {
+        const { models, calls } = modelsOver({});
+        const { service } = serviceOver(models, await seeded());
+
+        const result = await service.cluster(window(textsOf("shipping", 4)));
+
+        expect(result).toMatchObject({
+          kind: "clustered",
+          mode: "stable",
+          assignments: ["Shipping", "Shipping", "Shipping", "Shipping"],
+        });
+        expect(calls.judges).toHaveLength(0);
+      });
+
+      /** @scenario "Topics embedded with a model the project no longer uses start again on the first window" */
+      it("finds the topics from scratch and replaces the carried-over ones", async () => {
+        const { models } = modelsOver({});
+        const topics = await seeded("azure/text-embedding-retired");
+        const { service } = serviceOver(models, topics);
+
+        const result = await service.cluster(
+          window([...textsOf("login", 12), ...textsOf("pricing", 12)]),
+        );
+
+        expect(result).toMatchObject({ kind: "clustered", mode: "first" });
+        const stored = await topics.findForEvaluation(SCOPE);
+        expect(stored.map((row) => row.name).toSorted()).toEqual(["Login", "Pricing"]);
+        expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
+      });
+    });
+
     it("answers too few texts with the embeddings cost when a model change finds 6", async () => {
       const { models } = modelsOver({});
       const topics = await seeded("openai/text-embedding-ada-002");

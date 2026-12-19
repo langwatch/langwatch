@@ -1,0 +1,74 @@
+# ADR-266: Projects on the daily topic clustering move to a topic clustering online evaluation
+
+**Date:** 2026-12-19
+
+**Status:** Proposed
+
+**Builds on:** [ADR-051](051-event-sourced-topic-clustering.md) (the daily topic clustering),
+[ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
+[ADR-261](261-online-evaluation-batch-level.md) (the batch level),
+[ADR-262](262-online-evaluation-topic-clustering.md) (the topic clustering engine).
+
+> One line: the tenant step `topic:move-daily-to-evaluation` gives each project with topics an
+> enabled, daily, batch-level topic clustering online evaluation, marks it as the project's
+> default topic evaluation, carries the top-level topic names over and writes the last 30 days of
+> topic labels as backfill results. It only adds: the daily clustering keeps running, and the
+> readers move to the evaluation in a later release.
+
+## Context
+
+ADR-262 made topic clustering an online evaluation engine beside the daily clustering. Plan row
+5.5 moves every project on the daily clustering to that engine, so the readers (explorer facet,
+filters, list column, analytics, LWQL, automations) can switch to evaluation results, and the
+daily clustering and langevals can be removed later (row 9.3).
+
+## Decision
+
+1. **Two releases.** This release adds the step, the default mark, the seeded topics and the
+   backfill. The readers switch, and the daily clustering stops, in the next release. Between the
+   two, a moved project runs both.
+2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs
+   only when the project's organization has `release_online_evaluations_editor` on; otherwise the
+   project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
+   flag holds it as `pending`. Cloud enrols it automatically; self-hosted runs it only from the
+   release that removes the daily clustering, which turns the flag on there.
+3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
+   `topics-from-daily-clustering`) is created through `EvaluatorApi`, the evaluation through
+   `MonitorApi`. The evaluation is batch level, enabled, scheduled daily at the project's old
+   clustering minute (UTC), and reads one item per conversation from `conversations` when traces
+   of the last 30 days carry `gen_ai.conversation.id`, else one item per trace with its input.
+4. **The cap.** Twice the most the daily clustering spent in one UTC day over the last 90 days,
+   rounded up to the cent, at least 1 USD.
+5. **The default mark and progress.** A topic-owned Postgres table `TopicDefaultEvaluation` keeps
+   one row per project: the evaluator, the evaluation, the backfill cursor and when the move
+   finished. A tenant step has no checkpoint inside a tenant, so the row is that checkpoint.
+   `TopicApi.findDefaultEvaluations` answers it for the readers.
+6. **Topic names carry over.** The top-level `Topic` rows seed the evaluation's `EvaluationTopic`
+   set (name, centroid, p95 distance, embeddings model), only while it keeps none. Subtopics stay
+   in the old tree. Topics embedded with a model the project no longer uses are found again from
+   scratch by the first window, as ADR-262 already does on a model change.
+7. **Backfill.** The last 30 days of traces with a `TopicId` become results of the evaluation with
+   origin `backfill`, labelled by their top-level topic's name, dated at the trace, carrying the
+   conversation id. A trace whose topic is gone gets none. Pages of 500, newest first; the cursor
+   is saved after each page. A result's id is a hash of the evaluation and the trace, so a page
+   sent twice records each result once.
+8. **Backfill results are history.** Nothing reacts to them: no dependent evaluation, no
+   automation or label change, no billing meter row, no digest, no nurturing signal or evaluation
+   day. The trace outcome projection still folds them, since it only stores.
+
+## Rollback
+
+The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
+the `specialised` kind it already parses, and the evaluation is a batch-level monitor it already
+lists. The report command's new `conversationId` is dropped by an older worker's parse, and the
+event already carried `conversationId`. The previous release does not know `origin: backfill` is
+history, so a backfill result it processes may be billed or offered to automations; the step only
+runs on a release with the guards, so this applies only to results in flight during a rollback.
+
+## Consequences
+
+- Between this release and the next, a moved project pays for both clusterings; the cap bounds
+  the new one.
+- Old centroids were embedded from trace input text. Conversation-level items embed the whole
+  transcript, so carried-over topics may match fewer conversations at first and new topics appear.
+- Nothing is deleted. `Topic`, `TopicId` and the daily clustering remain until row 9.3.

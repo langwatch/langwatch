@@ -211,6 +211,9 @@ import {
   type TraceTopicClusteringPageInput,
   type TraceTopicLabelCounts,
   type TraceTopicLabelCountsInput,
+  type TraceConversationPresence,
+  type TraceTopicAssignmentPage,
+  type TraceTopicAssignmentPageInput,
   type TraceServerConfig,
   traceConfig,
   DEFAULT_OTLP_TRACES_MAX_BODY_BYTES,
@@ -2954,6 +2957,22 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts> {
     return this.#composed("topicClustering", "A topic label count").readLabelCounts(input);
+  }
+
+  async readTopicAssignmentPage(
+    input: TraceTopicAssignmentPageInput,
+  ): Promise<TraceTopicAssignmentPage> {
+    return this.#composed("topicClustering", "A topic assignment read").readAssignmentPage(input);
+  }
+
+  async readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+  }): Promise<TraceConversationPresence> {
+    return this.#composed(
+      "topicClustering",
+      "A conversation presence read",
+    ).readConversationPresence(input);
   }
 
   #composed<K extends "scenarioRoleMetrics" | "topicClustering" | "topicAssignment">(

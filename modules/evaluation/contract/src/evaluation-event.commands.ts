@@ -180,6 +180,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   evaluatorVersion: z.number().int().positive().nullish(),
   /** Why the run happened, when the sender names it; an unknown origin is refused. */
   origin: evaluationOriginSchema.nullish(),
+  /** The conversation the evaluated trace belongs to; an older worker drops it. */
+  conversationId: z.string().min(1).nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

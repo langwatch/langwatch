@@ -1,0 +1,188 @@
+Feature: Projects on the daily topic clustering move to a topic clustering online evaluation
+  The upgrade step topic:move-daily-to-evaluation moves each project that has topics from the
+  daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
+  clustering engine (ADR-262). It is a tenant step per project, behind
+  release_online_evaluations_editor. It creates the evaluator and the online evaluation through
+  their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
+  topic names over, sets a daily cap from what the daily clustering spent, and writes the last
+  30 days of assigned traces as backfill results. The daily clustering keeps running until the
+  readers switch in a later release; the step only adds.
+
+  Background:
+    Given a project with topics from the daily topic clustering
+    And its organization has release_online_evaluations_editor on
+
+  # --- The evaluation it creates ---
+
+  @unit
+  Scenario: A project with topics gets an enabled batch-level topic clustering evaluation
+    When the step moves the project
+    Then the project has an evaluator of type langwatch/topic_clustering
+    And an enabled online evaluation at batch level runs it
+    And the evaluation runs once a day at the minute the daily clustering ran for the project
+    And the project's Topic rows are untouched
+
+  @unit
+  Scenario: A project whose traces carry conversation ids is grouped per conversation
+    Given traces of the last 30 days carry a conversation id
+    When the step moves the project
+    Then the evaluation's statement reads one item per conversation from the conversations view
+
+  @unit
+  Scenario: A project with no conversation ids is grouped per trace
+    Given no trace of the last 30 days carries a conversation id
+    When the step moves the project
+    Then the evaluation's statement reads one item per trace, with the trace's input as its text
+
+  @unit
+  Scenario: The evaluation becomes the project's default topic evaluation
+    When the step moves the project
+    Then the topic module answers that evaluation as the project's default topic evaluation
+
+  @unit
+  Scenario: A project the step has not moved has no default topic evaluation
+    Given the step has not run for the project
+    Then the topic module answers no default topic evaluation for it
+
+  # --- The daily cap ---
+
+  @unit
+  Scenario: The daily cap is twice the most the daily clustering spent in a day
+    Given the daily clustering spent at most 0.60 USD in one day over the last 90 days
+    When the step moves the project
+    Then the evaluation's daily cap is 1.20 USD
+
+  @unit
+  Scenario: A project with little or no clustering spend gets the floor of 1 USD
+    Given the daily clustering recorded no spend over the last 90 days
+    When the step moves the project
+    Then the evaluation's daily cap is 1 USD
+
+  # --- Topic names carry over ---
+
+  @unit
+  Scenario: Top-level topics seed the evaluation's topics with their names, centroids and models
+    Given the project has 2 topics, each with subtopics
+    When the step moves the project
+    Then the evaluation keeps 2 topics with the same names, centroids, p95 distances and embeddings models
+    And no subtopic is kept
+
+  @unit
+  Scenario: Seeding never replaces topics the evaluation already found
+    Given the evaluation already keeps topics of its own
+    When the step runs again for the project
+    Then the evaluation keeps the topics it had
+
+  @unit
+  Scenario: Topics embedded with a model the project no longer uses start again on the first window
+    Given the old topics were embedded with a model the project no longer uses
+    When the step moves the project and the evaluation's first window runs
+    Then the window finds its topics from scratch and replaces the seeded ones
+
+  @unit
+  Scenario: The next window keeps the carried-over names
+    Given the step seeded the evaluation's topics from the old topics
+    When the evaluation's next window groups texts close to an old topic
+    Then those texts are labelled with the old topic's name
+
+  # --- History ---
+
+  @unit
+  Scenario: Traces of the last 30 days with a topic become backfill results labelled by the topic
+    Given 3 traces of the last 30 days were assigned to topics, one in a conversation
+    When the step moves the project
+    Then each trace has one result of the evaluation with origin backfill and its topic's name as label
+    And the trace in a conversation carries its conversation id
+    And each result is dated at its trace's time
+
+  @unit
+  Scenario: A trace assigned to a subtopic is labelled with its top-level topic
+    Given a trace whose topic is a top-level topic and whose subtopic is one of its subtopics
+    When the step moves the project
+    Then its result's label is the top-level topic's name
+
+  @unit
+  Scenario: A trace whose topic no longer exists gets no backfill result
+    Given a trace assigned to a topic id the project no longer has
+    When the step moves the project
+    Then that trace has no backfill result
+
+  @unit
+  Scenario: Backfill results start no dependent evaluation
+    Given another online evaluation runs after the topic evaluation
+    When a backfill result of the topic evaluation is recorded
+    Then the dependent evaluation is not queued
+
+  @unit
+  Scenario: Backfill results start no automation
+    Given an automation reacts to the topic evaluation's results
+    When a backfill result is recorded
+    Then the automation does nothing, and no label is added or removed
+
+  @unit
+  Scenario: Backfill results are not billed and do not count as product use
+    When a backfill result is recorded
+    Then the billing meter records nothing for it
+    And no digest, nurturing signal or evaluation day counts it
+
+  @integration
+  Scenario: The assigned traces of a window are read in pages, newest first
+    Given 5 traces in the last 30 days, 4 of them with a topic and 2 of those in conversations
+    When the backfill reads them two at a time
+    Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
+
+  # --- Idempotent, checkpointed, gated ---
+
+  @unit
+  Scenario: Running the step twice creates nothing new
+    Given the step moved the project
+    When it runs again
+    Then the project still has one topic clustering evaluator and one online evaluation
+    And no backfill result is sent again
+
+  @unit
+  Scenario: An interrupted backfill resumes after its last page
+    Given the step stopped after the first page of backfill results
+    When it runs again
+    Then it sends the rest of the backfill results, starting after that page
+    And it reuses the evaluation it created
+
+  @unit
+  Scenario: An interrupted move reuses the evaluator it already created
+    Given the step created the evaluator and stopped before the online evaluation
+    When it runs again
+    Then it creates the online evaluation for that evaluator and no second evaluator
+
+  @unit
+  Scenario: An organization with the flag off is held and moved once the flag is on
+    Given the organization has release_online_evaluations_editor off
+    When the step runs for the project
+    Then nothing is created and the project is held, waiting on the flag
+    When the flag is turned on and the step runs again
+    Then the project is moved
+
+  @unit
+  Scenario: A project whose evaluation cannot be saved is held with the reason
+    Given saving the online evaluation is refused
+    When the step runs for the project
+    Then the project is held with the refusal as its reason
+    And no default topic evaluation is marked
+
+  @integration
+  Scenario: The default topic evaluation and the move's progress are kept per project
+    When the move marks a project's default topic evaluation and saves backfill progress
+    Then reading the project returns the evaluation and the progress
+    And marking it again keeps one row
+
+  @integration
+  Scenario: The most the daily clustering spent in a day is read from its cost rows
+    Given clustering cost rows on three days of the last 90, and one older
+    Then the most spent in one day counts only the last 90 days
+
+  # --- Rollback ---
+
+  @unit
+  Scenario: The previous release reads what the move wrote
+    Given the move created a topic clustering evaluation and backfill results with conversation ids
+    Then the evaluator's engine is the specialised kind the previous release parses
+    And a backfill result reported with a conversation id parses on a release that does not know it, which drops the id

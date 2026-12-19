@@ -1,5 +1,8 @@
 import { nowInstant } from "@langwatch/time";
 import type {
+  TraceConversationPresence,
+  TraceTopicAssignmentPage,
+  TraceTopicAssignmentPageInput,
   TraceTopicClusteringCounts,
   TraceTopicClusteringPage,
   TraceTopicClusteringPageInput,
@@ -198,6 +201,35 @@ export class TraceTopicClusteringReadService {
       if (topic || subtopic) dangling[row.traceId] = { topic, subtopic };
     }
     return dangling;
+  }
+
+  /** One page of the traces that carry a topic, newest first; a full page names the next. */
+  async readAssignmentPage(
+    input: TraceTopicAssignmentPageInput,
+  ): Promise<TraceTopicAssignmentPage> {
+    const rows = await this.repository.findAssignedRows({
+      tenantId: input.projectId,
+      windowStartMs: input.occurredSinceMs,
+      windowEndMs: input.occurredBeforeMs,
+      ...(input.after ? { searchAfter: input.after } : {}),
+      limit: input.limit,
+    });
+    const last = rows.at(-1);
+    return {
+      assignments: rows,
+      next: last && rows.length >= input.limit ? [last.occurredAtMs, last.traceId] : undefined,
+    };
+  }
+
+  async readConversationPresence(input: {
+    projectId: string;
+    occurredSinceMs: number;
+  }): Promise<TraceConversationPresence> {
+    const hasConversations = await this.repository.hasConversations({
+      tenantId: input.projectId,
+      windowStartMs: input.occurredSinceMs,
+    });
+    return { hasConversations };
   }
 
   /** OccurredAt descending, then TraceId ascending: the cursor's order. */

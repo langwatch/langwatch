@@ -835,6 +835,15 @@ export interface LwqlPrismaRows {
     readonly embeddingsModel: "String";
     readonly createdAt: "DateTime";
   };
+  readonly TopicDefaultEvaluation: {
+    readonly projectId: "String";
+    readonly evaluatorId: "String";
+    readonly monitorId: "String?";
+    readonly backfillAfter: "String?";
+    readonly movedAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly Dataset: {
     readonly id: "String";
     readonly projectId: "String";

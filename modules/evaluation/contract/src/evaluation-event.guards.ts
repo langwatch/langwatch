@@ -58,3 +58,15 @@ export function isEvaluationAttemptFailedEvent(
 ): event is EvaluationAttemptFailedEvent {
   return event.type === EVALUATION_ATTEMPT_FAILED_EVENT_TYPE;
 }
+
+/**
+ * A result written for history (origin `backfill`): it is stored and read like any result, but
+ * nothing reacts to it, so no alert, automation, dependent run, bill or usage signal follows.
+ */
+export function isBackfillEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  if (event.type !== EVALUATION_REPORTED_EVENT_TYPE) return false;
+  const data = event.data;
+  return (
+    typeof data === "object" && data !== null && "origin" in data && data.origin === "backfill"
+  );
+}
