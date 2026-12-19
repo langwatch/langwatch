@@ -56,6 +56,7 @@ const METADATA_ROUTES = [
   "GET gateway.getApiGatewayV1VirtualKeysByIdSpend",
   "GET graphs.getApiGraphs",
   "GET graphs.getApiGraphsById",
+  "GET insights.getApiInsightsByIdReactions",
   "GET instant-evals.getInstantEvalRun",
   "GET instant-evals.listInstantEvalRuns",
   "GET langy.langyLocalReadCall",

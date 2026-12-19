@@ -5,7 +5,6 @@ import {
   type InsightTurnSource,
 } from "@langwatch/insight-contract";
 
-import type { InsightState } from "../../eventing/insight.projection.ts";
 import { insightTurnSourceKey } from "../../rules/insight-turn-source-key.rules.ts";
 import type {
   InsightMemberState,
@@ -13,11 +12,6 @@ import type {
   InsightTeamReaders,
 } from "../insight.repository.ts";
 import { InsightMemoryStore } from "./insight-memory.store.ts";
-
-/** As the Postgres read narrows: a team row is nobody's, a person row with no owner its filer's. */
-function ownerOf(state: InsightState): string | null {
-  return state.audience === "team" ? null : (state.ownerUserId ?? state.filedByUserId);
-}
 
 /** The memory twin of `PrismaInsightRepository`, joining the same two row sets. */
 export class MemoryInsightRepository implements InsightRepository {
@@ -144,7 +138,11 @@ export class MemoryInsightRepository implements InsightRepository {
     const state = this.rows.insights.get(
       InsightMemoryStore.insightKey({ projectId, insightId }),
     )?.state;
-    return state && { id: insightId, ...state, ownerUserId: ownerOf(state) };
+    if (!state) return undefined;
+    // As the Postgres read narrows: a team row is nobody's, a person row with no owner its filer's.
+    const ownerUserId =
+      state.audience === "team" ? null : (state.ownerUserId ?? state.filedByUserId);
+    return { id: insightId, ...state, ownerUserId };
   }
 
   private entry({

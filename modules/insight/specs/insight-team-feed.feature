@@ -18,14 +18,14 @@ Feature: Insights team feed
 
   Rule: A team insight is the project's, and a personal one stays its owner's
 
-    @integration @unimplemented
+    @integration
     Scenario: A team insight shows in every member's Team feed and in no personal feed
       Given member A's team Langy turn filed a team insight
       When members A, B and C read their feeds
       Then each of them reads the insight in the Team feed
       And none of them reads it in their personal feed, A included
 
-    @integration @unimplemented
+    @integration
     Scenario: A personal insight still shows only to its owner
       Given member A saved a personal insight from a chat
       When members A and B read their feeds
@@ -65,21 +65,21 @@ Feature: Insights team feed
 
   Rule: A team Langy turn files a team insight; a person's filing stays personal
 
-    @unit @unimplemented
+    @unit
     Scenario: A team Langy turn files a team insight
       Given a team Langy turn in the project that no schedule started
       When it files an insight
       Then the insight's audience is "team"
       And it names no owner
 
-    @unit @unimplemented
+    @unit
     Scenario: A person's filing stays personal
       Given member A with analytics:view on the project
       When they file an insight through the filing route
       Then the insight's audience is "person" and member A owns it
       And it does not show in the Team feed
 
-    @unit @unimplemented
+    @unit
     Scenario: An audience in the tool's arguments is not used
       Given a private Langy turn of member A
       When it files an insight whose arguments ask for audience "team"
@@ -87,7 +87,7 @@ Feature: Insights team feed
 
   Rule: Pressing or commenting is recorded as acted
 
-    @integration @unimplemented
+    @unit
     Scenario: Pressing an action on a team card records acted for that member
       Given a team insight with the action "Fix it"
       When member A presses "Fix it"
@@ -95,7 +95,7 @@ Feature: Insights team feed
       And the action's prompt is posted as member A into the schedule's team conversation
       And no acted is recorded for member B
 
-    @integration @unimplemented
+    @unit
     Scenario: Sending a comment on a team card records acted for that member
       Given a team insight
       When member B sends the comment "Looking into it"
@@ -118,7 +118,7 @@ Feature: Insights team feed
 
   Rule: A team insight carries the source of the turn that filed it
 
-    @unit @unimplemented
+    @unit
     Scenario: Filing from a turn with a source stores that source
       Given a team Langy turn whose tool context holds the source evaluation_investigation with ref monitorId "m1" and idempotencyKey "k1"
       When it files an insight
@@ -136,46 +136,46 @@ Feature: Insights team feed
       When it is read, alone or on an lw.insight.filed event
       Then it is refused
 
-    @unit @unimplemented
+    @unit
     Scenario: Filing again with the same source renews the insight
       Given a team insight filed with the source evaluation_investigation, monitorId "m1", idempotencyKey "k1"
       When a later team turn with the same source files a finding
       Then lw.insight.renewed is recorded for the existing insight
       And no new insight is filed
 
-    @unit @unimplemented
+    @unit
     Scenario: The same monitor with a different idempotency key files a new insight
       Given a team insight filed with the source evaluation_investigation, monitorId "m1", idempotencyKey "k1"
       When a team turn with monitorId "m1" and idempotencyKey "k2" files a finding
       Then a new insight is filed with that source
       And the first insight is unchanged
 
-    @unit @unimplemented
+    @unit
     Scenario: A source in the tool's arguments is not used
       Given a team Langy turn whose tool context holds no source
       When it files an insight whose arguments name a source
       Then the insight is filed with no source
 
-    @unit @unimplemented
+    @unit
     Scenario: A filing from a turn with no source has none
       Given a team Langy turn whose tool context holds no source
       When it files an insight
       Then the insight is filed with no source
 
-    @unit @unimplemented
+    @unit
     Scenario: While the turn's source is a stub a filing has no source and still files
       Given the interface insight reads a turn's source through is the stub
       When a team Langy turn files an insight
       Then the insight is filed
       And it has no source
 
-    @integration @unimplemented
+    @integration
     Scenario: findBySource returns the insight for its source
       Given a team insight filed with the source evaluation_investigation, monitorId "m1", idempotencyKey "k1"
       When InsightApi.findBySource is asked for that project and that source
       Then it returns that insight
 
-    @integration @unimplemented
+    @integration
     Scenario: findBySource returns nothing for an unknown source or another project
       Given a team insight filed with the source evaluation_investigation, monitorId "m1", idempotencyKey "k1"
       When InsightApi.findBySource is asked for idempotencyKey "k9" in the same project
@@ -184,7 +184,7 @@ Feature: Insights team feed
 
   Rule: The team's reactions are read per member
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions returns each member's opened, reacted and acted
       Given two team insights in the project
       And member A opened the first and kept it
@@ -195,40 +195,40 @@ Feature: Insights team feed
       And for the second it returns member B postponed, with when
       And member C appears on neither
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions over tRPC answers as the in-process read
       Given a team insight that member A opened
       When member B calls insights.getReactions with the project and that insight's id
       Then it returns what InsightApi.getReactions returns for it
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions filtered by source returns only that source's insights
       Given a team insight filed with monitorId "m1" and one filed with monitorId "m2"
       And members reacted to both
       When InsightApi.getReactions is asked for both with the source of the first
       Then it returns the reactions of the first insight only
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions over REST accepts a project key with no person
       Given a team insight that member A opened
       And a project API key with analytics:view that stands for no person
       When the key calls GET /api/insights/:insightId/reactions for it
       Then the answer is 200 with member A opened
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions over REST refuses a key without analytics:view
       Given a project API key without analytics:view
       When the key calls GET /api/insights/:insightId/reactions
       Then the request is refused with 403 before the handler runs
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions for an insight of another project answers as not found
       Given a team insight in another project
       When a project key with analytics:view calls GET /api/insights/:insightId/reactions for it
       Then the answer is 404
       And InsightApi.getReactions asked for it in this project returns nothing
 
-    @integration @unimplemented
+    @integration
     Scenario: getReactions does not tell a person's own insight to the team
       Given member A's personal insight that member A opened
       When a project key with no person calls GET /api/insights/:insightId/reactions for it

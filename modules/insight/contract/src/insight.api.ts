@@ -20,6 +20,7 @@ import type {
   InsightClicker,
   InsightCommentSent,
   InsightEntry,
+  InsightFilingTurn,
   InsightReactions,
   InsightRecord,
   PostponeInsightInput,
@@ -37,8 +38,15 @@ type Reader = { userId: string };
 export interface InsightApi {
   /** The reader's own insights in the project, newest first, each with their own state. */
   findInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
+  /** The project's newest team insights, each with the reader's own state (ADR-006, 1 and 4). */
+  findTeamInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
   /** Files an insight the reader owns; the answer is the entry as their inbox will show it. */
   fileInsight(input: FileInsightInput & Reader): Promise<InsightEntry>;
+  /**
+   * Files a team insight from a team Langy turn, the project's and nobody's. Its turn source is
+   * read from the turn, never from the input; one already filed with that source is renewed.
+   */
+  fileTeamInsight(input: FileInsightInput & { turn: InsightFilingTurn }): Promise<InsightRecord>;
   /** Ids the reader does not own are skipped, like ids no insight has. */
   markInsightsSeen(
     input: { projectId: string; insightIds: readonly string[] } & Reader,
@@ -66,6 +74,8 @@ export interface InsightApi {
    * one entry each. A personal insight, or another project's, is left out like an unknown id.
    */
   getReactions(input: GetInsightReactionsInput): Promise<InsightReactions[]>;
+  /** One team insight's reactions; a personal or another project's answers `insight_not_found`. */
+  getInsightReactions(input: { projectId: string; insightId: string }): Promise<InsightReactions>;
   /** The project's insights filed from this turn source, kind and ref matched exactly. */
   findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]>;
   /** The reader's own insights, for an outside agent reading them by REST or MCP. */

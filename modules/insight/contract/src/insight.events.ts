@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import {
   INSIGHT_ACTION_ID_PATTERN,
+  INSIGHT_CLICK_ID_PATTERN,
   insightActedKindSchema,
   insightActionSchema,
   insightAudienceSchema,
@@ -108,8 +109,8 @@ export const insightPostponedEventDataSchema: InsightPostponedEventDataSchema =
 export type InsightPostponedEventData = z.infer<typeof insightPostponedEventDataSchema>;
 
 /**
- * A member pressed a card's action or sent a comment on it: one event per press, so a member may
- * act more than once. A press names its action; a comment names none.
+ * A member pressed a card's action or sent a comment on it: one event per click, so a member may
+ * act more than once and a retried click records once. A press names its action; a comment none.
  */
 const insightActedEventDataSchemaDefinition = z
   .object({
@@ -117,6 +118,8 @@ const insightActedEventDataSchemaDefinition = z
     userId: z.string().min(1),
     actionId: z.string().regex(INSIGHT_ACTION_ID_PATTERN).nullable(),
     kind: insightActedKindSchema,
+    /** The click the press or comment was posted under, as Langy's receipt is keyed. */
+    clickId: z.string().regex(INSIGHT_CLICK_ID_PATTERN),
   })
   .refine(({ actionId, kind }) => (kind === "action") === (actionId !== null), {
     path: ["actionId"],

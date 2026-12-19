@@ -1,11 +1,15 @@
 /**
  * @vitest-environment node
  * How the live tier answers Langy's refusal of a post: a turn in progress is insight's busy
- * refusal; any other error is answered unchanged.
+ * refusal, no team turn is the team turn unavailable; any other error is answered unchanged.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
-import { InsightLangyBusyError, InsightNotFoundError } from "@langwatch/insight-contract";
+import {
+  InsightLangyBusyError,
+  InsightNotFoundError,
+  InsightTeamTurnUnavailableError,
+} from "@langwatch/insight-contract";
 import { LangyTurnInProgressError } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +29,17 @@ describe("insightLangyPostRefusalOf", () => {
       expect(
         insightLangyPostRefusalOf({ error: { code: "langy_turn_in_progress" } }),
       ).toBeInstanceOf(InsightLangyBusyError);
+    });
+  });
+
+  describe("given Langy refuses because the team's turn is unavailable", () => {
+    it("answers insight_team_turn_unavailable with status 403", () => {
+      const refusal = insightLangyPostRefusalOf({
+        error: { code: "langy_unattended_team_unavailable" },
+      });
+
+      expect(refusal).toBeInstanceOf(InsightTeamTurnUnavailableError);
+      expect(refusal).toMatchObject({ code: "insight_team_turn_unavailable", httpStatus: 403 });
     });
   });
 

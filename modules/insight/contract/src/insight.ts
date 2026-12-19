@@ -55,6 +55,15 @@ export const insightTurnSourceSchema: InsightTurnSourceSchema = insightTurnSourc
 export type InsightTurnSource = z.infer<typeof insightTurnSourceSchema>;
 export type InsightTurnSourceKind = InsightTurnSource["kind"];
 
+/** The team Langy turn a team filing comes from: what its source is read by, and posted back to. */
+const insightFilingTurnSchemaDefinition = z.object({
+  conversationId: z.string().min(1),
+  turnId: z.string().min(1),
+});
+export interface InsightFilingTurnSchema extends Named<typeof insightFilingTurnSchemaDefinition> {}
+export const insightFilingTurnSchema: InsightFilingTurnSchema = insightFilingTurnSchemaDefinition;
+export type InsightFilingTurn = z.infer<typeof insightFilingTurnSchema>;
+
 const pointerIdSchema = z.string().min(1).max(200);
 const pointerNameSchema = z.string().trim().min(1).max(200);
 
