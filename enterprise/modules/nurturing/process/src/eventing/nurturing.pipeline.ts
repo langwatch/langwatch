@@ -51,6 +51,7 @@ import {
   evaluationLifecycleCompletedEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
+  evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
 } from "@langwatch/evaluation-contract";
 import {
@@ -184,6 +185,7 @@ import {
   scenarioRunGraceEndedSignal,
   scenarioRunsThresholdSignal,
 } from "../rules/nurturing-scenario-run-cap.rules.ts";
+import { settledEvaluationOfReported } from "../rules/nurturing-settled-evaluation.rules.ts";
 import { nurturingBatchLane } from "./nurturing-batch.subscriber.ts";
 import { nurturingSignalKey, RecordNurturingSignalCommand } from "./nurturing-signal.commands.ts";
 import {
@@ -194,6 +196,14 @@ import {
   nurturingSignalRecordedEventSchema,
   type RecordNurturingSignalCommandData,
 } from "./nurturing-signal.events.ts";
+
+/** What nurturing reads of a reported evaluation: who judged it and how it came out. */
+const reportedEvaluationSchema = evaluationReportedEventDataSchema.pick({
+  evaluationId: true,
+  evaluatorType: true,
+  score: true,
+  passed: true,
+});
 
 /** Main's Customer.io evaluation job: the settled evaluation's event and its run's fold state. */
 const mainEvaluationSyncJobSchema = z.object({
@@ -404,6 +414,25 @@ export function buildNurturingPipeline(deps: {
           return deliverSignal(signal);
         },
       })
+      .withPeerSubscriber(
+        "evaluationReported",
+        nurturingBatchLane({
+          eventType: EVALUATION_REPORTED_EVENT_TYPE,
+          data: reportedEvaluationSchema,
+          handleBatch: (items) =>
+            deps.evaluationsCompleted({
+              evaluations: items.map(({ data, context }) =>
+                settledEvaluationOfReported({
+                  data,
+                  tenantId: context.tenantId,
+                  occurredAt: context.occurredAt,
+                }),
+              ),
+              deliver: deliverSignal,
+            }),
+        }),
+      )
+      // Evaluation no longer records this fact; the lane stays so facts already queued are counted.
       .withPeerSubscriber(
         "evaluationCompleted",
         nurturingBatchLane({

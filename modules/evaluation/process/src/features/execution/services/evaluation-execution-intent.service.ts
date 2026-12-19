@@ -12,6 +12,7 @@ import type { EvaluationCommandDispatcherService } from "../../../services/evalu
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
+import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
@@ -37,6 +38,7 @@ export class EvaluationExecutionIntentService {
     const reportedEvents = EvaluationReportedEventService.create({
       inputsOffload: deps.inputsOffload,
       erasedTraces,
+      ...(deps.dependents ? { dependents: deps.dependents } : {}),
     });
 
     return new EvaluationExecutionIntentService({
@@ -177,4 +179,6 @@ export interface ExecuteEvaluationCommandDeps {
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
   /** Counts each batch item's outcome toward its window (ADR-261). */
   batches?: Pick<EvaluationBatchResultsService, "observe">;
+  /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
+  dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

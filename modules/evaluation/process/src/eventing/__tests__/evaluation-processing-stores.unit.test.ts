@@ -77,6 +77,9 @@ function storesReading(defaultRetentionDays: () => number) {
       appendEvaluationAnalyticsRollup: async (input) => {
         rollups.push(input);
       },
+      appendEvaluationAnalyticsRollupBatch: async ({ rows, retentionDays }) => {
+        rollups.push(...rows.map((row) => ({ row, retentionDays })));
+      },
     }),
     analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
     defaultRetentionDays,

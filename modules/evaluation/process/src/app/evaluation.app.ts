@@ -77,6 +77,7 @@ import { EvaluationBatchClockService } from "../features/batch/services/evaluati
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
+import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
@@ -762,6 +763,10 @@ export class EvaluationModule implements EvaluationApiContract {
                 lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
               }),
           }),
+        }),
+        dependents: EvaluationDependentPresenceService.create({
+          monitors: dependencies.monitors,
+          flag: microbatchFlag,
         }),
         dailyCap,
         batches: batchResults,
