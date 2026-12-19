@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:77`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:78`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -118,10 +118,10 @@ listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcom
 
 #### `findInputs`
 
-Read through the proof; null when none are stored or the viewer may not read content.
+Read through the proof; the preview when only the preview was kept; null when none are stored or the viewer may not read content.
 
 ```typescript
-findInputs(input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null }): Promise<Record<string, unknown> | null>;
+findInputs(input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null }): Promise<EvaluationInputs>;
 ```
 
 #### `getMonitorPerformance`
@@ -417,14 +417,14 @@ Contract `../contract/src/evaluation.trpc.ts:40`, router `src/transport/evaluati
 
 ```typescript
 // evaluations.availableEvaluators
-// Input: evaluationProjectScopeSchema, ../contract/src/evaluation-trpc.schemas.ts:15
+// Input: evaluationProjectScopeSchema, ../contract/src/evaluation-trpc.schemas.ts:17
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evaluation.responses.ts:53
 
 // evaluations.availableCustomEvaluators
-type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
+type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:17
 // Output: inline, ../contract/src/evaluation.trpc.ts:53
 type Output = {
   id: string;
@@ -434,15 +434,15 @@ type Output = {
 }[];
 
 // evaluations.runEvaluation
-type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:76
+type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:84
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:70
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:158
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:235
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:166
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:243
 
 // evaluations.previewOnlineEvaluationTest
-// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:175
+// Input: onlineEvaluationTestPreviewInputSchema, ../contract/src/evaluation-trpc.schemas.ts:183
 interface Input {
   projectId: string;
   level?: "trace" | "thread" | "conversation" | "batch";
@@ -454,7 +454,7 @@ interface Input {
   } | null;
   limit?: number;
 }
-// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:202
+// Output: onlineEvaluationTestPreviewSchema, ../contract/src/evaluation-trpc.schemas.ts:210
 interface Output {
   window: {
     from: string;
@@ -469,7 +469,7 @@ interface Output {
 }
 
 // evaluations.warmupLambda
-// Input: warmupEvaluatorsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:87
+// Input: warmupEvaluatorsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:95
 interface Input {
   projectId: string;
   count?: number;
@@ -489,17 +489,24 @@ interface Input {
 // Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:91)
 
 // evaluations.getEvaluationInputs
-// Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
+// Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:31
 interface Input {
   projectId: string;
   evaluationId: string;
   tenantId?: string;
 }
-// Output: evaluationInputsSchema, ../contract/src/evaluation-trpc.schemas.ts:34
-type Output = Record<string, unknown> | null;
+// Output: evaluationInputsSchema, ../contract/src/evaluation-trpc.schemas.ts:41
+type Output =
+  | {
+      previewOnly: true;
+      preview: string;
+      truncated: boolean;
+    }
+  | Record<string, unknown>
+  | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:279
+// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:287
 interface Input {
   projectId: string;
   level: "trace" | "conversation" | "batch";
@@ -512,7 +519,7 @@ interface Input {
     questions?: number;
   };
 }
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:332
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:340
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:163
