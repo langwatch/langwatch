@@ -82,6 +82,13 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Then the run names that evaluator, so its workflow runs at the version it recorded
 
   @unit
+  Scenario: The evaluate API checks a workflow monitor's input against the version it runs
+    Given a monitor whose workflow evaluator records workflow version 1, which asks for "context"
+    And the workflow publishes a later version that asks for nothing
+    When the monitor is called over the evaluate API without "context"
+    Then the call is refused for the missing "context"
+
+  @unit
   Scenario: Moving an evaluator from a workflow to code clears its workflow version
     Given a workflow evaluator that records workflow version 1
     When the evaluator is changed to a code evaluator with no workflow
