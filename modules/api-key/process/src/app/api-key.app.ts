@@ -278,6 +278,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       apiKeys: service,
       lifecycle: service,
       repository: setup.repositories.apiKeys,
+      projects: setup.dependencies.projects,
     });
     const ingestionKeys = IngestionKeyMintService.create({ apiKeys: service });
     const provisioning = ProjectProvisioningService.create({

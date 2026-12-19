@@ -53,6 +53,7 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
   const prisma = connection.client;
   let organizationId: string;
   let projectId: string;
+  const personalProjectId = `personal-${ns}`;
   let app: ApiKeyModule;
   const attachBindings = vi.fn<AuthzApi["attachBindings"]>(async ({ bindings }) => ({
     attached: bindings.map((binding) => binding.bindingId),
@@ -140,8 +141,20 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
               kind: "application",
               team: { id: team.id, organizationId },
             }),
-          findIdentity: async (id: string) =>
-            id === project.id
+          findIdentity: async (id: string) => {
+            if (id === personalProjectId) {
+              return {
+                id,
+                name: "Personal",
+                slug: "personal",
+                teamId: team.id,
+                organizationId,
+                isPersonal: true,
+                ownerUserId: "user_member",
+                kind: "application",
+              };
+            }
+            return id === project.id
               ? {
                   id,
                   name: project.name,
@@ -152,7 +165,8 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
                   ownerUserId: null,
                   kind: "application",
                 }
-              : null,
+              : null;
+          },
         }),
       },
       secrets: resolver.scopeTo("api-key", Object.values(ApiKeyModule.secrets)),
@@ -288,9 +302,20 @@ describe.skipIf(!DB_URL)("staff access keys on Postgres", () => {
 
     /** @scenario "The temporary project key is bound to one project and expires within the hour" */
     it("refuses a key that would outlive the hour or is already expired", async () => {
-      for (const expiresAt of [new Date(Date.now() + 2 * HOUR_MS), new Date(Date.now() - 1)]) {
+      for (const expiresAt of [new Date(Date.now() + HOUR_MS + 1000), new Date(Date.now() - 1)]) {
         await expect(
           app.mintStaffProjectKey({ organizationId, projectId, expiresAt }),
+        ).rejects.toMatchObject({ code: "api_key_scope_violation" });
+      }
+    });
+  });
+
+  describe("when a temporary project key names a project it may not reach", () => {
+    /** @scenario "The temporary project key is bound to one project and expires within the hour" */
+    it("refuses a personal workspace and a project outside the organization", async () => {
+      for (const id of [personalProjectId, "project_elsewhere"]) {
+        await expect(
+          app.mintStaffProjectKey({ organizationId, projectId: id, expiresAt: inAnHour() }),
         ).rejects.toMatchObject({ code: "api_key_scope_violation" });
       }
     });

@@ -37,8 +37,8 @@ export const revokeStaffAccessKeyInputSchema: RevokeStaffAccessKeyInputSchema =
   revokeStaffAccessKeyInputSchemaDefinition;
 export type RevokeStaffAccessKeyInput = z.infer<typeof revokeStaffAccessKeyInputSchema>;
 
-/** The longest a temporary project key may live: the staff session's hour, plus the mint. */
-export const STAFF_PROJECT_KEY_MAX_LIFETIME_MS = STAFF_ACCESS_KEY_MAX_LIFETIME_MS;
+/** The longest a temporary project key may live: minted after redeem, it never needs more. */
+export const STAFF_PROJECT_KEY_MAX_LIFETIME_MS = 60 * 60 * 1000;
 
 /**
  * `ApiKeyApi.mintStaffProjectKey` (ADR-202, amendment 2026-12-19): an ownerless, restricted key

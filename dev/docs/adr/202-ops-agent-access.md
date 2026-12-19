@@ -415,7 +415,8 @@ bags hold no manage permission by design.
 
 - **`project.temporary_api_key`** is a write function. It needs an `org:support` approval with the
   spend tick (`staff_spend_not_approved` otherwise), writes the `staffAccess.write` audit row first,
-  and refuses a project outside the approved organization (`staff_function_not_found`).
+  and refuses a project outside the approved organization or a member's personal workspace
+  (`staff_function_not_found`); the api-key module refuses both again at the mint.
 - **The key** is minted by `ApiKeyApi.mintStaffProjectKey` under the reserved name "LangWatch
   Support project key": ownerless, system-managed, restricted, bound to that one project, holding
   only `STAFF_PROJECT_KEY_PERMISSIONS` (prompts and datasets view, experiments and evaluations view

@@ -47,7 +47,7 @@ import type {
   OrganizationIdPageInput,
 } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { ProjectApi } from "@langwatch/project-contract";
+import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import type {
   StaffAccessApprovalChoice,
@@ -404,6 +404,7 @@ export function staffAccessWorld({
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    findIdentity: async (id: string) => projectIdentityOf(id),
     ...platformPeers.projectNames(state.platform),
     ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
@@ -1287,4 +1288,21 @@ function organizationIdPage({
   const rest = ids.filter((id) => input.after === undefined || id > input.after);
   const page = input.limit === undefined ? rest : rest.slice(0, input.limit);
   return { ids: page, next: page.length < rest.length ? (page.at(-1) ?? null) : null };
+}
+
+/** ACME's `<org>_project` is shared and `<org>_personal` a member's own workspace; others none. */
+function projectIdentityOf(id: string): ProjectIdentity | null {
+  const match = /^(.+)_(project|personal)$/.exec(id);
+  if (!match?.[1]) return null;
+  const personal = match[2] === "personal";
+  return {
+    id,
+    name: id,
+    slug: id,
+    teamId: `${match[1]}_team`,
+    organizationId: match[1],
+    isPersonal: personal,
+    ownerUserId: personal ? "user_member" : null,
+    kind: "application",
+  };
 }

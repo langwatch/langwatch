@@ -36,6 +36,13 @@ Feature: The temporary project key ops function
     And no key is minted
 
   @integration
+  Scenario: project.temporary_api_key refuses a member's personal workspace
+    Given a redeemed "org:support" session on ACME naming "project.temporary_api_key", approved with the spend tick
+    When the agent names a member's personal workspace in ACME
+    Then it is refused with "staff_function_not_found"
+    And no key is minted
+
+  @integration
   Scenario: project.temporary_api_key is reached only by an org:support approval
     Given a request on ACME with "org:metadata" or "org:content" naming "project.temporary_api_key"
     Then the request is refused with "staff_function_scope_mismatch"
@@ -45,7 +52,7 @@ Feature: The temporary project key ops function
     Given the api-key module mints a temporary project key on ACME's project
     Then the key is ownerless, system-managed, restricted, hidden from listings and bound to that project only
     And it holds the staff project key bag and nothing else
-    And a key that would outlive the hour, or a project outside the organization, is refused
+    And a key that would outlive the hour, a personal workspace or a project outside the organization is refused
 
   @integration
   Scenario: A customer cannot name a key like the temporary project key

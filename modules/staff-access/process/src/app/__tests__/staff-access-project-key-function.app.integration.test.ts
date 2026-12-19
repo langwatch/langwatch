@@ -80,6 +80,17 @@ describe("the project.temporary_api_key write function", () => {
       expect(JSON.stringify(trail)).not.toContain("sk-lw-project-");
     });
 
+    /** @scenario "project.temporary_api_key refuses a member's personal workspace" */
+    it("refuses a personal workspace of the organization and mints nothing", async () => {
+      const w = world();
+      const { call } = await supportCaller({ w, spendApproved: true });
+
+      await expect(codeOf(call({ projectId: `${ACME.id}_personal` }))).resolves.toBe(
+        "staff_function_not_found",
+      );
+      expect(w.state.projectKeys).toEqual([]);
+    });
+
     /** @scenario "project.temporary_api_key refuses a project of another organization" */
     it("refuses another organization's project and mints nothing", async () => {
       const w = world();

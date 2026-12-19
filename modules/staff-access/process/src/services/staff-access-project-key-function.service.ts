@@ -13,7 +13,7 @@ import {
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
-import { type Instant, toDate } from "@langwatch/time";
+import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import type {
   StaffAccessCalledFunctionRuns,
@@ -24,8 +24,9 @@ import { hasPassed, isoText } from "../rules/staff-access.rules.ts";
 type Input = StaffAccessFunctionInput<"project.temporary_api_key">;
 type Output = StaffAccessFunctionOutput<"project.temporary_api_key">;
 type ProjectKeyDeps = Readonly<{
-  projects: Pick<ProjectApi, "listIdsByOrganization">;
+  projects: Pick<ProjectApi, "listIdsByOrganization" | "findIdentity">;
   apiKeys: Pick<ApiKeyApi, "mintStaffProjectKey">;
+  now?: () => Instant;
 }>;
 
 /** Mints only in the approved organization, only when approved to spend, never past the session. */
@@ -43,7 +44,7 @@ export class StaffAccessProjectKeyFunctionService {
   /**
    * @throws {StaffSpendNotApprovedError} when the session was not approved to spend
    * @throws {StaffAccessExpiredError} when the session's access has ended or has no end
-   * @throws {StaffFunctionNotFoundError} for a project outside the approved organization
+   * @throws {StaffFunctionNotFoundError} for a project outside the organization, or personal
    */
   private async mint({
     input,
@@ -61,8 +62,17 @@ export class StaffAccessProjectKeyFunctionService {
     if (expiresAt === null || hasPassed({ moment: expiresAt, at })) {
       throw new StaffAccessExpiredError();
     }
+    // A personal workspace is its owner's alone: an organization approval never reaches it.
+    const identity = await this.deps.projects.findIdentity(input.projectId);
+    if (!identity || identity.organizationId !== organizationId || identity.isPersonal) {
+      throw new StaffFunctionNotFoundError();
+    }
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
     if (!projectIds.includes(input.projectId)) throw new StaffFunctionNotFoundError();
+    // The audit write and the lookups took time: the session may have ended since `at`.
+    if (hasPassed({ moment: expiresAt, at: (this.deps.now ?? nowInstant)() })) {
+      throw new StaffAccessExpiredError();
+    }
 
     const minted = await this.deps.apiKeys.mintStaffProjectKey({
       organizationId,
