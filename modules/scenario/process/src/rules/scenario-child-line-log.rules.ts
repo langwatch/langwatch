@@ -7,7 +7,8 @@ const MAX_LINE = 65_536;
 
 /** The head of an over-long line, cut before its last word so no key is logged in part. */
 const headOf = (line: string): string => {
-  const cut = line.slice(0, MAX_LINE).search(/\S*$/);
+  let cut = Math.min(line.length, MAX_LINE);
+  while (cut > 0 && !/\s/.test(line.charAt(cut - 1))) cut--;
   return `${line.slice(0, cut)}[line cut]`;
 };
 
