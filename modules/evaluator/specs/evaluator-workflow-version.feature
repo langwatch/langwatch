@@ -68,6 +68,14 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Then the workflow runs at A's version 1
 
   @unit
+  Scenario: A run that names an evaluator archived since never reads another evaluator's pin
+    Given a workflow evaluator on workflow A that was archived after its run was prepared
+    And a second evaluator on workflow A records A's version 2
+    And workflow A publishes version 3
+    When workflow A runs naming the archived evaluator
+    Then the workflow runs at the published version, not the second evaluator's
+
+  @unit
   Scenario: The evaluate API and guardrails name the saved evaluator they run
     Given a saved workflow evaluator called over the evaluate API or set as a guardrail
     When it runs

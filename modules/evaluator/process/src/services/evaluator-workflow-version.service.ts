@@ -181,13 +181,12 @@ export class EvaluatorWorkflowVersionService {
     evaluatorId?: string;
     version?: number | null;
   }): Promise<string | null> {
-    const { projectId, workflowId } = input;
-    const named = input.evaluatorId
-      ? await this.#deps.repository.findById({ id: input.evaluatorId, projectId })
-      : undefined;
-    const evaluator =
-      named ?? (await this.#deps.repository.findByWorkflow({ workflowId, projectId }));
+    const { projectId, workflowId, evaluatorId } = input;
+    // A named evaluator answers alone, even once archived: never another evaluator's pin.
     if (typeof input.version !== "number") {
+      const evaluator = evaluatorId
+        ? await this.#deps.repository.findById({ id: evaluatorId, projectId })
+        : await this.#deps.repository.findByWorkflow({ workflowId, projectId });
       return evaluator?.workflowId === workflowId ? (evaluator.workflowVersionId ?? null) : null;
     }
     const rows = await this.#deps.repository.findVersionsRunning({
@@ -195,8 +194,13 @@ export class EvaluatorWorkflowVersionService {
       workflowId,
       version: input.version,
     });
-    const owned = rows.find((row) => row.evaluatorId === evaluator?.id);
-    const row = owned ?? (named || rows.length !== 1 ? undefined : rows[0]);
+    if (evaluatorId) {
+      return rows.find((row) => row.evaluatorId === evaluatorId)?.workflowVersionId ?? null;
+    }
+    const owner = await this.#deps.repository.findByWorkflow({ workflowId, projectId });
+    const row =
+      rows.find((one) => one.evaluatorId === owner?.id) ??
+      (rows.length === 1 ? rows[0] : undefined);
     return row?.workflowVersionId ?? null;
   }
 

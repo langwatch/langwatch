@@ -248,6 +248,29 @@ describe("a workflow evaluator's workflow version", () => {
       ).resolves.toEqual({ kind: "pinned", workflowVersionId: "workflow_1_v1" });
     });
 
+    /** @scenario "A run that names an evaluator archived since never reads another evaluator's pin" */
+    it("runs the published version when the named evaluator was archived", async () => {
+      const { app, store, createEvaluator } = setup();
+      const first = await createEvaluator();
+      await app.archive({ id: first.id, projectId, caller: ada });
+      store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
+      const second = await app.create({
+        id: "evaluator_second",
+        projectId,
+        name: "Second judge",
+        type: "workflow",
+        config: {},
+        workflowId: "workflow_1",
+        caller: ada,
+      });
+      expect(second.workflowVersionId).toBe("workflow_1_v2");
+      store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
+
+      await expect(
+        app.resolveWorkflowVersion({ projectId, workflowId: "workflow_1", evaluatorId: first.id }),
+      ).resolves.toEqual({ kind: "published" });
+    });
+
     /** @scenario "Moving an evaluator from a workflow to code clears its workflow version" */
     it("records no workflow version once the evaluator runs code", async () => {
       const { app, createEvaluator } = setup();
