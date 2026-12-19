@@ -392,6 +392,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           WHERE TenantId = {tenantId:String}
             AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
             AND Attributes['gen_ai.conversation.id'] != ''
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           LIMIT 1
         )
       `,

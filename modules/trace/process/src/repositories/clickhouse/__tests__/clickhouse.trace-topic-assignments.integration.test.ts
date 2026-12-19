@@ -21,6 +21,7 @@ const clickHouseConfigured = testClickHouseConfigured();
 const run = nanoid();
 const PROJECT = `topic-assignments-${run}`;
 const EMPTY_PROJECT = `topic-assignments-none-${run}`;
+const REMOVED_PROJECT = `topic-assignments-removed-${run}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const WINDOW = { occurredSinceMs: NOW - 30 * DAY_MS, occurredBeforeMs: NOW };
@@ -116,6 +117,32 @@ beforeAll(async () => {
       summaryRow({ traceId: "t5", occurredAtMs: NOW - 5 * DAY_MS, topicId: "topic-b" }),
       summaryRow({ traceId: "old", occurredAtMs: NOW - 40 * DAY_MS, topicId: "topic-a" }),
       summaryRow({ tenantId: EMPTY_PROJECT, traceId: "n1", occurredAtMs: NOW, topicId: null }),
+      summaryRow({ tenantId: REMOVED_PROJECT, traceId: "kept", occurredAtMs: NOW, topicId: null }),
+      summaryRow({
+        tenantId: REMOVED_PROJECT,
+        traceId: "archived",
+        occurredAtMs: NOW - DAY_MS,
+        topicId: null,
+        conversationId: "conv-gone",
+      }),
+    ],
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
+  await ch.insert({
+    table: "trace_removals",
+    values: [
+      {
+        TenantId: REMOVED_PROJECT,
+        TraceId: "archived",
+        State: "archived",
+        OccurredAt: new Date(NOW - DAY_MS),
+        RemovedAt: new Date(NOW - DAY_MS + 1_000),
+        RemovedByUserId: "user-ana",
+        EraseAt: new Date(NOW + 90 * DAY_MS),
+        RequestId: "",
+        UpdatedAt: new Date(NOW - DAY_MS + 1_000),
+      },
     ],
     format: "JSONEachRow",
     clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
@@ -124,11 +151,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ch) return;
-  for (const tenantId of [PROJECT, EMPTY_PROJECT]) {
-    await ch.exec({
-      query: "ALTER TABLE trace_summaries DELETE WHERE TenantId = {tenantId:String}",
-      query_params: { tenantId },
-    });
+  for (const tenantId of [PROJECT, EMPTY_PROJECT, REMOVED_PROJECT]) {
+    for (const table of ["trace_summaries", "trace_removals"]) {
+      await ch.exec({
+        query: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
+        query_params: { tenantId },
+      });
+    }
   }
 });
 
@@ -195,6 +224,16 @@ describe.skipIf(!clickHouseConfigured)("readAssignmentPage()", () => {
     await expect(
       service.readConversationPresence({
         projectId: EMPTY_PROJECT,
+        occurredSinceMs: WINDOW.occurredSinceMs,
+      }),
+    ).resolves.toEqual({ hasConversations: false });
+  });
+
+  /** @scenario "Conversation presence leaves out removed traces" */
+  it("reads no conversations when only an archived trace carried one", async () => {
+    await expect(
+      service.readConversationPresence({
+        projectId: REMOVED_PROJECT,
         occurredSinceMs: WINDOW.occurredSinceMs,
       }),
     ).resolves.toEqual({ hasConversations: false });

@@ -33,24 +33,32 @@ daily clustering and langevals can be removed later (row 9.3).
    flag holds it as `pending`. Cloud enrols it automatically; self-hosted runs it only from the
    release that removes the daily clustering, which turns the flag on there.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
-   `topics-from-daily-clustering`) is created through `EvaluatorApi`, the evaluation through
-   `MonitorApi`. The evaluation is batch level, enabled, scheduled daily at the project's old
-   clustering minute (UTC), and reads one item per conversation from `conversations` when traces
-   of the last 30 days carry `gen_ai.conversation.id`, else one item per trace with its input.
+   `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
+   the plan's custom-evaluator cap does not count against. The evaluation is created through
+   `MonitorApi`: batch level, enabled, scheduled daily at the project's old clustering minute
+   (UTC). It reads one item per conversation from `conversations` when traces of the last 30 days
+   (removed ones left out) carry `gen_ai.conversation.id`, else one item per trace with its input.
+   That choice is made once, when the evaluation is created. A re-run adopts an evaluation already
+   on the evaluator only when it is a batch-level topic clustering one.
 4. **The cap.** Twice the most the daily clustering spent in one UTC day over the last 90 days,
    rounded up to the cent, at least 1 USD.
 5. **The default mark and progress.** A topic-owned Postgres table `TopicDefaultEvaluation` keeps
    one row per project: the evaluator, the evaluation, the backfill cursor and when the move
    finished. A tenant step has no checkpoint inside a tenant, so the row is that checkpoint.
-   `TopicApi.findDefaultEvaluations` answers it for the readers.
+   `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
+   deleted the evaluation. A move whose evaluation a member deleted finishes without results.
 6. **Topic names carry over.** The top-level `Topic` rows seed the evaluation's `EvaluationTopic`
-   set (name, centroid, p95 distance, embeddings model), only while it keeps none. Subtopics stay
+   set (name, centroid, p95 distance, embeddings model), only while it keeps none, as one write
+   under the per-evaluation lock every topic-set write takes, so a first window saving its topics
+   at the same time is never overwritten. Subtopics stay
    in the old tree. Topics embedded with a model the project no longer uses are found again from
    scratch by the first window, as ADR-262 already does on a model change.
 7. **Backfill.** The last 30 days of traces with a `TopicId` become results of the evaluation with
    origin `backfill`, labelled by their top-level topic's name, dated at the trace, carrying the
-   conversation id. A trace whose topic is gone gets none. Pages of 500, newest first; the cursor
-   is saved after each page. A result's id is a hash of the evaluation and the trace, so a page
+   conversation id. A trace whose topic is gone gets none. Pages of 500, newest first; the window
+   and the cursor are saved after each page, so a resumed pass reads the window it started with.
+   The move finishes once every result is accepted by the queue; evaluation's report jobs carry
+   their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
    The backfill runs only with `release_topic_move_backfill` on (off by default). Until then the
    step creates the evaluation, seeds it and marks it as the default, then holds the project

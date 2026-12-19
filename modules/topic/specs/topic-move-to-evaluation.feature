@@ -34,6 +34,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When the step moves the project
     Then the evaluation's statement reads one item per trace, with the trace's input as its text
 
+  @integration
+  Scenario: Conversation presence leaves out removed traces
+    Given the only trace of the last 30 days with a conversation id was archived
+    When the step reads whether the project's traces carry conversation ids
+    Then it reads that they do not
+
   @unit
   Scenario: The evaluation becomes the project's default topic evaluation
     When the step moves the project
@@ -72,6 +78,11 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given the evaluation already keeps topics of its own
     When the step runs again for the project
     Then the evaluation keeps the topics it had
+
+  @integration
+  Scenario: Seeding keeps the topics a first window writes at the same time
+    Given the evaluation's first window saves its topics while the step seeds the old ones
+    Then the evaluation keeps only the window's topics
 
   @unit
   Scenario: Topics embedded with a model the project no longer uses start again on the first window
@@ -146,6 +157,28 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When it runs again
     Then it sends the rest of the backfill results, starting after that page
     And it reuses the evaluation it created
+
+  @unit
+  Scenario: A resumed backfill reads the window it started with
+    Given the step stopped after the first page of backfill results
+    And a day passed, so a trace near the start of the window is now older than 30 days
+    When it runs again
+    Then it still sends that trace's backfill result
+
+  @unit
+  Scenario: A re-run adopts only a batch-level topic clustering evaluation on the evaluator
+    Given the step created the evaluator and stopped before the online evaluation
+    And another online evaluation runs that evaluator
+    When it runs again
+    Then it adopts that evaluation only when it is a batch-level topic clustering one
+    And otherwise it creates its own
+
+  @unit
+  Scenario: An evaluation a member deleted stays deleted and is no default
+    Given the step created the evaluation and a member deleted it
+    When the step runs again for the project
+    Then the move finishes without sending backfill results or creating another evaluation
+    And the project has no default topic evaluation
 
   @unit
   Scenario: An interrupted move reuses the evaluator it already created

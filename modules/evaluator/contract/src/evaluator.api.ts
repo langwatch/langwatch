@@ -128,7 +128,10 @@ export interface EvaluatorApi {
   /** Recent audit-log history for one evaluator. */
   getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
-  /** Creates an evaluator, refusing a code evaluator that carries no program. */
+  /**
+   * Creates an evaluator, refusing a code evaluator that carries no program. The plan's
+   * evaluator cap applies to every caller but `system`.
+   */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the

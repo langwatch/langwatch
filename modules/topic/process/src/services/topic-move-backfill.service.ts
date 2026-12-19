@@ -9,6 +9,8 @@ import {
   TOPIC_MOVE_BACKFILL_PAGES_PER_PASS,
   topicBackfillEvaluationId,
   topicLabelOf,
+  type TopicMoveBackfillCheckpoint,
+  type TopicMoveBackfillWindow,
 } from "../rules/topic-move.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,8 +32,8 @@ export type TopicMoveBackfillReport = Readonly<{
 
 /**
  * Writes the last 30 days of a project's topic-labelled traces as backfill results of the topic
- * clustering evaluation, newest first, a page at a time, saving the position after each page. A
- * result's id is fixed by its trace, so a page sent twice records each result once. ADR-266.
+ * clustering evaluation, newest first, a page at a time, saving the window and position after each
+ * page. A result's id is fixed by its trace, so a page sent twice records it once. ADR-266.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicMoveBackfillService {
@@ -46,7 +48,7 @@ export class TopicMoveBackfillService {
     monitorId,
     evaluatorName,
     topics,
-    after,
+    resumeFrom,
     onPage,
     signal,
     waitForRoom,
@@ -55,22 +57,29 @@ export class TopicMoveBackfillService {
     monitorId: string;
     evaluatorName: string;
     topics: readonly TopicClusteringSeedTopicRow[];
-    after: [number, string] | undefined;
-    onPage: (after: [number, string]) => Promise<void>;
+    resumeFrom: TopicMoveBackfillCheckpoint;
+    onPage: (checkpoint: {
+      window: TopicMoveBackfillWindow;
+      after: [number, string];
+    }) => Promise<void>;
     signal?: AbortSignal;
     waitForRoom?: () => Promise<void>;
   }): Promise<TopicMoveBackfillReport> {
     const byId = new Map(topics.map((topic) => [topic.id, topic]));
     const now = this.deps.now();
-    let cursor = after;
+    const window = resumeFrom.window ?? {
+      sinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
+      beforeMs: now,
+    };
+    let cursor = resumeFrom.after;
     let sent = 0;
     let skipped = 0;
     for (let pageIndex = 0; pageIndex < TOPIC_MOVE_BACKFILL_PAGES_PER_PASS; pageIndex++) {
       if (signal?.aborted) return { sent, skipped, aborted: true };
       const page = await this.deps.traces.readTopicAssignmentPage({
         projectId,
-        occurredSinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
-        occurredBeforeMs: now,
+        occurredSinceMs: window.sinceMs,
+        occurredBeforeMs: window.beforeMs,
         ...(cursor ? { after: cursor } : {}),
         limit: TOPIC_MOVE_BACKFILL_PAGE,
       });
@@ -101,7 +110,7 @@ export class TopicMoveBackfillService {
       sent += labelled.length;
       if (!page.next) return { sent, skipped, aborted: false };
       cursor = page.next;
-      await onPage(cursor);
+      await onPage({ window, after: cursor });
       await waitForRoom?.();
     }
     return { sent, skipped, aborted: true };

@@ -105,6 +105,23 @@ describe("EvaluatorModule creation cap", () => {
       expect(copied.id).toBe("evaluator-copy");
     });
 
+    /** @scenario An evaluator the system creates for an upgrade is not capped */
+    it("creates the evaluator an upgrade step asks for as the system", async () => {
+      const repository = await organizationWithEvaluators(3);
+      const { app } = createEvaluatorTestApp({ repository, plan: CLOUD_FREE });
+
+      const created = await app.create({
+        id: "evaluator-topics",
+        projectId: "project-1",
+        name: "Topics",
+        type: "evaluator",
+        config: { evaluatorType: "langwatch/topic_clustering" },
+        caller: { type: "system" },
+      });
+
+      expect(created.id).toBe("evaluator-topics");
+    });
+
     /** @scenario Saving a workflow as a fourth custom evaluator is refused with the limit shape */
     it("refuses saving a workflow as an evaluator before any flag changes", async () => {
       const repository = await organizationWithEvaluators(3);

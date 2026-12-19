@@ -1,0 +1,205 @@
+/**
+ * The move run again, held on its flags or a refusal, and over an evaluation a member deleted or
+ * one already on the evaluator.
+ * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
+ */
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import type { MonitorCreateInput } from "@langwatch/monitor-contract";
+import { describe, expect, it } from "vitest";
+
+import { assigned, harness, PROJECT } from "./topic-move.fixture.ts";
+
+function linkedMonitor(input: {
+  evaluatorId: string;
+  level: "trace" | "batch";
+  checkType?: string;
+}): MonitorCreateInput {
+  return {
+    projectId: PROJECT,
+    name: "Linked",
+    checkType: input.checkType ?? TOPIC_CLUSTERING_EVALUATOR_TYPE,
+    evaluatorId: input.evaluatorId,
+    preconditions: [],
+    parameters: {},
+    sample: 1,
+    executionMode: "ON_MESSAGE",
+    level: input.level,
+  };
+}
+
+describe("TopicMoveService re-runs and holds", () => {
+  describe("when the step runs again", () => {
+    /** @scenario "Running the step twice creates nothing new" */
+    it("creates nothing and sends nothing on a second run", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+
+      await h.move();
+      const second = await h.move();
+
+      expect(second.status).toBe("finalized");
+      expect(h.evaluators).toHaveLength(1);
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported).toHaveLength(1);
+    });
+
+    /** @scenario "An interrupted move reuses the evaluator it already created" */
+    it("creates the online evaluation for the evaluator a refused pass created", async () => {
+      const h = harness({ refuseMonitor: true });
+
+      await h.move();
+      h.state.refuseMonitor = false;
+      const outcome = await h.move();
+
+      expect(outcome.status).toBe("finalized");
+      expect(h.evaluators).toHaveLength(1);
+      expect(h.monitors).toHaveLength(1);
+      expect(h.monitors[0]?.evaluatorId).toBe(h.evaluators[0]?.id);
+    });
+
+    /** @scenario "A re-run adopts only a batch-level topic clustering evaluation on the evaluator" */
+    it("adopts a batch topic clustering evaluation and passes over any other", async () => {
+      const adopting = harness({ refuseMonitor: true });
+      await adopting.move();
+      const evaluatorId = adopting.evaluators[0]!.id;
+      adopting.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
+      adopting.state.refuseMonitor = false;
+      const passing = harness({ refuseMonitor: true });
+      await passing.move();
+      passing.addMonitor(linkedMonitor({ evaluatorId: passing.evaluators[0]!.id, level: "trace" }));
+      passing.state.refuseMonitor = false;
+
+      await adopting.move();
+      await passing.move();
+
+      expect(adopting.monitors).toHaveLength(1);
+      await expect(
+        adopting.service.findDefaultEvaluations({ projectId: PROJECT }),
+      ).resolves.toMatchObject([{ monitorId: "monitor_1" }]);
+      expect(passing.monitors).toHaveLength(2);
+      await expect(
+        passing.service.findDefaultEvaluations({ projectId: PROJECT }),
+      ).resolves.toMatchObject([{ monitorId: "monitor_2" }]);
+    });
+  });
+
+  describe("given a member deleted the evaluation", () => {
+    /** @scenario "An evaluation a member deleted stays deleted and is no default" */
+    it("finishes the move without results or a default, before or after the move", async () => {
+      const held = harness({
+        backfillFlag: "off",
+        traces: [assigned("trace_a", "topic_billing", 1)],
+      });
+      await held.move();
+      held.deleteMonitor("monitor_1");
+      held.state.backfillFlag = "on";
+      const moved = harness();
+      await moved.move();
+      moved.deleteMonitor("monitor_1");
+
+      const outcome = await held.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { skipped: "evaluation_deleted" },
+      });
+      expect(held.reported).toHaveLength(0);
+      expect(held.monitors).toHaveLength(1);
+      await expect(held.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
+        [],
+      );
+      await expect(moved.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
+        [],
+      );
+    });
+  });
+
+  describe("given its flags", () => {
+    /** @scenario "An organization with the flag off is held and moved once the flag is on" */
+    it("holds the project while the flag is off and moves it once on", async () => {
+      const h = harness({ flag: "off" });
+
+      const held = await h.move();
+
+      expect(held).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { reason: "online_evaluations_editor_off" },
+      });
+      expect(h.evaluators).toHaveLength(0);
+      expect(h.monitors).toHaveLength(0);
+
+      h.state.flag = "on";
+      const moved = await h.move();
+
+      expect(moved.status).toBe("finalized");
+      expect(h.monitors).toHaveLength(1);
+    });
+
+    it("waits without a person when the flag cannot be read", async () => {
+      const h = harness({ flag: "unreadable" });
+
+      await expect(h.move()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "flag_unreadable" },
+      });
+    });
+
+    /** @scenario "Backfill results wait for their own flag, after the evaluation and its topics" */
+    it("creates and seeds the evaluation but writes no backfill result until the flag is on", async () => {
+      const h = harness({
+        backfillFlag: "off",
+        traces: [assigned("trace_a", "topic_billing", 1)],
+      });
+
+      const held = await h.move();
+
+      expect(held).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { reason: "backfill_off", monitorId: "monitor_1", seeded: 2 },
+      });
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported).toHaveLength(0);
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toHaveLength(
+        1,
+      );
+
+      h.state.backfillFlag = "on";
+      const moved = await h.move();
+
+      expect(moved.status).toBe("finalized");
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
+    });
+
+    it("waits without a person when the backfill flag cannot be read", async () => {
+      const h = harness({ backfillFlag: "unreadable" });
+
+      await expect(h.move()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "flag_unreadable", flag: "release_topic_move_backfill" },
+      });
+    });
+  });
+
+  describe("given saving the online evaluation is refused", () => {
+    /** @scenario "A project whose evaluation cannot be saved is held with the reason" */
+    it("holds the project with the refusal and marks no default", async () => {
+      const h = harness({ refuseMonitor: true });
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "migrated",
+        heldReason: "proof",
+        report: {
+          reason: "online_evaluation_not_saved",
+          error: "The online evaluation was refused",
+        },
+      });
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
+    });
+  });
+});

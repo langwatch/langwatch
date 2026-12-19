@@ -160,7 +160,7 @@ getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
 #### `create`
 
-Creates an evaluator, refusing a code evaluator that carries no program.
+Creates an evaluator, refusing a code evaluator that carries no program. The plan's evaluator cap applies to every caller but `system`.
 
 ```typescript
 create(input: EvaluatorCreateInput): Promise<Evaluator>;

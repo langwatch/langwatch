@@ -19,8 +19,8 @@ import type {
 } from "../repositories/topic-default-evaluation.repository.ts";
 import { dailySlotCron } from "../rules/topic-clustering-process.rules.ts";
 import {
-  backfillCursorOf,
-  parseBackfillCursor,
+  backfillCheckpointOf,
+  parseBackfillCheckpoint,
   TOPIC_MOVE_BACKFILL_DAYS,
   TOPIC_MOVE_EVALUATION_NAME,
   TOPIC_MOVE_EVALUATOR_SLUG,
@@ -43,10 +43,10 @@ type TopicMoveDeps = Readonly<{
     TopicClusteringRepository,
     "findSeedTopicRows" | "findMaxDailyClusteringSpend" | "findProjectsWithTopicsPage"
   >;
-  evaluationTopics: Pick<EvaluationTopicRepository, "findForEvaluation" | "replaceForEvaluation">;
+  evaluationTopics: Pick<EvaluationTopicRepository, "seedIfEmpty">;
   defaults: TopicDefaultEvaluationRepository;
   evaluators: Pick<EvaluatorApi, "findBySlug" | "create">;
-  monitors: Pick<MonitorApi, "findByEvaluator" | "create">;
+  monitors: Pick<MonitorApi, "findByEvaluator" | "findById" | "create">;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   traces: Pick<TraceApi, "readConversationPresence">;
@@ -99,6 +99,8 @@ export class TopicMoveService {
   }): Promise<TopicDefaultEvaluation[]> {
     const row = await this.deps.defaults.find({ projectId });
     if (!row?.monitorId) return [];
+    const monitor = await this.deps.monitors.findById({ id: row.monitorId, projectId });
+    if (!monitor) return [];
     return [{ projectId, monitorId: row.monitorId, evaluatorId: row.evaluatorId }];
   }
 
@@ -119,6 +121,14 @@ export class TopicMoveService {
     const existing = await this.deps.defaults.find({ projectId });
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
+    }
+    if (existing?.monitorId) {
+      const monitor = await this.deps.monitors.findById({ id: existing.monitorId, projectId });
+      // A member deleted the evaluation before the move finished: it stays deleted.
+      if (!monitor) {
+        await this.deps.defaults.save({ ...existing, monitorId: null, movedAtMs: this.deps.now() });
+        return { status: "finalized", report: { skipped: "evaluation_deleted" } };
+      }
     }
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const evaluatorId = existing?.evaluatorId ?? (await this.evaluatorFor(projectId));
@@ -162,9 +172,9 @@ export class TopicMoveService {
       monitorId,
       evaluatorName: TOPIC_MOVE_EVALUATION_NAME,
       topics,
-      after: parseBackfillCursor(row.backfillAfter),
-      onPage: async (after) => {
-        row = { ...row, backfillAfter: backfillCursorOf(after) };
+      resumeFrom: parseBackfillCheckpoint(row.backfillAfter),
+      onPage: async (checkpoint) => {
+        row = { ...row, backfillAfter: backfillCheckpointOf(checkpoint) };
         await this.deps.defaults.save(row);
       },
       ...(signal ? { signal } : {}),
@@ -224,8 +234,8 @@ export class TopicMoveService {
     projectId: string;
     evaluatorId: string;
   }): Promise<string> {
-    const [found] = await this.deps.monitors.findByEvaluator({ projectId, evaluatorId });
-    if (found) return found.id;
+    const adopted = await this.adoptableMonitor({ projectId, evaluatorId });
+    if (adopted) return adopted;
     const now = this.deps.now();
     const [presence, maxDailyUsd] = await Promise.all([
       this.deps.traces.readConversationPresence({
@@ -257,6 +267,24 @@ export class TopicMoveService {
     return created.id;
   }
 
+  /** A batch-level topic clustering evaluation already on the evaluator, as a re-run finds it. */
+  private async adoptableMonitor({
+    projectId,
+    evaluatorId,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+  }): Promise<string | undefined> {
+    const linked = await this.deps.monitors.findByEvaluator({ projectId, evaluatorId });
+    for (const { id } of linked) {
+      const monitor = await this.deps.monitors.findById({ id, projectId });
+      if (monitor?.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+        return id;
+      }
+    }
+    return undefined;
+  }
+
   /** Carries the old top-level topics over, only into an evaluation that keeps none yet. */
   private async seed({
     projectId,
@@ -267,19 +295,15 @@ export class TopicMoveService {
     monitorId: string;
     topics: readonly TopicClusteringSeedTopicRow[];
   }): Promise<number> {
-    const kept = await this.deps.evaluationTopics.findForEvaluation({ projectId, monitorId });
-    const topLevel = topLevelTopicsOf(topics);
-    if (kept.length > 0 || topLevel.length === 0) return 0;
-    await this.deps.evaluationTopics.replaceForEvaluation({
+    return this.deps.evaluationTopics.seedIfEmpty({
       projectId,
       monitorId,
-      topics: topLevel.map((topic) => ({
+      topics: topLevelTopicsOf(topics).map((topic) => ({
         name: topic.name,
         centroid: topic.centroid,
         p95Distance: topic.p95Distance,
         embeddingsModel: topic.embeddingsModel,
       })),
     });
-    return topLevel.length;
   }
 }

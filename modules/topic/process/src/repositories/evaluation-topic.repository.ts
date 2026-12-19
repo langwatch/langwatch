@@ -20,6 +20,8 @@ export interface EvaluationTopicRepository {
   replaceForEvaluation(
     input: EvaluationScope & { topics: readonly NewEvaluationTopic[] },
   ): Promise<void>;
+  /** Keeps `topics` only when the evaluation keeps none yet, in one write; how many it kept. */
+  seedIfEmpty(input: EvaluationScope & { topics: readonly NewEvaluationTopic[] }): Promise<number>;
   /** Keeps `topics` beside the evaluation's existing ones. */
   addForEvaluation(
     input: EvaluationScope & { topics: readonly NewEvaluationTopic[] },

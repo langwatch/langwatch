@@ -1,0 +1,110 @@
+/**
+ * The move's history: the last 30 days of topic-labelled traces as backfill results, resumed
+ * after a cut-short pass over the window it started with.
+ * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
+ */
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import { abortAfterReports, assigned, DAY, harness, NOW } from "./topic-move.fixture.ts";
+
+describe("TopicMoveBackfillService", () => {
+  describe("given traces assigned to topics in the last 30 days", () => {
+    /** @scenario "Traces of the last 30 days with a topic become backfill results labelled by the topic" */
+    it("writes one backfill result per assigned trace, labelled and dated", async () => {
+      const traces = [
+        assigned("trace_a", "topic_billing", 1),
+        assigned("trace_b", "topic_shipping", 2, "conv_1"),
+        assigned("trace_c", "topic_billing", 29),
+      ];
+      const h = harness({ traces });
+
+      await h.move();
+
+      expect(h.reported).toHaveLength(3);
+      for (const result of h.reported) {
+        expect(result.origin).toBe("backfill");
+        expect(result.evaluatorId).toBe("monitor_1");
+        expect(result.evaluatorType).toBe(TOPIC_CLUSTERING_EVALUATOR_TYPE);
+      }
+      const byTrace = new Map(h.reported.map((result) => [result.traceId, result]));
+      expect(byTrace.get("trace_a")).toMatchObject({ label: "Billing", occurredAt: NOW - DAY });
+      expect(byTrace.get("trace_b")).toMatchObject({
+        label: "Shipping",
+        conversationId: "conv_1",
+        occurredAt: NOW - 2 * DAY,
+      });
+      expect(byTrace.get("trace_c")?.label).toBe("Billing");
+    });
+
+    /** @scenario "A trace assigned to a subtopic is labelled with its top-level topic" */
+    it("labels a trace by the top-level topic when its id names a subtopic", async () => {
+      const h = harness({ traces: [assigned("trace_a", "sub_refunds", 1)] });
+
+      await h.move();
+
+      expect(h.reported[0]?.label).toBe("Billing");
+    });
+
+    /** @scenario "A trace whose topic no longer exists gets no backfill result" */
+    it("sends nothing for a trace whose topic is gone", async () => {
+      const h = harness({
+        traces: [assigned("trace_a", "topic_gone", 1), assigned("trace_b", "topic_billing", 1)],
+      });
+
+      const outcome = await h.move();
+
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_b"]);
+      expect(outcome.report).toMatchObject({ sent: 1, skipped: 1 });
+    });
+  });
+
+  describe("when a pass stops before the last page", () => {
+    /** @scenario "An interrupted backfill resumes after its last page" */
+    it("resumes the backfill after the last saved page and reuses the evaluation", async () => {
+      const traces = [
+        assigned("trace_a", "topic_billing", 1),
+        assigned("trace_b", "topic_billing", 2),
+        assigned("trace_c", "topic_billing", 3),
+        assigned("trace_d", "topic_billing", 4),
+      ];
+      const h = harness({ traces, pageSize: 2 });
+
+      const first = await h.move(abortAfterReports(h, 2));
+      expect(first).toMatchObject({ status: "migrated", heldReason: "pending" });
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a", "trace_b"]);
+
+      const second = await h.move();
+
+      expect(second.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual([
+        "trace_a",
+        "trace_b",
+        "trace_c",
+        "trace_d",
+      ]);
+      expect(h.pageReads.at(-2)?.after).toEqual([NOW - 2 * DAY, "trace_b"]);
+      expect(h.monitors).toHaveLength(1);
+    });
+
+    /** @scenario "A resumed backfill reads the window it started with" */
+    it("still sends a trace near the first pass's lower bound a day later", async () => {
+      const traces = [
+        assigned("trace_new", "topic_billing", 1),
+        assigned("trace_old", "topic_billing", 29.5),
+      ];
+      const h = harness({ traces, pageSize: 1 });
+
+      await h.move(abortAfterReports(h, 1));
+      h.state.now = NOW + DAY;
+      const second = await h.move();
+
+      expect(second.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_new", "trace_old"]);
+      expect(h.pageReads.at(-1)).toMatchObject({
+        occurredSinceMs: NOW - 30 * DAY,
+        occurredBeforeMs: NOW,
+      });
+    });
+  });
+});

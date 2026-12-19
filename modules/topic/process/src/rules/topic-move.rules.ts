@@ -57,10 +57,14 @@ export function maxDailySpend(rows: readonly Readonly<{ amount: number; atMs: nu
   return Math.max(0, ...byDay.values());
 }
 
-/** Twice the most the daily clustering spent in a day, up to the cent, at least the floor. */
+/**
+ * Twice the most the daily clustering spent in a day, up to the cent, at least the floor. The
+ * cents are rounded to six places first, so float noise (0.55 * 200 = 110.00000000000001)
+ * never adds a cent.
+ */
 export function topicMoveDailyCapUsd(maxDailyUsd: number): number {
-  const doubled = Math.ceil(maxDailyUsd * 2 * 100) / 100;
-  return Math.max(TOPIC_MOVE_CAP_FLOOR_USD, doubled);
+  const cents = Math.ceil(Number((maxDailyUsd * 200).toFixed(6)));
+  return Math.max(TOPIC_MOVE_CAP_FLOOR_USD, cents / 100);
 }
 
 /** The top-level topics, which the evaluation keeps; subtopics shape the old tree only. */
@@ -99,13 +103,41 @@ export function topicBackfillEvaluationId({
   return `eval_topicmove_${hash.slice(0, 32)}`;
 }
 
-/** The backfill's saved position, `<occurredAtMs>:<traceId>`. */
-export function backfillCursorOf(after: readonly [number, string]): string {
-  return `${after[0]}:${after[1]}`;
+/** The time range the backfill reads, fixed when it starts so a resumed pass reads the same. */
+export type TopicMoveBackfillWindow = Readonly<{ sinceMs: number; beforeMs: number }>;
+
+/** Where the backfill stopped: its window, and the last trace it sent. */
+export type TopicMoveBackfillCheckpoint = Readonly<{
+  window?: TopicMoveBackfillWindow;
+  after?: [number, string];
+}>;
+
+/** The backfill's saved position, `<sinceMs>..<beforeMs>|<occurredAtMs>:<traceId>`. */
+export function backfillCheckpointOf({
+  window,
+  after,
+}: {
+  window: TopicMoveBackfillWindow;
+  after: readonly [number, string];
+}): string {
+  return `${window.sinceMs}..${window.beforeMs}|${after[0]}:${after[1]}`;
 }
 
-export function parseBackfillCursor(cursor: string | null): [number, string] | undefined {
-  if (!cursor) return undefined;
+/** Reads a saved position; an older one is a bare `<occurredAtMs>:<traceId>` with no window. */
+export function parseBackfillCheckpoint(saved: string | null): TopicMoveBackfillCheckpoint {
+  if (!saved) return {};
+  const bar = saved.indexOf("|");
+  const after = parseAfter(bar < 0 ? saved : saved.slice(bar + 1));
+  if (bar < 0) return after ? { after } : {};
+  const [since, before] = saved.slice(0, bar).split("..").map(Number);
+  const window =
+    since !== undefined && before !== undefined && Number.isFinite(since) && Number.isFinite(before)
+      ? { sinceMs: since, beforeMs: before }
+      : undefined;
+  return { ...(window ? { window } : {}), ...(after ? { after } : {}) };
+}
+
+function parseAfter(cursor: string): [number, string] | undefined {
   const split = cursor.indexOf(":");
   const occurredAtMs = Number(cursor.slice(0, split));
   if (split < 1 || !Number.isFinite(occurredAtMs)) return undefined;

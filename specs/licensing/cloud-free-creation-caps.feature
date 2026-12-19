@@ -47,6 +47,13 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
     Then the creation is refused with limit type "evaluators", current 3 and max 3
 
   @unit
+  Scenario: An evaluator the system creates for an upgrade is not capped
+    Given the organization is on the cloud Free plan
+    And it has 3 active custom evaluators
+    When an upgrade step creates an evaluator as the system
+    Then the evaluator is created
+
+  @unit
   Scenario: Cloud Free allows creating below the cap
     Given the organization is on the cloud Free plan
     And it has 2 active scenarios
