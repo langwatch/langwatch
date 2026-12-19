@@ -127,6 +127,35 @@ describe("WorkflowStudioSyncService", () => {
     });
   });
 
+  describe("when the engine's headers arrive but its body outlives the deadline", () => {
+    /** @scenario "An engine that does not answer in time ends the run as timed out" */
+    it("refuses the run as timed out, not as an unclassified body-read error", async () => {
+      const { logger } = createTestLogger();
+      const runtime = HttpWorkflowNlpRuntimeAdapter.create({
+        serviceUrl: "http://nlpgo.test",
+        fetch: (_url, init) =>
+          Promise.resolve(
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  const signal = init?.signal ?? undefined;
+                  signal?.addEventListener("abort", () => controller.error(signal.reason), {
+                    once: true,
+                  });
+                },
+              }),
+              { status: 200 },
+            ),
+          ),
+      });
+      const service = WorkflowStudioSyncService.create({ runtime, logger });
+
+      await expect(
+        service.execute({ projectId: "project_1", event, origin: "evaluation", timeoutMs: 20 }),
+      ).rejects.toMatchObject({ code: "workflow_execution_timed_out" });
+    });
+  });
+
   describe("when the engine refuses", () => {
     it("throws workflow_execution_failed", async () => {
       const { service } = buildService({

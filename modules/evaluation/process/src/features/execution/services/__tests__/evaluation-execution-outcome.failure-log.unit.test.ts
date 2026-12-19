@@ -7,28 +7,39 @@
 import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import {
   buildExecuteCommand,
   buildMonitor,
 } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import type { EvaluationCommandDispatcherService } from "../../../../services/evaluation-command-dispatcher.service.ts";
+import type { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
+import type { EvaluationReportedEventService } from "../../../../services/evaluation-reported-event.service.ts";
 import { EvaluationExecutionOutcomeService } from "../evaluation-execution-outcome.service.ts";
 import type { PreparedEvaluation } from "../evaluation-execution-preparation.service.ts";
+import type { EvaluationExecutionReceiptService } from "../evaluation-execution-receipt.service.ts";
 
 function serviceFailingWith(error: unknown) {
   const { logger, lines } = createTestLogger();
   const retried: unknown[] = [];
   const service = EvaluationExecutionOutcomeService.create({
-    executionReceipt: { execute: () => Promise.reject(error) },
-    reportedEvents: { emit: () => Promise.resolve([]) } as never,
-    erasedTraces: { isErased: () => Promise.resolve(false) },
-    retries: {
+    executionReceipt: createApiFixture<EvaluationExecutionReceiptService>({
+      execute: () => Promise.reject(error),
+    }),
+    reportedEvents: createApiFixture<EvaluationReportedEventService>({
+      emit: () => Promise.resolve([]),
+    }),
+    erasedTraces: createApiFixture<EvaluationErasedTraceService>({
+      isErased: () => Promise.resolve(false),
+    }),
+    retries: createApiFixture<EvaluationCommandDispatcherService>({
       retryEvaluation: (input) => {
         retried.push(input);
         return Promise.resolve();
       },
-    },
+    }),
     retryWindowMs: Number.MAX_SAFE_INTEGER,
     logger,
   });

@@ -40,6 +40,18 @@ export class WorkflowStudioSyncService {
   }): Promise<WorkflowRunAnswer> {
     const { logger } = this.options;
     const timeoutMs = input.timeoutMs ?? STUDIO_SYNC_TIMEOUT_DEFAULT_MS;
+    // The deadline can fire while the headers are awaited or while the body is still read.
+    const endIfTimedOut = (error: unknown): never => {
+      const pastDeadline =
+        error instanceof NlpInvokeTimeoutError ||
+        (error instanceof Error && error.name === "TimeoutError" && !input.signal?.aborted);
+      if (!pastDeadline) throw error;
+      logger.error(
+        { projectId: input.projectId, origin: input.origin, timeoutMs },
+        "nlpgo execute_sync did not answer in time",
+      );
+      throw new WorkflowExecutionTimedOutError({ timeoutMs, reasons: [error] });
+    };
     const response = await this.options.runtime
       .dispatch({
         projectId: input.projectId,
@@ -50,14 +62,7 @@ export class WorkflowStudioSyncService {
         timeoutMs,
         ...(input.signal ? { signal: input.signal } : {}),
       })
-      .catch((error: unknown) => {
-        if (!(error instanceof NlpInvokeTimeoutError)) throw error;
-        logger.error(
-          { projectId: input.projectId, origin: input.origin, timeoutMs },
-          "nlpgo execute_sync did not answer in time",
-        );
-        throw new WorkflowExecutionTimedOutError({ timeoutMs, reasons: [error] });
-      });
+      .catch(endIfTimedOut);
     if (!response.ok) {
       const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
       logger.error(
@@ -79,6 +84,6 @@ export class WorkflowStudioSyncService {
       });
     }
 
-    return workflowRunAnswerSchema.parse(await response.json());
+    return workflowRunAnswerSchema.parse(await response.json().catch(endIfTimedOut));
   }
 }
