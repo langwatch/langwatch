@@ -1,0 +1,85 @@
+import { z } from "zod";
+
+/**
+ * Why an evaluator could not produce a verdict, as a caller acts on it. The provider's own
+ * message stays out of anything an end user reads: a gateway block reason carries only the
+ * hint, and an evaluate answer carries the message with every key-shaped string redacted.
+ */
+export const evaluatorFailureKindSchema = z.enum([
+  "evaluator_credential_invalid",
+  "evaluator_timeout",
+  "evaluator_rate_limited",
+  "evaluator_content_filtered",
+  "evaluator_provider_unavailable",
+  "evaluator_error",
+]);
+export type EvaluatorFailureKind = z.infer<typeof evaluatorFailureKindSchema>;
+
+export type EvaluatorFailure = Readonly<{
+  kind: EvaluatorFailureKind;
+  /** What to do about it, safe to show anyone. */
+  hint: string;
+  /** The evaluator's own message with secrets redacted, for the project's own members. */
+  message: string;
+}>;
+
+const REDACTED = "[redacted]";
+
+/** Provider key shapes, and a key-like value after a label that names one. */
+const SECRET_PATTERNS: readonly RegExp[] = [
+  /\b(?:sk|pk|rk)-[A-Za-z0-9_\-*.]{4,}/g,
+  /\bAIza[0-9A-Za-z_-]{10,}/g,
+  /\b(?:gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-][A-Za-z0-9_\-*.]{8,}/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{12,}/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g,
+];
+const LABELLED_SECRET =
+  /\b((?:api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)\b[^:=\n]{0,24}?[:=]\s*["']?)([^\s"',;)]{4,})/gi;
+
+/** The text with every key-shaped string, and any value labelled as a key, replaced. */
+export function redactSecretFragments(text: string): string {
+  const unlabelled = SECRET_PATTERNS.reduce(
+    (redacted, pattern) => redacted.replace(pattern, REDACTED),
+    text,
+  );
+
+  return unlabelled.replace(LABELLED_SECRET, (_match, label: string) => `${label}${REDACTED}`);
+}
+
+const FAILURE_PATTERNS: readonly (readonly [EvaluatorFailureKind, RegExp])[] = [
+  [
+    "evaluator_credential_invalid",
+    /invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|invalid)|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\b401\b|\b403\b/,
+  ],
+  ["evaluator_content_filtered", /content filter|content_filter|content management policy/],
+  ["evaluator_rate_limited", /rate limit|too many requests|quota|\b429\b/],
+  ["evaluator_timeout", /timed out|timeout|deadline exceeded/],
+  [
+    "evaluator_provider_unavailable",
+    /\b50[0234]\b|service unavailable|bad gateway|overloaded|connection refused|econnrefused|econnreset|socket hang up/,
+  ],
+];
+
+const HINTS: Record<EvaluatorFailureKind, string> = {
+  evaluator_credential_invalid:
+    "The evaluator's model provider rejected its credentials. Check the provider's API key in Settings > Model Providers.",
+  evaluator_timeout: "The evaluator did not answer in time. Try again, or use a faster model.",
+  evaluator_rate_limited:
+    "The evaluator's model provider is rate limiting this project. Try again shortly, or raise the provider's limits.",
+  evaluator_content_filtered:
+    "The evaluator's model provider refused the content with its content filter.",
+  evaluator_provider_unavailable:
+    "The evaluator's model provider is unavailable. Try again shortly.",
+  evaluator_error: "The evaluator returned an error.",
+};
+
+/** The named failure an evaluator's error message reads as, with its message made safe. */
+export function evaluatorFailureOf(details: string | null | undefined): EvaluatorFailure {
+  const message = redactSecretFragments(details?.trim() ?? "");
+  const lowered = message.toLowerCase();
+  const kind =
+    FAILURE_PATTERNS.find(([, pattern]) => pattern.test(lowered))?.[0] ?? "evaluator_error";
+
+  return { kind, hint: HINTS[kind], message: message || HINTS.evaluator_error };
+}

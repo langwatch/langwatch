@@ -55407,8 +55407,25 @@
                           "const": "EVALUATOR_ERROR",
                           "description": "Constant: the evaluator's own type is not exposed"
                         },
-                        "details": {
+                        "kind": {
+                          "description": "Why the evaluator could not run, as a stable code",
+                          "type": "string",
+                          "enum": [
+                            "evaluator_credential_invalid",
+                            "evaluator_timeout",
+                            "evaluator_rate_limited",
+                            "evaluator_content_filtered",
+                            "evaluator_provider_unavailable",
+                            "evaluator_error"
+                          ]
+                        },
+                        "hint": {
+                          "description": "What to do about it",
                           "type": "string"
+                        },
+                        "details": {
+                          "type": "string",
+                          "description": "The evaluator's message, with any key text redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -55759,8 +55776,25 @@
                           "const": "EVALUATOR_ERROR",
                           "description": "Constant: the evaluator's own type is not exposed"
                         },
-                        "details": {
+                        "kind": {
+                          "description": "Why the evaluator could not run, as a stable code",
+                          "type": "string",
+                          "enum": [
+                            "evaluator_credential_invalid",
+                            "evaluator_timeout",
+                            "evaluator_rate_limited",
+                            "evaluator_content_filtered",
+                            "evaluator_provider_unavailable",
+                            "evaluator_error"
+                          ]
+                        },
+                        "hint": {
+                          "description": "What to do about it",
                           "type": "string"
+                        },
+                        "details": {
+                          "type": "string",
+                          "description": "The evaluator's message, with any key text redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -56120,8 +56154,25 @@
                           "const": "EVALUATOR_ERROR",
                           "description": "Constant: the evaluator's own type is not exposed"
                         },
-                        "details": {
+                        "kind": {
+                          "description": "Why the evaluator could not run, as a stable code",
+                          "type": "string",
+                          "enum": [
+                            "evaluator_credential_invalid",
+                            "evaluator_timeout",
+                            "evaluator_rate_limited",
+                            "evaluator_content_filtered",
+                            "evaluator_provider_unavailable",
+                            "evaluator_error"
+                          ]
+                        },
+                        "hint": {
+                          "description": "What to do about it",
                           "type": "string"
+                        },
+                        "details": {
+                          "type": "string",
+                          "description": "The evaluator's message, with any key text redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -61465,8 +61516,25 @@
                           "const": "EVALUATOR_ERROR",
                           "description": "Constant: the evaluator's own type is not exposed"
                         },
-                        "details": {
+                        "kind": {
+                          "description": "Why the evaluator could not run, as a stable code",
+                          "type": "string",
+                          "enum": [
+                            "evaluator_credential_invalid",
+                            "evaluator_timeout",
+                            "evaluator_rate_limited",
+                            "evaluator_content_filtered",
+                            "evaluator_provider_unavailable",
+                            "evaluator_error"
+                          ]
+                        },
+                        "hint": {
+                          "description": "What to do about it",
                           "type": "string"
+                        },
+                        "details": {
+                          "type": "string",
+                          "description": "The evaluator's message, with any key text redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",

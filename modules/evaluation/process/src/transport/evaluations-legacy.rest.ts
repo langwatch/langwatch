@@ -24,6 +24,7 @@ import {
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
+  evaluatorFailureOf,
   evaluatorCatalogueResponseSchema,
   evaluatorParamsSchema,
   getEvaluatorDataForParams,
@@ -756,9 +757,15 @@ async function runAndReport({
       costId = cost.id;
     }
   } catch (error) {
-    logger.error({ err: error, projectId }, "error running evaluation");
     result = internalErrorResult(detailOf(error));
+    const { kind } = evaluatorFailureOf(result.details);
+    // A provider refusing the project's own key or limits is the project's to fix, not ours.
+    if (kind === "evaluator_error")
+      logger.error({ err: error, projectId }, "error running evaluation");
+    else logger.warn({ projectId, kind }, "evaluator could not run");
   }
+
+  result = withRedactedError(result);
 
   await reportVerdict({
     app,
@@ -859,10 +866,14 @@ function publishedResult({
   isGuardrail: boolean;
 }): EvaluationRESTResult {
   if (result.status === "error") {
+    const { kind, hint, message } = evaluatorFailureOf(result.details);
+
     return {
       status: "error",
       error_type: "EVALUATOR_ERROR",
-      details: result.details,
+      kind,
+      hint,
+      details: message,
       ...(isGuardrail ? { passed: true } : {}),
     };
   }
@@ -944,7 +955,7 @@ function logInvalid({
   projectId: string;
   message: string;
 }): void {
-  logger.error(
+  logger.warn(
     {
       err: error,
       ...(error instanceof ZodErrorClass
@@ -960,13 +971,21 @@ function logInvalid({
 function timedOut(result: SingleEvaluationResult): boolean {
   if (result.status !== "error") return false;
 
-  return result.details.toLowerCase().includes("timed out");
+  return (result.details ?? "").toLowerCase().includes("timed out");
+}
+
+/** An error result with no key text, so neither the caller nor the record sees one. */
+function withRedactedError(result: SingleEvaluationResult): SingleEvaluationResult {
+  if (result.status !== "error") return result;
+
+  return { ...result, details: evaluatorFailureOf(result.details).message };
 }
 
 /** The evaluate doors publish a thrown string as the detail. */
 function detailOf(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
+  if (isJsonObject(error) && typeof error.message === "string") return error.message;
 
   return "Internal error";
 }

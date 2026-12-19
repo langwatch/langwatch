@@ -16317,6 +16317,36 @@ func (e PostApiDatasetEvaluate200JSONResponseBody2ErrorType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiDatasetEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorError               PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiDatasetEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiDatasetEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiDatasetEvaluate200JSONResponseBody2Status.
 const (
 	PostApiDatasetEvaluate200JSONResponseBody2StatusError PostApiDatasetEvaluate200JSONResponseBody2Status = "error"
@@ -17259,6 +17289,36 @@ func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType) Vali
 	}
 }
 
+// Defines values for PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError               PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status.
 const (
 	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2StatusError PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status = "error"
@@ -17313,6 +17373,36 @@ const (
 func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType) Valid() bool {
 	switch e {
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorTypeEVALUATORERROR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorError               PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorTimeout:
 		return true
 	default:
 		return false
@@ -24246,6 +24336,36 @@ const (
 func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType) Valid() bool {
 	switch e {
 	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorTypeEVALUATORERROR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError               PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout:
 		return true
 	default:
 		return false
@@ -58558,10 +58678,17 @@ type PostApiDatasetEvaluate200JSONResponseBody1Status string
 
 // PostApiDatasetEvaluate200JSONResponseBody2 defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with any key text redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiDatasetEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiDatasetEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                            `json:"passed,omitempty"`
@@ -58570,6 +58697,9 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 
 // PostApiDatasetEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiDatasetEvaluate200JSONResponseBody2Kind defines parameters for PostApiDatasetEvaluate.
+type PostApiDatasetEvaluate200JSONResponseBody2Kind string
 
 // PostApiDatasetEvaluate200JSONResponseBody2Status defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2Status string
@@ -58961,10 +59091,17 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with any key text redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                           `json:"passed,omitempty"`
@@ -58973,6 +59110,9 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
+type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status string
@@ -59053,10 +59193,17 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status st
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with any key text redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                                    `json:"passed,omitempty"`
@@ -59065,6 +59212,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
+type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind string
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status string
@@ -61096,10 +61246,17 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with any key text redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                          `json:"passed,omitempty"`
@@ -61108,6 +61265,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
+type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status string

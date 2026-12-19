@@ -132,6 +132,45 @@ Feature: Evaluation service boundary
     Then the answer is 503, marked retryable
     And the caller is not told the evaluation succeeded
 
+  # A judge whose provider key had expired answered with the provider's own exception,
+  # which can quote part of the key, and a guardrail caller saw it verbatim.
+  @integration
+  Scenario: A guardrail call whose judge key is rejected names the failure and echoes no key
+    Given an evaluator whose judge provider rejects its API key
+    When it is called through an evaluate or guardrail door, as an error result or a thrown error
+    Then the answer is 200 with status "error" and kind "evaluator_credential_invalid"
+    And it carries a hint pointing at the model provider settings
+    And neither the answer nor the recorded evaluation holds any part of the key
+    And a guardrail call still answers passed true, as the guardrail door documents
+
+  @unit
+  Scenario: An evaluator failure message never carries key text
+    Given an evaluator error message that quotes a provider key, a bearer token or a labelled secret
+    When it is made safe for a caller
+    Then every key-shaped string is replaced with "[redacted]"
+    And the message reads as one named kind: credential invalid, timeout, rate limited, content filtered, provider unavailable or evaluator error
+
+  @integration
+  Scenario: An evaluator error with no details still answers its error result
+    Given an evaluator that answers status "error" with no details
+    When an evaluate door runs it
+    Then the answer is 200 with the error result and kind "evaluator_error"
+    And the evaluator ran once, not retried as a timeout
+
+  @integration
+  Scenario: An evaluator that throws a plain object answers its message, not Internal error
+    Given an evaluator that throws an object carrying a message
+    When an evaluate door runs it
+    Then the error result carries that message and the failure kind it reads as
+
+  @integration
+  Scenario: Settings the evaluator refuses answer 400 and log a warning, not an error
+    Given an evaluate call whose settings the evaluator's schema refuses
+    When an evaluate door receives it
+    Then it answers 400 naming the settings
+    And the refusal is logged as a warning, raising no production alert
+    And the evaluator is not run
+
   @unit
   Scenario: An evaluate call outside a trace still records its cost
     Given an evaluate call from an experiment workbench, which names no trace
@@ -457,7 +496,7 @@ Feature: Evaluation service boundary
     Given a project API key that may manage evaluations
     When an evaluate door receives a JSON body that omits the data the evaluator scores
     Then it answers 400 with the validation sentence under error
-    And the refusal is logged with the zod issues
+    And the refusal is logged as a warning with the zod issues
     And the evaluator is not run
 
   @unit

@@ -1,0 +1,192 @@
+/**
+ * @vitest-environment node
+ * What the evaluate doors answer when the evaluator could not run: a named kind, a setup hint,
+ * and the evaluator's message with no key text in it.
+ */
+import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
+import type * as observabilityModule from "@langwatch/observability";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+
+const loggerSpies = vi.hoisted(() => ({
+  warn: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+  debug: vi.fn(),
+}));
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<typeof observabilityModule>()),
+  createLogger: () => loggerSpies,
+}));
+
+const PROJECT_ID = "project-1";
+const KEY_REJECTED =
+  "Error code: 401 - Incorrect API key provided: sk-proj-abcd************wxyz. You can find your API key at https://platform.openai.com/account/api-keys.";
+const KEY_FRAGMENT = /sk-|abcd\*|\*wxyz/;
+
+function mountWith({
+  runEvaluator,
+  reportEvaluation = vi.fn(() => Promise.resolve()),
+}: {
+  runEvaluator: EvaluationApi["runEvaluator"];
+  reportEvaluation?: EvaluationApi["reportEvaluation"];
+}) {
+  const runtime = createRestRuntime({
+    authorization: restTestAuthorization(),
+    identity: {
+      authenticate: () => ({
+        actor: { type: "user", id: "user-1" },
+        scope: { tier: "project", id: PROJECT_ID },
+      }),
+    },
+  });
+  const app = runtime.mount(evaluationsLegacyRest.router(), {
+    app: () =>
+      createApiFixture<EvaluationApi>({
+        findMonitorBySlug: ({ slug }) =>
+          Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
+        listCustomEvaluators: () => Promise.resolve([]),
+        findModelForFeature: () => Promise.resolve(null),
+        runEvaluator,
+        reportEvaluation,
+      }),
+    onError: (error, context) =>
+      HandledError.isHandled(error)
+        ? canonicalErrorResponse(error, context)
+        : context.json({ error: String(error) }, 500),
+  });
+
+  return (path: string, body: unknown) =>
+    app.fetch(
+      new Request(`http://api.test${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+}
+
+const GUARDRAIL_SLUG = "judge-guardrail";
+const GUARDRAIL_MONITOR = {
+  id: "monitor-1",
+  name: "Judge guardrail",
+  checkType: "langevals/valid_format",
+  parameters: {},
+  enabled: true,
+  evaluatorVersion: null,
+};
+const EVALUATE_BODY = { data: { input: "hi", output: "hello" }, settings: {} };
+
+beforeEach(() => {
+  loggerSpies.error.mockClear();
+  loggerSpies.warn.mockClear();
+});
+
+describe("given an evaluator whose judge provider rejects its key", () => {
+  const rejected: SingleEvaluationResult = {
+    status: "error",
+    error_type: "AuthenticationError",
+    details: KEY_REJECTED,
+    traceback: [],
+  };
+
+  describe("when it is called as a guardrail", () => {
+    /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
+    it("answers the named failure with a setup hint, no key text, and passed true", async () => {
+      const reportEvaluation = vi.fn(() => Promise.resolve());
+      const send = mountWith({ runEvaluator: () => Promise.resolve(rejected), reportEvaluation });
+
+      const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        status: "error",
+        error_type: "EVALUATOR_ERROR",
+        kind: "evaluator_credential_invalid",
+        passed: true,
+      });
+      expect(String(body.hint)).toContain("Model Providers");
+      expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
+      expect(JSON.stringify(reportEvaluation.mock.calls)).not.toMatch(KEY_FRAGMENT);
+    });
+  });
+
+  describe("when the evaluator throws the provider's error instead of answering one", () => {
+    /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
+    it("answers the same named failure with no key text", async () => {
+      const send = mountWith({ runEvaluator: () => Promise.reject(new Error(KEY_REJECTED)) });
+
+      const response = await send(
+        "/api/evaluations/langevals/valid_format/evaluate",
+        EVALUATE_BODY,
+      );
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body).toMatchObject({ status: "error", kind: "evaluator_credential_invalid" });
+      expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
+      expect(loggerSpies.error).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given an evaluator that answers an error with no details", () => {
+  /** @scenario "An evaluator error with no details still answers its error result" */
+  it("answers 200 with the error result after one run", async () => {
+    const runEvaluator = vi.fn(() =>
+      Promise.resolve({ status: "error", error_type: "ValueError" } as SingleEvaluationResult),
+    );
+    const send = mountWith({ runEvaluator });
+
+    const response = await send("/api/evaluations/langevals/valid_format/evaluate", EVALUATE_BODY);
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ status: "error", kind: "evaluator_error" });
+    expect(typeof body.details).toBe("string");
+    expect(runEvaluator).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("given an evaluator that throws something other than an Error", () => {
+  /** @scenario "An evaluator that throws a plain object answers its message, not Internal error" */
+  it("answers the thrown object's message", async () => {
+    const send = mountWith({
+      runEvaluator: () =>
+        Promise.reject({ message: "Vertex AI credentials not found for this project" }),
+    });
+
+    const response = await send("/api/evaluations/langevals/valid_format/evaluate", EVALUATE_BODY);
+
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ status: "error", kind: "evaluator_credential_invalid" });
+    expect(body.details).toContain("Vertex AI credentials not found");
+  });
+});
+
+describe("given an evaluate call whose settings the evaluator refuses", () => {
+  /** @scenario "Settings the evaluator refuses answer 400 and log a warning, not an error" */
+  it("answers 400 naming the settings and logs at warn", async () => {
+    const runEvaluator = vi.fn();
+    const send = mountWith({ runEvaluator });
+
+    const response = await send("/api/evaluations/langevals/valid_format/evaluate", {
+      data: { input: "hi", output: "hello" },
+      settings: { format: 42 },
+    });
+
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error?: string };
+    expect(body.error).toContain("Invalid settings");
+    expect(loggerSpies.warn).toHaveBeenCalled();
+    expect(loggerSpies.error).not.toHaveBeenCalled();
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+});
