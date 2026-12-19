@@ -37,9 +37,11 @@ class RecordingSender {
   }
 }
 
+const ENDPOINT_READ_FAILED = "endpoint_read_failed";
+
 class FailingEndpoints implements Pick<WebhookDeliveryEndpointService, "findActiveByOrganization"> {
   async findActiveByOrganization(): Promise<never> {
-    throw new Error("endpoint read failed");
+    throw Object.assign(new Error("endpoint read failed"), { code: ENDPOINT_READ_FAILED });
   }
 }
 
@@ -223,9 +225,9 @@ describe("WebhookGatewayEventRequestService", () => {
     it("throws and requests nothing", async () => {
       const { build, spend } = harness();
 
-      await expect(build(new FailingEndpoints()).request(steps().confirmed)).rejects.toThrow(
-        "endpoint read failed",
-      );
+      await expect(build(new FailingEndpoints()).request(steps().confirmed)).rejects.toMatchObject({
+        code: ENDPOINT_READ_FAILED,
+      });
 
       expect(spend.sent).toEqual([]);
     });

@@ -8,6 +8,7 @@ import { nowInstant } from "@langwatch/time";
 import type { RecordEvaluationOutcomeCommandData } from "@langwatch/trace-contract";
 
 import type { TraceEvaluationRuns } from "../channels/trace-evaluation-runs.channel.ts";
+import { isWithinTraceAnchorReach } from "../rules/trace-anchor-reach.rules.ts";
 import {
   boundedOutcomeCommand,
   EVALUATED_TRACE_WAIT_MS,
@@ -192,7 +193,6 @@ export class TraceEvaluationOutcomeService {
       );
       return [];
     });
-    const nowMs = this.now();
     const commands: RecordEvaluationOutcomeCommandData[] = [];
     const notYetStored: { traceId: string; retryAfterMs: number }[] = [];
     for (const [tenantId, ofTenant] of groupByTenant(waiting)) {
@@ -201,6 +201,7 @@ export class TraceEvaluationOutcomeService {
         traces: ofTenant.map(({ traceId, context }) => ({ traceId, nearMs: context.occurredAt })),
         purpose: { kind: "event", eventId: ofTenant[0]!.context.eventId },
       });
+      const nowMs = this.now();
       for (const event of ofTenant) {
         const resolved = resolveOutcome({ event, tenantId, anchors, nowMs });
         if (resolved.kind === "record") commands.push(resolved.command);
@@ -249,7 +250,13 @@ function resolveOutcome({
   anchors: ReadonlyMap<string, number>;
   nowMs: number;
 }): ResolvedOutcome {
-  const occurredAt = anchors.get(traceId);
+  // The batch shares one read; an anchor outside this report's own range is not its to take.
+  const found = anchors.get(traceId);
+  const occurredAt =
+    found !== undefined &&
+    isWithinTraceAnchorReach({ occurredAtMs: found, nearMs: context.occurredAt })
+      ? found
+      : undefined;
   if (occurredAt !== undefined) {
     return {
       kind: "record",

@@ -78,8 +78,28 @@ const RETIRED_LIFECYCLE_LANE_ALIASES: readonly LaneAlias[] = [
   {
     from: "evaluation_processing:reactor:lifecycleCompleted",
     to: { jobType: "subscriber", lane: "lifecycleCompletedDrain" },
+    data: (stored) => drainedLifecycleBody(stored),
   },
 ];
+
+/** Event metadata naming the trace of the run a retired lifecycle job held when it was queued. */
+const QUEUED_RUN_TRACE_ID_METADATA = "queuedRunTraceId";
+
+/**
+ * A retired lifecycle job's event, carrying the trace of the run it held: a completed event names
+ * no trace, and the drain needs it to tell an erased run from one not folded yet.
+ */
+function drainedLifecycleBody(stored: unknown): unknown {
+  if (!isRecord(stored) || !isRecord(stored.event)) return stored;
+  const traceId = isRecord(stored.foldState) ? stored.foldState.traceId : undefined;
+  if (typeof traceId !== "string" || traceId === "") return stored.event;
+  const metadata = isRecord(stored.event.metadata) ? stored.event.metadata : {};
+  return { ...stored.event, metadata: { ...metadata, [QUEUED_RUN_TRACE_ID_METADATA]: traceId } };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
 
 /** evaluation_processing as registered, its four commands named so their senders are typed. */
 export type EvaluationProcessingPipeline = StaticPipelineDefinition<
@@ -373,7 +393,8 @@ export class EvaluationProcessingPipelineAdapter {
 
   /**
    * A settled-evaluation job the previous release queued: its run, as the fold holds it, is
-   * recorded as before. A run not folded yet throws, so the job is delivered again.
+   * recorded as before. A run of an erased trace is acknowledged with no fact; a run not folded
+   * yet throws, so the job is delivered again.
    */
   private async drainLifecycleCompleted(event: EvaluationProcessingEvent): Promise<void> {
     const { lifecycle, evalRunStore } = this.deps;
@@ -381,6 +402,7 @@ export class EvaluationProcessingPipelineAdapter {
     const aggregateId = String(event.aggregateId);
     const read = await evalRunStore.get(aggregateId, { aggregateId, tenantId: event.tenantId });
     if (read.kind === "empty") {
+      if (await this.isOfErasedTrace(event)) return;
       throw new Error(`Evaluation run ${aggregateId} is not folded yet; its fact waits for it`);
     }
     await lifecycle.completed({
@@ -388,6 +410,14 @@ export class EvaluationProcessingPipelineAdapter {
       run: read.state,
       occurredAt: event.occurredAt,
     });
+  }
+
+  /** Whether the event's run is of a trace deleted forever, its fold rows erased with it. */
+  private async isOfErasedTrace(event: EvaluationProcessingEvent): Promise<boolean> {
+    const queued = event.metadata?.[QUEUED_RUN_TRACE_ID_METADATA];
+    const traceId = isEvaluationReportedEvent(event) ? (event.data.traceId ?? queued) : queued;
+    if (typeof traceId !== "string" || traceId === "") return false;
+    return this.deps.erasedTraces.isErased({ tenantId: String(event.tenantId), traceId });
   }
 }
 

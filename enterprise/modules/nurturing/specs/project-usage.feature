@@ -115,7 +115,7 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
   Scenario: A reported evaluation marks its project's day
     Given evaluation reports an evaluation of a project, and the same evaluation's settled fact also lands
     Then nurturing's evaluation-day copy holds that day once for the project, the reported event's tenant
-    And both facts queue in the same project and day group
+    And both facts share the project and day domain key but run in separate lanes
 
   @unit
   Scenario: The deploy replay fills the evaluation days as live delivery would
@@ -123,6 +123,13 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     When the nurturing:replay-evaluation-days step runs, and runs again
     Then nurturing's evaluation-day copy holds the days per-fact live delivery of the same facts holds
     And the second run changes no row
+
+  @unit
+  Scenario: The deploy replay restores a day known only from a reported evaluation
+    Given evaluation's log holds a project's evaluation only as a reported result, with no settled fact
+    When the nurturing:replay-evaluation-reported-days step runs, and runs again
+    Then nurturing's evaluation-day copy holds that day once for the project
+    And the replay of the settled lane alone would have left it out
 
   @unit
   Scenario: The deploy replay re-derives every day the migration copied

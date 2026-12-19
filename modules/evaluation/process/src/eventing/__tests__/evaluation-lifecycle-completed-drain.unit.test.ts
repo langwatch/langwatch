@@ -38,7 +38,13 @@ const run = {
   passed: true,
 } as EvaluationRunData;
 
-function built({ folded }: { folded: FoldStateRead<EvaluationRunData> }) {
+function built({
+  folded,
+  erased = new ErasedTraces(),
+}: {
+  folded: FoldStateRead<EvaluationRunData>;
+  erased?: ErasedTraces;
+}) {
   const recorded: Completed[] = [];
   const pipeline = createEvaluationProcessingPipeline({
     evalRunStore: createApiFixture<FoldProjectionStore<EvaluationRunData>>({
@@ -51,7 +57,7 @@ function built({ folded }: { folded: FoldStateRead<EvaluationRunData> }) {
     executeEvaluationCommand: ExecuteEvaluationCommand.create(
       createApiFixture<Pick<EvaluationExecutionIntentService, "execute">>({}),
     ),
-    erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+    erasedTraces: EvaluationErasedTraceService.create({ traces: erased.api }),
     lifecycle: {
       completed: async (input) => {
         recorded.push(input);
@@ -59,6 +65,18 @@ function built({ folded }: { folded: FoldStateRead<EvaluationRunData> }) {
     },
   });
   return { pipeline, recorded };
+}
+
+/** A retired lifecycle job's stored body, as the lane alias hands it to the drain. */
+function queuedBody(
+  pipeline: ReturnType<typeof built>["pipeline"],
+  stored: { event: EvaluationProcessingEvent; foldState: unknown },
+): unknown {
+  const alias = pipeline.laneAliases?.find(
+    (each) => each.from === "evaluation_processing:reactor:lifecycleCompleted",
+  );
+  if (!alias || !("to" in alias) || !alias.data) throw new Error("no lifecycle alias body");
+  return alias.data(stored);
 }
 
 function settledEvent(type: string): EvaluationProcessingEvent {
@@ -95,10 +113,12 @@ describe("the settled-evaluation lifecycle lane", () => {
     it("routes the retired lane to the drain, which records the folded run", async () => {
       const { pipeline, recorded } = built({ folded: { kind: "folded", state: run } });
 
-      expect(pipeline.laneAliases).toContainEqual({
-        from: "evaluation_processing:reactor:lifecycleCompleted",
-        to: { jobType: "subscriber", lane: "lifecycleCompletedDrain" },
-      });
+      expect(pipeline.laneAliases).toContainEqual(
+        expect.objectContaining({
+          from: "evaluation_processing:reactor:lifecycleCompleted",
+          to: { jobType: "subscriber", lane: "lifecycleCompletedDrain" },
+        }),
+      );
       await pipeline.eventSubscribers
         .get("lifecycleCompletedDrain")!
         .handle(settledEvent(EVALUATION_COMPLETED_EVENT_TYPE), {
@@ -117,6 +137,62 @@ describe("the settled-evaluation lifecycle lane", () => {
         pipeline.eventSubscribers
           .get("lifecycleCompletedDrain")!
           .handle(settledEvent(EVALUATION_REPORTED_EVENT_TYPE), {
+            tenantId: "project-1",
+            aggregateId: "eval-1",
+          }),
+      ).rejects.toThrow("not folded yet");
+      expect(recorded).toEqual([]);
+    });
+
+    /** @scenario "A queued lifecycle job whose run was erased with its trace is acknowledged" */
+    it("acknowledges without recording a reported run whose trace was deleted forever", async () => {
+      const erased = new ErasedTraces();
+      erased.deleteForever({ projectId: "project-1", traceId: "trace-1" });
+      const { pipeline, recorded } = built({ folded: { kind: "empty" }, erased });
+      const reported = settledEvent(EVALUATION_REPORTED_EVENT_TYPE);
+      const ofTrace = { ...reported, data: { ...reported.data, traceId: "trace-1" } };
+
+      await pipeline.eventSubscribers
+        .get("lifecycleCompletedDrain")!
+        .handle(ofTrace as EvaluationProcessingEvent, {
+          tenantId: "project-1",
+          aggregateId: "eval-1",
+        });
+
+      expect(recorded).toEqual([]);
+    });
+
+    /** @scenario "A queued lifecycle job whose run was erased with its trace is acknowledged" */
+    it("acknowledges a completed run whose queued state names a trace deleted forever", async () => {
+      const erased = new ErasedTraces();
+      erased.deleteForever({ projectId: "project-1", traceId: "trace-1" });
+      const { pipeline, recorded } = built({ folded: { kind: "empty" }, erased });
+      const body = queuedBody(pipeline, {
+        event: settledEvent(EVALUATION_COMPLETED_EVENT_TYPE),
+        foldState: { ...run, traceId: "trace-1" },
+      });
+
+      await pipeline.eventSubscribers
+        .get("lifecycleCompletedDrain")!
+        .handle(body as EvaluationProcessingEvent, {
+          tenantId: "project-1",
+          aggregateId: "eval-1",
+        });
+
+      expect(recorded).toEqual([]);
+    });
+
+    it("still delivers again a run whose queued trace was kept", async () => {
+      const { pipeline, recorded } = built({ folded: { kind: "empty" } });
+      const body = queuedBody(pipeline, {
+        event: settledEvent(EVALUATION_COMPLETED_EVENT_TYPE),
+        foldState: { ...run, traceId: "trace-kept" },
+      });
+
+      await expect(
+        pipeline.eventSubscribers
+          .get("lifecycleCompletedDrain")!
+          .handle(body as EvaluationProcessingEvent, {
             tenantId: "project-1",
             aggregateId: "eval-1",
           }),

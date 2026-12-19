@@ -433,6 +433,13 @@ Feature: Evaluation service boundary
     Then nothing is recorded and the job is delivered again
 
   @unit
+  Scenario: A queued lifecycle job whose run was erased with its trace is acknowledged
+    Given the previous release queued a settled evaluation's lifecycle job
+    And the evaluation's trace was deleted forever, so its run no longer reads back
+    When a worker of this release takes it
+    Then nothing is recorded and the job is not delivered again
+
+  @unit
   Scenario: A lifecycle fact sent before this release is still recorded
     Given a lifecycle command the previous release queued
     When the lifecycle pipeline takes it

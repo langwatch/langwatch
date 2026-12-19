@@ -50,6 +50,14 @@ Feature: Each evaluation's outcome is kept beside its trace's columns
     And the retried batch records that outcome again under the same key, which the event store drops
 
   @unit
+  Scenario: An outcome in a batch takes its trace's OccurredAt only within its own lookup range
+    Given a batch of two reported evaluations of one stored trace, one evaluated days before the trace
+    When the trace subscriber handles the batch
+    Then the outcome whose own lookup range holds the trace's OccurredAt is recorded
+    And the other waits or is skipped exactly as if its trace had been looked up alone
+    And the time its wait counts to is read after the trace lookup returns
+
+  @unit
   Scenario: Reported outcomes queue per tenant and trace
     Given reported evaluations of two traces of a tenant, and of the same trace in another tenant
     Then each tenant and trace is its own queue group, so a trace still waiting holds back no other trace

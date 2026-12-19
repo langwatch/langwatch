@@ -35,10 +35,9 @@ function compose() {
     spanNormalization: createApiFixture<Options["spanNormalization"]>(),
     prepareEventForProjection: (event) => event,
     recordSpanCommand: createApiFixture<EventingRecordSpanAdapter>(),
-    evaluationOutcomes: {
-      recordCompleted: async () => {},
+    evaluationOutcomes: createApiFixture<NonNullable<Options["evaluationOutcomes"]>>({
       recordReportedBatch: async (items) => void batches.push(items),
-    },
+    }),
   })
     .build()
     .build();

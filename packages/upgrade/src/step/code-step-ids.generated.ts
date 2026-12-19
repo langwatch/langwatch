@@ -54,6 +54,7 @@ export type CodeStepId =
   | "nurturing:replay-identity-erasure-marks"
   | "nurturing:replay-virtual-keys"
   | "nurturing:replay-evaluation-days"
+  | "nurturing:replay-evaluation-reported-days"
   | "nurturing:replay-organization-plans"
   | "nurturing:replay-project-placements"
   | "nurturing:replay-organizations-created"
