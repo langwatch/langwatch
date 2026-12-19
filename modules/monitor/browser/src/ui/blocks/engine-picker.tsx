@@ -1,10 +1,10 @@
 /**
- * The engine row of How to judge: six compact tiles, each with its engine's colour. Specialised
+ * The engine row of How to judge: seven compact tiles, each with its engine's colour. Specialised
  * model opens the drawer that sets those evaluators up; Deterministic is dimmed where the
  * micro-batch does not run, Topic clustering away from batch level. One line under says why.
  */
 import { Box, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
-import { Brain, Code, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
+import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
 import {
   ENGINE_CHOICES,
@@ -21,6 +21,7 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
   decision: { icon: Zap, fill: "teal.muted", ink: "teal.fg" },
   code: { icon: Code, fill: "gray.muted", ink: "gray.fg" },
   query: { icon: Sigma, fill: "orange.muted", ink: "orange.fg" },
+  pii: { icon: ScanFace, fill: "pink.muted", ink: "pink.fg" },
   topics: { icon: Shapes, fill: "purple.muted", ink: "purple.fg" },
   specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
 };
@@ -76,7 +77,7 @@ export function EnginePicker({
   return (
     <VStack align="stretch" gap={1.5}>
       <SimpleGrid
-        columns={{ base: 3, md: 6 }}
+        columns={{ base: 4, md: 7 }}
         gap={1.5}
         as="fieldset"
         border="none"

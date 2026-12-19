@@ -54,7 +54,7 @@ export function piiEvaluationSettingsOf(settings: Record<string, unknown> | unde
   };
 }
 
-/** The model's answer as the Presidio evaluator's result: one point of score per finding. */
+/** The model's answer as the PII evaluator's result, each finding named by its typed marker. */
 export function piiEvaluationResultOf({
   answer,
   minThreshold,
@@ -63,13 +63,18 @@ export function piiEvaluationResultOf({
   minThreshold: number;
 }): SingleEvaluationResult {
   const findings = answer.findings.filter((finding) => finding.score >= minThreshold);
-  const named = findings.map((finding) => `${finding.entity_type} (likelihood: ${finding.score})`);
+  const named = findings.map(
+    (finding) => `[${finding.entity_type}] (likelihood: ${finding.score})`,
+  );
   return {
     status: "processed",
     score: findings.length,
     passed: findings.length === 0,
     details: findings.length === 0 ? null : `PII detected: ${named.join(", ")}`,
     raw_response: { results: findings, anonymized: answer.anonymized },
+    ...(answer.priceUsd !== undefined && {
+      cost: { currency: "USD", amount: answer.priceUsd },
+    }),
   };
 }
 
@@ -101,6 +106,7 @@ export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   passed: true,
   details: null,
   raw_response: { results: [], anonymized: "" },
+  cost: { currency: "USD", amount: 0 },
 };
 
 /** Whether the picker can offer the PII evaluator to this organization, and why not when not. */

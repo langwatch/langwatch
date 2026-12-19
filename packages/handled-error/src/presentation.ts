@@ -1270,6 +1270,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1855,6 +1860,11 @@ const presentations = {
     title: "That save would delete the stored credentials",
     describe: () =>
       "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the

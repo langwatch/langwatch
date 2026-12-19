@@ -4492,10 +4492,11 @@
               "au_tfn": false,
               "au_medicare": false,
               "in_pan": false,
-              "in_aadhaar": false,
+              "in_aadhaar": true,
               "in_vehicle_registration": false,
               "in_voter": false,
-              "in_passport": false
+              "in_passport": false,
+              "br_cpf": true
             }
           },
           "min_threshold": {

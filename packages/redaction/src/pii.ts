@@ -3,12 +3,15 @@
 export {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
+  type EssentialPiiFinding,
+  findEssentialPii,
   matchesPiiException,
   type PiiRedactionResult,
   type ProtectedRange,
   redactEssentialPiiInText,
   subtractProtectedRanges,
 } from "./essentialPii.ts";
+export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export {
   isHeldOutIdentifierAttribute,
   METADATA_SUBKEY_PREFIXES,

@@ -177,6 +177,13 @@ Feature: Cost strip for a draft online evaluation
       And no sampled text is read
 
     @unit
+    Scenario: PII detection is priced at the PII model's rate per character
+      Given the draft is judged by PII detection
+      When the viewer asks for the estimate
+      Then each call is priced at the PII model's published rate for the sampled text
+      And the price reads as a model rate, with no tokens counted
+
+    @unit
     Scenario: An agent or specialised evaluator is not priced
       Given the draft is judged by a specialised evaluator
       When the viewer asks for the estimate
