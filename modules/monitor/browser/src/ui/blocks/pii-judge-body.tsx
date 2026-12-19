@@ -8,7 +8,6 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import {
   Alert,
   Button,
-  Field,
   HStack,
   Input,
   SimpleGrid,
@@ -28,8 +27,8 @@ import {
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 
-/** The kinds shown before "Show all kinds": the ones most traces carry. */
-const COMMON_KINDS = 8;
+/** The kinds shown before "Show all kinds": the ones a new PII judge ticks. */
+const COMMON_KINDS = 9;
 
 function PiiKinds({ pii, onChange }: { pii: PiiJudge; onChange: (pii: PiiJudge) => void }) {
   const [isShowingAll, setShowingAll] = useState(false);
@@ -164,10 +163,26 @@ export function PiiJudgeBody({
           </Alert.Content>
         </Alert.Root>
       )}
-      <RowField label="Look for" invalid={!!error}>
-        <PiiKinds pii={pii} onChange={onChange} />
-        {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
-      </RowField>
+      <EditorRow label="Look for">
+        <VStack
+          as="fieldset"
+          align="stretch"
+          gap={1}
+          flex="1"
+          border="none"
+          padding={0}
+          margin={0}
+          minWidth={0}
+          aria-label="Look for"
+        >
+          <PiiKinds pii={pii} onChange={onChange} />
+          {error && (
+            <Text id={errorId} textStyle="xs" color="fg.error">
+              {error}
+            </Text>
+          )}
+        </VStack>
+      </EditorRow>
       <RowField label="Confidence">
         <HStack gap={2}>
           <Input
