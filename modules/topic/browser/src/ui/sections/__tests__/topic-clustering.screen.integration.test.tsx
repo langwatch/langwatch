@@ -223,6 +223,40 @@ const run = (runId: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+describe("given a failed daily run in the history", () => {
+  const failed = () => {
+    state.pages = [
+      {
+        outcome: "page",
+        entries: [run("run-1", { outcome: "failed", errorCode: "unexpected" })],
+        hasMore: false,
+        nextCursor: null,
+      },
+    ];
+  };
+
+  it("says it retries at the next scheduled run for a project on the daily clustering", () => {
+    failed();
+
+    renderWithTopicHost(<TopicClusteringScreen />);
+
+    expect(screen.getAllByText(/retries automatically at the next scheduled run/i)).toHaveLength(1);
+  });
+
+  /** @scenario "The topic settings show where a moved project's topics come from" */
+  it("promises no retry once the project's topics come from its evaluation", () => {
+    failed();
+    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
+
+    renderWithTopicHost(<TopicClusteringScreen />);
+
+    expect(screen.queryByText(/retries automatically/i)).toBeNull();
+    expect(
+      screen.getByText(/the topics evaluation has replaced the daily clustering/i),
+    ).toBeTruthy();
+  });
+});
+
 describe("given a run history with no runs", () => {
   it("names what makes the first run and links the topic clustering docs", () => {
     renderWithTopicHost(<TopicClusteringScreen />);

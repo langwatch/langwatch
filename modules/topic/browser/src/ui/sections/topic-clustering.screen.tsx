@@ -121,7 +121,7 @@ function TopicClusteringCard({ project }: { project: TopicHostProject }) {
           <ManualClusteringCard project={project} />
         </>
       )}
-      <RunHistoryCard projectId={project.id} />
+      <RunHistoryCard projectId={project.id} fromEvaluation={Boolean(monitorId)} />
     </VStack>
   );
 }
@@ -355,16 +355,20 @@ function organizedSummary(run: {
   return `Organized ${run.tracesProcessed} traces into ${run.topicsCount} topics and ${run.subtopicsCount} subtopics.`;
 }
 
-function runDetail(run: {
-  outcome: string;
-  mode: string | null;
-  skippedReason: string | null;
-  errorCode: string | null;
-  isErrorUserActionable: boolean;
-  tracesProcessed: number;
-  topicsCount: number;
-  subtopicsCount: number;
-}): string {
+/** A moved project's daily clustering never runs again, so no row promises a next run. */
+function runDetail(
+  run: {
+    outcome: string;
+    mode: string | null;
+    skippedReason: string | null;
+    errorCode: string | null;
+    isErrorUserActionable: boolean;
+    tracesProcessed: number;
+    topicsCount: number;
+    subtopicsCount: number;
+  },
+  fromEvaluation: boolean,
+): string {
   switch (run.outcome) {
     case "completed": {
       const modeCopy = copyFor(RUN_MODE_COPY, run.mode);
@@ -377,20 +381,29 @@ function runDetail(run: {
       const guidance = run.isErrorUserActionable
         ? copyFor(CLUSTERING_FAILURE_GUIDANCE, run.errorCode)
         : undefined;
-      return guidance
-        ? guidance.title
+      if (guidance) return guidance.title;
+      return fromEvaluation
+        ? "Failed on our side. The Topics evaluation has replaced the daily clustering."
         : "Failed on our side. It retries automatically at the next scheduled run.";
     }
     case "running":
       return "Working through your recent traces…";
     case "abandoned":
-      return "The run was interrupted; the next scheduled run starts fresh.";
+      return fromEvaluation
+        ? "The run was interrupted."
+        : "The run was interrupted; the next scheduled run starts fresh.";
     default:
       return "";
   }
 }
 
-function RunHistoryCard({ projectId }: { projectId: string }) {
+function RunHistoryCard({
+  projectId,
+  fromEvaluation,
+}: {
+  projectId: string;
+  fromEvaluation: boolean;
+}) {
   const history = topicApi.topics.getClusteringRunHistoryPage.useInfiniteQuery(
     { projectId, limit: HISTORY_PAGE_SIZE },
     {
@@ -451,7 +464,7 @@ function RunHistoryCard({ projectId }: { projectId: string }) {
                 <ListTable.Cell>{outcomeBadge(run.outcome, false)}</ListTable.Cell>
                 <ListTable.Cell>
                   <Text fontSize="sm" color="fg.muted">
-                    {runDetail(run)}
+                    {runDetail(run, fromEvaluation)}
                   </Text>
                 </ListTable.Cell>
               </ListTable.Row>
