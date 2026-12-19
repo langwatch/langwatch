@@ -136,7 +136,10 @@ export interface EvaluatorApi {
   /** Recent audit-log history for one evaluator. */
   getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
-  /** Creates an evaluator, refusing a code evaluator that carries no program. */
+  /**
+   * Creates an evaluator, refusing a code evaluator that carries no program. The plan's
+   * evaluator cap applies to every caller but `system`.
+   */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;

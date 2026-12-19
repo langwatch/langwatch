@@ -62471,14 +62471,16 @@ type GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsSup
 
 // PutApiModelProvidersOrganizationByProviderJSONBody defines parameters for PutApiModelProvidersOrganizationByProvider.
 type PutApiModelProvidersOrganizationByProviderJSONBody struct {
+	ClearedSecrets         *[]string                                                                  `json:"clearedSecrets,omitempty"`
 	CustomEmbeddingsModels *PutApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
 	CustomKeys             *map[string]interface{}                                                    `json:"customKeys,omitempty"`
 	CustomModels           *PutApiModelProvidersOrganizationByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
 	DefaultModel           *string                                                                    `json:"defaultModel,omitempty"`
 	Enabled                bool                                                                       `json:"enabled"`
 	ExtraHeaders           *[]struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key       string  `json:"key"`
+		StoredKey *string `json:"storedKey,omitempty"`
+		Value     *string `json:"value,omitempty"`
 	} `json:"extraHeaders,omitempty"`
 	Id *string `json:"id,omitempty"`
 }
@@ -62557,14 +62559,16 @@ type PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsSu
 
 // PutApiModelProvidersByProviderJSONBody defines parameters for PutApiModelProvidersByProvider.
 type PutApiModelProvidersByProviderJSONBody struct {
+	ClearedSecrets         *[]string                                                      `json:"clearedSecrets,omitempty"`
 	CustomEmbeddingsModels *PutApiModelProvidersByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
 	CustomKeys             *map[string]interface{}                                        `json:"customKeys,omitempty"`
 	CustomModels           *PutApiModelProvidersByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
 	DefaultModel           *string                                                        `json:"defaultModel,omitempty"`
 	Enabled                bool                                                           `json:"enabled"`
 	ExtraHeaders           *[]struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key       string  `json:"key"`
+		StoredKey *string `json:"storedKey,omitempty"`
+		Value     *string `json:"value,omitempty"`
 	} `json:"extraHeaders,omitempty"`
 }
 

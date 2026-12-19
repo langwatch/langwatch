@@ -493,11 +493,14 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   /**
    * Creates an evaluator within the plan's evaluator cap, refusing a code evaluator
-   * with no program and a workflow that already answers for one.
+   * with no program and a workflow that already answers for one. The system's own
+   * creates (an upgrade step moving a project) are not a member's and are not capped.
    */
   async create(input: EvaluatorCreateInput): Promise<Evaluator> {
     await this.#assertTemplateShipped(input.template);
-    await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
+    if (input.caller?.type !== "system") {
+      await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
+    }
     return this.#createGuarded(input);
   }
 

@@ -86,10 +86,13 @@ Feature: Topic clustering groups one batch window's texts into named topics
     And the window's topics list that name once
 
   @unit
-  Scenario: A changed embeddings model starts the topics again
+  Scenario: A changed embeddings model keeps the topic names
     Given an evaluation whose stored topics were made with another embeddings model
     When a window is clustered
-    Then the topics are found again from the window alone and replace the stored ones
+    Then the stored names are embedded with the new model
+    And each name takes the centroid and p95 of the window's texts that match it, with at least 5
+    And a name no text matches keeps its name vector and its old p95
+    And the window assigns its texts to those topics and stores them with the new model
 
   @unit
   Scenario: Ward runs on an even spread of at most 2,000 texts and the rest are assigned

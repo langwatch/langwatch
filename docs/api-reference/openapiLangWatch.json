@@ -112172,6 +112172,12 @@
                       }
                     ]
                   },
+                  "clearedSecrets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "extraHeaders": {
                     "type": "array",
                     "items": {
@@ -112182,11 +112188,13 @@
                         },
                         "value": {
                           "type": "string"
+                        },
+                        "storedKey": {
+                          "type": "string"
                         }
                       },
                       "required": [
-                        "key",
-                        "value"
+                        "key"
                       ]
                     }
                   },
@@ -113181,6 +113189,12 @@
                       }
                     ]
                   },
+                  "clearedSecrets": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "extraHeaders": {
                     "type": "array",
                     "items": {
@@ -113191,11 +113205,13 @@
                         },
                         "value": {
                           "type": "string"
+                        },
+                        "storedKey": {
+                          "type": "string"
                         }
                       },
                       "required": [
-                        "key",
-                        "value"
+                        "key"
                       ]
                     }
                   },

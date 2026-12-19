@@ -45977,6 +45977,21 @@ A scheduled run with too few new traces, or too soon after the last rebuild, is 
 
 There is no public REST, CLI or MCP endpoint to start a run or change the schedule. The topics themselves can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view) and used as trace filters.
 
+## Topics as an online evaluation
+
+Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
+
+A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
+
+When the move reaches your project:
+
+- The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
+- Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
+- The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
+
+The Trace Explorer, filters and analytics keep reading the topics from the daily clustering, also after the move finishes, until a later release switches them to the evaluation.
+
 ---
 
 # FILE: ./features/webhooks.mdx
@@ -73551,15 +73566,21 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
-Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key and never sends it back. Type a new value to replace the key, leave the field alone or empty to keep it, or click **Remove stored value** to delete it. A required key cannot be removed, only replaced.
+
+Extra header values work the same way, except that removing one means deleting its row with the trash button. Renaming a header keeps its value.
 
 ## Set credentials from the CLI or API
 
 An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
-Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value while the endpoint stays the same.
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
 
-A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. In the drawer, type the key again in the same save as the new endpoint.
+Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
+
+In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 

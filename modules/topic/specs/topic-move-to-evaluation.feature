@@ -1,0 +1,398 @@
+Feature: Projects on the daily topic clustering move to a topic clustering online evaluation
+  The upgrade step topic:move-daily-to-evaluation moves each project that has topics from the
+  daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
+  clustering engine (ADR-262). It is a tenant step per project, behind
+  release_online_evaluations_editor. It creates the evaluator and the online evaluation through
+  their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
+  topic names over, sets a daily cap from what the daily clustering spent, and writes the last
+  30 days of assigned traces as backfill results. The daily clustering keeps running until the
+  readers switch in a later release; the step only adds.
+
+  Background:
+    Given a project with topics from the daily topic clustering
+    And its organization has release_online_evaluations_editor on
+
+  # --- The evaluation it creates ---
+
+  @unit
+  Scenario: A project with topics gets an enabled batch-level topic clustering evaluation
+    When the step moves the project
+    Then the project has an evaluator of type langwatch/topic_clustering
+    And an enabled online evaluation at batch level runs it
+    And the evaluation runs once a day at the minute the daily clustering ran for the project
+    And the project's Topic rows are untouched
+
+  @unit
+  Scenario: A project whose traces carry conversation ids is grouped per conversation
+    Given traces of the last 30 days carry a conversation id
+    When the step moves the project
+    Then the evaluation's statement reads one item per conversation from the conversations view
+
+  @unit
+  Scenario: A project with no conversation ids is grouped per trace
+    Given no trace of the last 30 days carries a conversation id
+    When the step moves the project
+    Then the evaluation's statement reads one item per trace, with the trace's input as its text
+
+  @integration
+  Scenario: Conversation presence leaves out removed traces
+    Given the only trace of the last 30 days with a conversation id was archived
+    When the step reads whether the project's traces carry conversation ids
+    Then it reads that they do not
+
+  @unit
+  Scenario: The evaluation becomes the project's default topic evaluation
+    When the step moves the project
+    Then the topic module answers that evaluation as the project's default topic evaluation
+
+  @unit
+  Scenario: A project the step has not moved has no default topic evaluation
+    Given the step has not run for the project
+    Then the topic module answers no default topic evaluation for it
+
+  # --- The daily cap ---
+
+  @unit
+  Scenario: The daily cap is twice the most the daily clustering spent in a day
+    Given the daily clustering spent at most 0.60 USD in one day over the last 90 days
+    When the step moves the project
+    Then the evaluation's daily cap is 1.20 USD
+
+  @unit
+  Scenario: A project with little or no clustering spend gets the floor of 1 USD
+    Given the daily clustering recorded no spend over the last 90 days
+    When the step moves the project
+    Then the evaluation's daily cap is 1 USD
+
+  # --- Topic names carry over ---
+
+  @unit
+  Scenario: Top-level topics seed the evaluation's topics with their names, centroids and models
+    Given the project has 2 topics, each with subtopics
+    When the step moves the project
+    Then the evaluation keeps 2 topics with the same names, centroids, p95 distances and embeddings models
+    And no subtopic is kept
+
+  @unit
+  Scenario: Seeding never replaces topics the evaluation already found
+    Given the evaluation already keeps topics of its own
+    When the step runs again for the project
+    Then the evaluation keeps the topics it had
+
+  @integration
+  Scenario: Seeding keeps the topics a first window writes at the same time
+    Given the evaluation's first window saves its topics while the step seeds the old ones
+    Then the evaluation keeps only the window's topics
+
+  @unit
+  Scenario: Topics embedded with a model the project no longer uses keep their names on the first window
+    Given the old topics were embedded with a model the project no longer uses
+    When the step moves the project and the evaluation's first window runs
+    Then the window re-embeds the old names with the project's model
+    And texts close to an old topic are labelled with its name, and the names are kept
+
+  @unit
+  Scenario: The next window keeps the carried-over names
+    Given the step seeded the evaluation's topics from the old topics
+    When the evaluation's next window groups texts close to an old topic
+    Then those texts are labelled with the old topic's name
+
+  # --- History ---
+
+  @unit
+  Scenario: Traces of the last 30 days with a topic become backfill results labelled by the topic
+    Given 3 traces of the last 30 days were assigned to topics, one in a conversation
+    When the step moves the project
+    Then each trace has one result of the evaluation with origin backfill and its topic's name as label
+    And the trace in a conversation carries its conversation id
+    And each result is dated at its trace's time
+
+  @unit
+  Scenario: A backfill result is scheduled at its trace's time, as an online result
+    Given a backfill result reported for a trace of 20 days ago
+    When the evaluation's run is stored
+    Then the run is scheduled, started and completed at the trace's time, not when it was written
+
+  @unit
+  Scenario: A trace assigned to a subtopic is labelled with its top-level topic
+    Given a trace whose topic is a top-level topic and whose subtopic is one of its subtopics
+    When the step moves the project
+    Then its result's label is the top-level topic's name
+
+  @unit
+  Scenario: A trace whose topic no longer exists gets no backfill result
+    Given a trace assigned to a topic id the project no longer has
+    When the step moves the project
+    Then that trace has no backfill result
+
+  @unit
+  Scenario: Backfill results start no dependent evaluation
+    Given another online evaluation runs after the topic evaluation
+    When a backfill result of the topic evaluation is recorded
+    Then the dependent evaluation is not queued
+
+  @unit
+  Scenario: Backfill results start no automation
+    Given an automation reacts to the topic evaluation's results
+    When a backfill result is recorded
+    Then the automation does nothing, and no label is added or removed
+
+  @unit
+  Scenario: Backfill results are not billed and do not count as product use
+    When a backfill result is recorded
+    Then the billing meter records nothing for it
+    And no digest, nurturing signal or evaluation day counts it
+
+  @unit
+  Scenario: Results of the online evaluation the move created are not billed
+    Given the move created the project's topic clustering online evaluation, marked as system-created
+    When one of its daily windows records a result
+    Then the billing meter records nothing for it
+
+  @unit
+  Scenario: Results of a topic clustering evaluation a member created are billed
+    Given a member created a topic clustering online evaluation themselves
+    When one of its daily windows records a result
+    Then the billing meter records it as one billable event
+
+  @integration
+  Scenario: The assigned traces of a window are read in pages, newest first
+    Given 5 traces in the last 30 days, 4 of them with a topic and 2 of those in conversations
+    When the backfill reads them two at a time
+    Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
+
+  # --- Idempotent, checkpointed, gated ---
+
+  @unit
+  Scenario: Running the step twice creates nothing new
+    Given the step moved the project
+    When it runs again
+    Then the project still has one topic clustering evaluator and one online evaluation
+    And no backfill result is sent again
+
+  @unit
+  Scenario: An interrupted backfill resumes after its last page
+    Given the step stopped after the first page of backfill results
+    When it runs again
+    Then it sends the rest of the backfill results, starting after that page
+    And it reuses the evaluation it created
+
+  @unit
+  Scenario: A resumed backfill reads the window it started with
+    Given the step stopped after the first page of backfill results, or before any result was accepted
+    And a day passed, so a trace near the start of the window is now older than 30 days
+    When it runs again
+    Then it still sends that trace's backfill result
+
+  @unit
+  Scenario: A held backfill that runs after live windows gives each trace exactly one result
+    Given the move created the evaluation and saved the backfill's window with it
+    And the backfill was held while the evaluation's daily windows ran for 3 days
+    When the backfill runs
+    Then it reads only traces before the start of the evaluation's first live window
+    And a trace a live window already judged gets no backfill result
+
+  @unit
+  Scenario: The backfill and the live windows meet whenever the evaluation was created
+    Given the move creates the evaluation a minute before, on or a minute after the project's daily slot
+    When it saves the evaluation's first window start and the backfill's window
+    Then the backfill window ends exactly where the first live window starts
+    And a trace exactly on that boundary is read by the live window only
+    And a member who changes the schedule before the first run still starts there
+
+  @unit
+  Scenario: A first live run that is late still gives every trace exactly one result
+    Given the evaluation's first window start is saved on it
+    And its first run comes 2 slots late, or the worker was down longer than the catch-up keeps
+    When the batch clock runs it
+    Then the windows run back to back from the first window start up to the last slot
+    And every trace of the 30 days and after is read by the backfill or one window, never both
+
+  @unit
+  Scenario: A first window a crash left failed is read again
+    Given the worker claimed the evaluation's first window and crashed before it read any trace
+    And the clock recorded that window as failed for taking longer than an hour
+    When the batch clock runs the evaluation again
+    Then it claims that window again from the first window start and reads it
+    And a window that failed for any other reason is not read again
+
+  @unit
+  Scenario: After a rollback and re-upgrade the time before the earliest window is caught up
+    Given the evaluation's first window start is saved on it
+    And an older release recorded its windows starting later than that
+    When the batch clock runs the evaluation again
+    Then the windows from the first window start up to the earliest recorded window run
+    And they keep within the catch-up limit, the oldest reaching back to the first window start
+
+  @unit
+  Scenario: A row without a saved backfill window sends no history
+    Given the move's row has no saved backfill window
+    When the backfill runs
+    Then it reads no trace and sends no result
+    And it stops as another pass's move, held for the next pass, rather than picking a window of its own
+
+  @unit
+  Scenario: An evaluation deleted during the backfill stops it
+    Given the step is writing backfill results
+    When a member deletes the evaluation between two pages
+    Then no further page is sent and the move finishes with no default topic evaluation
+
+  @unit
+  Scenario: An evaluation a member deleted stays deleted and is no default
+    Given the step created the evaluation and a member deleted it
+    When the step runs again for the project
+    Then the move finishes without sending backfill results or creating another evaluation
+    And the project has no default topic evaluation
+
+  @unit
+  Scenario: An evaluation a member turned into another kind is no default and gets no history
+    Given the step created the evaluation
+    When a member changes it in place to another check type, level or evaluator
+    Then the step sends no further backfill page and finishes the move
+    And the project has no default topic evaluation
+    And so it does when the change came before the move marked the evaluation created
+
+  # Two passes can run the step for one project at once after a lease expiry. Every write to the
+  # move's row lands only on the version its pass last read; a refused pass reloads the row and
+  # adopts what is saved. The evaluator and the online evaluation carry ids derived from the
+  # project, so every pass targets the same two objects and the move never deletes one.
+
+  @unit
+  Scenario: Every pass targets the same evaluator and online evaluation, derived from the project
+    Given two passes run the step for the same project at once
+    When both create the evaluator, or the other pass creates and marks the online evaluation first
+    Then the project has one evaluator under the system slug and one online evaluation
+    And the pass behind goes on with them
+
+  @unit
+  Scenario: The online evaluation is created only while the move's row is not marked
+    Given the move's row does not mark its online evaluation created
+    When the evaluation is missing, exists already, or another pass creates it at once
+    Then the step ends with one online evaluation under the derived id and marks it created
+
+  @unit
+  Scenario: A member's delete sticks once the move marked the evaluation created
+    Given a pass read the move's row before another pass created, marked and finished the evaluation
+    When a member deletes the evaluation and the first pass goes on
+    Then the first pass creates nothing, and the evaluation stays deleted on every later run
+
+  @unit
+  Scenario: An evaluation a member edited while its creator was paused is never deleted
+    Given a pass created the online evaluation and paused before marking it created
+    When another pass adopts it and finishes the move, and a member then edits it in place
+    And the paused pass resumes
+    Then the paused pass stops without deleting anything and the edited evaluation stays
+    And a later run reports the move as already done
+
+  @unit
+  Scenario: A move whose evaluator a member archived before its evaluation existed finishes
+    Given the move saved its row with its evaluator, and a member archived that evaluator
+    When the step creates the online evaluation and it is refused for the missing evaluator
+    Then the move finishes with no evaluation and no default topic evaluation
+    And a later run creates nothing
+
+  @unit
+  Scenario: An older evaluator holding the move's derived id moves it to the next id
+    Given an evaluator created before this release, under a caller's id, holds the move's derived evaluator id
+    And it is in another project, or in this project under another slug
+    When the move creates its evaluator
+    Then the evaluator store refuses that id as evaluator_id_taken
+    And the move creates its evaluator under the next derived id, leaving the older one as it was
+
+  @unit
+  Scenario: Every pass walking the derived evaluator ids lands on the same id
+    Given the move derives its evaluator ids in a fixed order, from index 0 up to a cap of 5
+    When two passes walk them, at once or one after the other
+    Then each adopts this project's evaluator under the system slug on the first id that has one
+    And both run the same evaluator
+    And a create refused for any reason other than a taken id fails the pass instead of walking on
+
+  @unit
+  Scenario: A move whose derived evaluator ids are all taken finishes as evaluator_id_taken
+    Given older evaluators hold every derived evaluator id up to the cap
+    When the move runs
+    Then it finishes as evaluator_id_taken, with no evaluator, no online evaluation and no default
+
+  @unit
+  Scenario: A member cannot create an evaluator under the id the move derives
+    Given a member of another project knows the id the move derives for a project's evaluator
+    When they create or copy an evaluator and send that id
+    Then the id they sent is dropped and the evaluator gets a generated one
+
+  @unit
+  Scenario: A pass whose write was refused adopts the saved window and position
+    Given the step is writing backfill results
+    When another pass saves a different window and position first
+    Then this pass goes on from the saved position in the saved window
+    And the move finishes with the full history of that window
+
+  @unit
+  Scenario: A pass stops sending history once another pass took the move over
+    Given the step is writing backfill results
+    When another pass finishes the move, so this pass's saved position is not accepted
+    Then this pass sends no further page and the project waits for the next pass
+
+  @unit
+  Scenario: An interrupted move reuses the evaluator it already created
+    Given the step created the evaluator and stopped before the online evaluation
+    When it runs again
+    Then it creates the online evaluation for that evaluator and no second evaluator
+
+  @unit
+  Scenario: An organization with the flag off is held and moved once the flag is on
+    Given the organization has release_online_evaluations_editor off
+    When the step runs for the project
+    Then nothing is created and the project is held, waiting on the flag
+    When the flag is turned on and the step runs again
+    Then the project is moved
+
+  @unit
+  Scenario: Backfill results wait for their own flag, after the evaluation and its topics
+    Given release_topic_move_backfill is off for the project
+    When the step runs for the project
+    Then the evaluation is created, its topics are seeded and it is the default topic evaluation
+    And no backfill result is sent and the project is held, waiting on the flag
+    When release_topic_move_backfill is turned on and the step runs again
+    Then the backfill results are sent and the project is moved
+
+  @unit
+  Scenario: A project whose evaluation cannot be saved is held with the reason
+    Given saving the online evaluation is refused
+    When the step runs for the project
+    Then the project is held with the refusal as its reason
+    And no default topic evaluation is marked
+
+  @integration
+  Scenario: The default topic evaluation and the move's progress are kept per project
+    When the move marks a project's default topic evaluation and saves backfill progress
+    Then reading the project returns the evaluation and the progress
+    And marking it again keeps one row
+
+  @integration
+  Scenario: Every write to the move's row lands only on the version its pass last read
+    Given a pass read the move's row
+    When another write lands first
+    Then this pass's write answers that it did not land and the row keeps the other write
+    And of two writes on the same version at once, exactly one lands
+
+  @integration
+  Scenario: Two passes moving one project at once leave one schedule, one window and the full history
+    Given two passes run the step for the same project, interleaved at every write to its row
+    When both have stopped
+    Then the project has one online evaluation, none was created and dropped, and the row names it and is finished
+    And every page was read over one window
+    And every assigned trace has a backfill result on that evaluation
+    And a pass paused after creating it, resumed once another pass adopted and finished it and a member edited it, deletes nothing
+
+  @integration
+  Scenario: The most the daily clustering spent in a day is read from its cost rows
+    Given clustering cost rows on three days of the last 90, and one older
+    Then the most spent in one day counts only the last 90 days
+
+  # --- Rollback ---
+
+  @unit
+  Scenario: The previous release reads what the move wrote
+    Given the move created a topic clustering evaluation and backfill results with conversation ids
+    Then the evaluator's engine is the specialised kind the previous release parses
+    And a backfill result reported with a conversation id parses on a release that does not know it, which drops the id

@@ -2359,6 +2359,8 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -2469,6 +2471,25 @@ model EvaluationTopic {
   createdAt       DateTime @default(now())
 
   @@index([projectId, monitorId])
+}
+
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
+  monitorId      String?
+  /// Whether the move created its online evaluation; it creates it only while this is false.
+  monitorCreated Boolean   @default(false)
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 }
 
 model Dataset {

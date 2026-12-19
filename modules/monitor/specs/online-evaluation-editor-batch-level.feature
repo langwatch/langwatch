@@ -43,6 +43,12 @@ Feature: Batch level in the online evaluation editor
     And items skipped and items that failed with an error are named apart, as in "318 of 346 judged, 28 skipped, 2 failed with an error"
 
   @unit
+  Scenario: A batch still judging without a known total reads how many it judged so far
+    Given a batch still judging whose matched total is not known yet
+    Then it reads "Judging, 317 so far", never "317 of 0"
+    And once the total is known it reads "Judging, 317 of 1,200 so far"
+
+  @unit
   Scenario: Test it at batch level names the window it reads
     Given a batch-level draft whose preview read 17 Dec, 00:00 to 18 Dec, 00:00 UTC
     When Test it says what it reads

@@ -1,5 +1,6 @@
 import {
   evaluatorConfigSchema,
+  EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
   type Evaluator,
@@ -84,9 +85,15 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     );
   }
 
-  async countActiveByProjects(input: { projectIds: string[] }): Promise<number> {
+  async countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number> {
     const projectIds = new Set(input.projectIds);
-    return this.#live().filter((row) => projectIds.has(row.projectId)).length;
+    const excluded = new Set(input.excludingSlugs ?? []);
+    return this.#live().filter(
+      (row) => projectIds.has(row.projectId) && !(row.slug != null && excluded.has(row.slug)),
+    ).length;
   }
 
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {
@@ -108,6 +115,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   }
 
   async create(input: PersistEvaluatorInput): Promise<Evaluator> {
+    if (this.#rows.has(input.id)) throw new EvaluatorIdTakenError(input.id);
     const now = toDate(nowInstant());
     const row = evaluatorSchema.parse({
       id: input.id,

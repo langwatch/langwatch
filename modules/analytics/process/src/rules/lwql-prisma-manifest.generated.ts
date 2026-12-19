@@ -784,6 +784,8 @@ export interface LwqlPrismaRows {
     readonly dailyCapUsd: "Float?";
     readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
+    readonly systemCreated: "Boolean";
+    readonly batchStartsAt: "DateTime?";
   };
   readonly OnlineEvaluationBatchWindow: {
     readonly id: "String";
@@ -834,6 +836,17 @@ export interface LwqlPrismaRows {
     readonly p95Distance: "Float";
     readonly embeddingsModel: "String";
     readonly createdAt: "DateTime";
+  };
+  readonly TopicDefaultEvaluation: {
+    readonly projectId: "String";
+    readonly evaluatorId: "String";
+    readonly monitorId: "String?";
+    readonly monitorCreated: "Boolean";
+    readonly backfillAfter: "String?";
+    readonly movedAt: "DateTime?";
+    readonly version: "Int";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
   };
   readonly Dataset: {
     readonly id: "String";

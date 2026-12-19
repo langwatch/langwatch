@@ -35,6 +35,16 @@ export class MemoryEvaluationTopicRepository implements EvaluationTopicRepositor
     this.#topics.set(keyOf(input), input.topics.map(withId));
   }
 
+  async seedIfEmpty(input: {
+    projectId: string;
+    monitorId: string;
+    topics: readonly NewEvaluationTopic[];
+  }): Promise<number> {
+    if ((this.#topics.get(keyOf(input)) ?? []).length > 0) return 0;
+    this.#topics.set(keyOf(input), input.topics.map(withId));
+    return input.topics.length;
+  }
+
   async addForEvaluation(input: {
     projectId: string;
     monitorId: string;

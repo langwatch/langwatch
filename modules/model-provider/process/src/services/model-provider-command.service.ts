@@ -385,10 +385,11 @@ export class ModelProviderCommandService {
     privateEndpoints: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProvider> {
     const { parsed, existing, scopes, organizationId, routingHandle, privateEndpoints } = input;
-    const write = { input: parsed, existing };
-    this.credentials.assertEndpointMoveRetypesSecrets(write);
-    const { customKeys } = await this.credentials.keysForWrite({ ...write, privateEndpoints });
-    const extraHeaders = this.credentials.headersForWrite(write);
+    const { customKeys, extraHeaders } = await this.credentials.credentialsForWrite({
+      input: parsed,
+      existing,
+      privateEndpoints,
+    });
     const models = modelsForWrite(parsed, existing);
     const rateLimits = rateLimitsForWrite(parsed, existing);
     const now = toDate(nowInstant());

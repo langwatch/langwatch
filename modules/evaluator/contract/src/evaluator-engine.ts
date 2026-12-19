@@ -102,6 +102,8 @@ export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
 export const QUERY_EVALUATOR_TYPE = "langwatch/query";
 /** Topic clustering: a batch-level specialised evaluator labelling each item's topic (ADR-262). */
 export const TOPIC_CLUSTERING_EVALUATOR_TYPE = "langwatch/topic_clustering";
+/** Slugs of the evaluators the system creates for its own steps; the evaluator cap skips them. */
+export const SYSTEM_EVALUATOR_SLUGS = { topicMove: "topics-from-daily-clustering" } as const;
 /** How a deterministic evaluator reads its column: Matched or No match, or a number. */
 export const QUERY_RESULT_TYPES = ["matched", "score"] as const;
 export const queryResultTypeSchema = z.enum(QUERY_RESULT_TYPES);

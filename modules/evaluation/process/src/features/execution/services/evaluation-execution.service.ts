@@ -252,7 +252,6 @@ export class EvaluationExecutionService {
       return { kind: "skipped", details: "Cannot evaluate trace with errors" };
     }
 
-    // 3. Determine evaluation level
     const isThreadLevel = level ? level === "thread" : hasThreadMappings(mappings);
 
     const evaluationThreadId =
@@ -279,8 +278,6 @@ export class EvaluationExecutionService {
       protections,
       renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
     });
-
-    // 5. Execute evaluation
 
     // Compute parent causality depth from the trace's spans; nlpgo
     // increments and stamps the result on every span it emits.
@@ -345,33 +342,10 @@ export class EvaluationExecutionService {
   }
 
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const {
-      projectId,
-      evaluatorType,
-      data,
-      settings,
-      trace,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      signal,
-    } = params;
+    const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
     if (data.type === "custom") {
-      return this.customEvaluations.run({
-        projectId,
-        evaluatorType,
-        data: data.data,
-        trace,
-        workflowId,
-        evaluatorId,
-        evaluatorVersion,
-        parentCausalityDepth,
-        signal,
-        monitor: params.monitor,
-      });
+      return this.customEvaluations.run({ ...params, data: data.data });
     }
 
     const builtInType = evaluatorType as EvaluatorTypes;

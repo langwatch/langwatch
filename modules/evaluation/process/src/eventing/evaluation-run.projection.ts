@@ -14,12 +14,15 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isBackfillEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+
+import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 
 /** The result columns a terminal event carries; an event written before them records none. */
 function resultColumnsOf(data: EvaluationResultColumns) {
@@ -154,6 +157,9 @@ export class EvaluationRunFoldProjection
     event: EvaluationCompletedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    // A run is completed at most once; a completion after a reported result is the stuck-run sweep
+    // racing that result, which keeps it (evaluation-stuck-run-sweep.feature).
+    if (isFinishedRunStatus(state.status)) return state;
     return {
       ...state,
       evaluationId: state.evaluationId || event.data.evaluationId,
@@ -199,6 +205,9 @@ export class EvaluationRunFoldProjection
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
       ...resultColumnsOf(event.data),
+      // History is due at its trace, as the online run would have been (ADR-266 §7)
+      scheduledAt:
+        state.scheduledAt ?? (isBackfillEvaluationReport(event) ? event.occurredAt : null),
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,

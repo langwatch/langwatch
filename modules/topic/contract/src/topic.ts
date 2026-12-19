@@ -287,6 +287,13 @@ export interface TopicHealthSchema extends Named<typeof topicHealthSchemaDefinit
 export const topicHealthSchema: TopicHealthSchema = topicHealthSchemaDefinition;
 export type TopicHealth = z.infer<typeof topicHealthSchema>;
 
+/** The online evaluation a project's topics are read from: at most one per project (ADR-266). */
+export type TopicDefaultEvaluation = Readonly<{
+  projectId: string;
+  monitorId: string;
+  evaluatorId: string;
+}>;
+
 /** The project's conversation topics, and what the last clustering run did. */
 export interface TopicApi {
   getAll(input: TopicProjectInput): Promise<Topic[]>;
@@ -305,6 +312,8 @@ export interface TopicApi {
   clusterWindow(
     input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
   ): Promise<TopicWindowClusteringResult>;
+  /** The project's default topic evaluation, once the move created one; none before (ADR-266). */
+  findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]>;
 }
 
 export const TopicApi = moduleApi<TopicApi>()("topic");

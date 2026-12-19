@@ -10,6 +10,7 @@ import {
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
   type ExecuteEvaluationCommandData,
+  isBackfillEvaluationReport,
   isEvaluationReportedEvent,
   type ReportEvaluationCommandData,
   type StartEvaluationCommandData,
@@ -136,6 +137,7 @@ const DEPENDENT_EVALUATIONS_DEDUP_TTL_MS = 300_000;
  * nothing (an older event, a replay, an SDK report) is offered as before. ADR-254.
  */
 export function mayHaveDependents(event: EvaluationProcessingEvent): boolean {
+  if (isBackfillEvaluationReport(event)) return false;
   return !isEvaluationReportedEvent(event) || event.data.hasDependents !== false;
 }
 

@@ -284,6 +284,19 @@ describe("the evaluation-day map", () => {
     );
   });
 
+  /** @scenario "Backfill results are not billed and do not count as product use" */
+  it("marks no day for a backfill result", async () => {
+    const backfill = reported("project-1", NOON);
+
+    const days = await deliverEach([
+      { ...backfill, data: { ...backfill.data, origin: "backfill" } } as typeof backfill,
+    ]);
+
+    await expect(
+      days.findForProjects({ projectIds: ["project-1"], afterDay: "2026-01-01" }),
+    ).resolves.toEqual([]);
+  });
+
   /** @scenario "A project's evaluation days are kept once each, whatever order and however often they land" */
   it("holds the same days whatever order the evaluations land in", async () => {
     const facts = [0, 1, 2].map((n) => evaluated("project-1", NOON + n * DAY_MS));

@@ -197,12 +197,13 @@ import {
   type RecordNurturingSignalCommandData,
 } from "./nurturing-signal.events.ts";
 
-/** What nurturing reads of a reported evaluation: who judged it and how it came out. */
+/** What nurturing reads of a reported evaluation: who judged it, how and why it ran. */
 const reportedEvaluationSchema = evaluationReportedEventDataSchema.pick({
   evaluationId: true,
   evaluatorType: true,
   score: true,
   passed: true,
+  origin: true,
 });
 
 /** Main's Customer.io evaluation job: the settled evaluation's event and its run's fold state. */
@@ -421,13 +422,16 @@ export function buildNurturingPipeline(deps: {
           data: reportedEvaluationSchema,
           handleBatch: (items) =>
             deps.evaluationsCompleted({
-              evaluations: items.map(({ data, context }) =>
-                settledEvaluationOfReported({
-                  data,
-                  tenantId: context.tenantId,
-                  occurredAt: context.occurredAt,
-                }),
-              ),
+              // A result written for history is no use of the product.
+              evaluations: items
+                .filter(({ data }) => data.origin !== "backfill")
+                .map(({ data, context }) =>
+                  settledEvaluationOfReported({
+                    data,
+                    tenantId: context.tenantId,
+                    occurredAt: context.occurredAt,
+                  }),
+                ),
               deliver: deliverSignal,
             }),
         }),

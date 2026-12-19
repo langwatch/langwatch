@@ -34,7 +34,7 @@ export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): Batc
       return {
         badge: "Judging",
         tone: "blue",
-        line: `Judging, ${count(batch.judged)} of ${count(batch.matched)} so far`,
+        line: `Judging, ${count(batch.judged)}${judgingTotalOf(batch)} so far`,
       };
     case "judged":
       return { badge: "Judged", tone: "green", line: `${nOfM}${errors}` };
@@ -45,6 +45,11 @@ export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): Batc
     case "failed":
       return { badge: "Failed", tone: "red", line: batch.error ?? UNKNOWN_FAILURE };
   }
+}
+
+/** " of N" while the window's total is known, else nothing: a window still matching has none. */
+function judgingTotalOf(batch: Pick<OnlineEvaluationBatch, "judged" | "matched">): string {
+  return batch.matched > 0 && batch.matched >= batch.judged ? ` of ${count(batch.matched)}` : "";
 }
 
 function formatterOf(timeZone: string, options: Intl.DateTimeFormatOptions) {

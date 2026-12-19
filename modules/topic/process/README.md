@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The project's conversation topics, and what the last clustering run did.
 
-Peers call these through the token, declared at `../contract/src/topic.ts:291`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/topic.ts:298`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -70,6 +70,14 @@ Groups one online evaluation window's texts into its topics (ADR-262).
 
 ```typescript
 clusterWindow(input: TopicWindowClusteringInput & { signal?: TopicWindowSignal }): Promise<TopicWindowClusteringResult>;
+```
+
+#### `findDefaultEvaluations`
+
+The project's default topic evaluation, once the move created one; none before (ADR-266).
+
+```typescript
+findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]>;
 ```
 
 ## REST transport
