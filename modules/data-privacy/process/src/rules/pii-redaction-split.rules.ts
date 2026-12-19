@@ -11,6 +11,7 @@ import {
 } from "./pii-analysis.rules.ts";
 import { withNamesAcrossPieces } from "./pii-names-across-pieces.rules.ts";
 import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
+import { withWholeSurnames } from "./pii-surname-first.rules.ts";
 import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** Most characters one split call carries (ADR-207 decision 3). */
@@ -451,13 +452,16 @@ export function splitEvaluationOf({
   answers: readonly PieceAnswer[];
 }): EvaluationAnswer {
   const pieces = answers.map((answer) => evaluationFindingsOf({ text, answer }));
-  const placed = withNamesAcrossPieces({
+  const placed = withWholeSurnames({
     text,
-    pieces: answers.map(({ piece: { start, end } }, index) => ({
-      start,
-      end,
-      findings: pieces[index]?.placed ?? [],
-    })),
+    findings: withNamesAcrossPieces({
+      text,
+      pieces: answers.map(({ piece: { start, end } }, index) => ({
+        start,
+        end,
+        findings: pieces[index]?.placed ?? [],
+      })),
+    }),
   });
   const unplaced = pieces.flatMap((piece) => piece.unplaced);
   return {
@@ -486,10 +490,15 @@ export function singleEvaluationOf({
   answer: Readonly<{ findings: unknown; anonymized: unknown }>;
 }): EvaluationAnswer {
   const piece = { text: 0, start: 0, end: text.length, whole: true };
-  const { placed, unplaced } = evaluationFindingsOf({ text, answer: { ...answer, piece } });
+  const found = evaluationFindingsOf({ text, answer: { ...answer, piece } });
+  const placed = withWholeSurnames({ text, findings: found.placed });
+  const isAdded = placed.length > found.placed.length;
+  const modelMasked = typeof answer.anonymized === "string" ? answer.anonymized : undefined;
   return {
-    findings: inCodePoints({ text, findings: [...placed, ...unplaced] }),
-    anonymized: typeof answer.anonymized === "string" ? answer.anonymized : undefined,
+    findings: inCodePoints({ text, findings: [...placed, ...found.unplaced] }),
+    anonymized: isAdded
+      ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
+      : modelMasked,
   };
 }
 

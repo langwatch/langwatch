@@ -648,6 +648,20 @@ Feature: Redacting personal data out of a span at ingestion
     And hyphens, apostrophes and characters outside the basic plane are read as the model reads them
 
   @unit
+  Scenario: A surname written first is masked whole after the model's name rule
+    Given the model found the name after "DE LA CRUZ, ", "GARCIA LOPEZ, " or "O'BRIEN, " and joined only the word next to the comma
+    When the text is cleared or evaluated, whole or cut into pieces
+    Then the whole surname and the name after it are masked as one person
+    And a lone word before the comma, as in "the CRM, Maria", is left as the model answered it
+    And "the ERP, then Maria" keeps "ERP"
+
+  @unit
+  Scenario: A single evaluated text with a whole surname added gets a masked text that matches its findings
+    Given an uncut evaluator text whose answer joined only "CRUZ, Ana" of "DE LA CRUZ, Ana"
+    When it is evaluated
+    Then the findings hold "DE LA CRUZ, Ana" and the masked text masks it
+
+  @unit
   Scenario: Escaped line breaks are read as the model reads them when names are searched
     Given a cut piece of escaped JSON, where a name follows "\n", "\t", "\r" or their longer forms
     Then the escape is read as the character it stands for, at the same offsets

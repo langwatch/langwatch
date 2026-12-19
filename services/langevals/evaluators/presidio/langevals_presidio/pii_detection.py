@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import re
+from bisect import bisect_right
 from typing import Any, Literal, Optional
 
 import spacy
@@ -19,6 +21,7 @@ from langevals_presidio.allcaps_names import (
     normalise_allcaps_runs,
 )
 from langevals_presidio.escaped_line_breaks import cover_escapes, read_escapes
+from langevals_presidio.surname_first import with_whole_surnames
 from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.nlp_engine import SpacyNlpEngine
 from presidio_anonymizer import AnonymizerEngine
@@ -41,6 +44,26 @@ LOCATION_ENTITY = "LOCATION"
 # LOCATION is here because the model splits a name across both: in Titlecase
 # it reads Maria Fernanda as a person and Costa Pereira as a place.
 CASE_SENSITIVE_ENTITIES = (PERSON_ENTITY, LOCATION_ENTITY)
+
+# What may sit between a surname written first and the forename after it.
+SURNAME_FIRST_GAP = re.compile(r"\s*,\s*")
+
+
+def _person_starts(results: list[Any]) -> list[int]:
+    """Where each first-pass PERSON span starts, sorted, for `_precedes_person`."""
+    return sorted(result.start for result in results if result.entity_type == "PERSON")
+
+
+def _precedes_person(*, content: str, end: int, person_starts: list[int]) -> bool:
+    """Whether a comma and a first-pass PERSON span follow `end` (SURNAME, Forename).
+
+    Only the first person after `end` can sit behind a bare comma.
+    """
+    at = bisect_right(person_starts, end)
+    return at < len(person_starts) and bool(
+        SURNAME_FIRST_GAP.fullmatch(content[end : person_starts[at]])
+    )
+
 
 def _covers(outer: Any, inner: Any) -> bool:
     return outer.start <= inner.start and outer.end >= inner.end
@@ -155,18 +178,20 @@ class PresidioPIIDetectionEvaluator(
         super().preload()
 
     def _results_from_normalised_casing(
-        self, *, content: str, entities: list[str]
+        self, *, content: str, entities: list[str], results: list[Any]
     ) -> list[Any]:
         """The `entities` spans only a case-normalised copy of `content` sees.
 
         `entities` is case-sensitive only: the code, currency and identifier
         recognisers need the capitals. Skipped when no rewritten word sits
-        beside another, since no span could pass without one.
+        beside another, since no span could pass without one. A one-word span
+        counts when a comma and a person from `results` follow it.
         """
         normalised = normalise_allcaps_runs(content)
         if not could_hold_a_rewritten_name(original=content, normalised=normalised):
             return []
 
+        person_starts = _person_starts(results)
         return [
             result
             for result in self.analyzer.analyze(
@@ -180,6 +205,9 @@ class PresidioPIIDetectionEvaluator(
                 start=result.start,
                 end=result.end,
                 vectors=self.word_vectors,
+                precedes_person=_precedes_person(
+                    content=content, end=result.end, person_starts=person_starts
+                ),
             )
         ]
 
@@ -193,7 +221,7 @@ class PresidioPIIDetectionEvaluator(
         reaches the whole of it.
         """
         additions = self._results_from_normalised_casing(
-            content=content, entities=entities
+            content=content, entities=entities, results=results
         )
         if not additions:
             return results
@@ -256,6 +284,12 @@ class PresidioPIIDetectionEvaluator(
         if case_sensitive:
             results = self._merge_normalised_results(
                 content=detected, entities=case_sensitive, results=results
+            )
+        if PERSON_ENTITY in entities:
+            results = with_whole_surnames(
+                content=detected,
+                results=results,
+                case_sensitive=CASE_SENSITIVE_ENTITIES,
             )
         results = cover_escapes(results, runs)
 
