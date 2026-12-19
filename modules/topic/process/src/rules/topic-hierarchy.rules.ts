@@ -17,6 +17,8 @@ export const FIRST_WINDOW_P95_CEILING = 1;
 export const ASSIGNMENT_P95_MARGIN = 1.1;
 /** More texts than this that fit no stored topic become new topics. */
 export const MINIMUM_UNASSIGNED_FOR_NEW_TOPICS = 100;
+/** A new topic repeats a stored one when centroids sit within this many times the wider p95. */
+export const REPEATED_TOPIC_P95_MARGIN = 1.5;
 
 /** One text to group, with its embedding. */
 export type ClusterItem = Readonly<{ index: number; text: string; vector: ArrayLike<number> }>;
@@ -96,6 +98,33 @@ export function nearestTopicOf({
   return best.distance <= topics[best.index]!.p95 * ASSIGNMENT_P95_MARGIN
     ? { kind: "nearest", index: best.index }
     : { kind: "none" };
+}
+
+/** The stored topic a new one repeats: the nearest within 1.5 times the wider of their p95s. */
+export function repeatedTopicOf({
+  topic,
+  stored,
+}: {
+  topic: AssignableTopic;
+  stored: readonly AssignableTopic[];
+}): NearestTopic {
+  let best: NearestTopic = { kind: "none" };
+  let bestDistance = Infinity;
+  stored.forEach((candidate, index) => {
+    const distance = cosineDistance(topic.centroid, candidate.centroid);
+    const reach = Math.max(topic.p95, candidate.p95) * REPEATED_TOPIC_P95_MARGIN;
+    if (distance <= reach && distance < bestDistance) {
+      best = { kind: "nearest", index };
+      bestDistance = distance;
+    }
+  });
+  return best;
+}
+
+/** Whether two topic names are the same name, ignoring case and spacing. */
+export function isSameTopicName(left: string, right: string): boolean {
+  const normal = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+  return normal(left) === normal(right);
 }
 
 /** The ceiling new topics are clustered under: the stored topics' mean p95. */

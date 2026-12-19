@@ -73,6 +73,14 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     And a replay of the window writes no second row
 
   @unit
+  Scenario: A topic window counts its spend even when the cost ledger write fails
+    Given the window's grouping cost 0.30 USD
+    And the cost ledger refuses the first write
+    When the window runs
+    Then the cost row is written on a second try under the same key
+    And 0.30 USD is counted toward the evaluation's spend that day
+
+  @unit
   Scenario: Too few texts after a model change still counts the embeddings spent
     Given the evaluation's embeddings model changed and the window has 6 texts
     And embedding them cost 0.02 USD

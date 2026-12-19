@@ -29,6 +29,7 @@ import {
   type MatchReading,
   versionNameOf,
 } from "../../model/online-evaluation-results-words.ts";
+import type { TopicTiles } from "../../model/online-evaluation-topics.ts";
 import { CostWords, ResultBar } from "../elements/result-words.tsx";
 
 type Granularity = OnlineEvaluationResults["window"]["granularity"];
@@ -262,6 +263,20 @@ function Versions({
   );
 }
 
+/** The headline and Judged tiles over the results themselves. */
+function resultTilesOf({
+  results,
+  matches,
+  level,
+}: {
+  results: OnlineEvaluationResults;
+  matches: MatchReading | undefined;
+  level: string | undefined;
+}): TopicTiles {
+  const { metric, totals } = results;
+  return { headline: headlineOf({ metric, totals, matches, level }), judged: totals.runs };
+}
+
 export function OnlineEvaluationResultsBody({
   results,
   canViewCost,
@@ -269,6 +284,7 @@ export function OnlineEvaluationResultsBody({
   matches,
   level,
   showsLabelShares = true,
+  topicTiles,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
@@ -279,6 +295,8 @@ export function OnlineEvaluationResultsBody({
   level?: string | undefined;
   /** False when another card already shows the labels, as the Topics card does. */
   showsLabelShares?: boolean;
+  /** A topic clustering evaluation's tiles, counted as the Topics card counts; null loading. */
+  topicTiles?: TopicTiles | null | undefined;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
@@ -293,7 +311,8 @@ export function OnlineEvaluationResultsBody({
     );
   }
 
-  const headline = headlineOf({ metric: results.metric, totals, matches, level });
+  const counted =
+    topicTiles === undefined ? resultTilesOf({ results, matches, level }) : topicTiles;
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
@@ -304,18 +323,22 @@ export function OnlineEvaluationResultsBody({
     <VStack align="stretch" gap={4}>
       <StatTileGrid columns={3}>
         <StatTile
-          label={headline?.label ?? "Result"}
-          hint={headline?.hint}
+          label={counted?.headline?.label ?? "Result"}
+          hint={counted?.headline?.hint}
           data-testid="results-headline"
         >
-          <StatTileFigure muted={!headline}>{headline?.value ?? "No result"}</StatTileFigure>
+          <StatTileFigure muted={!counted?.headline}>
+            {counted ? (counted.headline?.value ?? "No result") : "Loading"}
+          </StatTileFigure>
         </StatTile>
         <StatTile
           label="Judged"
           hint={notJudgedWordsOf({ totals, level })}
           data-testid="results-runs"
         >
-          <StatTileFigure>{formatCount(totals.runs)}</StatTileFigure>
+          <StatTileFigure muted={!counted}>
+            {counted ? formatCount(counted.judged) : "Loading"}
+          </StatTileFigure>
         </StatTile>
         <StatTile
           label="Cost"

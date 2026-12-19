@@ -25,9 +25,11 @@ import {
   evenSpreadOf,
   FIRST_WINDOW_P95_CEILING,
   type HierarchyTopic,
+  isSameTopicName,
   meanP95Of,
   MINIMUM_UNASSIGNED_FOR_NEW_TOPICS,
   nearestTopicOf,
+  repeatedTopicOf,
   topicHierarchyOf,
 } from "../rules/topic-hierarchy.rules.ts";
 import {
@@ -54,6 +56,9 @@ const NAMING_TIMEOUT_MS = 60_000;
 type WindowModels = Pick<ModelProviderApi, "embedTexts" | "judgeStructured">;
 
 type WindowInput = TopicWindowClusteringInput & { signal?: TopicWindowSignal };
+
+/** A topic the evaluation already keeps, as new topics are matched against it. */
+type KnownTopic = AssignableTopic & Readonly<{ name: string }>;
 
 /** A topic found in this window, with the window items it holds and its naming samples. */
 type FoundTopic = Readonly<{ found: HierarchyTopic; samples: string[] }>;
@@ -143,7 +148,7 @@ export class TopicWindowClusteringService {
         input,
         items,
         ceiling: FIRST_WINDOW_P95_CEILING,
-        existing: [],
+        known: [],
         random,
         cost,
       });
@@ -152,7 +157,7 @@ export class TopicWindowClusteringService {
         kind: "clustered",
         mode: "first",
         assignments: assignmentsOf({ items, found: named.topics, names: named.names }),
-        topics: named.names,
+        topics: uniqueNamesOf(named.names),
         ...resultCostUsd(cost),
         embeddingsModel: model,
       };
@@ -173,7 +178,11 @@ export class TopicWindowClusteringService {
         input,
         items: unassigned,
         ceiling: meanP95Of(storedTopics),
-        existing: stored.map((row) => row.name),
+        known: stored.map((row) => ({
+          name: row.name,
+          centroid: row.centroid,
+          p95: row.p95Distance,
+        })),
         random,
         cost,
       });
@@ -188,18 +197,21 @@ export class TopicWindowClusteringService {
       kind: "clustered",
       mode: "stable",
       assignments,
-      topics: [...stored.map((row) => row.name), ...added],
+      topics: uniqueNamesOf([...stored.map((row) => row.name), ...added]),
       ...resultCostUsd(cost),
       embeddingsModel: model,
     };
   }
 
-  /** Ward on an even spread of the items, then names; only named topics are kept. */
+  /**
+   * Ward on an even spread of the items, then names; only named topics are kept. A topic that
+   * repeats a known one, by centroid or by name, takes the known name (ADR-262 decision 5).
+   */
   private async findAndName(input: {
     input: WindowInput;
     items: readonly ClusterItem[];
     ceiling: number;
-    existing: readonly string[];
+    known: readonly KnownTopic[];
     random: () => number;
     cost: CostTally;
   }): Promise<{ topics: HierarchyTopic[]; names: string[] }> {
@@ -207,17 +219,32 @@ export class TopicWindowClusteringService {
     const found = topicHierarchyOf({
       items: spread.map((position) => input.items[position]!),
       p95Ceiling: input.ceiling,
-    }).map((topic) => ({
-      found: topic,
-      samples: topicSamplesOf({
-        subtopicTexts: topic.subtopics.map((members) => members.map((item) => item.text)),
-        random: input.random,
-      }),
-    }));
-    const names = await this.nameTopics({ ...input, found });
-    const kept = found.flatMap((topic, index) => {
-      const name = names[index];
-      return name ? [{ topic: topic.found, name }] : [];
+    }).map((topic) => ({ topic, repeats: repeatedTopicOf({ topic, stored: input.known }) }));
+    const fresh = found.flatMap(({ topic, repeats }) =>
+      repeats.kind === "none"
+        ? [
+            {
+              found: topic,
+              samples: topicSamplesOf({
+                subtopicTexts: topic.subtopics.map((members) => members.map((item) => item.text)),
+                random: input.random,
+              }),
+            },
+          ]
+        : [],
+    );
+    const names = await this.nameTopics({
+      ...input,
+      found: fresh,
+      existing: uniqueNamesOf(input.known.map((topic) => topic.name)),
+    });
+    let next = 0;
+    const kept = found.flatMap(({ topic, repeats }) => {
+      if (repeats.kind === "nearest") return [{ topic, name: input.known[repeats.index]!.name }];
+      const name = names[next++];
+      if (!name) return [];
+      const known = input.known.find((candidate) => isSameTopicName(candidate.name, name));
+      return [{ topic, name: known?.name ?? name }];
     });
     return { topics: kept.map(({ topic }) => topic), names: kept.map(({ name }) => name) };
   }
@@ -327,6 +354,11 @@ const CONFIGURATION_REFUSALS = new Set<string>([
   "model_restricted_for_execution",
   "model_execution_unavailable",
 ]);
+
+/** Each name once, in first-seen order. */
+function uniqueNamesOf(names: readonly string[]): string[] {
+  return [...new Set(names)];
+}
 
 function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {
   const costUsd = cost ? resultCostUsd(cost).costUsd : 0;

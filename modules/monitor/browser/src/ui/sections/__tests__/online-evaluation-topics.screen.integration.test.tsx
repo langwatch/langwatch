@@ -14,7 +14,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationDetailsScreen from "../online-evaluation-details.screen.tsx";
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const DAY_ONE = Date.UTC(2026, 11, 7, 23, 0);
 
 const { state, calls } = vi.hoisted(() => ({
@@ -46,8 +47,9 @@ const answered = (data: unknown) => ({
   refetch: vi.fn(),
 });
 
+/** Overlapping windows judged the 10 conversations three times. */
 const labelTotals = {
-  runs: 10,
+  runs: 30,
   errors: 0,
   skipped: 0,
   passed: 0,
@@ -203,6 +205,21 @@ describe("given a topic clustering evaluation", () => {
     });
   });
 
+  describe("when its windows overlap and judged each conversation more than once", () => {
+    /** @scenario "The Results tab of a topic clustering evaluation counts each conversation once" */
+    it("names its kind and counts the Topics card's conversations in the tiles", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      expect(screen.getByText("Topic clustering")).toBeInTheDocument();
+      expect(screen.queryByText("Specialised model")).not.toBeInTheDocument();
+      const headline = screen.getByTestId("results-headline");
+      expect(headline).toHaveTextContent("Most common topic");
+      expect(headline).toHaveTextContent("Refund requests");
+      expect(headline).toHaveTextContent("40% of 10 conversations");
+      expect(screen.getByTestId("results-runs")).toHaveTextContent(/^Judged10/);
+    });
+  });
+
   describe("when another evaluation with a verdict shares conversations", () => {
     /** @scenario "The topics card shows Resolved from the outcome evaluation and lets the member change it" */
     it("reads Resolved from the outcome, and a new pick reads the topics with it", async () => {
@@ -246,7 +263,7 @@ describe("given a topic clustering evaluation", () => {
       expect(to).toMatch(/^\/[^/]+\/traces#all-traces\?/);
       const params = new URLSearchParams(to?.split("#all-traces?")[1]);
       expect(params.get("q")).toBe('(evaluator:mon_topics AND evaluatorLabel:"Refund requests")');
-      expect(params.get("from")).toBe(String(DAY_ONE - 7 * DAY));
+      expect(params.get("from")).toBe(String(DAY_ONE - 7 * DAY - HOUR));
       expect(params.get("to")).toBe(String(DAY_ONE + 7 * DAY));
     });
   });

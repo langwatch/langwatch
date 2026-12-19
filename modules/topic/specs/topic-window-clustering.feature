@@ -72,6 +72,20 @@ Feature: Topic clustering groups one batch window's texts into named topics
     And the new topics are named away from the stored names and stored beside them
 
   @unit
+  Scenario: A new topic whose centroid sits close to a stored topic keeps the stored name
+    Given an evaluation with stored topics and a window where 120 texts drift just past one topic's p95
+    When the window is clustered
+    Then the texts become a topic whose centroid is within 1.5 times the wider p95 of the stored one
+    And that topic takes the stored topic's name without a naming call, so no name appears twice
+
+  @unit
+  Scenario: A new topic named like a stored topic takes the stored name
+    Given an evaluation with stored topics and a window where 120 texts fit none of them
+    When the naming answers a stored topic's name in other letter case
+    Then the new topic is stored under the stored topic's exact name
+    And the window's topics list that name once
+
+  @unit
   Scenario: A changed embeddings model starts the topics again
     Given an evaluation whose stored topics were made with another embeddings model
     When a window is clustered
@@ -107,6 +121,12 @@ Feature: Topic clustering groups one batch window's texts into named topics
   Scenario: The cost is the naming calls plus the embeddings at the model's input rate
     When a window is clustered
     Then its cost is the priced naming calls plus the embedded tokens at the embeddings model's input rate
+
+  @unit
+  Scenario: Embedding spend names the provider row only when that row lists the model
+    Given two rows of one provider, and only the second lists the embeddings model
+    When the embeddings are metered
+    Then the spend carries no row of its own and the ledger names the row execution picked
 
   @unit
   Scenario: No embeddings model configured fails the window by name

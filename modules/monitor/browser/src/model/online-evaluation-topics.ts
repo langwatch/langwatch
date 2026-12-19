@@ -3,9 +3,12 @@
  * a topic's row opens the traces it labelled (ADR-262). Pure.
  * @see modules/monitor/specs/online-evaluation-editor-topic-clustering.feature
  */
+import { OTHER_TOPIC_LABEL, type OnlineEvaluationTopics } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { monitorBatchPeriodOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { escapeValue } from "@langwatch/trace-contract";
+
+import { formatPercent, judgedCountOf } from "./online-evaluation-results-words.ts";
 
 /** Whether the saved evaluator groups topics, so its Results tab lists them. */
 export function isTopicClusteringEvaluator(
@@ -26,13 +29,17 @@ const PERIOD_MS = { hourly: HOUR_MS, daily: DAY_MS, weekly: 7 * DAY_MS } as cons
 /** The longest window a schedule may name, for a custom cron whose period is not known here. */
 const LONGEST_WINDOW_MS = 90 * DAY_MS;
 
-/** How far back from its run a batch reads traces: its window days, else one period. */
+/**
+ * How far back from its run a batch reads traces: its window days, else one period plus the hour
+ * a clock change can add to a period read off the cron. The link filters by evaluator and label,
+ * so the extra hour shows no stray trace.
+ */
 export function batchSourceSpanMsOf(schedule: unknown): number {
   const parsed = monitorScheduleSchema.safeParse(schedule);
   if (!parsed.success) return LONGEST_WINDOW_MS;
   if (parsed.data.windowDays) return parsed.data.windowDays * DAY_MS;
   const period = monitorBatchPeriodOf(parsed.data.cron);
-  return period === "custom" ? LONGEST_WINDOW_MS : PERIOD_MS[period];
+  return period === "custom" ? LONGEST_WINDOW_MS : PERIOD_MS[period] + HOUR_MS;
 }
 
 /**
@@ -60,4 +67,32 @@ export function topicTracesHrefOf({
     to: String(end),
   });
   return `/${projectSlug}/traces#all-traces?${params.toString()}`;
+}
+
+/** The Results tab's headline and Judged tiles of a topic clustering evaluation. */
+export type TopicTiles = Readonly<{
+  headline: { label: string; value: string; hint: string } | null;
+  judged: number;
+}>;
+
+/**
+ * Those tiles over the Topics card's items, each conversation once at its latest topic, so
+ * windows that overlap never count a conversation twice (ADR-262).
+ */
+export function topicTilesOf(topics: OnlineEvaluationTopics): TopicTiles {
+  const leading =
+    topics.topics.find((topic) => topic.name !== OTHER_TOPIC_LABEL) ?? topics.topics[0];
+  return {
+    headline: leading
+      ? {
+          label: "Most common topic",
+          value: leading.name,
+          hint: `${formatPercent(leading.share)} of ${judgedCountOf({
+            value: topics.totalItems,
+            level: "conversation",
+          })}`,
+        }
+      : null,
+    judged: topics.totalItems,
+  };
 }

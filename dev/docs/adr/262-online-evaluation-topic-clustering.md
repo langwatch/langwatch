@@ -60,7 +60,10 @@ compared with them.
    topics from scratch. Later windows assign each item to the nearest stored topic within 1.1
    times its p95 distance. More than 100 items that fit none become new topics, clustered with the
    stored topics' mean p95 as the ceiling and named away from the existing names; 100 or fewer
-   read "Other". A topic found once keeps its name, so this week compares with the last.
+   read "Other". A new topic whose centroid sits within 1.5 times the wider p95 of a stored topic,
+   or whose name matches one ignoring case, is stored under that stored name instead of a new one
+   (a model asked to avoid a name still repeated it in QA; distinct themes sat 0.26 or more apart
+   at p95s of 0.15 or less). A topic found once keeps its name, so this week compares with the last.
 6. **Naming.** langevals' prompts byte for byte, one forced `topicNames` tool call per split of at
    most 150 samples (5 per subtopic, 140 characters each, 30 per topic at most; a split closes
    before a topic would take it past 150, where langevals overshoots), up to 3 rounds

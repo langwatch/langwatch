@@ -225,6 +225,43 @@ describe("TopicWindowClusteringService", () => {
       expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping", "Login"]);
     });
 
+    /** @scenario "A new topic whose centroid sits close to a stored topic keeps the stored name" */
+    it("gives billing texts drifted past the stored p95 the stored Billing name", async () => {
+      const drifted = (texts: readonly string[]) =>
+        texts.map((text) => {
+          const vector = vectorOf(text.replace("late ", ""));
+          vector[14] = 0.4;
+          return vector;
+        });
+      const { models, calls } = modelsOver({ embed: drifted });
+      const topics = await seeded();
+      const { service } = serviceOver(models, topics);
+
+      const result = await service.cluster(window(textsOf("billing late", 120)));
+
+      expect(result).toMatchObject({ kind: "clustered", topics: ["Billing", "Shipping"] });
+      if (result.kind !== "clustered") return;
+      expect(result.assignments.every((name) => name === "Billing")).toBe(true);
+      expect(calls.judges.filter((call) => call.user.startsWith("# Topic 0"))).toHaveLength(0);
+      const stored = await topics.findForEvaluation(SCOPE);
+      expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping", "Billing"]);
+    });
+
+    /** @scenario "A new topic named like a stored topic takes the stored name" */
+    it("stores a new topic the naming calls 'billing ' under the stored Billing name", async () => {
+      const { models } = modelsOver({ name: () => ({ topic_0: "billing " }) });
+      const topics = await seeded();
+      const { service } = serviceOver(models, topics);
+
+      const result = await service.cluster(window(textsOf("login", 120)));
+
+      expect(result).toMatchObject({ kind: "clustered", topics: ["Billing", "Shipping"] });
+      if (result.kind !== "clustered") return;
+      expect(result.assignments.every((name) => name === "Billing")).toBe(true);
+      const stored = await topics.findForEvaluation(SCOPE);
+      expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping", "Billing"]);
+    });
+
     /** @scenario "A changed embeddings model starts the topics again" */
     it("finds the topics again and replaces the stored ones", async () => {
       const { models } = modelsOver({});

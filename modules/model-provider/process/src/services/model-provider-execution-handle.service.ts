@@ -14,6 +14,7 @@ import type { PrivateModelEndpointService } from "../features/private-endpoint/s
 import {
   embeddingHandleForParameters,
   type ExecutionDialect,
+  rowNamesModel,
   handleForParameters,
   speaksAnthropicMessages,
 } from "../rules/execution-handle.rules.ts";
@@ -215,7 +216,11 @@ export class ModelProviderExecutionHandleService {
         input.privateEndpointsHeaders ??
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
-    return { handle, model: resolved.model, modelProviderId: resolved.modelProvider.id };
+    // An empty id leaves the spend ledger to name the row execution picked.
+    const modelProviderId = rowNamesModel({ row: resolved.modelProvider, model: resolved.model })
+      ? resolved.modelProvider.id
+      : "";
+    return { handle, model: resolved.model, modelProviderId };
   }
 
   /** The model the cascade resolved and its enabled provider row; refuses a missing one. */

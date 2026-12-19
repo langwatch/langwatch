@@ -21,6 +21,31 @@ export function speaksAnthropicMessages(model: string): boolean {
 }
 
 /**
+ * Whether a row names the model itself. When the cascade's row does not, execution may run on
+ * another row of the same provider that does, so the caller must not report this row's id.
+ */
+export function rowNamesModel({
+  row,
+  model,
+}: {
+  row: {
+    models?: readonly string[] | null;
+    embeddingsModels?: readonly string[] | null;
+    customModels: readonly { modelId: string }[];
+    customEmbeddingsModels: readonly { modelId: string }[];
+  };
+  model: string;
+}): boolean {
+  const bare = model.split("/").slice(1).join("/");
+  return (
+    row.models?.includes(bare) === true ||
+    row.embeddingsModels?.includes(bare) === true ||
+    row.customModels.some((candidate) => candidate.modelId === bare) ||
+    row.customEmbeddingsModels.some((candidate) => candidate.modelId === bare)
+  );
+}
+
+/**
  * The handle for prepared parameters: they travel as `x-litellm-*` headers to nlpgo's in-process
  * gateway proxy. Shared by execution and the connection ping so the two cannot drift on how a
  * credential reaches the wire.

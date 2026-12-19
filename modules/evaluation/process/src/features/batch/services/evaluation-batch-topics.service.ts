@@ -135,18 +135,24 @@ export class EvaluationBatchTopicsService {
       await this.deps.dailyCap.release(hold);
       return;
     }
-    await this.deps.costs.recordCost({
-      projectId: first.tenantId,
-      isGuardrail: false,
-      evaluatorName: first.evaluatorName ?? first.evaluatorType,
-      evaluatorId: first.evaluatorId,
-      traceId: first.traceId,
-      idempotencyKey: operationKey,
-      amount: costUsd,
-      currency: "USD",
-      capDay: hold.kind === "held" ? hold.key.day : hold.day,
-    });
-    await this.deps.dailyCap.settle({ hold, costUsd });
+    const record = () =>
+      this.deps.costs.recordCost({
+        projectId: first.tenantId,
+        isGuardrail: false,
+        evaluatorName: first.evaluatorName ?? first.evaluatorType,
+        evaluatorId: first.evaluatorId,
+        traceId: first.traceId,
+        idempotencyKey: operationKey,
+        amount: costUsd,
+        currency: "USD",
+        capDay: hold.kind === "held" ? hold.key.day : hold.day,
+      });
+    // The money is spent either way, so the day counts it even when the ledger stays down.
+    try {
+      await record().catch(record);
+    } finally {
+      await this.deps.dailyCap.settle({ hold, costUsd });
+    }
   }
 }
 

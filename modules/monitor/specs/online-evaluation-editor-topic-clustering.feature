@@ -63,6 +63,14 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     And the share of labels card is not shown, since the Topics card lists the same labels
 
   @integration
+  Scenario: The Results tab of a topic clustering evaluation counts each conversation once
+    Given a topic clustering evaluation whose overlapping windows judged 10 conversations 30 times
+    When the member opens its Results tab
+    Then the header names its kind as "Topic clustering"
+    And the headline reads "Most common topic" with the leading topic's share of the 10 conversations
+    And Judged reads 10, as the Topics card counts, not the 30 results
+
+  @integration
   Scenario: The topics card shows Resolved from the outcome evaluation and lets the member change it
     Given another evaluation with a verdict shares conversations with the topics
     When the member opens the Results tab

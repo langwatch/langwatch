@@ -46,6 +46,7 @@ describe("a topic clustering window", () => {
   let released: number;
   let confirmed: boolean;
   let costRows: { idempotencyKey: string; amount: number; capDay?: string | undefined }[];
+  let ledgerFailures: number;
 
   function run() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -119,6 +120,10 @@ describe("a topic clustering window", () => {
       },
       costs: {
         recordCost: async ({ idempotencyKey, amount, capDay }) => {
+          if (ledgerFailures > 0) {
+            ledgerFailures -= 1;
+            throw new Error("ledger unavailable");
+          }
           costRows.push({ idempotencyKey, amount, capDay });
           return `evaluation-cost:${idempotencyKey}`;
         },
@@ -155,6 +160,7 @@ describe("a topic clustering window", () => {
     released = 0;
     confirmed = true;
     costRows = [];
+    ledgerFailures = 0;
   });
 
   /** @scenario "A topic window groups its items once and sends each item with its topic" */
@@ -283,6 +289,16 @@ describe("a topic clustering window", () => {
         capDay: "2026-12-18",
       },
     ]);
+  });
+
+  /** @scenario "A topic window counts its spend even when the cost ledger write fails" */
+  it("retries the cost row once and settles the spend either way", async () => {
+    ledgerFailures = 1;
+
+    await run();
+
+    expect(costRows).toHaveLength(1);
+    expect(settled).toEqual([0.3]);
   });
 
   /** @scenario "A grouping that fails fails the window with its reason" */
