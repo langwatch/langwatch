@@ -23,6 +23,7 @@ const PROJECT = `topic-assignments-${run}`;
 const EMPTY_PROJECT = `topic-assignments-none-${run}`;
 const REMOVED_PROJECT = `topic-assignments-removed-${run}`;
 const CLEARED_PROJECT = `topic-assignments-cleared-${run}`;
+const FUTURE_PROJECT = `topic-assignments-future-${run}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const WINDOW = { occurredSinceMs: NOW - 30 * DAY_MS, occurredBeforeMs: NOW };
@@ -135,6 +136,13 @@ beforeAll(async () => {
       summaryRow({ tenantId: EMPTY_PROJECT, traceId: "n1", occurredAtMs: NOW, topicId: null }),
       summaryRow({ tenantId: REMOVED_PROJECT, traceId: "kept", occurredAtMs: NOW, topicId: null }),
       summaryRow({
+        tenantId: FUTURE_PROJECT,
+        traceId: "skewed",
+        occurredAtMs: NOW + DAY_MS,
+        topicId: null,
+        conversationId: "conv-skewed",
+      }),
+      summaryRow({
         tenantId: REMOVED_PROJECT,
         traceId: "archived",
         occurredAtMs: NOW - DAY_MS,
@@ -167,7 +175,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ch) return;
-  for (const tenantId of [PROJECT, EMPTY_PROJECT, REMOVED_PROJECT, CLEARED_PROJECT]) {
+  for (const tenantId of [
+    PROJECT,
+    EMPTY_PROJECT,
+    REMOVED_PROJECT,
+    CLEARED_PROJECT,
+    FUTURE_PROJECT,
+  ]) {
     for (const table of ["trace_summaries", "trace_removals"]) {
       await ch.exec({
         query: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
@@ -244,14 +258,20 @@ describe.skipIf(!clickHouseConfigured)("readAssignmentPage()", () => {
     await expect(
       service.readConversationPresence({
         projectId: PROJECT,
-        occurredSinceMs: WINDOW.occurredSinceMs,
+        ...WINDOW,
       }),
     ).resolves.toEqual({ hasConversations: true });
     await expect(
       service.readConversationPresence({
         projectId: EMPTY_PROJECT,
-        occurredSinceMs: WINDOW.occurredSinceMs,
+        ...WINDOW,
       }),
+    ).resolves.toEqual({ hasConversations: false });
+  });
+
+  it("reads no conversations when only a trace dated after the check carried one", async () => {
+    await expect(
+      service.readConversationPresence({ projectId: FUTURE_PROJECT, ...WINDOW }),
     ).resolves.toEqual({ hasConversations: false });
   });
 
@@ -260,7 +280,7 @@ describe.skipIf(!clickHouseConfigured)("readAssignmentPage()", () => {
     await expect(
       service.readConversationPresence({
         projectId: REMOVED_PROJECT,
-        occurredSinceMs: WINDOW.occurredSinceMs,
+        ...WINDOW,
       }),
     ).resolves.toEqual({ hasConversations: false });
   });

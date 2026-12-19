@@ -1,3 +1,4 @@
+import { SYSTEM_EVALUATOR_SLUGS } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
@@ -143,6 +144,32 @@ describe("EvaluatorModule creation cap", () => {
         }),
       ).rejects.toMatchObject({ meta: { limitType: "evaluators", current: 3, max: 3 } });
       expect(setWorkflowFlags).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the organization has 2 custom evaluators and the topic move's evaluator", () => {
+    /** @scenario An evaluator the system created does not count toward the cap */
+    it("allows a third custom evaluator", async () => {
+      const repository = await organizationWithEvaluators(2);
+      await repository.create({
+        id: "evaluator-topics",
+        projectId: "project-1",
+        name: "Topics",
+        slug: SYSTEM_EVALUATOR_SLUGS.topicMove,
+        type: "evaluator",
+        config: { evaluatorType: "langwatch/topic_clustering" },
+      });
+      const { app } = createEvaluatorTestApp({ repository, plan: CLOUD_FREE });
+
+      const created = await app.create({
+        id: "evaluator-new",
+        projectId: "project-1",
+        name: "Third",
+        type: "evaluator",
+        config: { evaluatorType: "ragas/faithfulness" },
+      });
+
+      expect(created.id).toBe("evaluator-new");
     });
   });
 

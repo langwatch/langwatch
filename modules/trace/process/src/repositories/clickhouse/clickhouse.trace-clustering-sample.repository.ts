@@ -382,7 +382,11 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
       );
   }
 
-  async hasConversations(input: { tenantId: string; windowStartMs: number }): Promise<boolean> {
+  async hasConversations(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean> {
     const client = await this.resolveClient(input.tenantId);
     const result = await client.query({
       query: `
@@ -392,12 +396,17 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
             AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+            AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
             AND Attributes['gen_ai.conversation.id'] != ''
             AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           LIMIT 1
         )
       `,
-      query_params: { tenantId: input.tenantId, windowStartMs: input.windowStartMs },
+      query_params: {
+        tenantId: input.tenantId,
+        windowStartMs: input.windowStartMs,
+        windowEndMs: input.windowEndMs,
+      },
       format: "JSONEachRow",
     });
     return parseInt(presenceRowsSchema.parse(await result.json())[0]?.found ?? "0", 10) > 0;

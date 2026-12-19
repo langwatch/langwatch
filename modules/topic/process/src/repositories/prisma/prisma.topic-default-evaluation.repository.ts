@@ -38,10 +38,23 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
       backfillAfter: row.backfillAfter,
       movedAt: row.movedAtMs === null ? null : new Date(row.movedAtMs),
     };
-    await this.prisma.topicDefaultEvaluation.upsert({
-      where: { projectId: row.projectId },
-      create: { projectId: row.projectId, ...data },
-      update: data,
+    // The where clause is `isMoveRowWriteAllowed`; a missing row is created, an existing one kept.
+    const updated = await this.prisma.topicDefaultEvaluation.updateMany({
+      where: { projectId: row.projectId, movedAt: null, ...monitorGuardOf(row) },
+      data,
+    });
+    if (updated.count > 0) return;
+    await this.prisma.topicDefaultEvaluation.createMany({
+      data: [{ projectId: row.projectId, ...data }],
+      skipDuplicates: true,
     });
   }
+}
+
+/** The saved evaluation id a write may land on: none, or its own; any when it finishes the move. */
+function monitorGuardOf(row: TopicDefaultEvaluationRow) {
+  if (row.monitorId !== null) {
+    return { OR: [{ monitorId: null }, { monitorId: row.monitorId }] };
+  }
+  return row.movedAtMs === null ? { monitorId: null } : {};
 }

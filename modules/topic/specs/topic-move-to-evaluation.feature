@@ -177,7 +177,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given the step created the evaluator and stopped before the online evaluation
     And another online evaluation runs that evaluator
     When it runs again
-    Then it adopts that evaluation only when it is a batch-level topic clustering one under the move's name
+    Then it adopts that evaluation only when it is a batch-level topic clustering one, whatever its name
     And otherwise it creates its own
 
   @unit
@@ -228,6 +228,13 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When the move marks a project's default topic evaluation and saves backfill progress
     Then reading the project returns the evaluation and the progress
     And marking it again keeps one row
+
+  @integration
+  Scenario: A pass that lost its claim cannot overwrite the move's saved row
+    Given the move saved a project's online evaluation
+    When a stale pass saves another evaluation, or none, without finishing the move
+    Then the saved evaluation stays
+    And once the move finished, no later save changes the row
 
   @integration
   Scenario: The most the daily clustering spent in a day is read from its cost rows

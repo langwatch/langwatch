@@ -62,8 +62,12 @@ export abstract class TraceClusteringSampleRepository {
     limit: number;
   }): Promise<TraceTopicAssignmentRow[]>;
 
-  /** Whether any trace since `windowStartMs` carries a conversation id. */
-  abstract hasConversations(input: { tenantId: string; windowStartMs: number }): Promise<boolean>;
+  /** Whether any trace in `[windowStartMs, windowEndMs)` carries a conversation id. */
+  abstract hasConversations(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean>;
 
   /** Each trace in `[windowStartMs, windowEndMs)` once, at its latest version, by its label. */
   abstract countLabelsByWeek(input: {

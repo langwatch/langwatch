@@ -58,9 +58,12 @@ compared with them.
    shape which items a topic keeps; they are not named or written.
 5. **Stable topics.** The first window finds topics from scratch. A window after the embeddings
    model changed keeps the stored names: it embeds each name with the new model, gives each name
-   the window's texts nearest to it (when the next name sits at least 1.25 times as far), and
-   takes their centroid and p95 when at least 5 distinct texts match; a name with fewer keeps its
-   name vector and its old p95. The window then runs as a later window over those topics, so a
+   the window's texts nearest to it (when the next name sits at least 1.25 times as far, its real
+   distance even past 1; with one name the next is taken at 1), and takes their centroid and p95
+   when at least 5 distinct texts match; a name with fewer keeps its name vector and its old p95.
+   Stored names that are the same name, ignoring case and spacing, match as one and share their
+   texts. The re-embedding waits for a window with at least 10 texts, like a first window; a
+   failed one reports what its answered calls cost. The window then runs as a later window over those topics, so a
    changed default model keeps the names. Later windows assign each item to the nearest stored topic within 1.1
    times its p95 distance. More than 100 items that fit none become new topics, clustered with the
    stored topics' mean p95 as the ceiling and named away from the existing names; 100 or fewer

@@ -468,6 +468,40 @@ describe("TopicWindowClusteringService, when keeping the topics fails", () => {
     expect(result).toEqual({ kind: "failed", costUsd: 0.03, error: failure });
     await expect(topics.findForEvaluation(SCOPE)).resolves.toEqual([]);
   });
+
+  /** @scenario "An embeddings call that fails partway returns what its answered calls cost" */
+  it("adds the spent part of a failed name re-embedding to the window's cost", async () => {
+    const { models: answering } = modelsOver({});
+    const spent = new EmbeddingsSpentError({ costUsd: 0.03, cause: new Error("provider down") });
+    let embedCalls = 0;
+    const models = createApiFixture<ModelProviderApi>({
+      embedTexts: async (input) => {
+        embedCalls++;
+        if (embedCalls === 2) throw spent;
+        return answering.embedTexts(input);
+      },
+      judgeStructured: (input) => answering.judgeStructured(input),
+    });
+    const topics = MemoryEvaluationTopicRepository.create();
+    await topics.replaceForEvaluation({
+      ...SCOPE,
+      topics: [
+        {
+          name: "Billing",
+          centroid: padded(vectorOf("billing question 0")),
+          p95Distance: 0.05,
+          embeddingsModel: "openai/text-embedding-ada-002",
+        },
+      ],
+    });
+    const { service } = serviceOver(models, topics);
+
+    const result = await service.cluster(window(textsOf("billing", 12)));
+
+    if (result.kind !== "failed") throw new Error(`expected failed, got ${result.kind}`);
+    expect(result.error).toBe(spent);
+    expect(result.costUsd).toBeCloseTo(0.04);
+  });
 });
 
 /** Embeds a topic name on its subject's axis, as a real model places a name near its texts. */

@@ -38,13 +38,19 @@ daily clustering and langevals can be removed later (row 9.3).
    `MonitorApi`: batch level, enabled, scheduled daily at the project's old clustering minute
    (UTC). It reads one item per conversation from `conversations` when traces of the last 30 days
    (removed ones left out) carry `gen_ai.conversation.id`, else one item per trace with its input.
-   That choice is made once, when the evaluation is created. A re-run adopts an evaluation already
-   on the evaluator only when it is a batch-level topic clustering one.
+   That choice is made once, when the evaluation is created, over traces dated before that moment,
+   so a trace with a skewed future date cannot pick it. A re-run adopts an evaluation already on
+   the evaluator only when it is a batch-level topic clustering one, whatever its name (`MonitorApi`
+   may suffix a taken name). The cap counts neither this evaluator nor any other system one
+   (`SYSTEM_EVALUATOR_SLUGS` in the evaluator contract), so members keep their allowance.
 4. **The cap.** Twice the most the daily clustering spent in one UTC day over the last 90 days,
    rounded up to the cent, at least 1 USD.
 5. **The default mark and progress.** A topic-owned Postgres table `TopicDefaultEvaluation` keeps
    one row per project: the evaluator, the evaluation, the backfill cursor and when the move
    finished. A tenant step has no checkpoint inside a tenant, so the row is that checkpoint.
+   The framework's tenant claim is checked only between steps, so a pass that lost it may still
+   write: a save never lands on a finished row, and never replaces or clears a saved evaluation
+   id except to finish the move.
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
    deleted the evaluation. A move whose evaluation a member deleted finishes without results.
 6. **Topic names carry over.** The top-level `Topic` rows seed the evaluation's `EvaluationTopic`
@@ -62,6 +68,9 @@ daily clustering and langevals can be removed later (row 9.3).
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
+   The history is best effort over the assignments that exist when a page is read: the daily
+   clustering keeps writing until the release that removes it, and a trace labelled after the
+   scan gets its result from the evaluation's own daily run instead.
    The backfill runs only with `release_topic_move_backfill` on (off by default). Until then the
    step creates the evaluation, seeds it and marks it as the default, then holds the project
    (`person`). The flag is turned on only after this release serves everywhere (rule 9).

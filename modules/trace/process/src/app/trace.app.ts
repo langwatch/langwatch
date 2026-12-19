@@ -2968,6 +2968,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   async readConversationPresence(input: {
     projectId: string;
     occurredSinceMs: number;
+    occurredBeforeMs: number;
   }): Promise<TraceConversationPresence> {
     return this.#composed(
       "topicClustering",

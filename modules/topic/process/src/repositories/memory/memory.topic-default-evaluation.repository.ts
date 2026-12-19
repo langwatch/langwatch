@@ -1,3 +1,4 @@
+import { isMoveRowWriteAllowed } from "../../rules/topic-move.rules.ts";
 import type {
   TopicDefaultEvaluationRepository,
   TopicDefaultEvaluationRow,
@@ -17,6 +18,8 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
   }
 
   save(row: TopicDefaultEvaluationRow): Promise<void> {
+    const current = this.store.defaultEvaluations.get(row.projectId);
+    if (current && !isMoveRowWriteAllowed({ current, next: row })) return Promise.resolve();
     this.store.defaultEvaluations.set(row.projectId, { ...row });
     return Promise.resolve();
   }

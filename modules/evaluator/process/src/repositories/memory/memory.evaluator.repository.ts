@@ -84,9 +84,15 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     );
   }
 
-  async countActiveByProjects(input: { projectIds: string[] }): Promise<number> {
+  async countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number> {
     const projectIds = new Set(input.projectIds);
-    return this.#live().filter((row) => projectIds.has(row.projectId)).length;
+    const excluded = new Set(input.excludingSlugs ?? []);
+    return this.#live().filter(
+      (row) => projectIds.has(row.projectId) && !(row.slug != null && excluded.has(row.slug)),
+    ).length;
   }
 
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {

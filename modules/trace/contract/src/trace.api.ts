@@ -1178,10 +1178,11 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
   /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */
   readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopicAssignmentPage>;
-  /** Whether the project's recent traces carry conversation ids. */
+  /** Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids. */
   readConversationPresence(input: {
     projectId: string;
     occurredSinceMs: number;
+    occurredBeforeMs: number;
   }): Promise<TraceConversationPresence>;
   /** The project's distinct traces over the last 24 hours. */
   countTracesInLastDay(input: { projectId: string }): Promise<number>;

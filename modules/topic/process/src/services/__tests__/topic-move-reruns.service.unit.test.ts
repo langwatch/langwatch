@@ -72,7 +72,7 @@ describe("TopicMoveService re-runs and holds", () => {
       await renamed.move();
       const renamedEvaluatorId = renamed.evaluators[0]!.id;
       renamed.addMonitor(
-        linkedMonitor({ evaluatorId: renamedEvaluatorId, level: "batch", name: "Mine" }),
+        linkedMonitor({ evaluatorId: renamedEvaluatorId, level: "batch", name: "Topics 2" }),
       );
       renamed.state.refuseMonitor = false;
 
@@ -88,7 +88,10 @@ describe("TopicMoveService re-runs and holds", () => {
       await expect(
         passing.service.findDefaultEvaluations({ projectId: PROJECT }),
       ).resolves.toMatchObject([{ monitorId: "monitor_2" }]);
-      expect(renamed.monitors).toHaveLength(2);
+      expect(renamed.monitors).toHaveLength(1);
+      await expect(
+        renamed.service.findDefaultEvaluations({ projectId: PROJECT }),
+      ).resolves.toMatchObject([{ monitorId: "monitor_1" }]);
     });
   });
 

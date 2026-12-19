@@ -15,6 +15,10 @@ export type TopicDefaultEvaluationRow = Readonly<{
 /** The `TopicDefaultEvaluation` rows, one per project. */
 export interface TopicDefaultEvaluationRepository {
   find(input: { projectId: string }): Promise<TopicDefaultEvaluationRow | null>;
-  /** Writes the project's row whole, creating it on the first save. */
+  /**
+   * Writes the project's row whole, creating it on the first save. A write that would undo a
+   * finished move or replace a saved evaluation id is dropped (`isMoveRowWriteAllowed`), so a
+   * pass that lost its claim cannot overwrite the pass that took over.
+   */
   save(row: TopicDefaultEvaluationRow): Promise<void>;
 }

@@ -187,13 +187,13 @@ export class TopicWindowClusteringService {
     if (!sameModel) {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
       const { projectId, signal } = input;
-      const { topics: rebased, costUsd } = await this.rebase.rebase({
-        projectId,
-        ...(signal ? { signal } : {}),
-        stored,
-        items,
-        model,
-      });
+      const { topics: rebased, costUsd } = await this.rebase
+        .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
+        .catch((error: unknown) => {
+          // The part embedded before the failure was spent: the failed window reports it.
+          if (error instanceof EmbeddingsSpentError) cost.add(error.costUsd);
+          throw error;
+        });
       if (costUsd !== undefined) cost.add(costUsd);
       if (rebased.length > 0) {
         await this.topics.replaceForEvaluation({ ...scope, topics: rebased });

@@ -125,7 +125,7 @@ export function repeatedTopicOf({
 
 /**
  * The name a text matches: its nearest name vector, when the next nearest name sits clearly
- * farther (within 0.8 of its distance). With one name, the next is taken as orthogonal.
+ * farther (within 0.8 of its distance). With one name, the next is taken as orthogonal (1).
  */
 export function nameMatchOf({
   vector,
@@ -140,7 +140,8 @@ export function nameMatchOf({
     (best, distance, index) => (distance < distances[best]! ? index : best),
     0,
   );
-  const next = Math.min(1, ...distances.filter((_, index) => index !== nearest));
+  const others = distances.filter((_, index) => index !== nearest);
+  const next = others.length > 0 ? Math.min(...others) : 1;
   return distances[nearest]! <= next * NAME_MATCH_RATIO
     ? { kind: "nearest", index: nearest }
     : { kind: "none" };
@@ -152,7 +153,7 @@ export type RebasedName = Readonly<{ name: string; vector: ArrayLike<number>; p9
 /**
  * Kept topics moved to a new embeddings model: each name takes the window's texts that match it
  * and, with at least 5 distinct texts, their centroid and p95; otherwise its name vector and old
- * p95. ADR-262 decision 5.
+ * p95. Names that are the same name match as one, so they share their texts. ADR-262 decision 5.
  */
 export function rebasedTopicsOf({
   items,
@@ -161,14 +162,18 @@ export function rebasedTopicsOf({
   items: readonly ClusterItem[];
   names: readonly RebasedName[];
 }): { name: string; centroid: ArrayLike<number>; p95: number }[] {
-  const members = names.map((): ClusterItem[] => []);
-  const vectors = names.map((name) => name.vector);
+  const groupOf = names.map((name) =>
+    names.findIndex((candidate) => isSameTopicName(candidate.name, name.name)),
+  );
+  const leaders = [...new Set(groupOf)];
+  const members = new Map(leaders.map((leader): [number, ClusterItem[]] => [leader, []]));
+  const vectors = leaders.map((leader) => names[leader]!.vector);
   for (const item of items) {
     const match = nameMatchOf({ vector: item.vector, names: vectors });
-    if (match.kind === "nearest") members[match.index]!.push(item);
+    if (match.kind === "nearest") members.get(leaders[match.index]!)!.push(item);
   }
   return names.map((name, index) => {
-    const own = members[index]!;
+    const own = members.get(groupOf[index]!)!;
     if (distinctTexts(own) < MINIMUM_DISTINCT_TEXTS_PER_TOPIC) {
       return { name: name.name, centroid: name.vector, p95: name.p95 };
     }

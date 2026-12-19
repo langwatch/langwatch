@@ -99,6 +99,32 @@ describe.skipIf(!databaseUrl)("Prisma topic move store", () => {
     ).resolves.toBe(1);
   });
 
+  /** @scenario "A pass that lost its claim cannot overwrite the move's saved row" */
+  it("drops a write that would replace the saved evaluation or undo a finished move", async () => {
+    await connection.client.topicDefaultEvaluation.deleteMany({ where: { projectId } });
+    const row = {
+      projectId,
+      evaluatorId: "evaluator_1",
+      monitorId: "monitor_1",
+      backfillAfter: null,
+      movedAtMs: null,
+    };
+    await defaults.save(row);
+
+    await defaults.save({ ...row, monitorId: "monitor_2" });
+    await defaults.save({ ...row, monitorId: null });
+    await expect(defaults.find({ projectId })).resolves.toEqual(row);
+
+    const finished = {
+      ...row,
+      backfillAfter: "1765000000000:trace_b",
+      movedAtMs: 1_765_000_100_000,
+    };
+    await defaults.save(finished);
+    await defaults.save({ ...row, monitorId: null });
+    await expect(defaults.find({ projectId })).resolves.toEqual(finished);
+  });
+
   /** @scenario "The most the daily clustering spent in a day is read from its cost rows" */
   it("reads the most spent in one UTC day over the window only", async () => {
     const now = Date.UTC(2026, 11, 19, 12);

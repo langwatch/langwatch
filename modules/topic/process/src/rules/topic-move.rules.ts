@@ -5,6 +5,8 @@
  */
 import { createHash } from "node:crypto";
 
+import { SYSTEM_EVALUATOR_SLUGS } from "@langwatch/evaluator-contract";
+
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,7 +25,7 @@ export const TOPIC_MOVE_CAP_FLOOR_USD = 1;
 export const TOPIC_MOVE_EVALUATION_NAME = "Topics";
 
 /** The slug of the evaluator the move creates, which finds it again on a re-run. */
-export const TOPIC_MOVE_EVALUATOR_SLUG = "topics-from-daily-clustering";
+export const TOPIC_MOVE_EVALUATOR_SLUG = SYSTEM_EVALUATOR_SLUGS.topicMove;
 
 export type TopicMoveLevel = "trace" | "conversation";
 
@@ -139,6 +141,25 @@ export function parseBackfillCheckpoint(saved: string | null): TopicMoveBackfill
       ? { sinceMs: since, beforeMs: before }
       : undefined;
   return { ...(window ? { window } : {}), ...(after ? { after } : {}) };
+}
+
+type MoveRowState = Readonly<{ monitorId: string | null; movedAtMs: number | null }>;
+
+/**
+ * Whether a save may replace the move's saved row: never over a finished move, and a saved
+ * evaluation id is only kept, or cleared by finishing the move (a member deleted it).
+ */
+export function isMoveRowWriteAllowed({
+  current,
+  next,
+}: {
+  current: MoveRowState;
+  next: MoveRowState;
+}): boolean {
+  if (current.movedAtMs !== null) return false;
+  if (current.monitorId === null) return true;
+  if (next.monitorId === null) return next.movedAtMs !== null;
+  return next.monitorId === current.monitorId;
 }
 
 function parseAfter(cursor: string): [number, string] | undefined {

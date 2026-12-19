@@ -1245,10 +1245,10 @@ readTopicAssignmentPage(input: TraceTopicAssignmentPageInput): Promise<TraceTopi
 
 #### `readConversationPresence`
 
-Whether the project's recent traces carry conversation ids.
+Whether the traces in `[occurredSinceMs, occurredBeforeMs)` carry conversation ids.
 
 ```typescript
-readConversationPresence(input: { projectId: string; occurredSinceMs: number; }): Promise<TraceConversationPresence>;
+readConversationPresence(input: { projectId: string; occurredSinceMs: number; occurredBeforeMs: number; }): Promise<TraceConversationPresence>;
 ```
 
 #### `countTracesInLastDay`

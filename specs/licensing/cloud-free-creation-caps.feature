@@ -54,6 +54,13 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
     Then the evaluator is created
 
   @unit
+  Scenario: An evaluator the system created does not count toward the cap
+    Given the organization is on the cloud Free plan
+    And it has 2 active custom evaluators and the evaluator the topic move created
+    When a member creates another evaluator
+    Then the evaluator is created
+
+  @unit
   Scenario: Cloud Free allows creating below the cap
     Given the organization is on the cloud Free plan
     And it has 2 active scenarios

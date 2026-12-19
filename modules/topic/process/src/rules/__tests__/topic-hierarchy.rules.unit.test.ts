@@ -106,6 +106,14 @@ describe("nameMatchOf()", () => {
     expect(nameMatchOf({ vector, names: [axis(0), axis(1)] })).toEqual({ kind: "none" });
   });
 
+  it("compares with the next name's real distance, even past orthogonal", () => {
+    const vector = itemAt({ text: "billing", at: { 0: 1 } }).vector;
+    const far = itemAt({ text: "far", at: { 0: 0.1, 1: 1 } }).vector;
+    const opposite = itemAt({ text: "opposite", at: { 0: -1 } }).vector;
+
+    expect(nameMatchOf({ vector, names: [far, opposite] })).toEqual({ kind: "nearest", index: 0 });
+  });
+
   it("matches no name when there is none", () => {
     expect(nameMatchOf({ vector: axis(0), names: [] })).toEqual({ kind: "none" });
   });
@@ -130,5 +138,21 @@ describe("rebasedTopicsOf()", () => {
     expect(rebasedBilling!.p95).toBeLessThan(0.01);
     expect(rebasedBilling!.centroid[2]).toBe(0);
     expect(rebasedShipping).toEqual({ name: "Shipping", centroid: names[1]!.vector, p95: 0.3 });
+  });
+
+  it("lets names that are the same name share their matching texts", () => {
+    const billing = group({ prefix: "billing", count: 6, at: () => ({ 0: 1 }) });
+    const vector = itemAt({ text: "Billing", at: { 0: 1, 2: 0.3 } }).vector;
+    const names = [
+      { name: "Billing", vector, p95: 0.4 },
+      { name: "billing ", vector, p95: 0.5 },
+      { name: "Shipping", vector: itemAt({ text: "Shipping", at: { 1: 1 } }).vector, p95: 0.3 },
+    ];
+
+    const [first, second] = rebasedTopicsOf({ items: billing, names });
+
+    expect(first!.p95).toBeLessThan(0.01);
+    expect(second!.name).toBe("billing ");
+    expect(second!.centroid).toEqual(first!.centroid);
   });
 });

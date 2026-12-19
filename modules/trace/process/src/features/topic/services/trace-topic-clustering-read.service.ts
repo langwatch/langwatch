@@ -224,10 +224,12 @@ export class TraceTopicClusteringReadService {
   async readConversationPresence(input: {
     projectId: string;
     occurredSinceMs: number;
+    occurredBeforeMs: number;
   }): Promise<TraceConversationPresence> {
     const hasConversations = await this.repository.hasConversations({
       tenantId: input.projectId,
       windowStartMs: input.occurredSinceMs,
+      windowEndMs: input.occurredBeforeMs,
     });
     return { hasConversations };
   }

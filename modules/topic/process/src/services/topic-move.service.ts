@@ -270,6 +270,7 @@ export class TopicMoveService {
       this.deps.traces.readConversationPresence({
         projectId,
         occurredSinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
+        occurredBeforeMs: now,
       }),
       this.deps.clustering.findMaxDailyClusteringSpend({
         projectId,
@@ -297,8 +298,9 @@ export class TopicMoveService {
   }
 
   /**
-   * The evaluation a cut-short pass created before saving its id: on the move's own evaluator, a
-   * batch-level topic clustering one under the move's name. Any other is never adopted.
+   * The evaluation a cut-short pass created before saving its id: a batch-level topic clustering
+   * one on the move's own evaluator, whatever its name (a taken name gets a suffix). Only the move
+   * creates that evaluator, so any other is never adopted.
    */
   private async adoptableMonitor({
     projectId,
@@ -310,11 +312,7 @@ export class TopicMoveService {
     const linked = await this.deps.monitors.findByEvaluator({ projectId, evaluatorId });
     for (const { id } of linked) {
       const monitor = await this.deps.monitors.findById({ id, projectId });
-      if (
-        monitor?.level === "batch" &&
-        monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE &&
-        monitor.name === TOPIC_MOVE_EVALUATION_NAME
-      ) {
+      if (monitor?.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
         return id;
       }
     }
