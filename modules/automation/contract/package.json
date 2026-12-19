@@ -37,7 +37,7 @@
     "@langwatch/webhook-contract": "workspace:*",
     "croner": "catalog:",
     "liquidjs": "catalog:",
-    "marked": "^18.0.5",
+    "marked": "^18.4.1",
     "sanitize-html": "^2.19.0",
     "zod": "catalog:"
   },
