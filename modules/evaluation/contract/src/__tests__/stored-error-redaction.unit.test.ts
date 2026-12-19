@@ -38,7 +38,14 @@ function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
     }) {
       return tables[tenantId]!.filter((row) => row.key > afterKey).slice(0, limit);
     },
-    async rewriteErrorTexts({ tenantId, row }: { tenantId: string; row: Row }) {
+    async rewriteErrorTexts({
+      tenantId,
+      row,
+    }: {
+      tenantId: string;
+      row: Row;
+      signal: AbortSignal;
+    }) {
       store.rewrites += 1;
       tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
       return "written" as const;
@@ -156,21 +163,6 @@ describe("redactStoredErrorTexts", () => {
     const report = await sweep(replacedOnceEach);
 
     expect(report.rowsRewritten).toBe(5);
-  });
-
-  it("passes a row no copy can replace, counting nothing for it", async () => {
-    const rows = rowsOf(seed);
-    const kept: StoredErrorRows<Row> = {
-      ...rows,
-      rewriteErrorTexts: async (params) =>
-        params.row.key === "a1" ? "kept" : rows.rewriteErrorTexts(params),
-    };
-
-    const report = await sweep(kept);
-
-    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
-    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
-    expect(report.rowsRewritten).toBe(1);
   });
 
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {

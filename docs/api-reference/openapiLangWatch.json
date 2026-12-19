@@ -55425,7 +55425,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
+                          "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -55794,7 +55794,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
+                          "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -56172,7 +56172,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
+                          "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -61832,7 +61832,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
+                          "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",

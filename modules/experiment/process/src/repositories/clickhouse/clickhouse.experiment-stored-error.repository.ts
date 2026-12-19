@@ -142,23 +142,19 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     return rows;
   }
 
-  /**
-   * The new version is 1 ms later. A row on its week's last millisecond is left as it is: a copy
-   * in its weekly partition could not outrank it, and one in the next would never replace it.
-   */
   async rewriteErrorTexts({
     tenantId,
     row,
+    signal,
   }: {
     tenantId: string;
     row: ExperimentStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
-    const { rows: latest } = await this.client.query<{ version: string; inWeek: number }>({
+    const { rows: latest } = await this.client.query<{ version: string }>({
       tenantId,
       sql: `
-        SELECT toString(toUnixTimestamp64Milli(max(OccurredAt))) AS version,
-          toYearWeek(max(OccurredAt) + toIntervalMillisecond(1)) = toYearWeek(max(OccurredAt))
-            AS inWeek
+        SELECT toString(toUnixTimestamp64Milli(max(OccurredAt))) AS version
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND RunId = {runId:String}
@@ -169,26 +165,16 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
       SKIP_COLD_SCAN_CHECK: true,
     });
     if (latest[0]?.version !== row.version) return "replaced";
-    if (latest[0]?.inWeek !== 1) return "kept";
+    signal.throwIfAborted();
+    // In place, under the same mutation queue an erasure's DELETE runs in: an erased row
+    // is never written back, and no second version of the row is made.
     await this.client.command({
       tenantId,
-      sql: `
-        INSERT INTO ${TABLE_NAME}
-        SELECT * REPLACE (
-          {targetError:Nullable(String)} AS TargetError,
-          {evaluationDetails:Nullable(String)} AS EvaluationDetails,
-          OccurredAt + toIntervalMillisecond(1) AS OccurredAt
-        )
-        FROM (
-          SELECT *
-          FROM ${TABLE_NAME}
-          WHERE TenantId = {tenantId:String}
-            AND RunId = {runId:String}
-            AND ProjectionId = {projectionId:String}
-            AND toUnixTimestamp64Milli(OccurredAt) = {version:Int64}
-          LIMIT 1
-        )
-      `,
+      table: TABLE_NAME,
+      kind: "write",
+      sql:
+        `ALTER TABLE ${TABLE_NAME} UPDATE TargetError = {targetError:Nullable(String)}, EvaluationDetails = {evaluationDetails:Nullable(String)} ` +
+        `WHERE TenantId = {tenantId:String} AND RunId = {runId:String} AND ProjectionId = {projectionId:String} AND toUnixTimestamp64Milli(OccurredAt) = {version:Int64}`,
       params: {
         tenantId,
         runId: row.runId,
@@ -197,8 +183,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         targetError: row.targetError,
         evaluationDetails: row.evaluationDetails,
       },
-      // The one row the read named, at the version it was read: no time bound applies.
-      SKIP_COLD_SCAN_CHECK: true,
+      settings: { mutations_sync: 2 },
     });
     const { rows: written } = await this.client.query<{ n: string }>({
       tenantId,
@@ -208,18 +193,18 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         WHERE TenantId = {tenantId:String}
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
-          AND toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
+          AND toUnixTimestamp64Milli(OccurredAt) = {version:Int64}
           AND isNull(TargetError) = isNull({targetError:Nullable(String)})
           AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
           AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
           AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
       `,
-      // The copy this call wrote: a newer version and the texts it carries.
+      // The row this call updated, holding the texts it wrote.
       params: {
         tenantId,
         runId: row.runId,
         projectionId: row.projectionId,
-        next: String(BigInt(row.version) + 1n),
+        version: row.version,
         targetError: row.targetError,
         evaluationDetails: row.evaluationDetails,
       },

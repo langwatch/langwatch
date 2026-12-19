@@ -158,7 +158,9 @@ const evaluateResponseSchemaDefinition = z.union([
     hint: z.string().optional().describe("What to do about it"),
     details: z
       .string()
-      .describe("The evaluator's message, with provider keys and labelled secrets redacted"),
+      .describe(
+        "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted",
+      ),
     passed: z
       .boolean()
       .optional()

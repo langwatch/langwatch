@@ -15,8 +15,8 @@ Feature: Scenario runs keep no key text in their errors
   Scenario: Scenario errors stored before the fix are redacted by a background step
     Given stored scenario runs whose error, reasoning or errored judge details quote a provider key
     When the background step "scenario:redact-stored-evaluator-errors" runs
-    Then each leaked run gets a newer version with "[redacted]" in place of the key
-    And its retention is copied unchanged, and a passing judge's explanation is left as it is
+    Then each leaked run reads "[redacted]" in place of the key, rewritten in place
+    And its retention stays unchanged, and a passing judge's explanation is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
 
   @integration
@@ -25,3 +25,10 @@ Feature: Scenario runs keep no key text in their errors
     And a leaked scenario run of an organization routed to its own private instance
     When the background step "scenario:redact-stored-evaluator-errors" runs
     Then both runs read "[redacted]" in place of the key, each on its own instance
+
+  @integration
+  Scenario: A run erased while the cleanup rewrites it stays erased
+    Given a leaked scenario run of a trace
+    And the trace is erased after the cleanup read the run and before it rewrote it
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then no row of that run is left

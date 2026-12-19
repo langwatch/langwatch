@@ -23,7 +23,7 @@ const run = (
 
 describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
   /** @scenario "Stored evaluator errors written before the fix are redacted by a background step" */
-  it("adds a redacted version of a leaked run, keeps the old one, and skips judge explanations", async () => {
+  it("redacts a leaked run in place at the version it read, and skips judge explanations", async () => {
     const storedErrors = MemoryEvaluationStoredErrorRepository.create();
     storedErrors.store({ tenantId: "p1", row: run("e1", { error: LEAKED, errorDetails: LEAKED }) });
     storedErrors.store({
@@ -44,7 +44,7 @@ describe("EvaluationStoredErrorRedactionService over the memory runs", () => {
 
     const [leaked, judged] = storedErrors.findLatest({ tenantId: "p1" });
     expect(leaked).toMatchObject({
-      version: "1001",
+      version: "1000",
       error: "Error code: 401 - Incorrect API key provided: [redacted]",
       errorDetails: "Error code: 401 - Incorrect API key provided: [redacted]",
     });

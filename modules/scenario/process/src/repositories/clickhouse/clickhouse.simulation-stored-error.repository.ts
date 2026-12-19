@@ -147,9 +147,11 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
   async rewriteErrorTexts({
     tenantId,
     row,
+    signal,
   }: {
     tenantId: string;
     row: SimulationStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
     const { rows: latest } = await this.client.query<{ version: string }>({
       tenantId,
@@ -164,25 +166,16 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
       SKIP_COLD_SCAN_CHECK: true,
     });
     if (latest[0]?.version !== row.version) return "replaced";
+    signal.throwIfAborted();
+    // In place, under the same mutation queue an erasure's DELETE runs in: an erased row
+    // is never written back, and no second version of the row is made.
     await this.client.command({
       tenantId,
-      sql: `
-        INSERT INTO ${TABLE_NAME}
-        SELECT * REPLACE (
-          {error:Nullable(String)} AS Error,
-          {reasoning:Nullable(String)} AS Reasoning,
-          {evaluationDetails:Array(String)} AS \`Evaluations.Details\`,
-          UpdatedAt + toIntervalMillisecond(1) AS UpdatedAt
-        )
-        FROM (
-          SELECT *
-          FROM ${TABLE_NAME}
-          WHERE TenantId = {tenantId:String}
-            AND ScenarioRunId = {key:String}
-            AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
-          LIMIT 1
-        )
-      `,
+      table: TABLE_NAME,
+      kind: "write",
+      sql:
+        `ALTER TABLE ${TABLE_NAME} UPDATE Error = {error:Nullable(String)}, Reasoning = {reasoning:Nullable(String)}, \`Evaluations.Details\` = {evaluationDetails:Array(String)} ` +
+        `WHERE TenantId = {tenantId:String} AND ScenarioRunId = {key:String} AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}`,
       params: {
         tenantId,
         key: row.key,
@@ -191,8 +184,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         reasoning: row.reasoning,
         evaluationDetails: row.evaluationDetails,
       },
-      // The one row the read named, at the version it was read: no time bound applies.
-      SKIP_COLD_SCAN_CHECK: true,
+      settings: { mutations_sync: 2 },
     });
     const { rows: written } = await this.client.query<{ n: string }>({
       tenantId,
@@ -201,18 +193,18 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND ScenarioRunId = {key:String}
-          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
+          AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
           AND isNull(Error) = isNull({error:Nullable(String)})
           AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
           AND isNull(Reasoning) = isNull({reasoning:Nullable(String)})
           AND ifNull(Reasoning, '') = ifNull({reasoning:Nullable(String)}, '')
           AND \`Evaluations.Details\` = {evaluationDetails:Array(String)}
       `,
-      // The copy this call wrote: a newer version and the texts it carries.
+      // The row this call updated, holding the texts it wrote.
       params: {
         tenantId,
         key: row.key,
-        next: String(BigInt(row.version) + 1n),
+        version: row.version,
         error: row.error,
         reasoning: row.reasoning,
         evaluationDetails: row.evaluationDetails,

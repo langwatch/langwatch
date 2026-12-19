@@ -6,7 +6,7 @@ export interface ExperimentStoredErrorRow {
   key: string;
   runId: string;
   projectionId: string;
-  /** The version the texts were read at, so a rewrite never copies a newer row. */
+  /** The version the texts were read at, so a rewrite never overwrites a newer row. */
   version: string;
   evaluationStatus: string;
   targetError: string | null;
@@ -29,5 +29,6 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: ExperimentStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
 }

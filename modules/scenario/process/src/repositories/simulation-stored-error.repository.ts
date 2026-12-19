@@ -4,7 +4,7 @@ import type { StoredErrorRewrite, StoredErrorRows } from "@langwatch/evaluation-
 export interface SimulationStoredErrorRow {
   /** The scenario run id. */
   key: string;
-  /** The version the texts were read at, so a rewrite never copies a newer row. */
+  /** The version the texts were read at, so a rewrite never overwrites a newer row. */
   version: string;
   error: string | null;
   /** The verdict's reasoning, which a failed run fills with the provider's refusal. */
@@ -30,5 +30,6 @@ export abstract class SimulationStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: SimulationStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
 }

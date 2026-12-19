@@ -14,8 +14,8 @@ Feature: Experiment runs keep no key text in their errors
   Scenario: Batch evaluation errors stored before the fix are redacted by a background step
     Given stored experiment results whose target error or errored judge details quote a provider key
     When the background step "experiment:redact-stored-evaluator-errors" runs
-    Then each leaked result gets a newer version with "[redacted]" in place of the key
-    And its retention is copied unchanged, and a judge's explanation is left as it is
+    Then each leaked result reads "[redacted]" in place of the key, rewritten in place
+    And its retention stays unchanged, and a judge's explanation is left as it is
     And a dry run writes nothing, and a second run rewrites nothing
 
   @integration
@@ -24,3 +24,10 @@ Feature: Experiment runs keep no key text in their errors
     And a leaked experiment result of an organization routed to its own private instance
     When the background step "experiment:redact-stored-evaluator-errors" runs
     Then both results read "[redacted]" in place of the key, each on its own instance
+
+  @integration
+  Scenario: A result erased while the cleanup rewrites it stays erased
+    Given a leaked experiment result of a trace
+    And the trace is erased after the cleanup read the result and before it rewrote it
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then no row of that result is left

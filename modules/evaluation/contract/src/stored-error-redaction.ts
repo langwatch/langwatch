@@ -30,15 +30,19 @@ export interface StoredErrorRows<Row extends { key: string }> {
     afterKey: string;
     limit: number;
   }): Promise<Row[]>;
-  /** Writes the row's texts as a new version (see `StoredErrorRewrite`). */
-  rewriteErrorTexts(params: { tenantId: string; row: Row }): Promise<StoredErrorRewrite>;
+  /** Writes the row's texts in place at the version read (see `StoredErrorRewrite`). */
+  rewriteErrorTexts(params: {
+    tenantId: string;
+    row: Row;
+    signal: AbortSignal;
+  }): Promise<StoredErrorRewrite>;
 }
 
 /**
- * What a rewrite did: wrote a newer version; found a newer version than the one read (read the
- * row again); or kept a row no copy can replace in place, which the sweep passes.
+ * What a rewrite did: wrote the texts into the version read; or found that version replaced by a
+ * newer one or gone (read the row again).
  */
-export type StoredErrorRewrite = "written" | "replaced" | "kept";
+export type StoredErrorRewrite = "written" | "replaced";
 
 const TENANT_PAGE = 100;
 /** How often a page is read again for a row a newer version replaced while it was rewritten. */
@@ -81,7 +85,7 @@ async function rewriteAll<Row extends { key: string }>({
   let firstStaleKey: string | null = null;
   for (const row of changed) {
     signal.throwIfAborted();
-    const outcome = await rows.rewriteErrorTexts({ tenantId, row });
+    const outcome = await rows.rewriteErrorTexts({ tenantId, row, signal });
     if (outcome === "written") written += 1;
     if (outcome === "replaced") firstStaleKey ??= row.key;
   }

@@ -86,10 +86,13 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
   async rewriteErrorTexts({
     tenantId,
     row,
+    signal,
   }: {
     tenantId: string;
     row: SimulationStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
+    signal.throwIfAborted();
     const run = this.findRuns({ tenantId }).find((stored) => stored.aggregateId === row.key);
     if (run === undefined || String(run.data.UpdatedAt) !== row.version) return "replaced";
     const data = {
@@ -101,7 +104,6 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
           ? { ...evaluation, details: row.evaluationDetails[index] }
           : evaluation,
       ),
-      UpdatedAt: run.data.UpdatedAt + 1,
     };
     await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
     return "written";

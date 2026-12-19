@@ -163,6 +163,60 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     expect(second.rowsRewritten).toBe(0);
     expect(await latestRows()).toEqual(stored);
   });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("leaves nothing of a run erased between the sweep's read and its rewrite", async () => {
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [run("run_erased", { Error: LEAKED })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    let erased = false;
+    // Erased after the rewrite checked the version it read, before it writes.
+    const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: async <Row>(request: Parameters<typeof client.query>[0]) => {
+          const result = await client.query<Row>(request);
+          if (
+            !erased &&
+            request.sql.includes("64Milli(max(") &&
+            request.params?.key === "run_erased"
+          ) {
+            erased = true;
+            await ch.command({
+              query:
+                "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String} " +
+                "AND ScenarioRunId IN {runIds:Array(String)}",
+              query_params: { tenantId: TENANT, runIds: ["run_erased"] },
+              clickhouse_settings: { mutations_sync: "2" },
+            });
+          }
+          return result;
+        },
+        command: (request) => client.command(request),
+      };
+    const erasingAfterRead = ClickHouseSimulationStoredErrorRepository.create({ client: racing });
+
+    await SimulationStoredErrorRedactionService.create({ storedErrors: erasingAfterRead }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(erased).toBe(true);
+    const rows = await ch.query({
+      query: `
+        SELECT toString(count()) AS n FROM simulation_runs
+        WHERE TenantId = {tenantId:String} AND ScenarioRunId = 'run_erased'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([{ n: "0" }]);
+  });
 });
 
 const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");

@@ -4,7 +4,7 @@ import type { StoredErrorRewrite, StoredErrorRows } from "@langwatch/evaluation-
 export interface EvaluationStoredErrorRow {
   /** The evaluation id. */
   key: string;
-  /** The version the texts were read at, so a rewrite never copies a newer row. */
+  /** The version the texts were read at, so a rewrite never overwrites a newer row. */
   version: string;
   status: string;
   error: string | null;
@@ -29,5 +29,6 @@ export abstract class EvaluationStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;
 }

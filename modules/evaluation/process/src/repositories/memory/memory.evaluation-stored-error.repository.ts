@@ -87,13 +87,22 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
   async rewriteErrorTexts({
     tenantId,
     row,
+    signal,
   }: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
+    signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
+    signal.throwIfAborted();
     const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
-    this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
+    const at = this.versions.findIndex(
+      (entry) =>
+        entry.tenantId === tenantId &&
+        entry.row.key === row.key &&
+        entry.row.version === row.version,
+    );
+    this.versions[at] = { tenantId, row };
     return "written";
   }
 }
