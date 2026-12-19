@@ -4,7 +4,12 @@
  * as-guardrail monitor in the same project, and that monitor carries the check run here too.
  */
 
-import type { EvaluationApi, GuardrailCheckOutcome } from "@langwatch/evaluation-contract";
+import {
+  evaluatorFailureOf,
+  type EvaluationApi,
+  type GuardrailCheckOutcome,
+  redactedErrorOf,
+} from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
@@ -361,7 +366,10 @@ export class GatewayGuardrailEvaluationService {
             : Math.max(0, deadline.at - nowInstant().epochMilliseconds),
       });
     } catch (error) {
-      logger.warn({ guardrailId: guardrail.id, projectId, error }, "guardrail evaluator threw");
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail evaluator threw",
+      );
 
       return this.onFailure({ guardrail, reason: "guardrail evaluator failed to run" });
     }
@@ -401,9 +409,13 @@ export class GatewayGuardrailEvaluationService {
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
+      // The provider's message can quote the key it refused, so a block carries only the hint.
+      const { kind, hint } = evaluatorFailureOf(result.details);
+      logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
+
       return this.onFailure({
         guardrail,
-        reason: result.details || "guardrail evaluator returned an error",
+        reason: `Guardrail "${guardrail.name}" could not run (${kind}). ${hint}`,
       });
     }
 

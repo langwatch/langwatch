@@ -854,7 +854,7 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
-    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds">;
+    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds" | "confirmedErasedTraceIds">;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -2999,11 +2999,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
 
-  async findErasedTraceIds({ projectId, traceIds }: ErasedTraceIdsInput): Promise<string[]> {
-    const erased = await this.#dependencies.traces.erasedIngest.erasedTraceIds({
-      tenantId: projectId,
-      traceIds,
-    });
+  async findErasedTraceIds({
+    projectId,
+    traceIds,
+    strict,
+  }: ErasedTraceIdsInput): Promise<string[]> {
+    const { erasedIngest } = this.#dependencies.traces;
+    const lookup = { tenantId: projectId, traceIds };
+    const erased = strict
+      ? await erasedIngest.confirmedErasedTraceIds(lookup)
+      : await erasedIngest.erasedTraceIds(lookup);
     return [...erased];
   }
 

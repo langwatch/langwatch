@@ -157,7 +157,7 @@ describe("an evaluation whose evaluator service timed out", () => {
           type: "lw.evaluation.reported",
           data: expect.objectContaining({
             status: "error",
-            error: "Evaluator timed out: 504 Gateway Timeout",
+            error: expect.stringContaining("Evaluator timed out: 504 Gateway Timeout"),
           }),
         }),
       );

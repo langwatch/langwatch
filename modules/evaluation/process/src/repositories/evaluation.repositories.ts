@@ -7,6 +7,7 @@ import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
+import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
 import type { EvaluationStuckRunRepository } from "./evaluation-stuck-run.repository.ts";
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
@@ -40,6 +41,8 @@ export interface EvaluationRepositories {
   readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   /** The online evaluations list and Results tab read over the runs (ADR-245). */
   readonly onlineResults: OnlineEvaluationResultsRepository;
+  /** Stored runs whose error texts may hold a key, for the redaction step. */
+  readonly storedErrors: EvaluationStoredErrorRepository;
   /** Runs left scheduled or in progress with no change, across tenants, for the stuck-run sweep. */
   readonly stuckRuns: EvaluationStuckRunRepository;
   readonly inputs: EvaluationInputRepository;
