@@ -100,7 +100,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When a call with no route, or a question of a kind the table does not route, is judged
     Then the hosted classifier is never called
     And a question the table cannot route is skipped as not configured
-    And the judge still reports itself configured, since the router answers
+    And the judge still reports itself configured while a search entry can be called, and not configured when none can
 
   @unit
   Scenario: A router key falls back to the platform's key for its provider

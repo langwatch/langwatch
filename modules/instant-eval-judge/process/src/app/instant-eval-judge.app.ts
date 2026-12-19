@@ -23,6 +23,7 @@ import {
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
+  isInstantEvalJudgeEntryEnabled,
   isLangWatchJudgeHost,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -159,7 +160,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
         ? undefined
         : setup.channels.classifier;
     this.#classifier = classifier;
-    this.#defaultRoute = isTableConfigured && this.#isCloud ? SEARCH_ROUTE : undefined;
+    const isSearchAnswered = isTableConfigured && this.#isCloud && answersSearch(routeTable);
+    this.#defaultRoute = isSearchAnswered ? SEARCH_ROUTE : undefined;
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -360,5 +362,12 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 function namesHostedClassifier(table: InstantEvalJudgeRouteTable): boolean {
   return Object.values(table.backends).some(
     (backend) => backend.kind === "jev" && backend.enabled !== false,
+  );
+}
+
+/** Whether some search slot has an entry whose every backend is switched on. */
+function answersSearch(table: InstantEvalJudgeRouteTable): boolean {
+  return Object.values(table.routes.search ?? {}).some((slot) =>
+    Object.values(slot).some((entry) => entry && isInstantEvalJudgeEntryEnabled({ entry, table })),
   );
 }

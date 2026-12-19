@@ -6,6 +6,7 @@
  */
 import {
   type InstantEvalJudgement,
+  type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -26,7 +27,7 @@ import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/me
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
 const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
-const PRICING = {
+const PRICING: InstantEvalJudgeRoutePricing = {
   version: "test",
   backends: { "decision-a": price, "decision-b": price, "llm-a": price, "llm-b": price },
 };
@@ -45,7 +46,13 @@ function sure(questionIds: readonly string[]): InstantEvalJudgement {
   };
 }
 
-async function boot({ table }: { table: InstantEvalJudgeRouteTable | undefined }) {
+async function boot({
+  table,
+  pricing = PRICING,
+}: {
+  table: InstantEvalJudgeRouteTable | undefined;
+  pricing?: InstantEvalJudgeRoutePricing;
+}) {
   const classifier = vi.fn(async () => sure(["q1"]));
   const decisions = ScriptedInstantEvalHostedDecisionsChannel.create({
     answer: ({ questions }) => sure(questions.map((question) => question.id)),
@@ -56,7 +63,7 @@ async function boot({ table }: { table: InstantEvalJudgeRouteTable | undefined }
     globalTokensPerSecond: 300_000,
     tenantTokensPerSecond: 150_000,
     judgeRoutes: table,
-    judgeRoutePricing: table ? PRICING : undefined,
+    judgeRoutePricing: table ? pricing : undefined,
     openAiBaseUrl: undefined,
     gatewayBaseUrl: undefined,
     isSaas: true,
@@ -120,6 +127,16 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
       const { app } = await boot({ table: tableWithoutClassifier() });
 
       expect(await app.isClassifierConfigured()).toBe(true);
+    });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("reports itself not configured when no search entry can be called", async () => {
+      const { app } = await boot({
+        table: tableWithoutClassifier(),
+        pricing: { version: "test", backends: {} },
+      });
+
+      expect(await app.isClassifierConfigured()).toBe(false);
     });
   });
 
