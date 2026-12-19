@@ -124,7 +124,6 @@ describe("repurposesMonitor", () => {
   } as const;
   const same = { ...existing };
 
-  /** @scenario "A system-created evaluation a member repurposes is billed" */
   it.each<[string, Parameters<typeof repurposesMonitor>[0]["write"]]>([
     ["level", { ...same, level: "conversation" }],
     ["query", { ...same, query: "trace.input contains 'b'" }],
