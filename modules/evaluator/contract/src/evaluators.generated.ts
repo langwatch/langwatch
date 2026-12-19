@@ -92,10 +92,11 @@ const evaluatorsSchemaDefinition = z.object({
           au_tfn: z.boolean().default(false),
           au_medicare: z.boolean().default(false),
           in_pan: z.boolean().default(false),
-          in_aadhaar: z.boolean().default(false),
+          in_aadhaar: z.boolean().default(true),
           in_vehicle_registration: z.boolean().default(false),
           in_voter: z.boolean().default(false),
           in_passport: z.boolean().default(false),
+          br_cpf: z.boolean().default(true),
         })
         .describe("The types of PII to check for in the input.")
         .default({
@@ -120,10 +121,11 @@ const evaluatorsSchemaDefinition = z.object({
           au_tfn: false,
           au_medicare: false,
           in_pan: false,
-          in_aadhaar: false,
+          in_aadhaar: true,
           in_vehicle_registration: false,
           in_voter: false,
           in_passport: false,
+          br_cpf: true,
         }),
       min_threshold: z
         .number()
@@ -862,10 +864,11 @@ social security numbers. It allows customization of the detection threshold and 
           au_tfn: false,
           au_medicare: false,
           in_pan: false,
-          in_aadhaar: false,
+          in_aadhaar: true,
           in_vehicle_registration: false,
           in_voter: false,
           in_passport: false,
+          br_cpf: true,
         },
       },
       min_threshold: {

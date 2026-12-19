@@ -14,6 +14,7 @@ import {
   evaluationScopeOf,
   piiEvaluationRecordKey,
 } from "../rules/pii-evaluation-on-model.rules.ts";
+import { withNationalIdFindings } from "../rules/pii-national-id-findings.rules.ts";
 import {
   batchCharactersOf,
   failureName,
@@ -213,10 +214,16 @@ export class PiiEvaluationModelService {
       characters: call.characters,
       free: !routing.priced,
     });
-    return {
-      kind: "answered",
+    // The model may not know a national ID that its check digit proves; Strict's floor does.
+    const merged = withNationalIdFindings({
+      text,
+      entities: input.entities,
       findings: answered.findings,
       anonymized: answered.anonymized,
+    });
+    return {
+      kind: "answered",
+      ...merged,
       ...((billed || priceNanoUsd === 0) && { priceUsd: priceNanoUsd / 1_000_000_000 }),
     };
   }
