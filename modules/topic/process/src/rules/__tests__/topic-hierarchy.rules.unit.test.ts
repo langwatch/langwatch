@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { nearestTopicOf, topicHierarchyOf, type ClusterItem } from "../topic-hierarchy.rules.ts";
+import {
+  nameMatchOf,
+  nearestTopicOf,
+  rebasedTopicsOf,
+  topicHierarchyOf,
+  type ClusterItem,
+} from "../topic-hierarchy.rules.ts";
 
 const DIMENSIONS = 12;
 const CEILING = 0.05;
@@ -79,5 +85,50 @@ describe("topicHierarchyOf", () => {
     expect(topics).toHaveLength(1);
     expect(topics[0]!.subtopics).toHaveLength(1);
     expect(textsOf(topics[0]!.items)).toEqual(textsOf(large));
+  });
+});
+
+describe("nameMatchOf()", () => {
+  const axis = (at: number) => itemAt({ text: `axis ${at}`, at: { [at]: 1 } }).vector;
+
+  it("matches the nearest name when the next name sits clearly farther", () => {
+    const vector = itemAt({ text: "billing", at: { 0: 1, 1: 0.2 } }).vector;
+
+    expect(nameMatchOf({ vector, names: [axis(1), axis(0)] })).toEqual({
+      kind: "nearest",
+      index: 1,
+    });
+  });
+
+  it("matches no name when two names sit about as near", () => {
+    const vector = itemAt({ text: "both", at: { 0: 1, 1: 0.95 } }).vector;
+
+    expect(nameMatchOf({ vector, names: [axis(0), axis(1)] })).toEqual({ kind: "none" });
+  });
+
+  it("matches no name when there is none", () => {
+    expect(nameMatchOf({ vector: axis(0), names: [] })).toEqual({ kind: "none" });
+  });
+});
+
+describe("rebasedTopicsOf()", () => {
+  /** @scenario "A changed embeddings model keeps the topic names" */
+  it("gives a name with 5 matching texts their centroid, and one without its name vector", () => {
+    const billing = group({ prefix: "billing", count: 6, at: () => ({ 0: 1 }) });
+    const names = [
+      {
+        name: "Billing",
+        vector: itemAt({ text: "Billing", at: { 0: 1, 2: 0.3 } }).vector,
+        p95: 0.4,
+      },
+      { name: "Shipping", vector: itemAt({ text: "Shipping", at: { 1: 1 } }).vector, p95: 0.3 },
+    ];
+
+    const [rebasedBilling, rebasedShipping] = rebasedTopicsOf({ items: billing, names });
+
+    expect(rebasedBilling!.name).toBe("Billing");
+    expect(rebasedBilling!.p95).toBeLessThan(0.01);
+    expect(rebasedBilling!.centroid[2]).toBe(0);
+    expect(rebasedShipping).toEqual({ name: "Shipping", centroid: names[1]!.vector, p95: 0.3 });
   });
 });

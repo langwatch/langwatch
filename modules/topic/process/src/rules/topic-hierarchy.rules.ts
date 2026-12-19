@@ -19,6 +19,8 @@ export const ASSIGNMENT_P95_MARGIN = 1.1;
 export const MINIMUM_UNASSIGNED_FOR_NEW_TOPICS = 100;
 /** A new topic repeats a stored one when centroids sit within this many times the wider p95. */
 export const REPEATED_TOPIC_P95_MARGIN = 1.5;
+/** A text matches a topic name when it sits within this share of its distance to the next name. */
+export const NAME_MATCH_RATIO = 0.8;
 
 /** One text to group, with its embedding. */
 export type ClusterItem = Readonly<{ index: number; text: string; vector: ArrayLike<number> }>;
@@ -119,6 +121,60 @@ export function repeatedTopicOf({
     }
   });
   return best;
+}
+
+/**
+ * The name a text matches: its nearest name vector, when the next nearest name sits clearly
+ * farther (within 0.8 of its distance). With one name, the next is taken as orthogonal.
+ */
+export function nameMatchOf({
+  vector,
+  names,
+}: {
+  vector: ArrayLike<number>;
+  names: readonly ArrayLike<number>[];
+}): NearestTopic {
+  if (names.length === 0) return { kind: "none" };
+  const distances = names.map((name) => cosineDistance(vector, name));
+  const nearest = distances.reduce(
+    (best, distance, index) => (distance < distances[best]! ? index : best),
+    0,
+  );
+  const next = Math.min(1, ...distances.filter((_, index) => index !== nearest));
+  return distances[nearest]! <= next * NAME_MATCH_RATIO
+    ? { kind: "nearest", index: nearest }
+    : { kind: "none" };
+}
+
+/** A kept topic re-embedded with a new model: its name, the name's vector and its old p95. */
+export type RebasedName = Readonly<{ name: string; vector: ArrayLike<number>; p95: number }>;
+
+/**
+ * Kept topics moved to a new embeddings model: each name takes the window's texts that match it
+ * and, with at least 5 distinct texts, their centroid and p95; otherwise its name vector and old
+ * p95. ADR-262 decision 5.
+ */
+export function rebasedTopicsOf({
+  items,
+  names,
+}: {
+  items: readonly ClusterItem[];
+  names: readonly RebasedName[];
+}): { name: string; centroid: ArrayLike<number>; p95: number }[] {
+  const members = names.map((): ClusterItem[] => []);
+  const vectors = names.map((name) => name.vector);
+  for (const item of items) {
+    const match = nameMatchOf({ vector: item.vector, names: vectors });
+    if (match.kind === "nearest") members[match.index]!.push(item);
+  }
+  return names.map((name, index) => {
+    const own = members[index]!;
+    if (distinctTexts(own) < MINIMUM_DISTINCT_TEXTS_PER_TOPIC) {
+      return { name: name.name, centroid: name.vector, p95: name.p95 };
+    }
+    const { centroid, p95 } = centroidAndP95(own.map((item) => item.vector));
+    return { name: name.name, centroid, p95 };
+  });
 }
 
 /** Whether two topic names are the same name, ignoring case and spacing. */

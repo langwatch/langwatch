@@ -22,6 +22,7 @@ const run = nanoid();
 const PROJECT = `topic-assignments-${run}`;
 const EMPTY_PROJECT = `topic-assignments-none-${run}`;
 const REMOVED_PROJECT = `topic-assignments-removed-${run}`;
+const CLEARED_PROJECT = `topic-assignments-cleared-${run}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.parse("2026-12-19T12:00:00Z");
 const WINDOW = { occurredSinceMs: NOW - 30 * DAY_MS, occurredBeforeMs: NOW };
@@ -116,6 +117,21 @@ beforeAll(async () => {
       }),
       summaryRow({ traceId: "t5", occurredAtMs: NOW - 5 * DAY_MS, topicId: "topic-b" }),
       summaryRow({ traceId: "old", occurredAtMs: NOW - 40 * DAY_MS, topicId: "topic-a" }),
+      ...["c1", "c2", "c3"].map((traceId, index) =>
+        summaryRow({
+          tenantId: CLEARED_PROJECT,
+          traceId,
+          occurredAtMs: NOW - (index + 1) * DAY_MS,
+          topicId: "topic-a",
+        }),
+      ),
+      summaryRow({
+        tenantId: CLEARED_PROJECT,
+        traceId: "c1",
+        occurredAtMs: NOW - DAY_MS,
+        updatedAtMs: NOW - DAY_MS + 1_000,
+        topicId: null,
+      }),
       summaryRow({ tenantId: EMPTY_PROJECT, traceId: "n1", occurredAtMs: NOW, topicId: null }),
       summaryRow({ tenantId: REMOVED_PROJECT, traceId: "kept", occurredAtMs: NOW, topicId: null }),
       summaryRow({
@@ -151,7 +167,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!ch) return;
-  for (const tenantId of [PROJECT, EMPTY_PROJECT, REMOVED_PROJECT]) {
+  for (const tenantId of [PROJECT, EMPTY_PROJECT, REMOVED_PROJECT, CLEARED_PROJECT]) {
     for (const table of ["trace_summaries", "trace_removals"]) {
       await ch.exec({
         query: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
@@ -212,6 +228,16 @@ describe.skipIf(!clickHouseConfigured)("readAssignmentPage()", () => {
         },
       ],
     ]);
+  });
+
+  it("pages past a trace whose newest version cleared its topic", async () => {
+    const page = await service.readAssignmentPage({
+      projectId: CLEARED_PROJECT,
+      ...WINDOW,
+      limit: 2,
+    });
+
+    expect(page.assignments.map((trace) => trace.traceId)).toEqual(["c2", "c3"]);
   });
 
   it("tells a project with conversation ids from one without", async () => {

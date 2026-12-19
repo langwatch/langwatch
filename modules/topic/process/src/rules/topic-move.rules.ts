@@ -58,13 +58,14 @@ export function maxDailySpend(rows: readonly Readonly<{ amount: number; atMs: nu
 }
 
 /**
- * Twice the most the daily clustering spent in a day, up to the cent, at least the floor. The
- * cents are rounded to six places first, so float noise (0.55 * 200 = 110.00000000000001)
- * never adds a cent.
+ * Twice the most the daily clustering spent in a day, up to the cent, at least the floor. Only
+ * float noise below an exact cent is taken off (0.55 * 200 = 110.00000000000001 stays 1.10); a
+ * real fraction of a cent, however small, still adds one.
  */
 export function topicMoveDailyCapUsd(maxDailyUsd: number): number {
-  const cents = Math.ceil(Number((maxDailyUsd * 200).toFixed(6)));
-  return Math.max(TOPIC_MOVE_CAP_FLOOR_USD, cents / 100);
+  const scaled = maxDailyUsd * 200;
+  const noise = Math.abs(scaled) * Number.EPSILON * 4;
+  return Math.max(TOPIC_MOVE_CAP_FLOOR_USD, Math.ceil(scaled - noise) / 100);
 }
 
 /** The top-level topics, which the evaluation keeps; subtopics shape the old tree only. */
@@ -112,15 +113,18 @@ export type TopicMoveBackfillCheckpoint = Readonly<{
   after?: [number, string];
 }>;
 
-/** The backfill's saved position, `<sinceMs>..<beforeMs>|<occurredAtMs>:<traceId>`. */
+/**
+ * The backfill's saved position, `<sinceMs>..<beforeMs>|<occurredAtMs>:<traceId>`; before the
+ * first result it ends at `|`.
+ */
 export function backfillCheckpointOf({
   window,
   after,
 }: {
   window: TopicMoveBackfillWindow;
-  after: readonly [number, string];
+  after?: readonly [number, string];
 }): string {
-  return `${window.sinceMs}..${window.beforeMs}|${after[0]}:${after[1]}`;
+  return `${window.sinceMs}..${window.beforeMs}|${after ? `${after[0]}:${after[1]}` : ""}`;
 }
 
 /** Reads a saved position; an older one is a bare `<occurredAtMs>:<traceId>` with no window. */

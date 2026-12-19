@@ -51,11 +51,13 @@ daily clustering and langevals can be removed later (row 9.3).
    set (name, centroid, p95 distance, embeddings model), only while it keeps none, as one write
    under the per-evaluation lock every topic-set write takes, so a first window saving its topics
    at the same time is never overwritten. Subtopics stay
-   in the old tree. Topics embedded with a model the project no longer uses are found again from
-   scratch by the first window, as ADR-262 already does on a model change.
+   in the old tree. Topics embedded with a model the project no longer uses keep their names: the
+   first window re-embeds the names with the project's model and starts their centroids there,
+   as ADR-262 decision 5 does on any model change.
 7. **Backfill.** The last 30 days of traces with a `TopicId` become results of the evaluation with
-   origin `backfill`, labelled by their top-level topic's name, dated at the trace, carrying the
-   conversation id. A trace whose topic is gone gets none. Pages of 500, newest first; the window
+   origin `backfill`, labelled by their top-level topic's name, carrying the conversation id. A
+   result is dated at its trace: the run is scheduled, started and completed at the trace's time,
+   as the online run would have been, so the results chart spreads the history over the window. A trace whose topic is gone gets none. Pages of 500, newest first; the window
    and the cursor are saved after each page, so a resumed pass reads the window it started with.
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page

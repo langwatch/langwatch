@@ -23,6 +23,7 @@ describe("topicMoveDailyCapUsd", () => {
     /** @scenario "The daily cap is twice the most the daily clustering spent in a day" */
     it("rounds up to the next cent", () => {
       expect(topicMoveDailyCapUsd(0.55001)).toBe(1.11);
+      expect(topicMoveDailyCapUsd(0.550000001)).toBe(1.11);
     });
   });
 
@@ -48,6 +49,14 @@ describe("the backfill's saved position", () => {
         window: { sinceMs: 100, beforeMs: 200 },
         after: [150, "trace:with:colons"],
       });
+    });
+  });
+
+  describe("when only the window is saved, before the first result", () => {
+    it("returns the window and no last trace", () => {
+      const saved = backfillCheckpointOf({ window: { sinceMs: 100, beforeMs: 200 } });
+
+      expect(parseBackfillCheckpoint(saved)).toEqual({ window: { sinceMs: 100, beforeMs: 200 } });
     });
   });
 

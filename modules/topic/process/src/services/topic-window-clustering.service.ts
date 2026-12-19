@@ -30,6 +30,7 @@ import {
   meanP95Of,
   MINIMUM_UNASSIGNED_FOR_NEW_TOPICS,
   nearestTopicOf,
+  rebasedTopicsOf,
   repeatedTopicOf,
   topicHierarchyOf,
 } from "../rules/topic-hierarchy.rules.ts";
@@ -57,6 +58,9 @@ const NAMING_TIMEOUT_MS = 60_000;
 type WindowModels = Pick<ModelProviderApi, "embedTexts" | "judgeStructured">;
 
 type WindowInput = TopicWindowClusteringInput & { signal?: TopicWindowSignal };
+
+/** A kept topic as a window assigns to it. */
+type StableTopic = Pick<EvaluationTopicRow, "name" | "centroid" | "p95Distance">;
 
 /** A topic the evaluation already keeps, as new topics are matched against it. */
 type KnownTopic = AssignableTopic & Readonly<{ name: string }>;
@@ -177,6 +181,11 @@ export class TopicWindowClusteringService {
 
     if (!sameModel) {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
+      const rebased = await this.rebased({ input, stored, items, model, cost });
+      if (rebased.length > 0) {
+        await this.topics.replaceForEvaluation({ ...scope, topics: rebased });
+        return this.clusterStable({ input, stored: rebased, items, model, random, cost });
+      }
       const named = await this.findAndName({
         input,
         items,
@@ -199,6 +208,46 @@ export class TopicWindowClusteringService {
     return this.clusterStable({ input, stored, items, model, random, cost });
   }
 
+  /**
+   * Kept topics made with another embeddings model, moved to this one: their names re-embedded
+   * start their centroids, so the names survive a model change. None when nothing is kept, or the
+   * names come back from another model. ADR-262 decision 5.
+   */
+  private async rebased({
+    input,
+    stored,
+    items,
+    model,
+    cost,
+  }: {
+    input: WindowInput;
+    stored: readonly EvaluationTopicRow[];
+    items: readonly ClusterItem[];
+    model: string;
+    cost: CostTally;
+  }): Promise<NewEvaluationTopic[]> {
+    if (stored.length === 0) return [];
+    const embedded = await this.models.embedTexts({
+      projectId: input.projectId,
+      featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
+      texts: stored.map((row) => row.name),
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    cost.add(embedded.costUsd);
+    if (embedded.model !== model) return [];
+    const names = stored.map((row, index) => ({
+      name: row.name,
+      vector: fixedSizeEmbedding(embedded.embeddings[index] ?? []),
+      p95: row.p95Distance,
+    }));
+    return rebasedTopicsOf({ items, names }).map((topic) => ({
+      name: topic.name,
+      centroid: Array.from(topic.centroid),
+      p95Distance: topic.p95,
+      embeddingsModel: model,
+    }));
+  }
+
   /** A window over stored topics: each item joins its nearest, and enough misfits make new ones. */
   private async clusterStable({
     input,
@@ -209,7 +258,7 @@ export class TopicWindowClusteringService {
     cost,
   }: {
     input: WindowInput;
-    stored: readonly EvaluationTopicRow[];
+    stored: readonly StableTopic[];
     items: ClusterItem[];
     model: string;
     random: () => number;

@@ -56,8 +56,12 @@ compared with them.
    The hierarchy is langevals': topics at distance 4, subtopics at 2, at least 5 distinct texts
    each, a topic needs a subtopic, and a topic's members are its subtopics' members. Subtopics
    shape which items a topic keeps; they are not named or written.
-5. **Stable topics.** The first window, and any window after the embeddings model changed, finds
-   topics from scratch. Later windows assign each item to the nearest stored topic within 1.1
+5. **Stable topics.** The first window finds topics from scratch. A window after the embeddings
+   model changed keeps the stored names: it embeds each name with the new model, gives each name
+   the window's texts nearest to it (when the next name sits at least 1.25 times as far), and
+   takes their centroid and p95 when at least 5 distinct texts match; a name with fewer keeps its
+   name vector and its old p95. The window then runs as a later window over those topics, so a
+   changed default model keeps the names. Later windows assign each item to the nearest stored topic within 1.1
    times its p95 distance. More than 100 items that fit none become new topics, clustered with the
    stored topics' mean p95 as the ceiling and named away from the existing names; 100 or fewer
    read "Other". A new topic whose centroid sits within 1.5 times the wider p95 of a stored topic,

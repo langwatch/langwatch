@@ -177,11 +177,16 @@ export class TopicMoveService {
         row = { ...row, backfillAfter: backfillCheckpointOf(checkpoint) };
         await this.deps.defaults.save(row);
       },
+      isLive: async () => Boolean(await this.deps.monitors.findById({ id: monitorId, projectId })),
       ...(signal ? { signal } : {}),
       ...(waitForRoom ? { waitForRoom } : {}),
     });
     const report = { monitorId, evaluatorId, seeded, ...backfill };
     if (backfill.aborted) return { status: "migrated", heldReason: "pending", report };
+    if (backfill.evaluationGone) {
+      await this.deps.defaults.save({ ...row, monitorId: null, movedAtMs: this.deps.now() });
+      return { status: "finalized", report: { ...report, skipped: "evaluation_deleted" } };
+    }
     await this.deps.defaults.save({ ...row, movedAtMs: this.deps.now() });
     return { status: "finalized", report };
   }
@@ -267,7 +272,10 @@ export class TopicMoveService {
     return created.id;
   }
 
-  /** A batch-level topic clustering evaluation already on the evaluator, as a re-run finds it. */
+  /**
+   * The evaluation a cut-short pass created before saving its id: on the move's own evaluator, a
+   * batch-level topic clustering one under the move's name. Any other is never adopted.
+   */
   private async adoptableMonitor({
     projectId,
     evaluatorId,
@@ -278,7 +286,11 @@ export class TopicMoveService {
     const linked = await this.deps.monitors.findByEvaluator({ projectId, evaluatorId });
     for (const { id } of linked) {
       const monitor = await this.deps.monitors.findById({ id, projectId });
-      if (monitor?.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+      if (
+        monitor?.level === "batch" &&
+        monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE &&
+        monitor.name === TOPIC_MOVE_EVALUATION_NAME
+      ) {
         return id;
       }
     }

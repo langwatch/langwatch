@@ -1,6 +1,6 @@
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type { TraceApi, TraceTopicLabelledTrace } from "@langwatch/trace-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 import {
@@ -28,6 +28,8 @@ export type TopicMoveBackfillReport = Readonly<{
   skipped: number;
   /** Stopped before the last page (its signal or the page budget); the saved position resumes. */
   aborted: boolean;
+  /** The evaluation was deleted during the backfill, which then stopped. */
+  evaluationGone: boolean;
 }>;
 
 /**
@@ -50,6 +52,7 @@ export class TopicMoveBackfillService {
     topics,
     resumeFrom,
     onPage,
+    isLive,
     signal,
     waitForRoom,
   }: {
@@ -60,8 +63,10 @@ export class TopicMoveBackfillService {
     resumeFrom: TopicMoveBackfillCheckpoint;
     onPage: (checkpoint: {
       window: TopicMoveBackfillWindow;
-      after: [number, string];
+      after?: [number, string];
     }) => Promise<void>;
+    /** Whether the evaluation still exists, asked before each page. */
+    isLive: () => Promise<boolean>;
     signal?: AbortSignal;
     waitForRoom?: () => Promise<void>;
   }): Promise<TopicMoveBackfillReport> {
@@ -72,10 +77,13 @@ export class TopicMoveBackfillService {
       beforeMs: now,
     };
     let cursor = resumeFrom.after;
+    // The window is saved before the first result, so a retry reads the same 30 days
+    if (!resumeFrom.window) await onPage({ window, ...(cursor ? { after: cursor } : {}) });
     let sent = 0;
     let skipped = 0;
     for (let pageIndex = 0; pageIndex < TOPIC_MOVE_BACKFILL_PAGES_PER_PASS; pageIndex++) {
-      if (signal?.aborted) return { sent, skipped, aborted: true };
+      if (signal?.aborted) return { sent, skipped, aborted: true, evaluationGone: false };
+      if (!(await isLive())) return { sent, skipped, aborted: false, evaluationGone: true };
       const page = await this.deps.traces.readTopicAssignmentPage({
         projectId,
         occurredSinceMs: window.sinceMs,
@@ -83,36 +91,60 @@ export class TopicMoveBackfillService {
         ...(cursor ? { after: cursor } : {}),
         limit: TOPIC_MOVE_BACKFILL_PAGE,
       });
-      const labelled = page.assignments.flatMap((trace) => {
-        const label = topicLabelOf({ topicId: trace.topicId, topics: byId });
-        return label.kind === "labelled" ? [{ ...trace, label: label.label }] : [];
+      const counts = await this.sendPage({
+        projectId,
+        monitorId,
+        evaluatorName,
+        byId,
+        assignments: page.assignments,
       });
-      skipped += page.assignments.length - labelled.length;
-      for (let start = 0; start < labelled.length; start += SEND_CONCURRENCY) {
-        await Promise.all(
-          labelled.slice(start, start + SEND_CONCURRENCY).map((trace) =>
-            this.deps.evaluations.reportEvaluation({
-              tenantId: projectId,
-              evaluationId: topicBackfillEvaluationId({ monitorId, traceId: trace.traceId }),
-              evaluatorId: monitorId,
-              evaluatorType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
-              evaluatorName,
-              traceId: trace.traceId,
-              status: "processed",
-              label: trace.label,
-              origin: "backfill",
-              conversationId: trace.conversationId,
-              occurredAt: trace.occurredAtMs,
-            }),
-          ),
-        );
-      }
-      sent += labelled.length;
-      if (!page.next) return { sent, skipped, aborted: false };
+      skipped += counts.skipped;
+      sent += counts.sent;
+      if (!page.next) return { sent, skipped, aborted: false, evaluationGone: false };
       cursor = page.next;
       await onPage({ window, after: cursor });
       await waitForRoom?.();
     }
-    return { sent, skipped, aborted: true };
+    return { sent, skipped, aborted: true, evaluationGone: false };
+  }
+
+  /** One page's labelled traces as results, a bounded number at once; the rest are skipped. */
+  private async sendPage({
+    projectId,
+    monitorId,
+    evaluatorName,
+    byId,
+    assignments,
+  }: {
+    projectId: string;
+    monitorId: string;
+    evaluatorName: string;
+    byId: ReadonlyMap<string, TopicClusteringSeedTopicRow>;
+    assignments: readonly TraceTopicLabelledTrace[];
+  }): Promise<{ sent: number; skipped: number }> {
+    const labelled = assignments.flatMap((trace) => {
+      const label = topicLabelOf({ topicId: trace.topicId, topics: byId });
+      return label.kind === "labelled" ? [{ ...trace, label: label.label }] : [];
+    });
+    for (let start = 0; start < labelled.length; start += SEND_CONCURRENCY) {
+      await Promise.all(
+        labelled.slice(start, start + SEND_CONCURRENCY).map((trace) =>
+          this.deps.evaluations.reportEvaluation({
+            tenantId: projectId,
+            evaluationId: topicBackfillEvaluationId({ monitorId, traceId: trace.traceId }),
+            evaluatorId: monitorId,
+            evaluatorType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
+            evaluatorName,
+            traceId: trace.traceId,
+            status: "processed",
+            label: trace.label,
+            origin: "backfill",
+            conversationId: trace.conversationId,
+            occurredAt: trace.occurredAtMs,
+          }),
+        ),
+      );
+    }
+    return { sent: labelled.length, skipped: assignments.length - labelled.length };
   }
 }

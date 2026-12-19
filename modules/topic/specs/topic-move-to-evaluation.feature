@@ -85,10 +85,11 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the evaluation keeps only the window's topics
 
   @unit
-  Scenario: Topics embedded with a model the project no longer uses start again on the first window
+  Scenario: Topics embedded with a model the project no longer uses keep their names on the first window
     Given the old topics were embedded with a model the project no longer uses
     When the step moves the project and the evaluation's first window runs
-    Then the window finds its topics from scratch and replaces the seeded ones
+    Then the window re-embeds the old names with the project's model
+    And texts close to an old topic are labelled with its name, and the names are kept
 
   @unit
   Scenario: The next window keeps the carried-over names
@@ -105,6 +106,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then each trace has one result of the evaluation with origin backfill and its topic's name as label
     And the trace in a conversation carries its conversation id
     And each result is dated at its trace's time
+
+  @unit
+  Scenario: A backfill result is scheduled at its trace's time, as an online result
+    Given a backfill result reported for a trace of 20 days ago
+    When the evaluation's run is stored
+    Then the run is scheduled, started and completed at the trace's time, not when it was written
 
   @unit
   Scenario: A trace assigned to a subtopic is labelled with its top-level topic
@@ -160,7 +167,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   @unit
   Scenario: A resumed backfill reads the window it started with
-    Given the step stopped after the first page of backfill results
+    Given the step stopped after the first page of backfill results, or before any result was accepted
     And a day passed, so a trace near the start of the window is now older than 30 days
     When it runs again
     Then it still sends that trace's backfill result
@@ -170,8 +177,14 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given the step created the evaluator and stopped before the online evaluation
     And another online evaluation runs that evaluator
     When it runs again
-    Then it adopts that evaluation only when it is a batch-level topic clustering one
+    Then it adopts that evaluation only when it is a batch-level topic clustering one under the move's name
     And otherwise it creates its own
+
+  @unit
+  Scenario: An evaluation deleted during the backfill stops it
+    Given the step is writing backfill results
+    When a member deletes the evaluation between two pages
+    Then no further page is sent and the move finishes with no default topic evaluation
 
   @unit
   Scenario: An evaluation a member deleted stays deleted and is no default

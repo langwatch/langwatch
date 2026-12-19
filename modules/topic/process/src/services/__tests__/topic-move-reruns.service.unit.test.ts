@@ -13,10 +13,11 @@ function linkedMonitor(input: {
   evaluatorId: string;
   level: "trace" | "batch";
   checkType?: string;
+  name?: string;
 }): MonitorCreateInput {
   return {
     projectId: PROJECT,
-    name: "Linked",
+    name: input.name ?? "Topics",
     checkType: input.checkType ?? TOPIC_CLUSTERING_EVALUATOR_TYPE,
     evaluatorId: input.evaluatorId,
     preconditions: [],
@@ -67,9 +68,17 @@ describe("TopicMoveService re-runs and holds", () => {
       await passing.move();
       passing.addMonitor(linkedMonitor({ evaluatorId: passing.evaluators[0]!.id, level: "trace" }));
       passing.state.refuseMonitor = false;
+      const renamed = harness({ refuseMonitor: true });
+      await renamed.move();
+      const renamedEvaluatorId = renamed.evaluators[0]!.id;
+      renamed.addMonitor(
+        linkedMonitor({ evaluatorId: renamedEvaluatorId, level: "batch", name: "Mine" }),
+      );
+      renamed.state.refuseMonitor = false;
 
       await adopting.move();
       await passing.move();
+      await renamed.move();
 
       expect(adopting.monitors).toHaveLength(1);
       await expect(
@@ -79,6 +88,7 @@ describe("TopicMoveService re-runs and holds", () => {
       await expect(
         passing.service.findDefaultEvaluations({ projectId: PROJECT }),
       ).resolves.toMatchObject([{ monitorId: "monitor_2" }]);
+      expect(renamed.monitors).toHaveLength(2);
     });
   });
 

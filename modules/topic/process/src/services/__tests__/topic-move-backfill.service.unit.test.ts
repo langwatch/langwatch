@@ -6,7 +6,7 @@
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { abortAfterReports, assigned, DAY, harness, NOW } from "./topic-move.fixture.ts";
+import { abortAfterReports, assigned, DAY, harness, NOW, PROJECT } from "./topic-move.fixture.ts";
 
 describe("TopicMoveBackfillService", () => {
   describe("given traces assigned to topics in the last 30 days", () => {
@@ -105,6 +105,50 @@ describe("TopicMoveBackfillService", () => {
         occurredSinceMs: NOW - 30 * DAY,
         occurredBeforeMs: NOW,
       });
+    });
+
+    /** @scenario "A resumed backfill reads the window it started with" */
+    it("keeps the first pass's window when its first page failed to send", async () => {
+      const traces = [
+        assigned("trace_new", "topic_billing", 1),
+        assigned("trace_old", "topic_billing", 29.5),
+      ];
+      const h = harness({ traces });
+      h.state.failReports = true;
+
+      await expect(h.move()).rejects.toThrow("The report was refused");
+      h.state.failReports = false;
+      h.state.now = NOW + DAY;
+      const second = await h.move();
+
+      expect(second.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_new", "trace_old"]);
+      expect(h.pageReads.at(-1)).toMatchObject({
+        occurredSinceMs: NOW - 30 * DAY,
+        occurredBeforeMs: NOW,
+      });
+    });
+  });
+
+  describe("when a member deletes the evaluation during the backfill", () => {
+    /** @scenario "An evaluation deleted during the backfill stops it" */
+    it("sends no further page and finishes the move with no default", async () => {
+      const traces = [
+        assigned("trace_a", "topic_billing", 1),
+        assigned("trace_b", "topic_billing", 2),
+        assigned("trace_c", "topic_billing", 3),
+      ];
+      const h = harness({ traces, pageSize: 1 });
+      h.onReport(() => h.deleteMonitor("monitor_1"));
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { skipped: "evaluation_deleted" },
+      });
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
     });
   });
 });

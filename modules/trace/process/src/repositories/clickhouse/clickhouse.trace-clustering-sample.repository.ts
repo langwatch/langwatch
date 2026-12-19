@@ -295,7 +295,8 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
     searchAfter?: readonly [number, string];
     limit: number;
   }): Promise<TraceTopicAssignmentRow[]> {
-    const having = [`ifNull(argMax(TopicId, UpdatedAt), '') != ''`];
+    // Over a tuple, so a label cleared to NULL in the latest version is read as cleared, as below
+    const having = [`ifNull(tupleElement(argMax(tuple(TopicId), UpdatedAt), 1), '') != ''`];
     if (input.searchAfter) {
       having.push(`(
         toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) < {lastTs:UInt64}
