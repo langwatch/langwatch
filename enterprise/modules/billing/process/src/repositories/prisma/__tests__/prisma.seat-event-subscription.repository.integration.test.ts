@@ -11,7 +11,8 @@ import {
   PrismaConnectionService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import { Temporal } from "@langwatch/time";
+import { raceOnOneRow } from "@langwatch/test-harness/row-lock-race";
+import { type Instant, Temporal } from "@langwatch/time";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { SeatLineClaim } from "../../seat-event-subscription.repository.ts";
@@ -190,6 +191,95 @@ describe.skipIf(!DB_URL)("PrismaSeatEventSubscriptionRepository seat line repair
     ).toBe(true);
     expect(await subscriptions.findSeatLineWrite({ id })).toBeNull();
     await subscriptions.releaseSeatLine({ id, token: first.token });
+  });
+
+  /** @scenario "Two seat changes at the same moment: one takes the seat line" */
+  it("refuses a claim that waited on another claim's row", async () => {
+    const id = await seed("claim-race");
+    const until = new Date(Temporal.Now.instant().add({ minutes: 1 }).epochMilliseconds);
+
+    const { second } = await raceOnOneRow<unknown>({
+      prisma,
+      table: "Subscription",
+      first: (tx) =>
+        tx.subscription.update({
+          where: { id },
+          data: { seatLineLeaseToken: "first", seatLineLeaseUntil: until },
+        }),
+      second: () => subscriptions.claimSeatLine({ id, leaseMs: 60_000 }),
+    });
+
+    expect(second).toEqual({ claimed: false });
+    await expect(prisma.subscription.findUniqueOrThrow({ where: { id } })).resolves.toMatchObject({
+      seatLineLeaseToken: "first",
+      seatLineLeaseUntil: until,
+    });
+  });
+
+  /** @scenario "A seat change that lost the seat line writes nothing to it" */
+  it.each(["renew", "begin", "finish", "release"] as const)(
+    "refuses a %s that waited on the claim that replaced it",
+    async (step) => {
+      const id = await seed(`lost-${step}`);
+      const claimed = await subscriptions.claimSeatLine({ id, leaseMs: 60_000 });
+      if (!claimed.claimed) throw new Error("expected the lease");
+      const held = { id, token: claimed.token, leaseMs: 60_000 };
+      const write = await subscriptions.beginSeatLineWrite({ ...held, quantity: 4 });
+      if (!write.held || !write.opened) throw new Error("expected an opened write");
+      const { opened } = write;
+
+      const { second } = await raceOnOneRow<unknown>({
+        prisma,
+        table: "Subscription",
+        first: (tx) =>
+          tx.subscription.update({ where: { id }, data: { seatLineLeaseToken: "newer" } }),
+        second: () => {
+          if (step === "renew") return subscriptions.renewSeatLine(held);
+          if (step === "begin") return subscriptions.beginSeatLineWrite({ ...held, quantity: 9 });
+          if (step === "finish") return subscriptions.finishSeatLineWrite({ ...held, opened });
+          return subscriptions.releaseSeatLine(held);
+        },
+      });
+
+      const refusals = { renew: false, begin: { held: false }, finish: false, release: undefined };
+      expect(second).toEqual(refusals[step]);
+      const row = await prisma.subscription.findUniqueOrThrow({ where: { id } });
+      expect(row).toMatchObject({ seatLineLeaseToken: "newer", seatLineWriteQuantities: [4] });
+      expect(row.seatLineLeaseUntil).not.toBeNull();
+    },
+  );
+
+  /** @scenario "A repair that settles a finished write leaves a newer write alone" */
+  it.each([
+    { outcome: "settles a write whose record is still there", newer: false },
+    { outcome: "leaves a newer write that took the place of the one settled", newer: true },
+  ])("$outcome", async ({ newer }) => {
+    const id = await seed(`settle-${newer}`);
+    const since = Temporal.Instant.from("2026-11-06T12:00:00Z");
+    const newerSince = since.add({ minutes: 1 });
+    const pendingSince = (instant: Instant, quantity: number) => ({
+      seatLineWriteQuantities: [quantity],
+      seatLineWriteSince: new Date(instant.epochMilliseconds),
+      seatLineWriteAt: new Date(instant.epochMilliseconds),
+    });
+    await prisma.subscription.update({ where: { id }, data: pendingSince(since, 4) });
+
+    await raceOnOneRow<unknown>({
+      prisma,
+      table: "Subscription",
+      first: (tx) =>
+        tx.subscription.update({
+          where: { id },
+          data: newer ? pendingSince(newerSince, 9) : { maxMembers: 4 },
+        }),
+      second: () => subscriptions.settleSeatLineWrite({ id, since, accepted: 4 }),
+    });
+
+    expect(await subscriptions.findSeatLineWrite({ id })).toEqual(
+      newer ? { quantities: [9], since: newerSince, at: newerSince } : null,
+    );
+    const row = await prisma.subscription.findUniqueOrThrow({ where: { id } });
+    expect(row.seatLineQuantity).toBe(newer ? null : 4);
   });
 
   /** @scenario "A seat line repair skips a subscription a seat change is working on" */

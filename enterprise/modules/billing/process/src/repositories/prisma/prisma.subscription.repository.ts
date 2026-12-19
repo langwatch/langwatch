@@ -4,6 +4,7 @@ import {
   SubscriptionStatus,
   TIERED_PLAN_TYPES,
 } from "@langwatch/enterprise-billing-contract";
+import { withRowLock } from "@langwatch/prisma-client";
 import type {
   PrismaClient,
   PlanTypes as PrismaPlanTypes,
@@ -388,16 +389,23 @@ export class PrismaBillingSubscriptionRepository extends BillingSubscriptionRepo
   }
 
   async cancelPendingCheckout({ id }: { id: string }): Promise<BillingSubscriptionRecord[]> {
-    const { count } = await this.prisma.subscription.updateMany({
-      where: { id, status: SubscriptionStatus.PENDING as PrismaSubscriptionStatus },
-      data: {
-        status: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
-        endDate: toDate(nowInstant()),
+    return withRowLock({
+      prisma: this.prisma,
+      table: "Subscription",
+      key: { column: "id", value: id },
+      work: async (tx) => {
+        const { count } = await tx.subscription.updateMany({
+          where: { id, status: SubscriptionStatus.PENDING as PrismaSubscriptionStatus },
+          data: {
+            status: SubscriptionStatus.CANCELLED as PrismaSubscriptionStatus,
+            endDate: toDate(nowInstant()),
+          },
+        });
+        if (count === 0) return [];
+        const row = await tx.subscription.findUnique({ where: { id } });
+        return row ? [subscriptionRecordOf(row)] : [];
       },
     });
-    if (count === 0) return [];
-    const row = await this.prisma.subscription.findUnique({ where: { id } });
-    return row ? [subscriptionRecordOf(row)] : [];
   }
 
   async adoptCheckout({
