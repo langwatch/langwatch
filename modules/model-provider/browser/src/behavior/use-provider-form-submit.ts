@@ -11,11 +11,16 @@ import { type ZodError, z } from "zod";
 import { fromZodError } from "zod-validation-error";
 
 import {
-  filterMaskedApiKeys,
   hasUserEnteredNewApiKey,
   hasUserModifiedAnyCredential,
   hasUserModifiedNonApiKeyFields,
 } from "../model/model-provider-helpers.ts";
+import {
+  clearedSecretsFor,
+  headersForWire,
+  keysForValidation,
+  keysForWire,
+} from "../model/provider-secret-write.ts";
 import { api } from "./model-provider-api.ts";
 import {
   useModelProviderToaster,
@@ -63,6 +68,11 @@ export type FormSnapshot = {
   isUsingEnvVars: boolean | undefined;
   customKeys: Record<string, string>;
   initialKeys: Record<string, unknown>;
+  /** Stored secrets the user removed; nothing else ever removes one. */
+  removedSecrets: string[];
+  displayKeys: Record<string, unknown>;
+  /** Azure moved between its direct endpoint and its API gateway since the drawer opened. */
+  modeSwitched: boolean;
   providerKeysSchema: unknown;
   extraHeaders: ExtraHeader[];
   customModels: CustomModelEntry[];
@@ -297,55 +307,29 @@ function mismatchToast({
 }
 
 /**
- * The stored key shows masked; ignore placeholders when deciding if
- * anything changed, but send them as-is so the server keeps the credential
- * on file. An empty object would fail `keysSchema`, so it's sent as absence.
+ * The keys a save sends, or none when nothing changed: public fields as shown, a secret only
+ * when typed, so a stored secret never travels back (provider-configuration.feature).
  */
 function customKeysToSendFor({
   customKeys,
   hasNonApiKeyChanges,
   initialKeys,
   isUsingEnvVars,
+  clearing,
 }: {
   customKeys: Record<string, string>;
   hasNonApiKeyChanges: boolean;
   initialKeys: Record<string, unknown>;
   isUsingEnvVars: boolean | undefined;
+  clearing: boolean;
 }): Record<string, unknown> | undefined {
-  const userEnteredNewKey = hasUserEnteredNewApiKey(customKeys);
-  const keys = pickCustomKeys({
-    customKeys,
-    hasNonApiKeyChanges,
-    initialKeys,
-    isUsingEnvVars,
-    userEnteredNewKey,
-  });
-  if (keys && Object.keys(keys).length === 0) return undefined;
+  const changed = isUsingEnvVars
+    ? hasUserEnteredNewApiKey(customKeys) || hasNonApiKeyChanges
+    : hasUserModifiedAnyCredential({ customKeys, initialKeys });
+  if (!changed && !clearing) return undefined;
 
-  return keys;
-}
-
-function pickCustomKeys({
-  customKeys,
-  hasNonApiKeyChanges,
-  initialKeys,
-  isUsingEnvVars,
-  userEnteredNewKey,
-}: {
-  customKeys: Record<string, string>;
-  hasNonApiKeyChanges: boolean;
-  initialKeys: Record<string, unknown>;
-  isUsingEnvVars: boolean | undefined;
-  userEnteredNewKey: boolean;
-}): Record<string, unknown> | undefined {
-  if (!isUsingEnvVars) {
-    const hasRealChange = hasUserModifiedAnyCredential({ customKeys, initialKeys });
-
-    return hasRealChange ? { ...customKeys } : undefined;
-  }
-  if (!userEnteredNewKey && !hasNonApiKeyChanges) return undefined;
-
-  return userEnteredNewKey ? { ...customKeys } : filterMaskedApiKeys(customKeys);
+  const keys = keysForWire(customKeys);
+  return Object.keys(keys).length === 0 && !clearing ? undefined : keys;
 }
 
 /** The gateway and skip-permissions halves, each present only when its section rendered. */
@@ -479,6 +463,38 @@ async function reportRoleWriteFailures(writes: RoleWrite[]): Promise<ModelProvid
   };
 }
 
+/** The secret half of a save: typed secrets, the stored ones removed by name, and the headers. */
+function secretsToSend({
+  snapshot,
+  storedKeys,
+  hasNonApiKeyChanges,
+}: {
+  snapshot: FormSnapshot;
+  storedKeys: Record<string, unknown> | null | undefined;
+  hasNonApiKeyChanges: boolean;
+}) {
+  const { customKeys, initialKeys, isUsingEnvVars, removedSecrets, displayKeys, modeSwitched } =
+    snapshot;
+  const clearedSecrets = clearedSecretsFor({
+    storedKeys,
+    customKeys,
+    removed: removedSecrets,
+    displayKeys,
+    modeSwitched,
+  });
+  return {
+    customKeys: customKeysToSendFor({
+      customKeys,
+      hasNonApiKeyChanges,
+      initialKeys,
+      isUsingEnvVars,
+      clearing: clearedSecrets.length > 0,
+    }),
+    ...(clearedSecrets.length > 0 && { clearedSecrets }),
+    extraHeaders: headersForWire(snapshot.extraHeaders ?? []),
+  };
+}
+
 export function useProviderFormSubmit({
   getFormSnapshot,
   getAdvancedPayload,
@@ -520,8 +536,8 @@ export function useProviderFormSubmit({
       isUsingEnvVars,
       customKeys,
       initialKeys,
+      removedSecrets,
       providerKeysSchema,
-      extraHeaders,
       customModels,
       customEmbeddingsModels,
       useAsDefaultProvider,
@@ -538,8 +554,9 @@ export function useProviderFormSubmit({
     try {
       const hasNonApiKeyChanges = hasNonApiKeyEdits({ customKeys, initialKeys, isUsingEnvVars });
 
+      const storedKeys = provider.customKeys as Record<string, unknown> | null | undefined;
       const keysRefusal = findCustomKeysRefusal({
-        customKeys,
+        customKeys: keysForValidation({ customKeys, storedKeys, removed: removedSecrets }),
         hasNonApiKeyChanges,
         isUsingEnvVars,
         providerKeysSchema,
@@ -562,21 +579,6 @@ export function useProviderFormSubmit({
         return;
       }
 
-      const customKeysToSend = customKeysToSendFor({
-        customKeys,
-        hasNonApiKeyChanges,
-        initialKeys,
-        isUsingEnvVars,
-      });
-
-      // Headers are not credentials. They have their own column, their own masked-placeholder
-      // merge (`mergeExtraHeaders`), and both readers take them from there:
-      // `prepareLitellmParams` builds `extra_headers` from `modelProvider.extraHeaders`, and
-      // the gateway materialiser reads `mp.extraHeaders`.
-      const extraHeadersToSend = (extraHeaders ?? [])
-        .filter((h) => h.key?.trim())
-        .map(({ key, value }) => ({ key, value }));
-
       const advanced = readAdvancedPayload(getAdvancedPayload);
       if (advanced.refusal) {
         setIsSaving(false);
@@ -594,10 +596,9 @@ export function useProviderFormSubmit({
         // handle. Leaving it out on a clear would keep the old one.
         routingHandle: (routingHandle ?? "").trim(),
         enabled: true,
-        customKeys: customKeysToSend,
+        ...secretsToSend({ snapshot, storedKeys, hasNonApiKeyChanges }),
         customModels,
         customEmbeddingsModels,
-        extraHeaders: extraHeadersToSend,
         scopes: optionalScopes(scopes),
         scopeType,
         scopeId,

@@ -73551,15 +73551,21 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
-Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key and never sends it back. Type a new value to replace the key, leave the field alone or empty to keep it, or click **Remove stored value** to delete it. A required key cannot be removed, only replaced.
+
+Extra header values work the same way, except that removing one means deleting its row with the trash button. Renaming a header keeps its value.
 
 ## Set credentials from the CLI or API
 
 An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
-Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value while the endpoint stays the same.
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
 
-A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. In the drawer, type the key again in the same save as the new endpoint.
+Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
+
+In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 

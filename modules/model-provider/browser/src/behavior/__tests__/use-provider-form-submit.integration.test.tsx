@@ -109,7 +109,7 @@ function buildAzureProvider() {
   return {
     provider: "azure",
     enabled: true,
-    customKeys: { AZURE_OPENAI_API_KEY: "test-key" },
+    customKeys: { AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER },
     models: ["gpt-5-mini"],
     embeddingsModels: null,
     disabledByDefault: false,
@@ -128,6 +128,9 @@ function buildSnapshot(overrides: Partial<FormSnapshot> = {}): FormSnapshot {
     isUsingEnvVars: true,
     customKeys: { AZURE_OPENAI_API_KEY: "****" },
     initialKeys: { AZURE_OPENAI_API_KEY: "****" },
+    removedSecrets: [],
+    displayKeys: {},
+    modeSwitched: false,
     providerKeysSchema: null,
     extraHeaders: [],
     customModels: [],
@@ -222,7 +225,7 @@ describe("useProviderFormSubmit()", () => {
   });
 
   describe("given the save moves the endpoint with the stored key left masked", () => {
-    /** @scenario Moving an Azure provider to a new endpoint asks for the key again instead of dropping it */
+    /** @scenario Moving the endpoint keeps no stored secret that was not typed again */
     it("asks for the key again beside the credential fields instead of in a toast", async () => {
       mockUpdateMutateAsync.mockRejectedValueOnce({
         data: {
@@ -452,236 +455,177 @@ describe("useProviderFormSubmit()", () => {
     });
   });
 
-  // Regression for #3532: once MASKED_KEY_PLACEHOLDER values are stripped and nothing
-  // real is left, submit must send `undefined` (no key change) rather than `{}`, which
-  // fails keysSchema validation for required-key providers. See
-  // specs/model-providers/scope-and-multi-instance.feature.
-  describe("given isUsingEnvVars is false (env-fallback project, drawer open)", () => {
-    // Matches the shape of registry.ts azure.keysSchema: all keys optional,
-    // .passthrough() so MASKED_KEY_PLACEHOLDER and "" both validate.
-    const passthroughSchema = z
+  // The drawer never sends a stored secret back, masked or not: a secret goes only when typed,
+  // a stored one is removed only by name, and a header keeps its value by naming the stored one.
+  describe("given an Azure provider with a stored key, endpoint and header", () => {
+    const azureSchema = z
       .object({
         AZURE_OPENAI_API_KEY: z.string().nullable().optional(),
         AZURE_OPENAI_ENDPOINT: z.string().nullable().optional(),
+        AZURE_API_GATEWAY_BASE_URL: z.string().nullable().optional(),
       })
       .passthrough();
-    describe("when all keys are still masked (Save without editing)", () => {
-      it("sends customKeys undefined so the server preserves the stored key", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
+    const ENDPOINT = "https://acme.openai.azure.com";
+    const stored = {
+      ...buildAzureProvider(),
+      customKeys: { AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER, AZURE_OPENAI_ENDPOINT: ENDPOINT },
+      extraHeaders: [{ key: "x-acme", value: MASKED_KEY_PLACEHOLDER }],
+    };
+    const opened = (overrides: Partial<FormSnapshot>) =>
+      buildSnapshot({
+        provider: stored,
+        isUsingEnvVars: false,
+        useAsDefaultProvider: false,
+        providerKeysSchema: azureSchema,
+        customKeys: {
+          AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
+          AZURE_OPENAI_ENDPOINT: ENDPOINT,
+        },
+        initialKeys: {
+          AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
+          AZURE_OPENAI_ENDPOINT: ENDPOINT,
+        },
+        displayKeys: { AZURE_OPENAI_API_KEY: true, AZURE_OPENAI_ENDPOINT: true },
+        extraHeaders: [
+          { key: "x-acme", value: MASKED_KEY_PLACEHOLDER, concealed: true, storedKey: "x-acme" },
+        ],
+        ...overrides,
+      });
+    const payloadOf = async (snapshot: FormSnapshot) => {
+      const { result } = renderSubmitHook({ snapshot });
+      await act(async () => {
+        await result.current.submit();
+      });
+      return mockUpdateMutateAsync.mock.calls[0]?.[0] as Record<string, unknown>;
+    };
+
+    const shapes: [string, Partial<FormSnapshot>][] = [
+      ["reopened and saved with nothing changed", {}],
+      [
+        "edited with the key field partly backspaced",
+        {
+          customKeys: {
+            AZURE_OPENAI_API_KEY: "HAS_KEY••••••••••",
+            AZURE_OPENAI_ENDPOINT: ENDPOINT,
+          },
+        },
+      ],
+      [
+        "edited with the key field emptied",
+        {
+          customKeys: { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: ENDPOINT },
+        },
+      ],
+      [
+        "moved to a new endpoint",
+        {
           customKeys: {
             AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
+            AZURE_OPENAI_ENDPOINT: "https://acme-b.openai.azure.com",
           },
-          initialKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-        });
-        const { result } = renderSubmitHook({ snapshot });
+        },
+      ],
+      [
+        "given a renamed header",
+        {
+          extraHeaders: [{ key: "x-renamed", value: MASKED_KEY_PLACEHOLDER, storedKey: "x-acme" }],
+        },
+      ],
+      [
+        "switched to the API gateway",
+        {
+          customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gw.acme.example" },
+          displayKeys: { AZURE_API_GATEWAY_BASE_URL: true },
+          modeSwitched: true,
+        },
+      ],
+      [
+        "given the stored key removed",
+        {
+          customKeys: { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: ENDPOINT },
+          removedSecrets: ["AZURE_OPENAI_API_KEY"],
+        },
+      ],
+    ];
 
-        await act(async () => {
-          await result.current.submit();
-        });
+    /** @scenario The drawer never sends a stored secret back */
+    it.each(shapes)("puts no stored secret in the request when %s", async (_name, overrides) => {
+      const payload = await payloadOf(opened(overrides));
 
-        expect(mockUpdateMutateAsync).toHaveBeenCalledTimes(1);
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toBeUndefined();
-      });
+      expect(JSON.stringify(payload)).not.toContain("••••");
     });
 
-    describe("when saving a required-key provider without re-entering the masked key", () => {
-      // openai requires OPENAI_API_KEY. Save-without-retyping posts the
-      // masked key (stripped) plus the still-empty OPENAI_BASE_URL, which
-      // the required-key schema rejects. With no real change, the payload
-      // must be undefined so stored credentials are preserved.
-      const openaiSchema = z.object({
-        OPENAI_API_KEY: z.string().min(1),
-        OPENAI_BASE_URL: z.string().optional(),
-      });
+    /** @scenario Saving with nothing typed keeps every stored secret */
+    it("sends no keys and names the stored header when nothing was typed", async () => {
+      const payload = await payloadOf(opened({}));
 
-      it("sends customKeys undefined when only the masked key and an empty optional field are present", async () => {
-        const snapshot = buildSnapshot({
-          provider: {
-            ...buildAzureProvider(),
-            provider: "openai",
-            customKeys: { OPENAI_API_KEY: "sk-stored" },
-          },
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: openaiSchema,
-          customKeys: {
-            OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            OPENAI_BASE_URL: "",
-          },
-          initialKeys: {
-            OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            OPENAI_BASE_URL: "",
-          },
-        });
-        const { result } = renderSubmitHook({ snapshot });
-
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        expect(mockUpdateMutateAsync).toHaveBeenCalledTimes(1);
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toBeUndefined();
-      });
+      expect(payload.customKeys).toBeUndefined();
+      expect(payload.clearedSecrets).toBeUndefined();
+      expect(payload.extraHeaders).toEqual([{ key: "x-acme" }]);
     });
 
-    describe("when one key edited and one still masked", () => {
-      // The masked field goes back as it came: that placeholder is what
-      // tells the server to keep the value already on file. Stripping it
-      // read as "this provider has no such credential" and overwrote it.
-      it("includes the edited key and sends the untouched one masked", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
-          customKeys: {
-            AZURE_OPENAI_API_KEY: "sk-newly-typed",
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          initialKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-        });
-        const { result } = renderSubmitHook({ snapshot });
+    /** @scenario An emptied secret field keeps the stored secret */
+    it("treats an emptied key field as no change", async () => {
+      const payload = await payloadOf(
+        opened({ customKeys: { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: ENDPOINT } }),
+      );
 
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toEqual({
-          AZURE_OPENAI_API_KEY: "sk-newly-typed",
-          AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-        });
-      });
+      expect(payload.customKeys).toBeUndefined();
+      expect(payload.clearedSecrets).toBeUndefined();
     });
 
-    describe("when user cleared a key (empty string)", () => {
-      it("preserves the empty string in the payload (not treated as masked)", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
-          customKeys: {
-            AZURE_OPENAI_API_KEY: "",
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          initialKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-        });
-        const { result } = renderSubmitHook({ snapshot });
+    /** @scenario A typed secret replaces the stored one */
+    it("sends a typed key with the endpoint as shown", async () => {
+      const payload = await payloadOf(
+        opened({
+          customKeys: { AZURE_OPENAI_API_KEY: "sk-typed", AZURE_OPENAI_ENDPOINT: ENDPOINT },
+          extraHeaders: [{ key: "x-acme", value: "header-typed", storedKey: "x-acme" }],
+        }),
+      );
 
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toEqual({
-          AZURE_OPENAI_API_KEY: "",
-          AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-        });
+      expect(payload.customKeys).toEqual({
+        AZURE_OPENAI_API_KEY: "sk-typed",
+        AZURE_OPENAI_ENDPOINT: ENDPOINT,
       });
+      expect(payload.extraHeaders).toEqual([{ key: "x-acme", value: "header-typed" }]);
     });
 
-    describe("when all keys are freshly typed (no masked placeholders)", () => {
-      it("submits the freshly-typed keys as-is", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
-          customKeys: {
-            AZURE_OPENAI_API_KEY: "sk-new-key",
-            AZURE_OPENAI_ENDPOINT: "https://example.openai.azure.com",
-          },
-          initialKeys: {},
-        });
-        const { result } = renderSubmitHook({ snapshot });
+    /** @scenario Removing a stored secret is an explicit action */
+    it("names a removed key in clearedSecrets", async () => {
+      const payload = await payloadOf(
+        opened({
+          customKeys: { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: ENDPOINT },
+          removedSecrets: ["AZURE_OPENAI_API_KEY"],
+        }),
+      );
 
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toEqual({
-          AZURE_OPENAI_API_KEY: "sk-new-key",
-          AZURE_OPENAI_ENDPOINT: "https://example.openai.azure.com",
-        });
-      });
+      expect(payload.clearedSecrets).toEqual(["AZURE_OPENAI_API_KEY"]);
+      expect(payload.customKeys).toEqual({ AZURE_OPENAI_ENDPOINT: ENDPOINT });
     });
 
-    // Headers used to be folded into customKeys for Azure. When no credential
-    // had changed the credential branch had already settled on `undefined`,
-    // and the fold turned that into an object holding only the headers, which
-    // the server then wrote over the stored credentials.
-    describe("when an extra header is added and no credential was touched", () => {
-      /** @scenario Adding an extra header keeps the stored Azure credentials */
-      it("still sends customKeys undefined rather than a header-only object", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
-          customKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          initialKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          extraHeaders: [{ key: "api-key", value: "header-secret" }],
-        });
-        const { result } = renderSubmitHook({ snapshot });
+    /** @scenario A renamed header keeps its stored value */
+    it("names the stored header a renamed one keeps its value from", async () => {
+      const payload = await payloadOf(
+        opened({
+          extraHeaders: [{ key: "x-renamed", value: MASKED_KEY_PLACEHOLDER, storedKey: "x-acme" }],
+        }),
+      );
 
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toBeUndefined();
-        expect(payload?.extraHeaders).toEqual([{ key: "api-key", value: "header-secret" }]);
-      });
+      expect(payload.extraHeaders).toEqual([{ key: "x-renamed", storedKey: "x-acme" }]);
     });
 
-    describe("when a header is present and a credential was genuinely edited", () => {
-      it("sends the credentials only, with no header folded in", async () => {
-        const snapshot = buildSnapshot({
-          isUsingEnvVars: false,
-          useAsDefaultProvider: false,
-          providerKeysSchema: passthroughSchema,
-          customKeys: {
-            AZURE_OPENAI_API_KEY: "sk-newly-typed",
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          initialKeys: {
-            AZURE_OPENAI_API_KEY: MASKED_KEY_PLACEHOLDER,
-            AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-          },
-          extraHeaders: [{ key: "api-key", value: "header-secret" }],
-        });
-        const { result } = renderSubmitHook({ snapshot });
+    /** @scenario Switching Azure to its API gateway removes the direct key and endpoint */
+    it("removes the direct key when the drawer switches to the API gateway", async () => {
+      const payload = await payloadOf(
+        opened({
+          customKeys: { AZURE_API_GATEWAY_BASE_URL: "https://gw.acme.example" },
+          displayKeys: { AZURE_API_GATEWAY_BASE_URL: true },
+          modeSwitched: true,
+        }),
+      );
 
-        await act(async () => {
-          await result.current.submit();
-        });
-
-        const payload = mockUpdateMutateAsync.mock.calls[0]?.[0];
-        expect(payload?.customKeys).toEqual({
-          AZURE_OPENAI_API_KEY: "sk-newly-typed",
-          AZURE_OPENAI_ENDPOINT: MASKED_KEY_PLACEHOLDER,
-        });
-        expect(payload?.customKeys).not.toHaveProperty("api-key");
-      });
+      expect(payload.clearedSecrets).toEqual(["AZURE_OPENAI_API_KEY"]);
+      expect(payload.customKeys).toEqual({ AZURE_API_GATEWAY_BASE_URL: "https://gw.acme.example" });
     });
   });
 
