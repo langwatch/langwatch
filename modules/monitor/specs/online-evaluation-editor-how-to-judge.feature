@@ -486,6 +486,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member compares the newer one
     Then the change shows as the stored settings before and after, not as nothing changed
 
+  @unit
+  Scenario: Compare shows a change in a setting the editor keeps but does not show
+    Given two versions of a PII detection judge that differ only in a kept setting such as its language
+    When the member compares the newer one
+    Then the change shows as the stored settings before and after, not as nothing changed
+
   @integration
   Scenario: Changing How to judge saves a new version with a message
     Given a saved evaluation at evaluator version 2

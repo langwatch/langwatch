@@ -495,6 +495,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And on the free list or self-hosted its cost is 0, the price the meter records
 
     @unit
+    Scenario: A PII charge the meter could not record is not reported as a cost
+      Given the model answered, but the priced fact for the check could not be recorded
+      When the evaluation result is made
+      Then the result carries no cost
+
+    @unit
     Scenario: A clean model answer passes with a score of zero
       Given the model found nothing in the evaluated text
       When the evaluation runs

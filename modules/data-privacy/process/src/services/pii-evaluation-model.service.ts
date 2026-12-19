@@ -201,7 +201,7 @@ export class PiiEvaluationModelService {
       this.metrics.evaluationTallied({ organizationId: routing.organizationId, outcome, sizes });
     }
 
-    await this.spend.record({
+    const { billed } = await this.spend.record({
       organizationId: routing.organizationId,
       projectId,
       texts: [text],
@@ -217,7 +217,7 @@ export class PiiEvaluationModelService {
       kind: "answered",
       findings: answered.findings,
       anonymized: answered.anonymized,
-      priceUsd: priceNanoUsd / 1_000_000_000,
+      ...((billed || priceNanoUsd === 0) && { priceUsd: priceNanoUsd / 1_000_000_000 }),
     };
   }
 

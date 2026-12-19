@@ -338,14 +338,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: { listVersions: invalidate },
-          dataPrivacy: {
-            getPiiRedactionLevel: {
-              invalidate: () => {
-                store.invalidated.push("dataPrivacy.getPiiRedactionLevel");
-                return Promise.resolve();
+          dataPrivacy: Object.fromEntries(
+            ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
+              read,
+              {
+                invalidate: () => {
+                  store.invalidated.push(`dataPrivacy.${read}`);
+                  return Promise.resolve();
+                },
               },
-            },
-          },
+            ]),
+          ),
         })) as never,
         dataPrivacy: dataPrivacyFixture() as never,
         monitors: createApiFixture(
@@ -2452,7 +2455,8 @@ describe("given PII detection", () => {
 
     const note = screen.getByTestId("pii-redaction-note");
     expect(note).toHaveTextContent("PII redaction is off for this project.");
-    expect(note).toHaveTextContent("none of it is stored");
+    expect(note).toHaveTextContent("replaces personal data as traces arrive, before it is stored");
+    expect(note).toHaveTextContent("Strict also covers names and addresses");
     expect(within(note).getByTestId("pii-turn-on-redaction")).toHaveTextContent(
       "Turn on redaction",
     );
@@ -2472,7 +2476,11 @@ describe("given PII detection", () => {
     await user().click(within(dialog).getByRole("button", { name: "Turn on redaction" }));
 
     expect(wrote("dataPrivacy.turnOnPiiRedaction")).toEqual([{ projectId: "proj-1" }]);
-    expect(store.invalidated).toEqual(["dataPrivacy.getPiiRedactionLevel"]);
+    expect(store.invalidated).toEqual([
+      "dataPrivacy.getPiiRedactionLevel",
+      "dataPrivacy.getSnapshot",
+      "dataPrivacy.getOrganizationSnapshot",
+    ]);
     expect(host.navigations).toEqual(["/settings/data-privacy"]);
   });
 

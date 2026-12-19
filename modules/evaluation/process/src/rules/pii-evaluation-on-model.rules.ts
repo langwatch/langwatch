@@ -72,7 +72,9 @@ export function piiEvaluationResultOf({
     passed: findings.length === 0,
     details: findings.length === 0 ? null : `PII detected: ${named.join(", ")}`,
     raw_response: { results: findings, anonymized: answer.anonymized },
-    cost: { currency: "USD", amount: answer.priceUsd },
+    ...(answer.priceUsd !== undefined && {
+      cost: { currency: "USD", amount: answer.priceUsd },
+    }),
   };
 }
 

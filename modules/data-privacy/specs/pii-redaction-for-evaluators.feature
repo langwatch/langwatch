@@ -31,6 +31,14 @@ Feature: The PII evaluator reads and turns on the project's PII redaction
       And the answer is the level "STRICT"
 
     @unit
+    Scenario: A level set on another server since the last read is left as it is
+      Given a server that last read the project's PII redaction as off
+      And another server has since set it to Strict
+      When a project admin turns on PII redaction on the first server
+      Then the project's rule keeps Strict
+      And the answer is the level "STRICT"
+
+    @unit
     Scenario: Turning redaction on asks to manage the project
       When the write's route is declared
       Then it asks for project:manage on the project named, as a project rule written in Data privacy does

@@ -10,7 +10,8 @@
 ## Context
 
 A PII detection evaluator finds personal data in traces that are already stored. Redaction in Data
-privacy replaces it as traces arrive, so none of it is stored. The online evaluation editor should
+privacy replaces it as traces arrive, so the kinds its level covers are never stored (Essential:
+emails, phone numbers, card numbers, IPs and national IDs; Strict adds names and addresses). The online evaluation editor should
 show which of the two the project already has, and offer redaction where it is off.
 
 The level resolves through the project, team and organization rules, with Essential as the platform

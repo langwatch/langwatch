@@ -9,9 +9,7 @@ export type EvaluationScoreScale =
 const SCALES: Readonly<Record<string, EvaluationScoreScale>> = {
   "presidio/pii_detection": { kind: "count", noun: "found" },
   "langevals/competitor_blocklist": { kind: "count", noun: "mentioned" },
-  "langevals/competitor_llm_function_call": { kind: "count", noun: "mentioned" },
   "azure/content_safety": { kind: "range", max: 7 },
-  "ragas/rubrics_based_scoring": { kind: "range", max: 5 },
 };
 
 /** The evaluator's own scale, or undefined when the score is read by its size alone. */

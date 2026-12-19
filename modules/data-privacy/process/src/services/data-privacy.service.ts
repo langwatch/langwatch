@@ -225,12 +225,30 @@ export class DataPrivacyService {
     this.cache.clear();
   }
 
-  /** Essential in the project's own rule where the level resolves to off; any other level stays. */
+  /**
+   * Essential in the project's own rule where the level resolves to off; any other level stays.
+   * The level is read past the cache, and the write rechecks the stored rule inside its merge.
+   */
   async turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    this.cache.clear();
     const level = await this.getPiiRedactionLevel(input);
     if (level !== "DISABLED") return level;
-    await this.setPiiRedactionLevel({ projectId: input.projectId, level: "ESSENTIAL" });
-    return "ESSENTIAL";
+    const { organizationId } = await this.scopes.getScopeFacts(input);
+    let kept: DataPrivacyPiiRedactionLevel | undefined;
+    await this.repository.mergeConfigForScope({
+      organizationId,
+      scope: { scopeType: "PROJECT", scopeId: input.projectId },
+      personalOnly: false,
+      merge: (config) => {
+        if (config?.pii && config.pii.level !== "disabled") {
+          kept = publicPiiRedactionLevel(config.pii.level);
+          return config;
+        }
+        return this.validated(withPiiRedactionLevel({ config, level: "ESSENTIAL" }));
+      },
+    });
+    this.cache.clear();
+    return kept ?? "ESSENTIAL";
   }
 
   /** @throws {ProjectNotFoundError} for a project of another organization, as for none */

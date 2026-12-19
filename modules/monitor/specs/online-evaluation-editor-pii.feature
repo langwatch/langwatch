@@ -2,7 +2,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   How to judge offers PII detection as an engine of its own. It runs on the LangWatch PII model
   (ADR-213), never on Presidio or langevals, and saves the "presidio/pii_detection" evaluator with
   the specialised engine naming it, which every supported release reads (ADR-234). Finding personal data after it is stored is the weaker answer:
-  redacting it as traces arrive stores none of it. So the PII body shows the project's PII
+  redacting it as traces arrive keeps it out of storage, for the kinds the level covers. So the PII body shows the project's PII
   redaction level from Data privacy, and offers to turn redaction on (modules/data-privacy/adrs/002).
 
   Background:
@@ -64,7 +64,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     Given the project's PII redaction is off in Data privacy
     And the member may manage the project
     When the member picks PII detection
-    Then the note says redaction is off and that redacting on arrival stores no personal data at all
+    Then the note says redaction is off, that redaction replaces personal data before it is stored, and which kinds Essential and Strict cover
     And it offers "Turn on redaction"
 
   @integration

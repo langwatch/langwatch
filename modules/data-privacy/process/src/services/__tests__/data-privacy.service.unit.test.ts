@@ -765,6 +765,23 @@ describe("DataPrivacyService", () => {
       expect(await stored()).toEqual(before);
     });
 
+    /** @scenario "A level set on another server since the last read is left as it is" */
+    it("keeps a level another server set after this one read the level as off", async () => {
+      const { service, repository, stored } = await withProjectRule({ pii: { level: "disabled" } });
+      await expect(service.getPiiRedactionLevel({ projectId: "project-1" })).resolves.toBe(
+        "DISABLED",
+      );
+      await build({ repository }).service.setPiiRedactionLevel({
+        projectId: "project-1",
+        level: "STRICT",
+      });
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe("STRICT");
+
+      const [rule] = await stored();
+      expect(rule?.config.pii?.level).toBe("strict");
+    });
+
     /** @scenario "A level written for a project that is gone is refused by name" */
     it("refuses a project that is gone and writes nothing", async () => {
       const { service, stored } = build({

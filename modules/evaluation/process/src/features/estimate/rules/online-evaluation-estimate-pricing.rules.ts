@@ -97,7 +97,11 @@ export function priceEstimateCall({
 
 const NANO_USD_PER_USD = 1_000_000_000;
 
-/** A PII check at the published per-character rate, the most it costs (ADR-213); bytes as chars. */
+/**
+ * A PII check at the published per-character rate (ADR-213). The meter bills UTF-16 units and a
+ * UTF-8 byte count is never fewer, so this is the most a call costs; 0 on the free list and
+ * self-hosted, which the estimate does not know.
+ */
 function piiCallPriceOf(textBytes: number): EstimateCallPrice {
   const costPerCallUsd = (textBytes * PII_REDACTION_NANO_USD_PER_CHARACTER) / NANO_USD_PER_USD;
   return { costPerCallUsd, basis: "model_rate", tokensPerCall: null };

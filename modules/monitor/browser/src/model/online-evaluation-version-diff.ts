@@ -176,6 +176,11 @@ function fieldsOfVersion({
   return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
 }
 
+/** Whether two versions store different settings, the parts the editor does not show included. */
+function storesDifferently(before: EvaluatorVersionSnapshot, after: EvaluatorVersionSnapshot) {
+  return rawFieldsOf(before).get("settings")?.text !== rawFieldsOf(after).get("settings")?.text;
+}
+
 /** Every change from `before` to `after`, in the order the editor shows its parts. */
 export function evaluatorVersionChanges({
   before,
@@ -184,10 +189,27 @@ export function evaluatorVersionChanges({
   before: EvaluatorVersionSnapshot | undefined;
   after: EvaluatorVersionSnapshot;
 }): VersionChange[] {
+  const read = changesOf({ before, after, raw: false });
+  // A change only in a setting the editor keeps but does not show reads from the stored settings.
+  if (read.length === 0 && before && storesDifferently(before, after)) {
+    return changesOf({ before, after, raw: true });
+  }
+  return read;
+}
+
+function changesOf({
+  before,
+  after,
+  raw,
+}: {
+  before: EvaluatorVersionSnapshot | undefined;
+  after: EvaluatorVersionSnapshot;
+  raw: boolean;
+}): VersionChange[] {
   const afterJudge = judgeOf(after);
   const beforeJudge = before ? judgeOf(before) : undefined;
   // A judge the editor cannot read is compared by its stored settings, so a change still shows.
-  const isRaw = !afterJudge || (before !== undefined && !beforeJudge);
+  const isRaw = raw || !afterJudge || (before !== undefined && !beforeJudge);
   const afterFields = isRaw ? rawFieldsOf(after) : fieldsOf(afterJudge);
   const beforeFields = before
     ? fieldsOfVersion({ version: before, judge: beforeJudge, isRaw })

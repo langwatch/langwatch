@@ -167,7 +167,7 @@ export function piiRedactionNoteOf(level: PiiRedactionLevel): PiiRedactionNote {
         tone: "offer",
         title: "PII redaction is off for this project.",
         description:
-          "Redacting personal data as traces arrive means none of it is stored, instead of finding it after it is.",
+          "Redaction replaces personal data as traces arrive, before it is stored. Essential covers emails, phone numbers, card numbers and IDs; Strict also covers names and addresses.",
       };
     case "ESSENTIAL":
       return {

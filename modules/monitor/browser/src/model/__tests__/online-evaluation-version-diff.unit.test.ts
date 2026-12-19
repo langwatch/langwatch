@@ -144,3 +144,25 @@ describe("given two versions of a judge the editor cannot read", () => {
     expect(changes[0]?.after).toContain("Is {{output}} polite and short?");
   });
 });
+
+describe("given two versions of a PII judge that differ only in a kept setting", () => {
+  /** @scenario "Compare shows a change in a setting the editor keeps but does not show" */
+  it("compares their stored settings instead of finding nothing", () => {
+    const pii = (language: string) => ({
+      id: "version",
+      type: "evaluator",
+      config: {
+        evaluatorType: "presidio/pii_detection",
+        settings: { entities: { person: true }, min_threshold: 0.5, language },
+      },
+      engine: { kind: "specialised", evaluatorType: "presidio/pii_detection" },
+    });
+
+    const changes = evaluatorVersionChanges({ before: pii("en"), after: pii("nl") });
+
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({ key: "settings", kind: "text" });
+    expect(changes[0]?.before).toContain('"language": "en"');
+    expect(changes[0]?.after).toContain('"language": "nl"');
+  });
+});

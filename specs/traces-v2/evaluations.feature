@@ -288,6 +288,12 @@ Rule: Eval score type display
     And no score bar is drawn
     And the header chip reads "4 found"
 
+  @unit
+  Scenario: A PII detection chip in the trace table reads what it found
+    Given a trace list row with a "presidio/pii_detection" eval that failed with a score of 4
+    When the list payload is mapped into rows
+    Then the row's chip reads "4 found"
+
   @integration
   Scenario: A PII detection result that found nothing says so
     Given the trace has a "presidio/pii_detection" eval that passed with a score of 0

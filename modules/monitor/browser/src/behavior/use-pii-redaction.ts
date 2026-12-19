@@ -69,6 +69,8 @@ export function usePiiRedaction({
         {
           onSuccess: () => {
             void utils.dataPrivacy.getPiiRedactionLevel.invalidate({ projectId });
+            void utils.dataPrivacy.getSnapshot.invalidate();
+            void utils.dataPrivacy.getOrganizationSnapshot.invalidate();
             host.navigate(DATA_PRIVACY_SETTINGS_PATH);
           },
           onError: (error) =>
