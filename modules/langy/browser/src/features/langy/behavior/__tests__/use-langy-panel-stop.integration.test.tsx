@@ -29,6 +29,9 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
 const { useLangyStore } = await import("../../../../behavior/langy.store.ts");
 const { useLangyPanelStop } = await import("../panel/use-langy-panel-stop.ts");
 
+/** The open conversation's record has not been read, so it names no turn. */
+const NOTHING_READ = { readConversationId: null, isTurnInFlight: false, inFlightTurnId: null };
+
 function startStoppedTurn() {
   const store = useLangyStore.getState();
   store.selectConversation("conv-1");
@@ -57,7 +60,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("settles it to idle and clears its live lines", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => undefined);
@@ -72,7 +75,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("leaves that turn's composer state and live lines untouched", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => {
@@ -95,7 +98,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("does not settle the fresh send to idle", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => {

@@ -76,13 +76,28 @@ export interface LangyChatTransportDeps {
   client: LangyTurnClient;
   /** Read the current turn inputs at send time (owns projectId → fixes regenerate). */
   getContext: () => LangyTurnRequestContext;
-  /** A send is starting: the panel notes where it leaves from, for `onIds` to check against. */
-  onSendStart: () => void;
   /**
-   * Adopt the conversation + turn the server started in `projectId`. Answering `false` means the
-   * panel moved somewhere else while the send was in flight: the turn is not streamed here.
+   * A send is starting: the panel notes where it leaves from, for `onIds` to check against.
+   * `true` marks a new chat's first send, handed back to `onIds` and `onSendFailed`.
    */
-  onIds: (ids: { conversationId: string; turnId: string; projectId: string }) => boolean;
+  onSendStart: () => boolean;
+  /**
+   * Adopt the conversation + turn the server started in `projectId` for a send to `sentTo` (null:
+   * a create). Answering `false` means the panel moved somewhere else while the send was in
+   * flight: the turn is not streamed here.
+   */
+  onIds: (ids: {
+    conversationId: string;
+    turnId: string;
+    projectId: string;
+    sentTo: string | null;
+    isFirstSend: boolean;
+  }) => boolean;
+  /**
+   * The send to `conversationId` (null: a create) failed before its ids; `true` means the panel
+   * took the failure, so none shows.
+   */
+  onSendFailed?: (sent: { conversationId: string | null; isFirstSend: boolean }) => boolean;
   /** Push a status/progress/milestone signal (drives StreamingStatusLine via the store). */
   onSignal: (signal: LangyTurnSignalEntry) => void;
   /**
@@ -134,16 +149,25 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
   const regenerations = new Map<string, number>();
   return {
     async sendMessages(options) {
-      deps.onSendStart();
+      const isFirstSend = deps.onSendStart();
       const ctx = deps.getContext();
       const idempotencyKey = turnIdempotencyKey({ options, regenerations });
-      const { conversationId, turnId } = await startTurn({
-        client: deps.client,
-        ctx,
-        options,
-        idempotencyKey,
+      let ids: StartTurnResponse;
+      try {
+        ids = await startTurn({ client: deps.client, ctx, options, idempotencyKey });
+      } catch (error) {
+        const sent = { conversationId: ctx.conversationId, isFirstSend };
+        if (deps.onSendFailed?.(sent)) return emptyTurnStream();
+        throw error;
+      }
+      const { conversationId, turnId } = ids;
+      const adopted = deps.onIds({
+        conversationId,
+        turnId,
+        projectId: ctx.projectId,
+        sentTo: ctx.conversationId,
+        isFirstSend,
       });
-      const adopted = deps.onIds({ conversationId, turnId, projectId: ctx.projectId });
       if (!adopted) return emptyTurnStream();
 
       return subscribeTurnStream({

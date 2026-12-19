@@ -52,7 +52,7 @@ function makeTransport(
       conversationId: null,
       ...context,
     }),
-    onSendStart: vi.fn(),
+    onSendStart: vi.fn(() => true),
     onIds,
     onSignal: vi.fn(),
     onTurnSettled: vi.fn(),
@@ -93,6 +93,8 @@ describe("createLangyChatTransport", () => {
         conversationId: "conv-1",
         turnId: "turn-1",
         projectId: "p1",
+        sentTo: null,
+        isFirstSend: true,
       });
     });
 
@@ -297,6 +299,8 @@ describe("createLangyChatTransport", () => {
         conversationId: "conv-1",
         turnId: "turn-1",
         projectId: "p1",
+        sentTo: null,
+        isFirstSend: true,
       });
       // And it got far enough to open the live stream.
       expect(subscription).toHaveBeenCalledTimes(1);
@@ -309,7 +313,7 @@ describe("createLangyChatTransport", () => {
       const { transport } = makeTransport(
         {},
         {
-          onSendStart: () => calls.push("send start"),
+          onSendStart: () => (calls.push("send start"), true),
           onIds: () => (calls.push("named"), true),
         },
       );

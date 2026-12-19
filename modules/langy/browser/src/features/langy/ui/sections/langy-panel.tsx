@@ -351,7 +351,7 @@ function LangyPanel({
   }, [history.isTurnInFlight]);
   const handleStop = useLangyPanelStop({
     projectId,
-    foldInFlightTurnId: history.inFlightTurnId,
+    fold: history,
     stop: engine.stop,
   });
   useLangyTurnProjectionSeed({

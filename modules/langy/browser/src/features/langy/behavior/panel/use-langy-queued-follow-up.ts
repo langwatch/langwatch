@@ -18,16 +18,18 @@ import type { LangyPanelSend } from "./use-langy-panel-send.ts";
  * conversation instead leaves that queue with the new chat, held for Send now.
  */
 function useQueueFollowsAdoptedConversation(conversationId: string | null) {
+  // Read at render: a cached history is loaded, and the pick consumed, by an earlier effect.
+  const historyLoadConversationId = useLangyStore((s) => s.historyLoadConversationId);
   const previous = useRef(conversationId);
   useEffect(() => {
     if (previous.current === null && conversationId) {
-      const picked = useLangyStore.getState().historyLoadConversationId === conversationId;
+      const picked = historyLoadConversationId === conversationId;
       const queue = useLangyMessageQueue.getState();
       if (picked) holdIfQueued({ conversationId: null });
       else queue.adopt(conversationId);
     }
     previous.current = conversationId;
-  }, [conversationId]);
+  }, [conversationId, historyLoadConversationId]);
 }
 
 function holdIfQueued({ conversationId }: { conversationId: string | null }): void {

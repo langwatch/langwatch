@@ -22,6 +22,11 @@ const holdKey = (conversationId: string | null) => conversationId ?? "";
 interface LangyMessageQueueState {
   messages: readonly LangyQueuedMessage[];
   held: Readonly<Record<string, true>>;
+  /**
+   * The new chat's words, set aside when a page started its own chat over a first send still
+   * waiting for its ids: they belong to that send's conversation (ADR-232, decision 10).
+   */
+  behindLeftFirstSend: readonly LangyQueuedMessage[];
   enqueue: (message: LangyQueuedMessage) => void;
   /** Takes one message out of the queue, as Edit and Remove do. */
   takeOne: (id: string) => LangyQueuedMessage | undefined;
@@ -31,6 +36,12 @@ interface LangyMessageQueueState {
   release: (conversationId: string | null) => void;
   /** The conversation that had no id got one: its queued messages and hold follow it. */
   adopt: (conversationId: string) => void;
+  /** A page left the new chat's first send: the new chat's queue waits with that send. */
+  setAsideForLeftFirstSend: () => void;
+  /** The first send a page left got its id: the words set aside go with it, held for Send now. */
+  adoptLeftFirstSend: (conversationId: string) => void;
+  /** The first send a page left failed: the words set aside come back to the new chat, held. */
+  returnLeftFirstSend: () => void;
   /** Everything queued belonged to the scope being left: drop it and its holds. */
   clear: () => void;
 }
@@ -60,6 +71,36 @@ function withAdopted({
   };
 }
 
+function withSetAside(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  const newChat = state.messages.filter((queued) => queued.conversationId === null);
+  if (newChat.length === 0) return {};
+  const { [holdKey(null)]: _setAside, ...held } = state.held;
+  return {
+    messages: state.messages.filter((queued) => queued.conversationId !== null),
+    held,
+    behindLeftFirstSend: [...state.behindLeftFirstSend, ...newChat],
+  };
+}
+
+/** The words set aside join `conversationId`'s queue, held: they never go out on their own. */
+function withSetAsideMovedTo({
+  state,
+  conversationId,
+}: {
+  state: LangyMessageQueueState;
+  conversationId: string | null;
+}): Partial<LangyMessageQueueState> {
+  if (state.behindLeftFirstSend.length === 0) return {};
+  return {
+    messages: [
+      ...state.messages,
+      ...state.behindLeftFirstSend.map((queued) => ({ ...queued, conversationId })),
+    ],
+    held: { ...state.held, [holdKey(conversationId)]: true },
+    behindLeftFirstSend: [],
+  };
+}
+
 function clearQueue({
   state,
   set,
@@ -67,9 +108,10 @@ function clearQueue({
   state: LangyMessageQueueState;
   set: (patch: Partial<LangyMessageQueueState>) => void;
 }) {
-  if (state.messages.length === 0 && Object.keys(state.held).length === 0) return;
-  for (const message of state.messages) revoke(message.images);
-  set({ messages: [], held: {} });
+  const all = [...state.messages, ...state.behindLeftFirstSend];
+  if (all.length === 0 && Object.keys(state.held).length === 0) return;
+  for (const message of all) revoke(message.images);
+  set({ messages: [], held: {}, behindLeftFirstSend: [] });
 }
 
 export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
@@ -77,6 +119,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
   create: (set, get) => ({
     messages: [],
     held: {},
+    behindLeftFirstSend: [],
     enqueue: (message) => set((s) => ({ messages: [...s.messages, message] })),
     takeOne: (id) => {
       const message = get().messages.find((queued) => queued.id === id);
@@ -100,6 +143,10 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
         return { held };
       }),
     adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
+    setAsideForLeftFirstSend: () => set(withSetAside),
+    adoptLeftFirstSend: (conversationId) =>
+      set((s) => withSetAsideMovedTo({ state: s, conversationId })),
+    returnLeftFirstSend: () => set((s) => withSetAsideMovedTo({ state: s, conversationId: null })),
     clear: () => clearQueue({ state: get(), set }),
   }),
 });

@@ -46,6 +46,9 @@ const { useLangyLocalControlStore } =
   await import("../../../../behavior/langy-local-control.store.ts");
 const { langyQuestionCards } = await import("../../../../model/langy-local-waits.ts");
 const { useLangyPanelStop } = await import("../panel/use-langy-panel-stop.ts");
+
+/** The open conversation's record has not been read, so it names no turn. */
+const NOTHING_READ = { readConversationId: null, isTurnInFlight: false, inFlightTurnId: null };
 const { MessageContent } = await import("../../ui/sections/message-content.tsx");
 const { langyChoicesTimeline } =
   await import("../../../transcript/model/langy-choices-timeline.ts");
@@ -170,7 +173,7 @@ describe("a live question card when Stop is answered", () => {
       recordLiveQuestion({ turnId: "turn-1", toolCallId: "call-q1" });
       renderLive([waitingQuestion({ messageId: "m-1", toolCallId: "call-q1" })]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
       expect(isLocked("m-1")).toBe(false);
 
@@ -190,7 +193,7 @@ describe("a live question card when Stop is answered", () => {
         waitingQuestion({ messageId: "m-2", toolCallId: "call-q2" }),
       ]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       act(() => result.current());
@@ -220,7 +223,7 @@ describe("a live question card when Stop is answered", () => {
         confirmationCard({ messageId: "m-2" }),
       ]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       act(() => result.current());
