@@ -1,8 +1,8 @@
 /**
- * `/api/insights`: an outside agent reads its person's own insights with their API key. Insights
- * are per person, so a key that stands for nobody is refused; another person's insight answers
- * as one the project does not have.
- * @see modules/insight/specs/insight-feed-card-actions.feature
+ * `/api/insights`: an outside agent reads its person's own insights with their API key, so a key
+ * that stands for nobody is refused and another person's insight answers as unknown. A team
+ * insight's reactions are the team's, so any key with `analytics:view` reads them.
+ * @see modules/insight/specs/insight-team-feed.feature
  */
 import {
   defineRestRouter,
@@ -13,6 +13,7 @@ import {
   InsightApi,
   insightEntrySchema,
   InsightPersonalKeyRequiredError,
+  insightReactionsSchema,
   insightRestParamsSchema,
 } from "@langwatch/insight-contract";
 
@@ -66,5 +67,22 @@ export const insightRest = defineRestRouter(InsightApi)
       insightId: input.insightId,
       userId: readerOf(project),
     }),
+  )
+
+  .get("/:insightId/reactions", "getApiInsightsByIdReactions")
+  .withParams(insightRestParamsSchema)
+  .withPermission("analytics:view")
+  .withOutput(insightReactionsSchema)
+  .withDocs({
+    tags: ["Insights"],
+    description: "Get each member's reactions to one of the project's team insights",
+    errors: [
+      { status: 403, description: "The key lacks analytics:view, or insights are off" },
+      { status: 404, description: "The project has no team insight with this ID" },
+    ],
+  })
+  // No reader: the key asks about the team, so one that stands for no person is answered too.
+  .handle(async ({ app, input, scope }) =>
+    app.getInsightReactions({ projectId: scope.id, insightId: input.insightId }),
   )
   .build();

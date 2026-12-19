@@ -88,7 +88,7 @@ describe("given a team filing with a turn source", () => {
 });
 
 describe("given a member's press or comment on a team card", () => {
-  const ACTED = { insightId: "insight-1", userId: "user-a" };
+  const ACTED = { insightId: "insight-1", userId: "user-a", clickId: "click-0001" };
 
   /** @scenario "An acted event names the action for a press and none for a comment" */
   it("reads a press with its action id and a comment with none", () => {

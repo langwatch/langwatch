@@ -109,9 +109,10 @@ Its rules about what an insight is hold for a team feed too; who reads it change
     (ADR-232 decision 6), and "Read-only access" on disabled buttons for everyone else.
 14. **Reactions are read per member.** For each member and team insight: opened (`seenAt`),
     reacted (kept, done or postponed, and when) and acted. Acted is a new event
-    `lw.insight.acted { insightId, userId, actionId | null, kind: "action" | "comment" }`, from a
-    new command `lw.insight.act`, one per press or comment (`actionId` null for a comment). The
-    read is exposed as:
+    `lw.insight.acted { insightId, userId, actionId | null, kind: "action" | "comment", clickId }`,
+    from a new command `lw.insight.act`, one per press or comment (`actionId` null for a comment).
+    It is keyed by its click, as Langy's receipt of the post is, so a retried click records once.
+    The read is exposed as:
     - `InsightApi.getReactions`, in-process: the primary read, for the Online Evaluators
       investigation stopper, which pauses after 10 findings in a row with no reaction;
     - tRPC `insights.getReactions({ projectId, insightIds })`;

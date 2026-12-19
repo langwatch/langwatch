@@ -41,6 +41,11 @@ export const insightTrpc = defineTrpcContract("insights")
   .withInput(insightProjectScopeSchema)
   .withOutput(insightEntrySchema.array())
 
+  // The project's team feed, each with the caller's own state; refetched as the inbox is.
+  .query("getTeam", { invalidatedBy: INSIGHT_PROCESSING_EVENT_TYPES })
+  .withInput(insightProjectScopeSchema)
+  .withOutput(insightEntrySchema.array())
+
   .mutation("file")
   .withInput(fileInsightInputSchema)
   .withOutput(insightEntrySchema)

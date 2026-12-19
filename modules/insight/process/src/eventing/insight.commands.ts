@@ -97,7 +97,7 @@ export const PostponeInsightCommand = defineCommand({
     `${data.tenantId}:insight:${data.insightId}:postponed:${data.userId}:${data.occurredAt}`,
 });
 
-/** A member may press or comment more than once: each act is keyed by when it happened too. */
+/** Keyed by the click, as Langy's receipt of the post is, so a retried click records once. */
 export const ActOnInsightCommand = defineCommand({
   commandType: INSIGHT_COMMAND_TYPES.ACT,
   eventType: INSIGHT_EVENT_TYPES.ACTED,
@@ -107,6 +107,6 @@ export const ActOnInsightCommand = defineCommand({
   aggregateId: (data) => data.insightId,
   groupKey: byProject,
   idempotencyKey: (data) =>
-    `${data.tenantId}:insight:${data.insightId}:acted:${data.userId}:${data.occurredAt}`,
+    `${data.tenantId}:insight:${data.insightId}:acted:${data.actionId ?? "comment"}:${data.clickId}`,
   spanAttributes: (data) => ({ "payload.kind": data.kind }),
 });

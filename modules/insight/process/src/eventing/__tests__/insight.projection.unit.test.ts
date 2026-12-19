@@ -393,7 +393,7 @@ describe("given the owner's reader state on an insight", () => {
         type: INSIGHT_EVENT_TYPES.ACTED,
         version: INSIGHT_EVENT_VERSIONS.ACTED,
         at,
-        data: { userId, ...data },
+        data: { userId, clickId: `click-${at}`, ...data },
       });
     const press = actedAt({
       at: FILED_AT + 1,
