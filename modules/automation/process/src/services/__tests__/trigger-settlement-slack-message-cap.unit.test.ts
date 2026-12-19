@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   createSettlementFixture,
   settlementContext,
+  settlementSummary,
+  settlementTrace,
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
 
@@ -13,7 +15,7 @@ const NOW = Temporal.Instant.from("2026-01-01T00:00:00.000Z");
 const LONG_MESSAGE = "m".repeat(100_000);
 const WEBHOOK = "https://hooks.slack.com/services/T1/B1/secret";
 
-async function digestPastCeiling(slackTemplate: string | null) {
+async function digestPastCeiling(slackTemplate: string | null, traceIds = ["trace-1", "trace-2"]) {
   const fixture = createSettlementFixture(
     settlementTrigger("SEND_SLACK_MESSAGE", {
       message: LONG_MESSAGE,
@@ -26,7 +28,11 @@ async function digestPastCeiling(slackTemplate: string | null) {
       },
     }),
   );
-  for (let index = 0; index < TRIGGER_NOTIFY_DAILY_CEILING; index++) {
+  for (const traceId of traceIds) {
+    fixture.traces.summaries.set(traceId, settlementSummary(traceId));
+    fixture.traces.records.set(traceId, settlementTrace(traceId));
+  }
+  for (let index = 0; index < TRIGGER_NOTIFY_DAILY_CEILING - (traceIds.length - 1); index++) {
     await fixture.notifyCaps.consumeSlot({
       projectId: "project-1",
       triggerId: "trigger-1",
@@ -35,10 +41,10 @@ async function digestPastCeiling(slackTemplate: string | null) {
     });
   }
   await fixture.service.notifyDigest(
-    { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2"], boundary: 1_000 },
+    { triggerId: "trigger-1", traceIds, boundary: 1_000 },
     settlementContext(),
   );
-  return JSON.stringify(fixture.delivery.slackWebhooks[0]);
+  return JSON.stringify(fixture.delivery.slackWebhooks[0]?.payload);
 }
 
 describe("the configured message on a Slack digest past the ceiling", () => {
@@ -49,6 +55,18 @@ describe("the configured message on a Slack digest past the ceiling", () => {
 
       expect(sent).toContain(`${"m".repeat(3_000)}…`);
       expect(sent).not.toContain("m".repeat(3_001));
+    });
+  });
+
+  describe("given a default digest that would list 30 matches", () => {
+    /** @scenario "A default Slack digest lists at most ten matches and counts the rest" */
+    it("lists ten and counts the other twenty with the unlisted ones", async () => {
+      const traceIds = Array.from({ length: 31 }, (_, index) => `trace-${index + 1}`);
+
+      const sent = await digestPastCeiling(null, traceIds);
+
+      expect(sent.match(/View trace/g)).toHaveLength(10);
+      expect(sent).toContain("21 more matches");
     });
   });
 

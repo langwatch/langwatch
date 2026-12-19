@@ -33,3 +33,10 @@ Feature: An alert that cannot be delivered says why, and a busy database never r
     When its digest renders the default message
     Then the message is cut to 3,000 characters
     And a cut never splits an emoji in half
+
+  @unit
+  Scenario: A default Slack digest lists at most ten matches and counts the rest
+    Given a Slack automation with no custom template whose digest crosses its daily ceiling
+    When the digest would list 30 matches
+    Then it lists 10 of them
+    And the other 20 join the count of matches not listed, linked to the traces page

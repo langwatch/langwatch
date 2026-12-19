@@ -10,6 +10,7 @@ import type { AutomationNotificationDelivery } from "../../../channels/automatio
 import {
   capDefaultMessage,
   deriveContextWithMessage,
+  listDefaultMatches,
   TRACE_DEFAULTS_WITH_MESSAGE,
 } from "../../../rules/trigger-default-message.rules.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
@@ -90,13 +91,13 @@ export class TriggerSettlementSlackService {
           deliveryMethod: "webhook",
         }),
         template: slackTemplate,
-        context: deriveContextWithMessage({
-          context,
-          message:
-            slackTemplate === null
-              ? capDefaultMessage(input.trigger.message)
-              : input.trigger.message,
-        }),
+        context:
+          slackTemplate === null
+            ? deriveContextWithMessage({
+                context: listDefaultMatches(context),
+                message: capDefaultMessage(input.trigger.message),
+              })
+            : deriveContextWithMessage({ context, message: input.trigger.message }),
         defaults: TRACE_DEFAULTS_WITH_MESSAGE,
       });
       await this.composition.delivery.sendSlackWebhook({

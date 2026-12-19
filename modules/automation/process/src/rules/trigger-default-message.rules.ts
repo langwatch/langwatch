@@ -52,6 +52,20 @@ export function capDefaultMessage(message: string | null): string {
   return truncateAtCodePoint({ text: message ?? "", max: MAX_DEFAULT_MESSAGE_CHARS });
 }
 
+/** Matches a default Slack digest lists, as many as the legacy message shows. */
+export const MAX_DEFAULT_LISTED_MATCHES = 10;
+
+/** A default digest's context listing at most ten matches; the rest join the unlisted count. */
+export function listDefaultMatches(context: TemplateContext): TemplateContext {
+  const dropped = context.matches.length - MAX_DEFAULT_LISTED_MATCHES;
+  if (dropped <= 0) return context;
+  return {
+    ...context,
+    matches: context.matches.slice(0, MAX_DEFAULT_LISTED_MATCHES),
+    digest: { ...context.digest, unlisted: context.digest.unlisted + dropped },
+  };
+}
+
 export function deriveContextWithMessage({
   context,
   message,
