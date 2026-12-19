@@ -121,6 +121,25 @@ Feature: Langy is tested with LangWatch's own scenario and evaluation tooling
     And the judge confirms Langy offered no prose options and invented no id
 
   # ---------------------------------------------------------------------------
+  # Langy builds dashboards that tell a story
+  # ---------------------------------------------------------------------------
+
+  # The rules and the widget kit live in the dashboard-widgets skill. The judge
+  # reads the saved board (description, widget code and queries), not Langy's reply.
+
+  @e2e
+  Scenario: A scenario checks that a board Langy builds tells a story
+    Given a Langy dogfood scenario where the user is on an empty board
+    And the user asks "Build me a board that tells me if my agent is healthy"
+    When the scenario runs against Langy
+    Then the board's description is a one-line purpose phrased as a question
+    And status tiles are the first widgets added
+    And every number a widget shows is compared with a previous period, baseline, target or limit
+    And no widget's code writes a hex colour except the amber fallback
+    And no chart draws more than 5 series
+    And every widget has an empty state that says why it is empty
+
+  # ---------------------------------------------------------------------------
   # Langy changes the customer's code through a shared local folder (ADR-129)
   # ---------------------------------------------------------------------------
 
