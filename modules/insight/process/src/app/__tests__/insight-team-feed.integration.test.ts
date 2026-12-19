@@ -4,7 +4,7 @@
  * personal one, the lookup by turn source, and each member's reactions.
  * @see modules/insight/specs/insight-team-feed.feature
  */
-import type { InsightTurnSource } from "@langwatch/insight-contract";
+import { INSIGHT_ACTION_ID_PATTERN, type InsightTurnSource } from "@langwatch/insight-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -53,6 +53,79 @@ describe("given a team insight filed by member A's team Langy turn", () => {
         const team = await app.findTeamInsights({ projectId: PROJECT, userId });
         expect(team.map(({ id }) => id)).toEqual([filed.id]);
         expect(await app.findInsights({ projectId: PROJECT, userId })).toEqual([]);
+      }
+    });
+  });
+});
+
+describe("given a team Langy turn that proposes the actions Fix it and Not needed", () => {
+  const TURN = { conversationId: "conversation-team", turnId: "turn-1" };
+  const FIX_IT_PROPOSED = { label: "Fix it", prompt: "Find the deploy behind the errors." };
+  const NOT_NEEDED = { label: "Not needed", prompt: "" };
+
+  describe("when it files a team insight through InsightApi.fileTeamInsight", () => {
+    /** @scenario "A team insight files with the buttons Langy wrote for it" */
+    it("shows both to every member in the Team feed, Fix it first, with minted ids", async () => {
+      installed = await installInsight();
+      const { app } = installed;
+
+      const filed = await app.fileTeamInsight({
+        ...filing(),
+        actions: [FIX_IT_PROPOSED, NOT_NEEDED],
+        turn: TURN,
+      });
+
+      const minted = [
+        { id: expect.stringMatching(INSIGHT_ACTION_ID_PATTERN), ...FIX_IT_PROPOSED },
+        { id: expect.stringMatching(INSIGHT_ACTION_ID_PATTERN), ...NOT_NEEDED },
+      ];
+      expect(filed.actions).toEqual(minted);
+      for (const userId of [MEMBER_A, MEMBER_B, MEMBER_C]) {
+        const team = await app.findTeamInsights({ projectId: PROJECT, userId });
+        expect(team).toEqual([expect.objectContaining({ id: filed.id, actions: filed.actions })]);
+      }
+    });
+  });
+
+  describe("when it files a team insight while release_insight_actions is off", () => {
+    /** @scenario "A team insight filed while card actions are off carries no buttons" */
+    it("files it with no actions, and every member reads it with none", async () => {
+      installed = await installInsight({ isActionsEnabled: false });
+      const { app } = installed;
+
+      const filed = await app.fileTeamInsight({
+        ...filing(),
+        actions: [FIX_IT_PROPOSED, NOT_NEEDED],
+        turn: TURN,
+      });
+
+      expect(filed.actions).toEqual([]);
+      for (const userId of [MEMBER_A, MEMBER_B, MEMBER_C]) {
+        const team = await app.findTeamInsights({ projectId: PROJECT, userId });
+        expect(team).toEqual([expect.objectContaining({ id: filed.id, actions: [] })]);
+      }
+    });
+  });
+
+  describe("when one of its actions has a label longer than 40 characters", () => {
+    /** @scenario "A team filing with a bad action is refused and files nothing" */
+    it("refuses it with validation_error naming that action, and files nothing", async () => {
+      installed = await installInsight();
+      const { app } = installed;
+      const tooLong = { label: "Roll back the checkout deploy behind the errors", prompt: "" };
+
+      await expect(
+        app.fileTeamInsight({ ...filing(), actions: [FIX_IT_PROPOSED, tooLong], turn: TURN }),
+      ).rejects.toMatchObject({
+        code: "validation_error",
+        meta: {
+          fieldErrors: {
+            "actions.1": [expect.stringContaining("label longer than 40 characters")],
+          },
+        },
+      });
+      for (const userId of [MEMBER_A, MEMBER_B]) {
+        expect(await app.findTeamInsights({ projectId: PROJECT, userId })).toEqual([]);
       }
     });
   });

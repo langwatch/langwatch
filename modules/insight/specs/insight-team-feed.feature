@@ -85,6 +85,44 @@ Feature: Insights team feed
       When it files an insight whose arguments ask for audience "team"
       Then the insight is filed as member A's personal insight
 
+  Rule: A team card shows the buttons Langy wrote for it, and a bad one refuses the filing
+
+    @integration
+    Scenario: A team insight files with the buttons Langy wrote for it
+      Given a team Langy turn that proposes the actions "Fix it" and "Not needed"
+      When it files a team insight through InsightApi.fileTeamInsight
+      Then every member reads the insight in the Team feed with both actions, "Fix it" first
+      And each action has an id the module minted
+
+    @integration
+    Scenario: A team insight filed while card actions are off carries no buttons
+      Given release_insight_actions is off for the project
+      And a team Langy turn that proposes the actions "Fix it" and "Not needed"
+      When it files a team insight through InsightApi.fileTeamInsight
+      Then the insight is filed with no actions
+      And every member reads it in the Team feed with no actions
+
+    @integration
+    Scenario: A team filing with a bad action is refused and files nothing
+      Given a team Langy turn that proposes an action whose label is longer than 40 characters
+      When it files a team insight through InsightApi.fileTeamInsight
+      Then the filing is refused with validation_error
+      And the Team feed holds nothing
+
+    @unit
+    Scenario: A team filing's refusal names each bad action and the rule it breaks
+      Given a team filing whose actions break a rule
+      When its actions are checked
+      Then a label longer than 40 characters, a missing label or prompt, a link or a repeat is named by its index and label
+      And more than 3 actions, or any action on an insight marked good, is named for the actions as a whole
+      And actions that break no rule are kept with minted ids, in the order given
+
+    @unit
+    Scenario: A renewed team insight carries the actions of the repeat
+      Given a team insight filed with the action "Fix it" from a turn with a source
+      When a later team turn with the same source files the same finding with the action "Roll back"
+      Then the insight's actions are "Roll back" alone
+
   Rule: Pressing or commenting is recorded as acted
 
     @unit

@@ -151,6 +151,27 @@ describe("given a team turn started with a source", () => {
     });
   });
 
+  describe("when a later team turn with the same source files it with another action", () => {
+    /** @scenario "A renewed team insight carries the actions of the repeat" */
+    it("replaces the insight's actions with the repeat's", async () => {
+      const { inbox, startedWith, teamFeed } = teamWorld();
+      startedWith({ turnId: "turn-1", source: sourceOf("k1") });
+      startedWith({ turnId: "turn-2", source: sourceOf("k1") });
+      const fixIt = { label: "Fix it", prompt: "Find the deploy behind the errors." };
+      const rollBack = { label: "Roll back", prompt: "Roll back the checkout deploy." };
+      await inbox.fileForTeam({ ...FINDING, actions: [fixIt], turn: turnOf("turn-1") });
+
+      const again = await inbox.fileForTeam({
+        ...FINDING,
+        actions: [rollBack],
+        turn: turnOf("turn-2"),
+      });
+
+      expect(again.actions).toEqual([expect.objectContaining(rollBack)]);
+      expect((await teamFeed())[0]?.actions).toEqual([expect.objectContaining(rollBack)]);
+    });
+  });
+
   describe("when a team turn on the same monitor with another idempotency key files one", () => {
     /** @scenario "The same monitor with a different idempotency key files a new insight" */
     it("files a new insight with that source and leaves the first unchanged", async () => {
