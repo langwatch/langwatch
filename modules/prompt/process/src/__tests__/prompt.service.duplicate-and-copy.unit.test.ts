@@ -148,6 +148,7 @@ describe("PromptService", () => {
     });
 
     describe("given another request claims the free handle before the insert", () => {
+      /** @scenario "A duplicate that loses the race for its handle takes the next number" */
       it("moves on to the next number", async () => {
         const { service, createPrompt } = buildService();
         createPrompt.mockRejectedValueOnce(new PromptHandleTakenError());
