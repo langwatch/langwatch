@@ -2743,13 +2743,23 @@ model InsightProjection {
   actions                  Json?
   /// `{ body, header }` the card previews; NULL when there is none.
   draft                    Json?
+  /// person | team. A team insight is the project's, read by every reader, and its owner
+  /// column is NULL; every row folded before the column existed is "person".
+  audience                 String  @default("person")
+  /// `{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none.
+  turnSource               Json?
+  /// `turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by
+  /// source is an index probe and not a JSON comparison. NULL with `turnSource`.
+  turnSourceKey            String?
 
   @@index([projectId, filedAt])
   @@index([projectId, ownerUserId, filedAt])
+  @@index([projectId, audience, filedAt])
+  @@index([projectId, turnSourceKey])
 }
 
-/// One reader's own state on one insight (seen, done, kept), folded from the same stream.
-/// An insight has one reader today, its owner; a later forward may add more.
+/// One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the
+/// same stream: a personal insight's owner, or each member reading a team insight.
 model InsightReaderProjection {
   id                String @id
   projectId         String
@@ -2760,6 +2770,13 @@ model InsightReaderProjection {
   keptAt            Float?
   /// Out of the reader's Inbox until then; NULL when not postponed.
   postponedUntil    Float?
+  /// When they postponed it; NULL when not postponed.
+  postponedAt       Float?
+  /// Their last press or comment on the card: when, action | comment, and the action a
+  /// press named (NULL for a comment). NULL until they made one.
+  actedAt           Float?
+  actionKind        String?
+  actionId          String?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float

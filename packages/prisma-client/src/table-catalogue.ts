@@ -1371,7 +1371,10 @@ export const prismaModelFieldCatalogue = {
     "ownerUserId",
     "findingKey",
     "actions",
-    "draft"
+    "draft",
+    "audience",
+    "turnSource",
+    "turnSourceKey"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1382,6 +1385,10 @@ export const prismaModelFieldCatalogue = {
     "archivedAt",
     "keptAt",
     "postponedUntil",
+    "postponedAt",
+    "actedAt",
+    "actionKind",
+    "actionId",
     "createdAt",
     "updatedAt",
     "occurredAt",
