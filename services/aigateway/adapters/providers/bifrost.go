@@ -432,6 +432,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	stampParamsDropped(ctx, paramsDroppedFrom(dispatchCtx))
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	if err := pinBedrockAdaptiveThinkingChat(bfCtx, bfReq, cred); err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	resp, berr := r.bf.ChatCompletionRequest(bfCtx, bfReq)
@@ -838,6 +841,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	stampParamsDropped(ctx, dropped)
 
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
+	if err := pinBedrockAdaptiveThinkingChat(bfCtx, bfReq, cred); err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
