@@ -48,6 +48,12 @@ export function routedTestQueryClient({
   privateUrls: Readonly<Record<string, string>>;
   directory: TenantDirectory;
 }): { client: ClickHouseQueryClient; close: () => Promise<void> } {
+  const unroutable = Object.keys(privateUrls).find((organizationId) =>
+    organizationId.includes("__"),
+  );
+  if (unroutable !== undefined) {
+    throw new Error(`Organization id "${unroutable}" holds "__"; name it with privateRouteOrgId.`);
+  }
   const table = parseRoutingTable(
     Object.fromEntries(
       Object.entries(privateUrls).map(([organizationId, url]) => [

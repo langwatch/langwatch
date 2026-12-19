@@ -175,20 +175,56 @@ describe("redactStoredErrorTexts", () => {
 
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {
     const rows = rowsOf(seed);
-    let refusedOnce = false;
+    const newer = `403 Incorrect API key provided: sk-proj-${"zzzz9999yyyy"}`;
+    let replaced = false;
+    // The first rewrite finds a newer version; a write from the old read is refused after that.
     const replacedOnce: StoredErrorRows<Row> = {
       ...rows,
       rewriteErrorTexts: async (params) => {
-        if (refusedOnce || params.row.key !== "a1") return rows.rewriteErrorTexts(params);
-        refusedOnce = true;
-        return "replaced";
+        if (params.row.key !== "a1") return rows.rewriteErrorTexts(params);
+        if (!replaced) {
+          replaced = true;
+          rows.tables.tenant_a![0] = { key: "a1", text: newer };
+          return "replaced";
+        }
+        if (!params.row.text.startsWith("403")) return "replaced";
+        return rows.rewriteErrorTexts(params);
       },
     };
 
     const report = await sweep(replacedOnce);
 
-    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
+    expect(rows.tables.tenant_a![0]!.text).toBe("403 Incorrect API key provided: [redacted]");
     expect(report.rowsRewritten).toBe(2);
+  });
+
+  it("starts no rewrite after the step is cancelled", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", text: LEAKED },
+        { key: "a2", text: LEAKED },
+      ],
+    });
+    const controller = new AbortController();
+    const cancelledMidPage: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        controller.abort();
+        return rows.rewriteErrorTexts(params);
+      },
+    };
+
+    const run = redactStoredErrorTexts({
+      rows: cancelledMidPage,
+      redact,
+      dryRun: false,
+      signal: controller.signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(rows.rewrites).toBe(1);
   });
 });
 

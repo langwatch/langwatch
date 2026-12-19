@@ -202,10 +202,14 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         WHERE TenantId = {tenantId:String}
           AND EvaluationId = {key:String}
           AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
-          AND Error <=> {error:Nullable(String)}
-          AND ErrorDetails <=> {errorDetails:Nullable(String)}
-          AND LastAttemptError <=> {lastAttemptError:Nullable(String)}
-          AND Details <=> {details:Nullable(String)}
+          AND isNull(Error) = isNull({error:Nullable(String)})
+          AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
+          AND isNull(ErrorDetails) = isNull({errorDetails:Nullable(String)})
+          AND ifNull(ErrorDetails, '') = ifNull({errorDetails:Nullable(String)}, '')
+          AND isNull(LastAttemptError) = isNull({lastAttemptError:Nullable(String)})
+          AND ifNull(LastAttemptError, '') = ifNull({lastAttemptError:Nullable(String)}, '')
+          AND isNull(Details) = isNull({details:Nullable(String)})
+          AND ifNull(Details, '') = ifNull({details:Nullable(String)}, '')
       `,
       // The copy this call wrote: a newer version and the texts it carries.
       params: {

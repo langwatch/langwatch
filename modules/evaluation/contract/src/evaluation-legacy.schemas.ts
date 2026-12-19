@@ -156,7 +156,9 @@ const evaluateResponseSchemaDefinition = z.union([
       .optional()
       .describe("Why the evaluator could not run, as a stable code"),
     hint: z.string().optional().describe("What to do about it"),
-    details: z.string().describe("The evaluator's message, with any key text redacted"),
+    details: z
+      .string()
+      .describe("The evaluator's message, with provider keys and labelled secrets redacted"),
     passed: z
       .boolean()
       .optional()

@@ -209,8 +209,10 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
           AND toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
-          AND TargetError <=> {targetError:Nullable(String)}
-          AND EvaluationDetails <=> {evaluationDetails:Nullable(String)}
+          AND isNull(TargetError) = isNull({targetError:Nullable(String)})
+          AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
+          AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
+          AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
       `,
       // The copy this call wrote: a newer version and the texts it carries.
       params: {

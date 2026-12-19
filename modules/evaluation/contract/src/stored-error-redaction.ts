@@ -70,14 +70,17 @@ async function rewriteAll<Row extends { key: string }>({
   rows,
   tenantId,
   changed,
+  signal,
 }: {
   rows: StoredErrorRows<Row>;
   tenantId: string;
   changed: Row[];
+  signal: AbortSignal;
 }): Promise<{ written: number; firstStaleKey: string | null }> {
   let written = 0;
   let firstStaleKey: string | null = null;
   for (const row of changed) {
+    signal.throwIfAborted();
     const outcome = await rows.rewriteErrorTexts({ tenantId, row });
     if (outcome === "written") written += 1;
     if (outcome === "replaced") firstStaleKey ??= row.key;
@@ -127,7 +130,7 @@ async function sweepTenant<Row extends { key: string }>({
     const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
     const { written, firstStaleKey } = dryRun
       ? { written: changed.length, firstStaleKey: null }
-      : await rewriteAll({ rows, tenantId, changed });
+      : await rewriteAll({ rows, tenantId, changed, signal });
     rereads = firstStaleKey !== null && firstStaleKey === lastStaleKey ? rereads + 1 : 1;
     lastStaleKey = firstStaleKey;
     cursor = nextCursor({ page, cursor, staleKey: firstStaleKey });

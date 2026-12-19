@@ -19,6 +19,7 @@ describe("redactSecretFragments", () => {
     ["Groq said gsk_1234567890abcdefgh is wrong", "gsk_1234"],
     ["Authorization: Bearer sk-test/remainingSecret123= refused", "remainingSecret123"],
     [JSON.stringify({ message: 'API key: "abcdefgh" refused' }), "abcdefgh"],
+    ["AZURE_OPENAI_API_KEY=0123456789abcdef0123456789abcdef is invalid", "0123456789abcdef"],
   ])("redacts the key in %j", (text, fragment) => {
     const redacted = redactSecretFragments(text);
 

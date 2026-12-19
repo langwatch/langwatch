@@ -58867,7 +58867,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1Status string
 
 // PostApiDatasetEvaluate200JSONResponseBody2 defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2 struct {
-	// Details The evaluator's message, with any key text redacted
+	// Details The evaluator's message, with provider keys and labelled secrets redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
@@ -59280,7 +59280,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
-	// Details The evaluator's message, with any key text redacted
+	// Details The evaluator's message, with provider keys and labelled secrets redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
@@ -59382,7 +59382,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status st
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
-	// Details The evaluator's message, with any key text redacted
+	// Details The evaluator's message, with provider keys and labelled secrets redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
@@ -61509,7 +61509,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
-	// Details The evaluator's message, with any key text redacted
+	// Details The evaluator's message, with provider keys and labelled secrets redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed

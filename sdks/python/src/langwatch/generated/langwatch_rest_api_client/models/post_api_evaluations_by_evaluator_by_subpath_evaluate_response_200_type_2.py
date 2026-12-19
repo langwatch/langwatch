@@ -20,7 +20,7 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2:
     Attributes:
         status (Literal['error']):
         error_type (Literal['EVALUATOR_ERROR']): Constant: the evaluator's own type is not exposed
-        details (str): The evaluator's message, with any key text redacted
+        details (str): The evaluator's message, with provider keys and labelled secrets redacted
         kind (PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind | Unset): Why the evaluator could not
             run, as a stable code
         hint (str | Unset): What to do about it

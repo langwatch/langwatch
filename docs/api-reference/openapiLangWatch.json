@@ -55425,7 +55425,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with any key text redacted"
+                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -55794,7 +55794,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with any key text redacted"
+                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -56172,7 +56172,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with any key text redacted"
+                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",
@@ -61832,7 +61832,7 @@
                         },
                         "details": {
                           "type": "string",
-                          "description": "The evaluator's message, with any key text redacted"
+                          "description": "The evaluator's message, with provider keys and labelled secrets redacted"
                         },
                         "passed": {
                           "description": "Always true in guardrail mode, so a failure does not block",

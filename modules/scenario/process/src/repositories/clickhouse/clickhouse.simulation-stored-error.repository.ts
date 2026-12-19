@@ -202,8 +202,10 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         WHERE TenantId = {tenantId:String}
           AND ScenarioRunId = {key:String}
           AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
-          AND Error <=> {error:Nullable(String)}
-          AND Reasoning <=> {reasoning:Nullable(String)}
+          AND isNull(Error) = isNull({error:Nullable(String)})
+          AND ifNull(Error, '') = ifNull({error:Nullable(String)}, '')
+          AND isNull(Reasoning) = isNull({reasoning:Nullable(String)})
+          AND ifNull(Reasoning, '') = ifNull({reasoning:Nullable(String)}, '')
           AND \`Evaluations.Details\` = {evaluationDetails:Array(String)}
       `,
       // The copy this call wrote: a newer version and the texts it carries.

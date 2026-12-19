@@ -205,8 +205,9 @@ describe("given leaked results on the shared instance and on an organization's p
   }, 300_000);
 
   afterAll(async () => {
-    await routed?.close();
-    await Promise.all([shared?.close(), isolated?.close()]);
+    const closed = await Promise.allSettled([routed?.close(), shared?.close(), isolated?.close()]);
+    const failed = closed.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   });
 
   /** @scenario "The stored-error cleanup reaches tenants on a private ClickHouse instance" */
