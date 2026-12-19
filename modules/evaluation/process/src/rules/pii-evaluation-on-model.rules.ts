@@ -72,6 +72,7 @@ export function piiEvaluationResultOf({
     passed: findings.length === 0,
     details: findings.length === 0 ? null : `PII detected: ${named.join(", ")}`,
     raw_response: { results: findings, anonymized: answer.anonymized },
+    cost: { currency: "USD", amount: answer.priceUsd },
   };
 }
 
@@ -103,6 +104,7 @@ export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   passed: true,
   details: null,
   raw_response: { results: [], anonymized: "" },
+  cost: { currency: "USD", amount: 0 },
 };
 
 /** Whether the picker can offer the PII evaluator to this organization, and why not when not. */

@@ -23,6 +23,7 @@ import {
   splitRetryFieldsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
+import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import {
   isBlankText,
   planEvaluationText,
@@ -170,7 +171,7 @@ export class PiiEvaluationModelService {
       return this.#evaluationFailed({ call: { projectId }, reason: routing.kind });
     }
     // Asked before the limit: whitespace the model would trim is no text, however long.
-    if (isBlankText(text)) return { kind: "answered", findings: [], anonymized: text };
+    if (isBlankText(text)) return { kind: "answered", findings: [], anonymized: text, priceUsd: 0 };
     if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
       throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
     }
@@ -208,7 +209,13 @@ export class PiiEvaluationModelService {
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
     });
-    return { kind: "answered", findings: answered.findings, anonymized: answered.anonymized };
+    const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: call.characters, free: !routing.priced });
+    return {
+      kind: "answered",
+      findings: answered.findings,
+      anonymized: answered.anonymized,
+      priceUsd: priceNanoUsd / 1_000_000_000,
+    };
   }
 
   /** Whether the project's organization can run the PII evaluator, as `evaluate` would route it. */
