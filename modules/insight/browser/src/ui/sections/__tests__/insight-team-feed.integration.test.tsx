@@ -1,0 +1,236 @@
+/**
+ * @vitest-environment jsdom
+ * The Insights page's Team feed over the real tRPC hooks: the Mine / Team switch, the Team mark,
+ * who acted, and why a team card holds its buttons while presses cannot run as the team.
+ * @see modules/insight/specs/insight-team-feed.feature
+ */
+
+import type { InsightEntry, InsightReaction, InsightReactions } from "@langwatch/insight-contract";
+import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { flushReads, renderWithInsightHost, type StubInsightHost } from "../../../testing.tsx";
+import InsightsScreen from "../insights.screen.tsx";
+import {
+  actionsOn,
+  CARD,
+  card,
+  FIX_IT,
+  folderRail,
+  NOW,
+  project,
+} from "./insight-feed-card.fixture.tsx";
+
+const TEAM_CARD: InsightEntry = {
+  ...CARD,
+  id: "team-1",
+  title: "Support answers got slower",
+  audience: "team",
+  ownerUserId: null,
+  filedVia: "run",
+};
+
+const READ_ONLY = "Read-only access";
+const TEAM_TURN_UNAVAILABLE = "Available when Langy can work as the team";
+
+/** Member C holds `analytics:view` and may not talk to Langy, so presses nothing. */
+const memberC = () => actionsOn(["analytics:view"]);
+/** Member A may press, once a team turn can answer. */
+const memberA = () => actionsOn();
+
+function reaction(overrides: Partial<InsightReaction> & { userId: string }): InsightReaction {
+  return {
+    openedAt: NOW,
+    reaction: null,
+    reactedAt: null,
+    postponedUntil: null,
+    actedAt: null,
+    actionKind: null,
+    actionId: null,
+    ...overrides,
+  };
+}
+
+function renderTeamFeed({
+  host,
+  team = [TEAM_CARD],
+  reactions = [],
+}: {
+  host: StubInsightHost;
+  team?: InsightEntry[];
+  reactions?: InsightReactions[];
+}) {
+  const server = project({ entries: [], team, reactions });
+  const rendered = renderWithInsightHost({
+    element: <InsightsScreen />,
+    host,
+    answer: server.answer,
+  });
+  return { ...rendered, callsTo: server.callsTo };
+}
+
+async function openTeamFeed() {
+  await userEvent.click(await screen.findByRole("radio", { name: "Team" }));
+}
+
+describe("given member A's personal insight and a team insight in the project", () => {
+  describe("when member A switches the Insights page from Mine to Team", () => {
+    /** @scenario "The Team switch shows the project's team insights with a Team mark" */
+    it("shows the team insight with a Team mark, not the personal one, and the team line", async () => {
+      renderWithInsightHost({
+        element: <InsightsScreen />,
+        host: memberA(),
+        answer: project({ entries: [CARD], team: [TEAM_CARD] }).answer,
+      });
+      expect(await card(CARD.title)).toBeTruthy();
+      expect(screen.getByText("Only you see your insights.")).toBeInTheDocument();
+
+      await openTeamFeed();
+
+      const row = await card(TEAM_CARD.title);
+      expect(row.getByText("Team")).toBeInTheDocument();
+      expect(screen.queryByRole("article", { name: CARD.title })).not.toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Everyone on the project's team sees these insights. Done and postponed stay yours.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Only you see your insights.")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("given a team insight that members A and B pressed an action on and member C only opened", () => {
+  describe("when member C opens the Team feed", () => {
+    /** @scenario "A team card says how many people acted on it" */
+    it('says "Acted on by 2 people"', async () => {
+      const pressed = { actedAt: NOW, actionKind: "action", actionId: FIX_IT.id } as const;
+      renderTeamFeed({
+        host: memberC(),
+        reactions: [
+          {
+            insightId: TEAM_CARD.id,
+            members: [
+              reaction({ userId: "member-a", ...pressed }),
+              reaction({ userId: "member-b", ...pressed }),
+              reaction({ userId: "member-c" }),
+            ],
+          },
+        ],
+      });
+
+      await openTeamFeed();
+
+      expect(await (await card(TEAM_CARD.title)).findByText("Acted on by 2 people")).toBeVisible();
+    });
+  });
+});
+
+describe("given a project with no team insights", () => {
+  describe("when member A opens the Team feed", () => {
+    /** @scenario "An empty Team feed says where team insights come from" */
+    it("says where team insights come from, beside the folders", async () => {
+      renderTeamFeed({ host: memberA(), team: [] });
+
+      await openTeamFeed();
+
+      expect(
+        await screen.findByText(
+          "No team insights yet. They come from this project's team schedule.",
+        ),
+      ).toBeInTheDocument();
+      expect(folderRail().getByRole("button", { name: /Inbox/ })).toBeInTheDocument();
+    });
+  });
+});
+
+describe("given a team insight that member A marked done", () => {
+  describe("when member A opens Archived in the Team feed", () => {
+    /** @scenario "A team insight a member archived says so in their own Archived folder" */
+    it('says "You archived this" and offers Restore', async () => {
+      renderTeamFeed({ host: memberA(), team: [{ ...TEAM_CARD, archivedAt: NOW }] });
+
+      await openTeamFeed();
+      await screen.findByRole("navigation", { name: "Insight folders" });
+      await userEvent.click(folderRail().getByRole("button", { name: /Archived/ }));
+
+      const row = await card(TEAM_CARD.title);
+      expect(row.getByText("You archived this")).toBeVisible();
+      expect(row.getByRole("button", { name: "Restore" })).toBeEnabled();
+    });
+  });
+});
+
+describe("given a team insight with the action Fix it", () => {
+  describe("when member C, who is not on the team, opens the Team feed", () => {
+    /** @scenario "A member who is not on the team sees the buttons disabled with Read-only access" */
+    it("disables Fix it, Not needed and Comment, and hovering one shows Read-only access", async () => {
+      renderTeamFeed({ host: memberC() });
+
+      await openTeamFeed();
+
+      const row = await card(TEAM_CARD.title);
+      for (const name of ["Fix it", "Not needed", "Comment"]) {
+        expect(row.getByRole("button", { name })).toBeDisabled();
+      }
+      await userEvent.hover(
+        row.getByRole("button", { name: "Fix it" }).parentElement as HTMLElement,
+      );
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(READ_ONLY);
+    });
+  });
+});
+
+describe("given the team-actor turn has not landed in Langy", () => {
+  describe("when member A opens the Team feed and presses Fix it and Comment", () => {
+    /** @scenario "Team-card buttons are disabled while the team turn is unavailable" */
+    it("holds both with why, leaves Not needed on, and sends nothing", async () => {
+      const { callsTo } = renderTeamFeed({ host: memberA() });
+
+      await openTeamFeed();
+
+      const row = await card(TEAM_CARD.title);
+      const fixIt = row.getByRole("button", { name: "Fix it" });
+      const comment = row.getByRole("button", { name: "Comment" });
+      expect(fixIt).toBeDisabled();
+      expect(comment).toBeDisabled();
+      expect(row.getByRole("button", { name: "Not needed" })).toBeEnabled();
+      expect(row.queryByRole("button", { name: "Edit draft" })).not.toBeInTheDocument();
+
+      fireEvent.click(fixIt);
+      fireEvent.click(comment);
+      await userEvent.hover(fixIt.parentElement as HTMLElement);
+
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(TEAM_TURN_UNAVAILABLE);
+      expect(comment).toHaveAttribute("aria-expanded", "false");
+      await flushReads();
+      expect(callsTo("insights.runAction")).toEqual([]);
+      expect(callsTo("insights.comment")).toEqual([]);
+    });
+  });
+});
+
+describe("given a team insight", () => {
+  describe("when member A clicks Chat about it on its card", () => {
+    /** @scenario "Ask Langy on a team card opens a private draft in the clicker's own panel" */
+    it("opens member A's own Langy panel with a draft about it, and posts and records nothing", async () => {
+      const { host, callsTo } = renderTeamFeed({ host: memberA() });
+
+      await openTeamFeed();
+      await userEvent.click(
+        (await card(TEAM_CARD.title)).getByRole("button", {
+          name: `More for "${TEAM_CARD.title}"`,
+        }),
+      );
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Chat about it" }));
+
+      expect(host.langyAsks).toEqual([
+        { draft: `Follow up on the insight "${TEAM_CARD.title}": ` },
+      ]);
+      await flushReads();
+      expect(callsTo("insights.runAction")).toEqual([]);
+      expect(callsTo("insights.comment")).toEqual([]);
+    });
+  });
+});
