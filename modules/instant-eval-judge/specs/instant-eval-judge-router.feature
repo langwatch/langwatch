@@ -89,11 +89,11 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit
   Scenario: A configured route table that names no hosted classifier never reaches it
     Given LangWatch Cloud with the hosted classifier key set
-    And a configured route table that names no hosted classifier backend
+    And a configured route table whose routes, fallbacks and turn decision reach no hosted classifier backend
     When a routed call is judged, or a call with no route arrives
     Then the hosted classifier is never called
     And the call with no route, or a question the table cannot route, is skipped as not configured
-    And the judge still reports itself configured while a search entry can be called, and not configured when none can
+    And the judge still reports itself configured while the entry the router selects for some search slot can be called, and not configured when none can
 
   @unit
   Scenario: A router key falls back to the platform's key for its provider
@@ -444,6 +444,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a search slot whose only LLM is disabled, or one that reaches an LLM only as the hosted classifier's fallback
     When a call of yes or no questions asks whether it routes
     Then a disabled LLM never makes it route, and an enabled fallback LLM does
+    And only the call's own bucket counts: a bucket whose selected entry is switched off is unrouted
 
   @unit
   Scenario: Score, category and mixed calls send no route

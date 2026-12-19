@@ -54,6 +54,7 @@ import {
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
+  routedBackendNamesOf,
   instantEvalJudgeRouteIssuesOf,
   instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
@@ -357,9 +358,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 }
 
-/** Whether a switched-on backend of the table is the hosted classifier. */
+/** Whether a route, a fallback or the turn decision can reach a hosted classifier backend. */
 function namesHostedClassifier(table: InstantEvalJudgeRouteTable): boolean {
-  return Object.values(table.backends).some(
-    (backend) => backend.kind === "jev" && backend.enabled !== false,
+  return [...routedBackendNamesOf(table)].some(
+    (name) => table.backends[name]?.kind === "jev" && table.backends[name]?.enabled === true,
   );
 }

@@ -47,8 +47,8 @@ export function instantEvalJudgeSearchCallOf({
     return UNROUTED;
   }
   if (!questions.every((question) => question.kind === "boolean")) return UNROUTED;
-  if (!isSearchReachingAnLlm({ table })) return UNROUTED;
   const plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
+  if (!isPlanReachingAnLlm({ plan, table })) return UNROUTED;
   const ceilingNanoUsd = instantEvalJudgeSearchCeilingNanoUsd({
     plan,
     table,
@@ -58,6 +58,30 @@ export function instantEvalJudgeSearchCallOf({
   });
   if (!Number.isFinite(ceilingNanoUsd)) return UNROUTED;
   return { outcome: "routed", ceilingNanoUsd };
+}
+
+/**
+ * Whether the call's own plan can be sent and reaches a backend that is not the hosted
+ * classifier: its first send (the gate, else the primary) is switched on, and one of its enabled
+ * backends, or an enabled fallback of one, is not the hosted classifier.
+ */
+function isPlanReachingAnLlm({
+  plan,
+  table,
+}: {
+  plan: InstantEvalJudgeRoutePlan;
+  table: InstantEvalJudgeRouteTable;
+}): boolean {
+  const isOn = (name: string | undefined): name is string =>
+    name !== undefined && table.backends[name]?.enabled === true;
+  if (!isOn(plan.gate?.backend ?? plan.primary)) return false;
+  return [plan.primary, plan.pairWith, plan.escalateTo]
+    .filter(isOn)
+    .some((name) =>
+      [name, ...(plan.fallbacks[name] ?? [])].some(
+        (member) => table.backends[member]?.kind !== "jev",
+      ),
+    );
 }
 
 /**

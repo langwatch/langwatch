@@ -127,6 +127,29 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
     });
 
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it("never reaches a hosted classifier backend that no route or fallback names", async () => {
+      const table = tableWithoutClassifier();
+      const { app, classifier } = await boot({
+        table: {
+          ...table,
+          backends: {
+            ...table.backends,
+            unused: { kind: "jev", enabled: true, fallbacks: [], timeoutMs: 600_000 },
+          },
+        },
+      });
+
+      const judgement = await app.classify({
+        projectId: "project-1",
+        text,
+        questions: [yesNo("q1", "The output answers the input")],
+      });
+
+      expect(judgement.skippedReason).toBe("classifier_not_configured");
+      expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
     it("skips a question the table cannot route as not configured", async () => {
       const { app, classifier } = await boot({ table: tableWithoutClassifier() });
 
