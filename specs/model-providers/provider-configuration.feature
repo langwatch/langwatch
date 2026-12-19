@@ -119,6 +119,14 @@ Feature: Model Provider Configuration
     And I change nothing
     Then the Save button is disabled
 
+  # A header the drawer never received would be dropped by the next save.
+  @unit
+  Scenario: The drawer shows a stored header so a save can keep it
+    Given I have "azure" provider configured with an extra header "x-acme"
+    When the app lists the providers the drawer edits
+    Then each provider carries its extra header names with masked values
+    And the plaintext header value does not appear in the response
+
   # A provider whose credentials can no longer be read shows the same empty
   # fields as one that never had any. They can still come back, so a save that
   # states keys without a new secret is refused rather than writing over them.

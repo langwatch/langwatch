@@ -240,17 +240,17 @@ describe("Feature: the drawer never sends a stored secret back", () => {
 
   const ENDPOINT = "https://acme.openai.azure.com";
   const openStoredAzure = async () => {
-    // The stored row carries its masked headers next to the list entry's fields.
-    const stored = {
-      ...keyedRow({
-        providerKey: "azure",
-        apiKey: "AZURE_OPENAI_API_KEY",
-        baseUrl: "AZURE_OPENAI_ENDPOINT",
-        storedBaseUrl: ENDPOINT,
-      }),
-      extraHeaders: [{ key: "x-acme", value: MASKED_KEY_PLACEHOLDER }],
-    };
-    primeQueries([stored]);
+    primeQueries([
+      {
+        ...keyedRow({
+          providerKey: "azure",
+          apiKey: "AZURE_OPENAI_API_KEY",
+          baseUrl: "AZURE_OPENAI_ENDPOINT",
+          storedBaseUrl: ENDPOINT,
+        }),
+        extraHeaders: [{ key: "x-acme", value: MASKED_KEY_PLACEHOLDER }],
+      },
+    ]);
     renderDrawer({ modelProviderId: "row-azure", providerKey: "azure" });
     await screen.findByText("AZURE_OPENAI_API_KEY");
     return userEvent.setup();

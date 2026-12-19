@@ -90,7 +90,10 @@ const CredentialField = ({
           aria-label={credentialKey}
           data-testid={`model-provider-credential-${credentialKey}`}
           autoComplete="off"
-          placeholder={placeholderFor({ stored: secretAction !== undefined, isOptional })}
+          placeholder={placeholderFor({
+            stored: secretAction !== undefined && !secretAction.removed,
+            isOptional,
+          })}
           width="full"
         />
       </Box>
