@@ -117,6 +117,32 @@ describe("BatchAlertService, when windows or triggers move", () => {
     expect(notifier.sent).toEqual([]);
   });
 
+  /** @scenario "A batch alert whose incident cannot be freed is sent on a later delivery" */
+  it("sends a window's email on a delivery after the send lease when its claim stayed open", async () => {
+    store.triggers.set("trigger-1", batchTrigger());
+    notifier.failures = 1;
+    const release = incidents.deleteOpenClaim.bind(incidents);
+    let releaseFails = true;
+    incidents.deleteOpenClaim = async (input) => {
+      if (!releaseFails) return release(input);
+      releaseFails = false;
+      throw new Error("the database is unavailable");
+    };
+    const notDelivered = { name: "BatchAlertNotDeliveredError" };
+
+    await expect(service().handleWindowSettled(windowOf())).rejects.toMatchObject(notDelivered);
+    now = NOW.add({ minutes: 1 });
+    await expect(service().handleWindowSettled(windowOf())).rejects.toMatchObject(notDelivered);
+    expect(notifier.sent).toHaveLength(0);
+
+    now = NOW.add({ minutes: 3 });
+    await service().handleWindowSettled(windowOf());
+    await service().handleWindowSettled(windowOf());
+
+    expect(notifier.sent).toHaveLength(1);
+    expect(await openWindows()).toEqual([`window:${END}`]);
+  });
+
   /** @scenario "One batch alert that cannot be sent never stops the others" */
   it("sends the other alerts and hands the fact back when one cannot be checked", async () => {
     store.triggers.set("trigger-1", batchTrigger());

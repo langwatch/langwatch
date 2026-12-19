@@ -43086,78 +43086,51 @@ func (e GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType) Valid() boo
 	}
 }
 
-// Defines values for GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricAverageScore GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricJudged       GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric = "judged"
-	GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricPassRate     GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricStopped      GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric enum.
-func (e GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricAverageScore:
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricJudged:
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricPassRate:
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00BatchMetricStopped:
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for GetApiTriggers200JSONResponseBodyValueAlert00Operator.
+// Defines values for GetApiTriggers200JSONResponseBodyValueAlert0Operator.
 const (
-	GetApiTriggers200JSONResponseBodyValueAlert00OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert00Operator = "eq"
-	GetApiTriggers200JSONResponseBodyValueAlert00OperatorGt  GetApiTriggers200JSONResponseBodyValueAlert00Operator = "gt"
-	GetApiTriggers200JSONResponseBodyValueAlert00OperatorGte GetApiTriggers200JSONResponseBodyValueAlert00Operator = "gte"
-	GetApiTriggers200JSONResponseBodyValueAlert00OperatorLt  GetApiTriggers200JSONResponseBodyValueAlert00Operator = "lt"
-	GetApiTriggers200JSONResponseBodyValueAlert00OperatorLte GetApiTriggers200JSONResponseBodyValueAlert00Operator = "lte"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "eq"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorGt  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "gt"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorGte GetApiTriggers200JSONResponseBodyValueAlert0Operator = "gte"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorLt  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "lt"
+	GetApiTriggers200JSONResponseBodyValueAlert0OperatorLte GetApiTriggers200JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert00Operator enum.
-func (e GetApiTriggers200JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert0Operator enum.
+func (e GetApiTriggers200JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case GetApiTriggers200JSONResponseBodyValueAlert00OperatorEq:
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00OperatorGt:
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00OperatorGte:
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00OperatorLt:
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GetApiTriggers200JSONResponseBodyValueAlert01Operator.
-const (
-	GetApiTriggers200JSONResponseBodyValueAlert01OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert01Operator = "eq"
-	GetApiTriggers200JSONResponseBodyValueAlert01OperatorGt  GetApiTriggers200JSONResponseBodyValueAlert01Operator = "gt"
-	GetApiTriggers200JSONResponseBodyValueAlert01OperatorGte GetApiTriggers200JSONResponseBodyValueAlert01Operator = "gte"
-	GetApiTriggers200JSONResponseBodyValueAlert01OperatorLt  GetApiTriggers200JSONResponseBodyValueAlert01Operator = "lt"
-	GetApiTriggers200JSONResponseBodyValueAlert01OperatorLte GetApiTriggers200JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert01Operator enum.
-func (e GetApiTriggers200JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case GetApiTriggers200JSONResponseBodyValueAlert01OperatorEq:
-		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert01OperatorGt:
-		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert01OperatorGte:
-		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert01OperatorLt:
-		return true
-	case GetApiTriggers200JSONResponseBodyValueAlert01OperatorLte:
+	case GetApiTriggers200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -43404,78 +43377,51 @@ func (e PostApiTriggersJSONBody0TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody0ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody0ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody0ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody0ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody0ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody0ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody0ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody0ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody0ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody0ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody0ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricJudged       PostApiTriggersJSONBody0ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody0ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricStopped      PostApiTriggersJSONBody0ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody0ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody0ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody0ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody0ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody0ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody0ValueAlert0OperatorEq  PostApiTriggersJSONBody0ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody0ValueAlert0OperatorGt  PostApiTriggersJSONBody0ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody0ValueAlert0OperatorGte PostApiTriggersJSONBody0ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody0ValueAlert0OperatorLt  PostApiTriggersJSONBody0ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody0ValueAlert0OperatorLte PostApiTriggersJSONBody0ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody0ValueAlertOperatorEq  PostApiTriggersJSONBody0ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody0ValueAlertOperatorGt  PostApiTriggersJSONBody0ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody0ValueAlertOperatorGte PostApiTriggersJSONBody0ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody0ValueAlertOperatorLt  PostApiTriggersJSONBody0ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody0ValueAlertOperatorLte PostApiTriggersJSONBody0ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody0ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody0ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody0ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody0ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody0ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody0ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody0ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody0ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody0ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody0ValueAlert1OperatorEq  PostApiTriggersJSONBody0ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody0ValueAlert1OperatorGt  PostApiTriggersJSONBody0ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody0ValueAlert1OperatorGte PostApiTriggersJSONBody0ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody0ValueAlert1OperatorLt  PostApiTriggersJSONBody0ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody0ValueAlert1OperatorLte PostApiTriggersJSONBody0ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody0ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody0ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody0ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody0ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody0ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody0ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody0ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -43740,78 +43686,51 @@ func (e PostApiTriggersJSONBody1TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody1ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody1ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody1ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody1ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody1ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody1ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody1ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody1ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody1ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody1ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody1ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricJudged       PostApiTriggersJSONBody1ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody1ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricStopped      PostApiTriggersJSONBody1ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody1ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody1ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody1ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody1ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody1ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody1ValueAlert0OperatorEq  PostApiTriggersJSONBody1ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody1ValueAlert0OperatorGt  PostApiTriggersJSONBody1ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody1ValueAlert0OperatorGte PostApiTriggersJSONBody1ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody1ValueAlert0OperatorLt  PostApiTriggersJSONBody1ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody1ValueAlert0OperatorLte PostApiTriggersJSONBody1ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody1ValueAlertOperatorEq  PostApiTriggersJSONBody1ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody1ValueAlertOperatorGt  PostApiTriggersJSONBody1ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody1ValueAlertOperatorGte PostApiTriggersJSONBody1ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody1ValueAlertOperatorLt  PostApiTriggersJSONBody1ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody1ValueAlertOperatorLte PostApiTriggersJSONBody1ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody1ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody1ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody1ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody1ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody1ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody1ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody1ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody1ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody1ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody1ValueAlert1OperatorEq  PostApiTriggersJSONBody1ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody1ValueAlert1OperatorGt  PostApiTriggersJSONBody1ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody1ValueAlert1OperatorGte PostApiTriggersJSONBody1ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody1ValueAlert1OperatorLt  PostApiTriggersJSONBody1ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody1ValueAlert1OperatorLte PostApiTriggersJSONBody1ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody1ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody1ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody1ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody1ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody1ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody1ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody1ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -44079,78 +43998,51 @@ func (e PostApiTriggersJSONBody2TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody2ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody2ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody2ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody2ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody2ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody2ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody2ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody2ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody2ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody2ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody2ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricJudged       PostApiTriggersJSONBody2ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody2ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricStopped      PostApiTriggersJSONBody2ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody2ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody2ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody2ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody2ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody2ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody2ValueAlert0OperatorEq  PostApiTriggersJSONBody2ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody2ValueAlert0OperatorGt  PostApiTriggersJSONBody2ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody2ValueAlert0OperatorGte PostApiTriggersJSONBody2ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody2ValueAlert0OperatorLt  PostApiTriggersJSONBody2ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody2ValueAlert0OperatorLte PostApiTriggersJSONBody2ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody2ValueAlertOperatorEq  PostApiTriggersJSONBody2ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody2ValueAlertOperatorGt  PostApiTriggersJSONBody2ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody2ValueAlertOperatorGte PostApiTriggersJSONBody2ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody2ValueAlertOperatorLt  PostApiTriggersJSONBody2ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody2ValueAlertOperatorLte PostApiTriggersJSONBody2ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody2ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody2ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody2ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody2ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody2ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody2ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody2ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody2ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody2ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody2ValueAlert1OperatorEq  PostApiTriggersJSONBody2ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody2ValueAlert1OperatorGt  PostApiTriggersJSONBody2ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody2ValueAlert1OperatorGte PostApiTriggersJSONBody2ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody2ValueAlert1OperatorLt  PostApiTriggersJSONBody2ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody2ValueAlert1OperatorLte PostApiTriggersJSONBody2ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody2ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody2ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody2ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody2ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody2ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody2ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody2ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -44397,78 +44289,51 @@ func (e PostApiTriggersJSONBody3TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody3ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody3ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody3ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody3ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody3ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody3ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody3ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody3ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody3ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody3ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody3ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricJudged       PostApiTriggersJSONBody3ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody3ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricStopped      PostApiTriggersJSONBody3ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody3ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody3ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody3ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody3ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody3ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody3ValueAlert0OperatorEq  PostApiTriggersJSONBody3ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody3ValueAlert0OperatorGt  PostApiTriggersJSONBody3ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody3ValueAlert0OperatorGte PostApiTriggersJSONBody3ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody3ValueAlert0OperatorLt  PostApiTriggersJSONBody3ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody3ValueAlert0OperatorLte PostApiTriggersJSONBody3ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody3ValueAlertOperatorEq  PostApiTriggersJSONBody3ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody3ValueAlertOperatorGt  PostApiTriggersJSONBody3ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody3ValueAlertOperatorGte PostApiTriggersJSONBody3ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody3ValueAlertOperatorLt  PostApiTriggersJSONBody3ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody3ValueAlertOperatorLte PostApiTriggersJSONBody3ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody3ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody3ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody3ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody3ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody3ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody3ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody3ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody3ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody3ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody3ValueAlert1OperatorEq  PostApiTriggersJSONBody3ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody3ValueAlert1OperatorGt  PostApiTriggersJSONBody3ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody3ValueAlert1OperatorGte PostApiTriggersJSONBody3ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody3ValueAlert1OperatorLt  PostApiTriggersJSONBody3ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody3ValueAlert1OperatorLte PostApiTriggersJSONBody3ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody3ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody3ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody3ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody3ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody3ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody3ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody3ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -44715,78 +44580,51 @@ func (e PostApiTriggersJSONBody4TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody4ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody4ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody4ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody4ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody4ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody4ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody4ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody4ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody4ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody4ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody4ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricJudged       PostApiTriggersJSONBody4ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody4ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricStopped      PostApiTriggersJSONBody4ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody4ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody4ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody4ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody4ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody4ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody4ValueAlert0OperatorEq  PostApiTriggersJSONBody4ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody4ValueAlert0OperatorGt  PostApiTriggersJSONBody4ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody4ValueAlert0OperatorGte PostApiTriggersJSONBody4ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody4ValueAlert0OperatorLt  PostApiTriggersJSONBody4ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody4ValueAlert0OperatorLte PostApiTriggersJSONBody4ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody4ValueAlertOperatorEq  PostApiTriggersJSONBody4ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody4ValueAlertOperatorGt  PostApiTriggersJSONBody4ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody4ValueAlertOperatorGte PostApiTriggersJSONBody4ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody4ValueAlertOperatorLt  PostApiTriggersJSONBody4ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody4ValueAlertOperatorLte PostApiTriggersJSONBody4ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody4ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody4ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody4ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody4ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody4ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody4ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody4ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody4ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody4ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody4ValueAlert1OperatorEq  PostApiTriggersJSONBody4ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody4ValueAlert1OperatorGt  PostApiTriggersJSONBody4ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody4ValueAlert1OperatorGte PostApiTriggersJSONBody4ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody4ValueAlert1OperatorLt  PostApiTriggersJSONBody4ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody4ValueAlert1OperatorLte PostApiTriggersJSONBody4ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody4ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody4ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody4ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody4ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody4ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody4ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody4ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -45033,78 +44871,51 @@ func (e PostApiTriggersJSONBody5TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody5ValueAlert0BatchMetric.
+// Defines values for PostApiTriggersJSONBody5ValueAlertBatchMetric.
 const (
-	PostApiTriggersJSONBody5ValueAlert0BatchMetricAverageScore PostApiTriggersJSONBody5ValueAlert0BatchMetric = "average_score"
-	PostApiTriggersJSONBody5ValueAlert0BatchMetricJudged       PostApiTriggersJSONBody5ValueAlert0BatchMetric = "judged"
-	PostApiTriggersJSONBody5ValueAlert0BatchMetricPassRate     PostApiTriggersJSONBody5ValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersJSONBody5ValueAlert0BatchMetricStopped      PostApiTriggersJSONBody5ValueAlert0BatchMetric = "stopped"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody5ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricJudged       PostApiTriggersJSONBody5ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody5ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricStopped      PostApiTriggersJSONBody5ValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlert0BatchMetric enum.
-func (e PostApiTriggersJSONBody5ValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody5ValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody5ValueAlert0BatchMetricAverageScore:
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0BatchMetricJudged:
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricJudged:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0BatchMetricPassRate:
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0BatchMetricStopped:
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersJSONBody5ValueAlert0Operator.
+// Defines values for PostApiTriggersJSONBody5ValueAlertOperator.
 const (
-	PostApiTriggersJSONBody5ValueAlert0OperatorEq  PostApiTriggersJSONBody5ValueAlert0Operator = "eq"
-	PostApiTriggersJSONBody5ValueAlert0OperatorGt  PostApiTriggersJSONBody5ValueAlert0Operator = "gt"
-	PostApiTriggersJSONBody5ValueAlert0OperatorGte PostApiTriggersJSONBody5ValueAlert0Operator = "gte"
-	PostApiTriggersJSONBody5ValueAlert0OperatorLt  PostApiTriggersJSONBody5ValueAlert0Operator = "lt"
-	PostApiTriggersJSONBody5ValueAlert0OperatorLte PostApiTriggersJSONBody5ValueAlert0Operator = "lte"
+	PostApiTriggersJSONBody5ValueAlertOperatorEq  PostApiTriggersJSONBody5ValueAlertOperator = "eq"
+	PostApiTriggersJSONBody5ValueAlertOperatorGt  PostApiTriggersJSONBody5ValueAlertOperator = "gt"
+	PostApiTriggersJSONBody5ValueAlertOperatorGte PostApiTriggersJSONBody5ValueAlertOperator = "gte"
+	PostApiTriggersJSONBody5ValueAlertOperatorLt  PostApiTriggersJSONBody5ValueAlertOperator = "lt"
+	PostApiTriggersJSONBody5ValueAlertOperatorLte PostApiTriggersJSONBody5ValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlert0Operator enum.
-func (e PostApiTriggersJSONBody5ValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlertOperator enum.
+func (e PostApiTriggersJSONBody5ValueAlertOperator) Valid() bool {
 	switch e {
-	case PostApiTriggersJSONBody5ValueAlert0OperatorEq:
+	case PostApiTriggersJSONBody5ValueAlertOperatorEq:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0OperatorGt:
+	case PostApiTriggersJSONBody5ValueAlertOperatorGt:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0OperatorGte:
+	case PostApiTriggersJSONBody5ValueAlertOperatorGte:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0OperatorLt:
+	case PostApiTriggersJSONBody5ValueAlertOperatorLt:
 		return true
-	case PostApiTriggersJSONBody5ValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersJSONBody5ValueAlert1Operator.
-const (
-	PostApiTriggersJSONBody5ValueAlert1OperatorEq  PostApiTriggersJSONBody5ValueAlert1Operator = "eq"
-	PostApiTriggersJSONBody5ValueAlert1OperatorGt  PostApiTriggersJSONBody5ValueAlert1Operator = "gt"
-	PostApiTriggersJSONBody5ValueAlert1OperatorGte PostApiTriggersJSONBody5ValueAlert1Operator = "gte"
-	PostApiTriggersJSONBody5ValueAlert1OperatorLt  PostApiTriggersJSONBody5ValueAlert1Operator = "lt"
-	PostApiTriggersJSONBody5ValueAlert1OperatorLte PostApiTriggersJSONBody5ValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlert1Operator enum.
-func (e PostApiTriggersJSONBody5ValueAlert1Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersJSONBody5ValueAlert1OperatorEq:
-		return true
-	case PostApiTriggersJSONBody5ValueAlert1OperatorGt:
-		return true
-	case PostApiTriggersJSONBody5ValueAlert1OperatorGte:
-		return true
-	case PostApiTriggersJSONBody5ValueAlert1OperatorLt:
-		return true
-	case PostApiTriggersJSONBody5ValueAlert1OperatorLte:
+	case PostApiTriggersJSONBody5ValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -45363,78 +45174,51 @@ func (e PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType) Valid() bo
 	}
 }
 
-// Defines values for PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric.
 const (
-	PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricAverageScore PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricJudged       PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric = "judged"
-	PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricPassRate     PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricStopped      PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric enum.
-func (e PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricAverageScore:
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricJudged:
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricPassRate:
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00BatchMetricStopped:
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggers201JSONResponseBodyValueAlert00Operator.
+// Defines values for PostApiTriggers201JSONResponseBodyValueAlert0Operator.
 const (
-	PostApiTriggers201JSONResponseBodyValueAlert00OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert00Operator = "eq"
-	PostApiTriggers201JSONResponseBodyValueAlert00OperatorGt  PostApiTriggers201JSONResponseBodyValueAlert00Operator = "gt"
-	PostApiTriggers201JSONResponseBodyValueAlert00OperatorGte PostApiTriggers201JSONResponseBodyValueAlert00Operator = "gte"
-	PostApiTriggers201JSONResponseBodyValueAlert00OperatorLt  PostApiTriggers201JSONResponseBodyValueAlert00Operator = "lt"
-	PostApiTriggers201JSONResponseBodyValueAlert00OperatorLte PostApiTriggers201JSONResponseBodyValueAlert00Operator = "lte"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorGt  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorGte PostApiTriggers201JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorLt  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggers201JSONResponseBodyValueAlert0OperatorLte PostApiTriggers201JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert00Operator enum.
-func (e PostApiTriggers201JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggers201JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case PostApiTriggers201JSONResponseBodyValueAlert00OperatorEq:
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00OperatorGt:
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00OperatorGte:
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00OperatorLt:
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggers201JSONResponseBodyValueAlert01Operator.
-const (
-	PostApiTriggers201JSONResponseBodyValueAlert01OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert01Operator = "eq"
-	PostApiTriggers201JSONResponseBodyValueAlert01OperatorGt  PostApiTriggers201JSONResponseBodyValueAlert01Operator = "gt"
-	PostApiTriggers201JSONResponseBodyValueAlert01OperatorGte PostApiTriggers201JSONResponseBodyValueAlert01Operator = "gte"
-	PostApiTriggers201JSONResponseBodyValueAlert01OperatorLt  PostApiTriggers201JSONResponseBodyValueAlert01Operator = "lt"
-	PostApiTriggers201JSONResponseBodyValueAlert01OperatorLte PostApiTriggers201JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert01Operator enum.
-func (e PostApiTriggers201JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case PostApiTriggers201JSONResponseBodyValueAlert01OperatorEq:
-		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert01OperatorGt:
-		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert01OperatorGte:
-		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert01OperatorLt:
-		return true
-	case PostApiTriggers201JSONResponseBodyValueAlert01OperatorLte:
+	case PostApiTriggers201JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -45693,78 +45477,51 @@ func (e GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid()
 	}
 }
 
-// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricAverageScore GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricJudged       GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "judged"
-	GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricPassRate     GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricStopped      GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric enum.
-func (e GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricAverageScore:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricJudged:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricPassRate:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetricStopped:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert00Operator.
+// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert0Operator.
 const (
-	GetApiTriggersById200JSONResponseBodyValueAlert00OperatorEq  GetApiTriggersById200JSONResponseBodyValueAlert00Operator = "eq"
-	GetApiTriggersById200JSONResponseBodyValueAlert00OperatorGt  GetApiTriggersById200JSONResponseBodyValueAlert00Operator = "gt"
-	GetApiTriggersById200JSONResponseBodyValueAlert00OperatorGte GetApiTriggersById200JSONResponseBodyValueAlert00Operator = "gte"
-	GetApiTriggersById200JSONResponseBodyValueAlert00OperatorLt  GetApiTriggersById200JSONResponseBodyValueAlert00Operator = "lt"
-	GetApiTriggersById200JSONResponseBodyValueAlert00OperatorLte GetApiTriggersById200JSONResponseBodyValueAlert00Operator = "lte"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "eq"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGt  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "gt"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGte GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "gte"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLt  GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "lt"
+	GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLte GetApiTriggersById200JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert00Operator enum.
-func (e GetApiTriggersById200JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert0Operator enum.
+func (e GetApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case GetApiTriggersById200JSONResponseBodyValueAlert00OperatorEq:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00OperatorGt:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00OperatorGte:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00OperatorLt:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert01Operator.
-const (
-	GetApiTriggersById200JSONResponseBodyValueAlert01OperatorEq  GetApiTriggersById200JSONResponseBodyValueAlert01Operator = "eq"
-	GetApiTriggersById200JSONResponseBodyValueAlert01OperatorGt  GetApiTriggersById200JSONResponseBodyValueAlert01Operator = "gt"
-	GetApiTriggersById200JSONResponseBodyValueAlert01OperatorGte GetApiTriggersById200JSONResponseBodyValueAlert01Operator = "gte"
-	GetApiTriggersById200JSONResponseBodyValueAlert01OperatorLt  GetApiTriggersById200JSONResponseBodyValueAlert01Operator = "lt"
-	GetApiTriggersById200JSONResponseBodyValueAlert01OperatorLte GetApiTriggersById200JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert01Operator enum.
-func (e GetApiTriggersById200JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case GetApiTriggersById200JSONResponseBodyValueAlert01OperatorEq:
-		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert01OperatorGt:
-		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert01OperatorGte:
-		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert01OperatorLt:
-		return true
-	case GetApiTriggersById200JSONResponseBodyValueAlert01OperatorLte:
+	case GetApiTriggersById200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -46065,78 +45822,51 @@ func (e PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
-// Defines values for PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric.
+// Defines values for PatchApiTriggersByIdJSONBodyValueAlertBatchMetric.
 const (
-	PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricAverageScore PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric = "average_score"
-	PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricJudged       PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric = "judged"
-	PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricPassRate     PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric = "pass_rate"
-	PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricStopped      PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric = "stopped"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "average_score"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged       PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "judged"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate     PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "pass_rate"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped      PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric enum.
-func (e PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlertBatchMetric enum.
+func (e PatchApiTriggersByIdJSONBodyValueAlertBatchMetric) Valid() bool {
 	switch e {
-	case PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricAverageScore:
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricJudged:
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricPassRate:
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0BatchMetricStopped:
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PatchApiTriggersByIdJSONBodyValueAlert0Operator.
+// Defines values for PatchApiTriggersByIdJSONBodyValueAlertOperator.
 const (
-	PatchApiTriggersByIdJSONBodyValueAlert0OperatorEq  PatchApiTriggersByIdJSONBodyValueAlert0Operator = "eq"
-	PatchApiTriggersByIdJSONBodyValueAlert0OperatorGt  PatchApiTriggersByIdJSONBodyValueAlert0Operator = "gt"
-	PatchApiTriggersByIdJSONBodyValueAlert0OperatorGte PatchApiTriggersByIdJSONBodyValueAlert0Operator = "gte"
-	PatchApiTriggersByIdJSONBodyValueAlert0OperatorLt  PatchApiTriggersByIdJSONBodyValueAlert0Operator = "lt"
-	PatchApiTriggersByIdJSONBodyValueAlert0OperatorLte PatchApiTriggersByIdJSONBodyValueAlert0Operator = "lte"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorEq  PatchApiTriggersByIdJSONBodyValueAlertOperator = "eq"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorGt  PatchApiTriggersByIdJSONBodyValueAlertOperator = "gt"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorGte PatchApiTriggersByIdJSONBodyValueAlertOperator = "gte"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorLt  PatchApiTriggersByIdJSONBodyValueAlertOperator = "lt"
+	PatchApiTriggersByIdJSONBodyValueAlertOperatorLte PatchApiTriggersByIdJSONBodyValueAlertOperator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlert0Operator enum.
-func (e PatchApiTriggersByIdJSONBodyValueAlert0Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlertOperator enum.
+func (e PatchApiTriggersByIdJSONBodyValueAlertOperator) Valid() bool {
 	switch e {
-	case PatchApiTriggersByIdJSONBodyValueAlert0OperatorEq:
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorEq:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0OperatorGt:
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorGt:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0OperatorGte:
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorGte:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0OperatorLt:
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorLt:
 		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert0OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PatchApiTriggersByIdJSONBodyValueAlert1Operator.
-const (
-	PatchApiTriggersByIdJSONBodyValueAlert1OperatorEq  PatchApiTriggersByIdJSONBodyValueAlert1Operator = "eq"
-	PatchApiTriggersByIdJSONBodyValueAlert1OperatorGt  PatchApiTriggersByIdJSONBodyValueAlert1Operator = "gt"
-	PatchApiTriggersByIdJSONBodyValueAlert1OperatorGte PatchApiTriggersByIdJSONBodyValueAlert1Operator = "gte"
-	PatchApiTriggersByIdJSONBodyValueAlert1OperatorLt  PatchApiTriggersByIdJSONBodyValueAlert1Operator = "lt"
-	PatchApiTriggersByIdJSONBodyValueAlert1OperatorLte PatchApiTriggersByIdJSONBodyValueAlert1Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlert1Operator enum.
-func (e PatchApiTriggersByIdJSONBodyValueAlert1Operator) Valid() bool {
-	switch e {
-	case PatchApiTriggersByIdJSONBodyValueAlert1OperatorEq:
-		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert1OperatorGt:
-		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert1OperatorGte:
-		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert1OperatorLt:
-		return true
-	case PatchApiTriggersByIdJSONBodyValueAlert1OperatorLte:
+	case PatchApiTriggersByIdJSONBodyValueAlertOperatorLte:
 		return true
 	default:
 		return false
@@ -46395,78 +46125,51 @@ func (e PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid
 	}
 }
 
-// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricAverageScore PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricJudged       PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "judged"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricPassRate     PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricStopped      PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric enum.
-func (e PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricAverageScore:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricJudged:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricPassRate:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetricStopped:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert00Operator.
+// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert0Operator.
 const (
-	PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorEq  PatchApiTriggersById200JSONResponseBodyValueAlert00Operator = "eq"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorGt  PatchApiTriggersById200JSONResponseBodyValueAlert00Operator = "gt"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorGte PatchApiTriggersById200JSONResponseBodyValueAlert00Operator = "gte"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorLt  PatchApiTriggersById200JSONResponseBodyValueAlert00Operator = "lt"
-	PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorLte PatchApiTriggersById200JSONResponseBodyValueAlert00Operator = "lte"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorEq  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "eq"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGt  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "gt"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGte PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "gte"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLt  PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "lt"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLte PatchApiTriggersById200JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert00Operator enum.
-func (e PatchApiTriggersById200JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert0Operator enum.
+func (e PatchApiTriggersById200JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorEq:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorGt:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorGte:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorLt:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert01Operator.
-const (
-	PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorEq  PatchApiTriggersById200JSONResponseBodyValueAlert01Operator = "eq"
-	PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorGt  PatchApiTriggersById200JSONResponseBodyValueAlert01Operator = "gt"
-	PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorGte PatchApiTriggersById200JSONResponseBodyValueAlert01Operator = "gte"
-	PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorLt  PatchApiTriggersById200JSONResponseBodyValueAlert01Operator = "lt"
-	PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorLte PatchApiTriggersById200JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert01Operator enum.
-func (e PatchApiTriggersById200JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorEq:
-		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorGt:
-		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorGte:
-		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorLt:
-		return true
-	case PatchApiTriggersById200JSONResponseBodyValueAlert01OperatorLte:
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -46725,78 +46428,51 @@ func (e PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType)
 	}
 }
 
-// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricAverageScore PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricJudged       PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric = "judged"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricPassRate     PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricStopped      PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric enum.
-func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricAverageScore:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricJudged:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricPassRate:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetricStopped:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator.
+// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator.
 const (
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator = "eq"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorGt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator = "gt"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorGte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator = "gte"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorLt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator = "lt"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorLte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator = "lte"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator enum.
-func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorEq:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorGt:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorGte:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorLt:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator.
-const (
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator = "eq"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorGt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator = "gt"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorGte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator = "gte"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorLt  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator = "lt"
-	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorLte PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator enum.
-func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorEq:
-		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorGt:
-		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorGte:
-		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorLt:
-		return true
-	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01OperatorLte:
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -47055,16 +46731,16 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) 
 	}
 }
 
-// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric.
+// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	AverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric = "average_score"
-	Judged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric = "judged"
-	PassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric = "pass_rate"
-	Stopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric = "stopped"
+	AverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	Judged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	Stopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric enum.
-func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
 	case AverageScore:
 		return true
@@ -47079,54 +46755,27 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric) Val
 	}
 }
 
-// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator.
+// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorEq  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator = "eq"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorGt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator = "gt"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorGte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator = "gte"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorLt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator = "lt"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorLte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator = "lte"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "eq"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "gt"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "gte"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "lt"
+	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator = "lte"
 )
 
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator enum.
-func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator enum.
+func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorEq:
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorEq:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorGt:
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGt:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorGte:
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorGte:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorLt:
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLt:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00OperatorLte:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator.
-const (
-	Eq  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator = "eq"
-	Gt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator = "gt"
-	Gte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator = "gte"
-	Lt  PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator = "lt"
-	Lte PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator = "lte"
-)
-
-// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator enum.
-func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator) Valid() bool {
-	switch e {
-	case Eq:
-		return true
-	case Gt:
-		return true
-	case Gte:
-		return true
-	case Lt:
-		return true
-	case Lte:
+	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0OperatorLte:
 		return true
 	default:
 		return false
@@ -70667,55 +70316,32 @@ type GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggers200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// GetApiTriggers200JSONResponseBodyValueAlert00 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator GetApiTriggers200JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyValueAlert00BatchMetric string
-
-// GetApiTriggers200JSONResponseBodyValueAlert00Operator defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyValueAlert00Operator string
-
-// GetApiTriggers200JSONResponseBodyValueAlert01 defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator GetApiTriggers200JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator GetApiTriggers200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// GetApiTriggers200JSONResponseBodyValueAlert01Operator defines parameters for GetApiTriggers.
-type GetApiTriggers200JSONResponseBodyValueAlert01Operator string
+// GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric string
+
+// GetApiTriggers200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0Operator string
 
 // GetApiTriggers200JSONResponseBody_ValueAlert defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBody_ValueAlert struct {
@@ -70783,7 +70409,27 @@ type PostApiTriggersJSONBody0 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_0_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody0ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody0ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody0Action defines parameters for PostApiTriggers.
@@ -70879,57 +70525,11 @@ type PostApiTriggersJSONBody_0_Report_Source struct {
 // PostApiTriggersJSONBody0TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody0ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody0ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody0ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody0ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody0ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody0ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody0ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0ValueAlert0Operator string
-
-// PostApiTriggersJSONBody0ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody0ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody0ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody0ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_0_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_0_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody0ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody0ValueAlertOperator string
 
 // PostApiTriggersJSONBody1 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1 struct {
@@ -70987,7 +70587,27 @@ type PostApiTriggersJSONBody1 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_1_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody1ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody1ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody1Action defines parameters for PostApiTriggers.
@@ -71101,57 +70721,11 @@ type PostApiTriggersJSONBody_1_Report_Source struct {
 // PostApiTriggersJSONBody1TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody1ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody1ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody1ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody1ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody1ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody1ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody1ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1ValueAlert0Operator string
-
-// PostApiTriggersJSONBody1ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody1ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody1ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody1ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_1_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_1_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody1ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody1ValueAlertOperator string
 
 // PostApiTriggersJSONBody2 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2 struct {
@@ -71209,7 +70783,27 @@ type PostApiTriggersJSONBody2 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_2_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody2ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody2ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody2Action defines parameters for PostApiTriggers.
@@ -71323,57 +70917,11 @@ type PostApiTriggersJSONBody_2_Report_Source struct {
 // PostApiTriggersJSONBody2TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody2ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody2ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody2ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody2ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody2ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody2ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody2ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2ValueAlert0Operator string
-
-// PostApiTriggersJSONBody2ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody2ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody2ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody2ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_2_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_2_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody2ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody2ValueAlertOperator string
 
 // PostApiTriggersJSONBody3 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3 struct {
@@ -71431,7 +70979,27 @@ type PostApiTriggersJSONBody3 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_3_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody3ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody3ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody3Action defines parameters for PostApiTriggers.
@@ -71536,57 +71104,11 @@ type PostApiTriggersJSONBody_3_Report_Source struct {
 // PostApiTriggersJSONBody3TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody3ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody3ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody3ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody3ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody3ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody3ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody3ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3ValueAlert0Operator string
-
-// PostApiTriggersJSONBody3ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody3ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody3ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody3ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_3_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_3_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody3ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody3ValueAlertOperator string
 
 // PostApiTriggersJSONBody4 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4 struct {
@@ -71644,7 +71166,27 @@ type PostApiTriggersJSONBody4 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_4_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody4ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody4ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody4Action defines parameters for PostApiTriggers.
@@ -71743,57 +71285,11 @@ type PostApiTriggersJSONBody_4_Report_Source struct {
 // PostApiTriggersJSONBody4TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody4ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody4ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody4ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody4ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody4ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody4ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody4ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4ValueAlert0Operator string
-
-// PostApiTriggersJSONBody4ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody4ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody4ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody4ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_4_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_4_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody4ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody4ValueAlertOperator string
 
 // PostApiTriggersJSONBody5 defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5 struct {
@@ -71851,7 +71347,27 @@ type PostApiTriggersJSONBody5 struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PostApiTriggersJSONBody_5_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody5ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PostApiTriggersJSONBody5ValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PostApiTriggersJSONBody5Action defines parameters for PostApiTriggers.
@@ -71950,57 +71466,11 @@ type PostApiTriggersJSONBody_5_Report_Source struct {
 // PostApiTriggersJSONBody5TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5TemplatesSlackTemplateType string
 
-// PostApiTriggersJSONBody5ValueAlert0 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5ValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersJSONBody5ValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PostApiTriggersJSONBody5ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody5ValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersJSONBody5ValueAlert0BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5ValueAlert0BatchMetric string
-
-// PostApiTriggersJSONBody5ValueAlert0Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5ValueAlert0Operator string
-
-// PostApiTriggersJSONBody5ValueAlert1 defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5ValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersJSONBody5ValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PostApiTriggersJSONBody5ValueAlert1Operator defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody5ValueAlert1Operator string
-
-// PostApiTriggersJSONBody_5_ValueAlert defines parameters for PostApiTriggers.
-type PostApiTriggersJSONBody_5_ValueAlert struct {
-	union json.RawMessage
-}
+// PostApiTriggersJSONBody5ValueAlertOperator defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ValueAlertOperator string
 
 // PostApiTriggers201JSONResponseBodyAction defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyAction string
@@ -72104,55 +71574,32 @@ type PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType string
 
 // PostApiTriggers201JSONResponseBodyValueAlert0 defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// PostApiTriggers201JSONResponseBodyValueAlert00 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator PostApiTriggers201JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyValueAlert00BatchMetric string
-
-// PostApiTriggers201JSONResponseBodyValueAlert00Operator defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyValueAlert00Operator string
-
-// PostApiTriggers201JSONResponseBodyValueAlert01 defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggers201JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator PostApiTriggers201JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// PostApiTriggers201JSONResponseBodyValueAlert01Operator defines parameters for PostApiTriggers.
-type PostApiTriggers201JSONResponseBodyValueAlert01Operator string
+// PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric string
+
+// PostApiTriggers201JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0Operator string
 
 // PostApiTriggers201JSONResponseBody_ValueAlert defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBody_ValueAlert struct {
@@ -72261,55 +71708,32 @@ type GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// GetApiTriggersById200JSONResponseBodyValueAlert00 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator GetApiTriggersById200JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyValueAlert00BatchMetric string
-
-// GetApiTriggersById200JSONResponseBodyValueAlert00Operator defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyValueAlert00Operator string
-
-// GetApiTriggersById200JSONResponseBodyValueAlert01 defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator GetApiTriggersById200JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator GetApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// GetApiTriggersById200JSONResponseBodyValueAlert01Operator defines parameters for GetApiTriggersById.
-type GetApiTriggersById200JSONResponseBodyValueAlert01Operator string
+// GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
+
+// GetApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0Operator string
 
 // GetApiTriggersById200JSONResponseBody_ValueAlert defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBody_ValueAlert struct {
@@ -72373,7 +71797,27 @@ type PatchApiTriggersByIdJSONBody struct {
 	TraceDebounceMs *int `json:"traceDebounceMs,omitempty"`
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
-	ValueAlert *PatchApiTriggersByIdJSONBody_ValueAlert `json:"valueAlert,omitempty"`
+	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PatchApiTriggersByIdJSONBodyValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
+
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+		MinResults *int `json:"minResults,omitempty"`
+
+		// Operator How the value compares to the threshold.
+		Operator PatchApiTriggersByIdJSONBodyValueAlertOperator `json:"operator"`
+
+		// Threshold The line the value is compared to.
+		Threshold float32 `json:"threshold"`
+
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
+	} `json:"valueAlert,omitempty"`
 }
 
 // PatchApiTriggersByIdJSONBodyAction defines parameters for PatchApiTriggersById.
@@ -72560,57 +72004,11 @@ type PatchApiTriggersByIdJSONBody_Report_Source struct {
 // PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType string
 
-// PatchApiTriggersByIdJSONBodyValueAlert0 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyValueAlert0 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric `json:"metric"`
-	} `json:"batch"`
+// PatchApiTriggersByIdJSONBodyValueAlertBatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyValueAlertBatchMetric string
 
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PatchApiTriggersByIdJSONBodyValueAlert0Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyValueAlert0BatchMetric string
-
-// PatchApiTriggersByIdJSONBodyValueAlert0Operator defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyValueAlert0Operator string
-
-// PatchApiTriggersByIdJSONBodyValueAlert1 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyValueAlert1 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults *int `json:"minResults,omitempty"`
-
-	// Operator How the value compares to the threshold.
-	Operator PatchApiTriggersByIdJSONBodyValueAlert1Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
-}
-
-// PatchApiTriggersByIdJSONBodyValueAlert1Operator defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBodyValueAlert1Operator string
-
-// PatchApiTriggersByIdJSONBody_ValueAlert defines parameters for PatchApiTriggersById.
-type PatchApiTriggersByIdJSONBody_ValueAlert struct {
-	union json.RawMessage
-}
+// PatchApiTriggersByIdJSONBodyValueAlertOperator defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyValueAlertOperator string
 
 // PatchApiTriggersById200JSONResponseBodyAction defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyAction string
@@ -72714,55 +72112,32 @@ type PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // PatchApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// PatchApiTriggersById200JSONResponseBodyValueAlert00 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator PatchApiTriggersById200JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyValueAlert00BatchMetric string
-
-// PatchApiTriggersById200JSONResponseBodyValueAlert00Operator defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyValueAlert00Operator string
-
-// PatchApiTriggersById200JSONResponseBodyValueAlert01 defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator PatchApiTriggersById200JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator PatchApiTriggersById200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// PatchApiTriggersById200JSONResponseBodyValueAlert01Operator defines parameters for PatchApiTriggersById.
-type PatchApiTriggersById200JSONResponseBodyValueAlert01Operator string
+// PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
+
+// PatchApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0Operator string
 
 // PatchApiTriggersById200JSONResponseBody_ValueAlert defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBody_ValueAlert struct {
@@ -72871,55 +72246,32 @@ type PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType str
 
 // PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00BatchMetric string
-
-// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00Operator string
-
-// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01 defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator defines parameters for PostApiTriggersByIdDisable.
-type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01Operator string
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric string
+
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator string
 
 // PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert struct {
@@ -73028,55 +72380,32 @@ type PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType stri
 
 // PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
-	union json.RawMessage
-}
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
 
-// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00 struct {
-	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
-	Batch struct {
-		Metric PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric `json:"metric"`
-	} `json:"batch"`
-
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator `json:"operator"`
-
-	// Threshold The line the value is compared to.
-	Threshold float32 `json:"threshold"`
-}
-
-// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00BatchMetric string
-
-// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00Operator string
-
-// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01 defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
-	CooldownMinutes int `json:"cooldownMinutes"`
-
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
-	MinResults int `json:"minResults"`
-
-	// Operator How the value compares to the threshold.
-	Operator PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator `json:"operator"`
+	Operator PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator `json:"operator"`
 
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
 
-// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator defines parameters for PostApiTriggersByIdEnable.
-type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01Operator string
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric string
+
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator string
 
 // PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBody_ValueAlert struct {
@@ -149720,68 +149049,6 @@ func (t *GetApiTriggers200JSONResponseBody_Report) UnmarshalJSON(b []byte) error
 	return err
 }
 
-// AsGetApiTriggers200JSONResponseBodyValueAlert00 returns the union data inside the GetApiTriggers200JSONResponseBodyValueAlert0 as a GetApiTriggers200JSONResponseBodyValueAlert00
-func (t GetApiTriggers200JSONResponseBodyValueAlert0) AsGetApiTriggers200JSONResponseBodyValueAlert00() (GetApiTriggers200JSONResponseBodyValueAlert00, error) {
-	var body GetApiTriggers200JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGetApiTriggers200JSONResponseBodyValueAlert00 overwrites any union data inside the GetApiTriggers200JSONResponseBodyValueAlert0 as the provided GetApiTriggers200JSONResponseBodyValueAlert00
-func (t *GetApiTriggers200JSONResponseBodyValueAlert0) FromGetApiTriggers200JSONResponseBodyValueAlert00(v GetApiTriggers200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGetApiTriggers200JSONResponseBodyValueAlert00 performs a merge with any union data inside the GetApiTriggers200JSONResponseBodyValueAlert0, using the provided GetApiTriggers200JSONResponseBodyValueAlert00
-func (t *GetApiTriggers200JSONResponseBodyValueAlert0) MergeGetApiTriggers200JSONResponseBodyValueAlert00(v GetApiTriggers200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsGetApiTriggers200JSONResponseBodyValueAlert01 returns the union data inside the GetApiTriggers200JSONResponseBodyValueAlert0 as a GetApiTriggers200JSONResponseBodyValueAlert01
-func (t GetApiTriggers200JSONResponseBodyValueAlert0) AsGetApiTriggers200JSONResponseBodyValueAlert01() (GetApiTriggers200JSONResponseBodyValueAlert01, error) {
-	var body GetApiTriggers200JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGetApiTriggers200JSONResponseBodyValueAlert01 overwrites any union data inside the GetApiTriggers200JSONResponseBodyValueAlert0 as the provided GetApiTriggers200JSONResponseBodyValueAlert01
-func (t *GetApiTriggers200JSONResponseBodyValueAlert0) FromGetApiTriggers200JSONResponseBodyValueAlert01(v GetApiTriggers200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGetApiTriggers200JSONResponseBodyValueAlert01 performs a merge with any union data inside the GetApiTriggers200JSONResponseBodyValueAlert0, using the provided GetApiTriggers200JSONResponseBodyValueAlert01
-func (t *GetApiTriggers200JSONResponseBodyValueAlert0) MergeGetApiTriggers200JSONResponseBodyValueAlert01(v GetApiTriggers200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t GetApiTriggers200JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *GetApiTriggers200JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsGetApiTriggers200JSONResponseBodyValueAlert0 returns the union data inside the GetApiTriggers200JSONResponseBody_ValueAlert as a GetApiTriggers200JSONResponseBodyValueAlert0
 func (t GetApiTriggers200JSONResponseBody_ValueAlert) AsGetApiTriggers200JSONResponseBodyValueAlert0() (GetApiTriggers200JSONResponseBodyValueAlert0, error) {
 	var body GetApiTriggers200JSONResponseBodyValueAlert0
@@ -150326,68 +149593,6 @@ func (t *PostApiTriggersJSONBody_0_Report_Source) UnmarshalJSON(b []byte) error 
 	return err
 }
 
-// AsPostApiTriggersJSONBody0ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_0_ValueAlert as a PostApiTriggersJSONBody0ValueAlert0
-func (t PostApiTriggersJSONBody_0_ValueAlert) AsPostApiTriggersJSONBody0ValueAlert0() (PostApiTriggersJSONBody0ValueAlert0, error) {
-	var body PostApiTriggersJSONBody0ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody0ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_0_ValueAlert as the provided PostApiTriggersJSONBody0ValueAlert0
-func (t *PostApiTriggersJSONBody_0_ValueAlert) FromPostApiTriggersJSONBody0ValueAlert0(v PostApiTriggersJSONBody0ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody0ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_0_ValueAlert, using the provided PostApiTriggersJSONBody0ValueAlert0
-func (t *PostApiTriggersJSONBody_0_ValueAlert) MergePostApiTriggersJSONBody0ValueAlert0(v PostApiTriggersJSONBody0ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody0ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_0_ValueAlert as a PostApiTriggersJSONBody0ValueAlert1
-func (t PostApiTriggersJSONBody_0_ValueAlert) AsPostApiTriggersJSONBody0ValueAlert1() (PostApiTriggersJSONBody0ValueAlert1, error) {
-	var body PostApiTriggersJSONBody0ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody0ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_0_ValueAlert as the provided PostApiTriggersJSONBody0ValueAlert1
-func (t *PostApiTriggersJSONBody_0_ValueAlert) FromPostApiTriggersJSONBody0ValueAlert1(v PostApiTriggersJSONBody0ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody0ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_0_ValueAlert, using the provided PostApiTriggersJSONBody0ValueAlert1
-func (t *PostApiTriggersJSONBody_0_ValueAlert) MergePostApiTriggersJSONBody0ValueAlert1(v PostApiTriggersJSONBody0ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_0_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_0_ValueAlert) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiTriggersJSONBody1Filters0 returns the union data inside the PostApiTriggersJSONBody_1_Filters_AdditionalProperties as a PostApiTriggersJSONBody1Filters0
 func (t PostApiTriggersJSONBody_1_Filters_AdditionalProperties) AsPostApiTriggersJSONBody1Filters0() (PostApiTriggersJSONBody1Filters0, error) {
 	var body PostApiTriggersJSONBody1Filters0
@@ -150726,68 +149931,6 @@ func (t PostApiTriggersJSONBody_1_Report_Source) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PostApiTriggersJSONBody_1_Report_Source) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPostApiTriggersJSONBody1ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_1_ValueAlert as a PostApiTriggersJSONBody1ValueAlert0
-func (t PostApiTriggersJSONBody_1_ValueAlert) AsPostApiTriggersJSONBody1ValueAlert0() (PostApiTriggersJSONBody1ValueAlert0, error) {
-	var body PostApiTriggersJSONBody1ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody1ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_1_ValueAlert as the provided PostApiTriggersJSONBody1ValueAlert0
-func (t *PostApiTriggersJSONBody_1_ValueAlert) FromPostApiTriggersJSONBody1ValueAlert0(v PostApiTriggersJSONBody1ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody1ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_1_ValueAlert, using the provided PostApiTriggersJSONBody1ValueAlert0
-func (t *PostApiTriggersJSONBody_1_ValueAlert) MergePostApiTriggersJSONBody1ValueAlert0(v PostApiTriggersJSONBody1ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody1ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_1_ValueAlert as a PostApiTriggersJSONBody1ValueAlert1
-func (t PostApiTriggersJSONBody_1_ValueAlert) AsPostApiTriggersJSONBody1ValueAlert1() (PostApiTriggersJSONBody1ValueAlert1, error) {
-	var body PostApiTriggersJSONBody1ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody1ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_1_ValueAlert as the provided PostApiTriggersJSONBody1ValueAlert1
-func (t *PostApiTriggersJSONBody_1_ValueAlert) FromPostApiTriggersJSONBody1ValueAlert1(v PostApiTriggersJSONBody1ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody1ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_1_ValueAlert, using the provided PostApiTriggersJSONBody1ValueAlert1
-func (t *PostApiTriggersJSONBody_1_ValueAlert) MergePostApiTriggersJSONBody1ValueAlert1(v PostApiTriggersJSONBody1ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_1_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_1_ValueAlert) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -151134,68 +150277,6 @@ func (t *PostApiTriggersJSONBody_2_Report_Source) UnmarshalJSON(b []byte) error 
 	return err
 }
 
-// AsPostApiTriggersJSONBody2ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_2_ValueAlert as a PostApiTriggersJSONBody2ValueAlert0
-func (t PostApiTriggersJSONBody_2_ValueAlert) AsPostApiTriggersJSONBody2ValueAlert0() (PostApiTriggersJSONBody2ValueAlert0, error) {
-	var body PostApiTriggersJSONBody2ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody2ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_2_ValueAlert as the provided PostApiTriggersJSONBody2ValueAlert0
-func (t *PostApiTriggersJSONBody_2_ValueAlert) FromPostApiTriggersJSONBody2ValueAlert0(v PostApiTriggersJSONBody2ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody2ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_2_ValueAlert, using the provided PostApiTriggersJSONBody2ValueAlert0
-func (t *PostApiTriggersJSONBody_2_ValueAlert) MergePostApiTriggersJSONBody2ValueAlert0(v PostApiTriggersJSONBody2ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody2ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_2_ValueAlert as a PostApiTriggersJSONBody2ValueAlert1
-func (t PostApiTriggersJSONBody_2_ValueAlert) AsPostApiTriggersJSONBody2ValueAlert1() (PostApiTriggersJSONBody2ValueAlert1, error) {
-	var body PostApiTriggersJSONBody2ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody2ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_2_ValueAlert as the provided PostApiTriggersJSONBody2ValueAlert1
-func (t *PostApiTriggersJSONBody_2_ValueAlert) FromPostApiTriggersJSONBody2ValueAlert1(v PostApiTriggersJSONBody2ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody2ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_2_ValueAlert, using the provided PostApiTriggersJSONBody2ValueAlert1
-func (t *PostApiTriggersJSONBody_2_ValueAlert) MergePostApiTriggersJSONBody2ValueAlert1(v PostApiTriggersJSONBody2ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_2_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_2_ValueAlert) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiTriggersJSONBody3Filters0 returns the union data inside the PostApiTriggersJSONBody_3_Filters_AdditionalProperties as a PostApiTriggersJSONBody3Filters0
 func (t PostApiTriggersJSONBody_3_Filters_AdditionalProperties) AsPostApiTriggersJSONBody3Filters0() (PostApiTriggersJSONBody3Filters0, error) {
 	var body PostApiTriggersJSONBody3Filters0
@@ -151534,68 +150615,6 @@ func (t PostApiTriggersJSONBody_3_Report_Source) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PostApiTriggersJSONBody_3_Report_Source) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPostApiTriggersJSONBody3ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_3_ValueAlert as a PostApiTriggersJSONBody3ValueAlert0
-func (t PostApiTriggersJSONBody_3_ValueAlert) AsPostApiTriggersJSONBody3ValueAlert0() (PostApiTriggersJSONBody3ValueAlert0, error) {
-	var body PostApiTriggersJSONBody3ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody3ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_3_ValueAlert as the provided PostApiTriggersJSONBody3ValueAlert0
-func (t *PostApiTriggersJSONBody_3_ValueAlert) FromPostApiTriggersJSONBody3ValueAlert0(v PostApiTriggersJSONBody3ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody3ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_3_ValueAlert, using the provided PostApiTriggersJSONBody3ValueAlert0
-func (t *PostApiTriggersJSONBody_3_ValueAlert) MergePostApiTriggersJSONBody3ValueAlert0(v PostApiTriggersJSONBody3ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody3ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_3_ValueAlert as a PostApiTriggersJSONBody3ValueAlert1
-func (t PostApiTriggersJSONBody_3_ValueAlert) AsPostApiTriggersJSONBody3ValueAlert1() (PostApiTriggersJSONBody3ValueAlert1, error) {
-	var body PostApiTriggersJSONBody3ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody3ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_3_ValueAlert as the provided PostApiTriggersJSONBody3ValueAlert1
-func (t *PostApiTriggersJSONBody_3_ValueAlert) FromPostApiTriggersJSONBody3ValueAlert1(v PostApiTriggersJSONBody3ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody3ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_3_ValueAlert, using the provided PostApiTriggersJSONBody3ValueAlert1
-func (t *PostApiTriggersJSONBody_3_ValueAlert) MergePostApiTriggersJSONBody3ValueAlert1(v PostApiTriggersJSONBody3ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_3_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_3_ValueAlert) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -151942,68 +150961,6 @@ func (t *PostApiTriggersJSONBody_4_Report_Source) UnmarshalJSON(b []byte) error 
 	return err
 }
 
-// AsPostApiTriggersJSONBody4ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_4_ValueAlert as a PostApiTriggersJSONBody4ValueAlert0
-func (t PostApiTriggersJSONBody_4_ValueAlert) AsPostApiTriggersJSONBody4ValueAlert0() (PostApiTriggersJSONBody4ValueAlert0, error) {
-	var body PostApiTriggersJSONBody4ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody4ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_4_ValueAlert as the provided PostApiTriggersJSONBody4ValueAlert0
-func (t *PostApiTriggersJSONBody_4_ValueAlert) FromPostApiTriggersJSONBody4ValueAlert0(v PostApiTriggersJSONBody4ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody4ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_4_ValueAlert, using the provided PostApiTriggersJSONBody4ValueAlert0
-func (t *PostApiTriggersJSONBody_4_ValueAlert) MergePostApiTriggersJSONBody4ValueAlert0(v PostApiTriggersJSONBody4ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody4ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_4_ValueAlert as a PostApiTriggersJSONBody4ValueAlert1
-func (t PostApiTriggersJSONBody_4_ValueAlert) AsPostApiTriggersJSONBody4ValueAlert1() (PostApiTriggersJSONBody4ValueAlert1, error) {
-	var body PostApiTriggersJSONBody4ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody4ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_4_ValueAlert as the provided PostApiTriggersJSONBody4ValueAlert1
-func (t *PostApiTriggersJSONBody_4_ValueAlert) FromPostApiTriggersJSONBody4ValueAlert1(v PostApiTriggersJSONBody4ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody4ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_4_ValueAlert, using the provided PostApiTriggersJSONBody4ValueAlert1
-func (t *PostApiTriggersJSONBody_4_ValueAlert) MergePostApiTriggersJSONBody4ValueAlert1(v PostApiTriggersJSONBody4ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_4_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_4_ValueAlert) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiTriggersJSONBody5Filters0 returns the union data inside the PostApiTriggersJSONBody_5_Filters_AdditionalProperties as a PostApiTriggersJSONBody5Filters0
 func (t PostApiTriggersJSONBody_5_Filters_AdditionalProperties) AsPostApiTriggersJSONBody5Filters0() (PostApiTriggersJSONBody5Filters0, error) {
 	var body PostApiTriggersJSONBody5Filters0
@@ -152346,68 +151303,6 @@ func (t *PostApiTriggersJSONBody_5_Report_Source) UnmarshalJSON(b []byte) error 
 	return err
 }
 
-// AsPostApiTriggersJSONBody5ValueAlert0 returns the union data inside the PostApiTriggersJSONBody_5_ValueAlert as a PostApiTriggersJSONBody5ValueAlert0
-func (t PostApiTriggersJSONBody_5_ValueAlert) AsPostApiTriggersJSONBody5ValueAlert0() (PostApiTriggersJSONBody5ValueAlert0, error) {
-	var body PostApiTriggersJSONBody5ValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody5ValueAlert0 overwrites any union data inside the PostApiTriggersJSONBody_5_ValueAlert as the provided PostApiTriggersJSONBody5ValueAlert0
-func (t *PostApiTriggersJSONBody_5_ValueAlert) FromPostApiTriggersJSONBody5ValueAlert0(v PostApiTriggersJSONBody5ValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody5ValueAlert0 performs a merge with any union data inside the PostApiTriggersJSONBody_5_ValueAlert, using the provided PostApiTriggersJSONBody5ValueAlert0
-func (t *PostApiTriggersJSONBody_5_ValueAlert) MergePostApiTriggersJSONBody5ValueAlert0(v PostApiTriggersJSONBody5ValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersJSONBody5ValueAlert1 returns the union data inside the PostApiTriggersJSONBody_5_ValueAlert as a PostApiTriggersJSONBody5ValueAlert1
-func (t PostApiTriggersJSONBody_5_ValueAlert) AsPostApiTriggersJSONBody5ValueAlert1() (PostApiTriggersJSONBody5ValueAlert1, error) {
-	var body PostApiTriggersJSONBody5ValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersJSONBody5ValueAlert1 overwrites any union data inside the PostApiTriggersJSONBody_5_ValueAlert as the provided PostApiTriggersJSONBody5ValueAlert1
-func (t *PostApiTriggersJSONBody_5_ValueAlert) FromPostApiTriggersJSONBody5ValueAlert1(v PostApiTriggersJSONBody5ValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersJSONBody5ValueAlert1 performs a merge with any union data inside the PostApiTriggersJSONBody_5_ValueAlert, using the provided PostApiTriggersJSONBody5ValueAlert1
-func (t *PostApiTriggersJSONBody_5_ValueAlert) MergePostApiTriggersJSONBody5ValueAlert1(v PostApiTriggersJSONBody5ValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersJSONBody_5_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersJSONBody_5_ValueAlert) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod as a PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0
 func (t PostApiTriggers201JSONResponseBody_GraphAlert_0_TimePeriod) AsPostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0() (PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body PostApiTriggers201JSONResponseBodyGraphAlert0TimePeriod0
@@ -152730,68 +151625,6 @@ func (t PostApiTriggers201JSONResponseBody_Report) MarshalJSON() ([]byte, error)
 }
 
 func (t *PostApiTriggers201JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPostApiTriggers201JSONResponseBodyValueAlert00 returns the union data inside the PostApiTriggers201JSONResponseBodyValueAlert0 as a PostApiTriggers201JSONResponseBodyValueAlert00
-func (t PostApiTriggers201JSONResponseBodyValueAlert0) AsPostApiTriggers201JSONResponseBodyValueAlert00() (PostApiTriggers201JSONResponseBodyValueAlert00, error) {
-	var body PostApiTriggers201JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggers201JSONResponseBodyValueAlert00 overwrites any union data inside the PostApiTriggers201JSONResponseBodyValueAlert0 as the provided PostApiTriggers201JSONResponseBodyValueAlert00
-func (t *PostApiTriggers201JSONResponseBodyValueAlert0) FromPostApiTriggers201JSONResponseBodyValueAlert00(v PostApiTriggers201JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggers201JSONResponseBodyValueAlert00 performs a merge with any union data inside the PostApiTriggers201JSONResponseBodyValueAlert0, using the provided PostApiTriggers201JSONResponseBodyValueAlert00
-func (t *PostApiTriggers201JSONResponseBodyValueAlert0) MergePostApiTriggers201JSONResponseBodyValueAlert00(v PostApiTriggers201JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggers201JSONResponseBodyValueAlert01 returns the union data inside the PostApiTriggers201JSONResponseBodyValueAlert0 as a PostApiTriggers201JSONResponseBodyValueAlert01
-func (t PostApiTriggers201JSONResponseBodyValueAlert0) AsPostApiTriggers201JSONResponseBodyValueAlert01() (PostApiTriggers201JSONResponseBodyValueAlert01, error) {
-	var body PostApiTriggers201JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggers201JSONResponseBodyValueAlert01 overwrites any union data inside the PostApiTriggers201JSONResponseBodyValueAlert0 as the provided PostApiTriggers201JSONResponseBodyValueAlert01
-func (t *PostApiTriggers201JSONResponseBodyValueAlert0) FromPostApiTriggers201JSONResponseBodyValueAlert01(v PostApiTriggers201JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggers201JSONResponseBodyValueAlert01 performs a merge with any union data inside the PostApiTriggers201JSONResponseBodyValueAlert0, using the provided PostApiTriggers201JSONResponseBodyValueAlert01
-func (t *PostApiTriggers201JSONResponseBodyValueAlert0) MergePostApiTriggers201JSONResponseBodyValueAlert01(v PostApiTriggers201JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggers201JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggers201JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -153154,68 +151987,6 @@ func (t GetApiTriggersById200JSONResponseBody_Report) MarshalJSON() ([]byte, err
 }
 
 func (t *GetApiTriggersById200JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsGetApiTriggersById200JSONResponseBodyValueAlert00 returns the union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0 as a GetApiTriggersById200JSONResponseBodyValueAlert00
-func (t GetApiTriggersById200JSONResponseBodyValueAlert0) AsGetApiTriggersById200JSONResponseBodyValueAlert00() (GetApiTriggersById200JSONResponseBodyValueAlert00, error) {
-	var body GetApiTriggersById200JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGetApiTriggersById200JSONResponseBodyValueAlert00 overwrites any union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0 as the provided GetApiTriggersById200JSONResponseBodyValueAlert00
-func (t *GetApiTriggersById200JSONResponseBodyValueAlert0) FromGetApiTriggersById200JSONResponseBodyValueAlert00(v GetApiTriggersById200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGetApiTriggersById200JSONResponseBodyValueAlert00 performs a merge with any union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0, using the provided GetApiTriggersById200JSONResponseBodyValueAlert00
-func (t *GetApiTriggersById200JSONResponseBodyValueAlert0) MergeGetApiTriggersById200JSONResponseBodyValueAlert00(v GetApiTriggersById200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsGetApiTriggersById200JSONResponseBodyValueAlert01 returns the union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0 as a GetApiTriggersById200JSONResponseBodyValueAlert01
-func (t GetApiTriggersById200JSONResponseBodyValueAlert0) AsGetApiTriggersById200JSONResponseBodyValueAlert01() (GetApiTriggersById200JSONResponseBodyValueAlert01, error) {
-	var body GetApiTriggersById200JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromGetApiTriggersById200JSONResponseBodyValueAlert01 overwrites any union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0 as the provided GetApiTriggersById200JSONResponseBodyValueAlert01
-func (t *GetApiTriggersById200JSONResponseBodyValueAlert0) FromGetApiTriggersById200JSONResponseBodyValueAlert01(v GetApiTriggersById200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeGetApiTriggersById200JSONResponseBodyValueAlert01 performs a merge with any union data inside the GetApiTriggersById200JSONResponseBodyValueAlert0, using the provided GetApiTriggersById200JSONResponseBodyValueAlert01
-func (t *GetApiTriggersById200JSONResponseBodyValueAlert0) MergeGetApiTriggersById200JSONResponseBodyValueAlert01(v GetApiTriggersById200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t GetApiTriggersById200JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *GetApiTriggersById200JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -153764,68 +152535,6 @@ func (t *PatchApiTriggersByIdJSONBody_Report_Source) UnmarshalJSON(b []byte) err
 	return err
 }
 
-// AsPatchApiTriggersByIdJSONBodyValueAlert0 returns the union data inside the PatchApiTriggersByIdJSONBody_ValueAlert as a PatchApiTriggersByIdJSONBodyValueAlert0
-func (t PatchApiTriggersByIdJSONBody_ValueAlert) AsPatchApiTriggersByIdJSONBodyValueAlert0() (PatchApiTriggersByIdJSONBodyValueAlert0, error) {
-	var body PatchApiTriggersByIdJSONBodyValueAlert0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPatchApiTriggersByIdJSONBodyValueAlert0 overwrites any union data inside the PatchApiTriggersByIdJSONBody_ValueAlert as the provided PatchApiTriggersByIdJSONBodyValueAlert0
-func (t *PatchApiTriggersByIdJSONBody_ValueAlert) FromPatchApiTriggersByIdJSONBodyValueAlert0(v PatchApiTriggersByIdJSONBodyValueAlert0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePatchApiTriggersByIdJSONBodyValueAlert0 performs a merge with any union data inside the PatchApiTriggersByIdJSONBody_ValueAlert, using the provided PatchApiTriggersByIdJSONBodyValueAlert0
-func (t *PatchApiTriggersByIdJSONBody_ValueAlert) MergePatchApiTriggersByIdJSONBodyValueAlert0(v PatchApiTriggersByIdJSONBodyValueAlert0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPatchApiTriggersByIdJSONBodyValueAlert1 returns the union data inside the PatchApiTriggersByIdJSONBody_ValueAlert as a PatchApiTriggersByIdJSONBodyValueAlert1
-func (t PatchApiTriggersByIdJSONBody_ValueAlert) AsPatchApiTriggersByIdJSONBodyValueAlert1() (PatchApiTriggersByIdJSONBodyValueAlert1, error) {
-	var body PatchApiTriggersByIdJSONBodyValueAlert1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPatchApiTriggersByIdJSONBodyValueAlert1 overwrites any union data inside the PatchApiTriggersByIdJSONBody_ValueAlert as the provided PatchApiTriggersByIdJSONBodyValueAlert1
-func (t *PatchApiTriggersByIdJSONBody_ValueAlert) FromPatchApiTriggersByIdJSONBodyValueAlert1(v PatchApiTriggersByIdJSONBodyValueAlert1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePatchApiTriggersByIdJSONBodyValueAlert1 performs a merge with any union data inside the PatchApiTriggersByIdJSONBody_ValueAlert, using the provided PatchApiTriggersByIdJSONBodyValueAlert1
-func (t *PatchApiTriggersByIdJSONBody_ValueAlert) MergePatchApiTriggersByIdJSONBodyValueAlert1(v PatchApiTriggersByIdJSONBodyValueAlert1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PatchApiTriggersByIdJSONBody_ValueAlert) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PatchApiTriggersByIdJSONBody_ValueAlert) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the PatchApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod as a PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
 func (t PatchApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod) AsPatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0() (PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body PatchApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
@@ -154148,68 +152857,6 @@ func (t PatchApiTriggersById200JSONResponseBody_Report) MarshalJSON() ([]byte, e
 }
 
 func (t *PatchApiTriggersById200JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPatchApiTriggersById200JSONResponseBodyValueAlert00 returns the union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0 as a PatchApiTriggersById200JSONResponseBodyValueAlert00
-func (t PatchApiTriggersById200JSONResponseBodyValueAlert0) AsPatchApiTriggersById200JSONResponseBodyValueAlert00() (PatchApiTriggersById200JSONResponseBodyValueAlert00, error) {
-	var body PatchApiTriggersById200JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPatchApiTriggersById200JSONResponseBodyValueAlert00 overwrites any union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0 as the provided PatchApiTriggersById200JSONResponseBodyValueAlert00
-func (t *PatchApiTriggersById200JSONResponseBodyValueAlert0) FromPatchApiTriggersById200JSONResponseBodyValueAlert00(v PatchApiTriggersById200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePatchApiTriggersById200JSONResponseBodyValueAlert00 performs a merge with any union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0, using the provided PatchApiTriggersById200JSONResponseBodyValueAlert00
-func (t *PatchApiTriggersById200JSONResponseBodyValueAlert0) MergePatchApiTriggersById200JSONResponseBodyValueAlert00(v PatchApiTriggersById200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPatchApiTriggersById200JSONResponseBodyValueAlert01 returns the union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0 as a PatchApiTriggersById200JSONResponseBodyValueAlert01
-func (t PatchApiTriggersById200JSONResponseBodyValueAlert0) AsPatchApiTriggersById200JSONResponseBodyValueAlert01() (PatchApiTriggersById200JSONResponseBodyValueAlert01, error) {
-	var body PatchApiTriggersById200JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPatchApiTriggersById200JSONResponseBodyValueAlert01 overwrites any union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0 as the provided PatchApiTriggersById200JSONResponseBodyValueAlert01
-func (t *PatchApiTriggersById200JSONResponseBodyValueAlert0) FromPatchApiTriggersById200JSONResponseBodyValueAlert01(v PatchApiTriggersById200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePatchApiTriggersById200JSONResponseBodyValueAlert01 performs a merge with any union data inside the PatchApiTriggersById200JSONResponseBodyValueAlert0, using the provided PatchApiTriggersById200JSONResponseBodyValueAlert01
-func (t *PatchApiTriggersById200JSONResponseBodyValueAlert0) MergePatchApiTriggersById200JSONResponseBodyValueAlert01(v PatchApiTriggersById200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PatchApiTriggersById200JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PatchApiTriggersById200JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -154576,68 +153223,6 @@ func (t *PostApiTriggersByIdDisable200JSONResponseBody_Report) UnmarshalJSON(b [
 	return err
 }
 
-// AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert00 returns the union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 as a PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00
-func (t PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert00() (PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00, error) {
-	var body PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert00 overwrites any union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 as the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00
-func (t *PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert00(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert00 performs a merge with any union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0, using the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00
-func (t *PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert00(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert01 returns the union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 as a PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01
-func (t PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert01() (PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01, error) {
-	var body PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert01 overwrites any union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 as the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01
-func (t *PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) FromPostApiTriggersByIdDisable200JSONResponseBodyValueAlert01(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert01 performs a merge with any union data inside the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0, using the provided PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01
-func (t *PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) MergePostApiTriggersByIdDisable200JSONResponseBodyValueAlert01(v PostApiTriggersByIdDisable200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 returns the union data inside the PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert as a PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
 func (t PostApiTriggersByIdDisable200JSONResponseBody_ValueAlert) AsPostApiTriggersByIdDisable200JSONResponseBodyValueAlert0() (PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0, error) {
 	var body PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0
@@ -154996,68 +153581,6 @@ func (t PostApiTriggersByIdEnable200JSONResponseBody_Report) MarshalJSON() ([]by
 }
 
 func (t *PostApiTriggersByIdEnable200JSONResponseBody_Report) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert00 returns the union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 as a PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00
-func (t PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert00() (PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00, error) {
-	var body PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert00 overwrites any union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 as the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00
-func (t *PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert00(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert00 performs a merge with any union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0, using the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00
-func (t *PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert00(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert00) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert01 returns the union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 as a PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01
-func (t PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) AsPostApiTriggersByIdEnable200JSONResponseBodyValueAlert01() (PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01, error) {
-	var body PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert01 overwrites any union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 as the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01
-func (t *PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) FromPostApiTriggersByIdEnable200JSONResponseBodyValueAlert01(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert01 performs a merge with any union data inside the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0, using the provided PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01
-func (t *PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) MergePostApiTriggersByIdEnable200JSONResponseBodyValueAlert01(v PostApiTriggersByIdEnable200JSONResponseBodyValueAlert01) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

@@ -232,6 +232,7 @@ export class AutomationUpsertService {
       action: input.action,
       stated: input.valueAlert,
       stored: stored?.actionParams,
+      owner: { monitorId: columns.monitorId, customGraphId: input.customGraphId ?? null },
     });
     return { input, columns, rule, parsedActionParams, replacedActionParams };
   }

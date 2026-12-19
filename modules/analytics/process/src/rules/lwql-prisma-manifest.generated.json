@@ -15362,6 +15362,15 @@
           "documentation": ""
         },
         {
+          "name": "sendPendingAt",
+          "columnName": "sendPendingAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

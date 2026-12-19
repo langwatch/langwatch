@@ -83,6 +83,15 @@ Feature: An alert on the batch results of an online evaluation
     And the next delivery sends the email once
 
   @unit
+  Scenario: A batch alert whose incident cannot be freed is sent on a later delivery
+    Given the email for a window fails
+    And freeing the window's incident fails too, so it stays open with its send pending
+    When the fact is delivered again inside the two minute send lease
+    Then nothing is sent and the fact is handed back again
+    When the fact is delivered after the lease
+    Then the email is sent once, and a later delivery sends nothing more
+
+  @unit
   Scenario: The value alert sweep never checks a batch alert
     Given a batch alert stored as a value alert
     When the value alert sweep runs
@@ -94,6 +103,18 @@ Feature: An alert on the batch results of an online evaluation
     When the release before batch alerts runs its value alert sweep
     Then the stored rule holds no rolling window, so that sweep leaves the alert out
     And an alert over a rolling window is still checked by it
+
+  @unit
+  Scenario: A batch alert is refused without the online evaluation it follows
+    When a batch alert is saved without a monitorId, or on an automation that has a graph
+    Then the save is refused with trigger_value_alert_rule_invalid and reason batch_without_evaluation
+    And a value alert over a rolling window saves without a monitorId
+
+  @unit
+  Scenario: The view of a batch alert says it is checked when a batch settles
+    When the automation view asks what happens next for a batch alert
+    Then it says the alert is checked each time a batch of its evaluation settles
+    And it never quotes a timer cadence
 
   @unit
   Scenario: The automations pipeline hands a settled window to the batch alerts

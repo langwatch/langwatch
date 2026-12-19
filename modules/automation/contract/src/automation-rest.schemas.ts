@@ -14,7 +14,7 @@ import { graphAlertActionParamsSchema } from "./graph-alert.ts";
 import { slackTemplateTypeSchema } from "./providers/slack.ts";
 import { reportActionParamsSchema } from "./report.ts";
 import { testFireResultSchema } from "./test-fire.ts";
-import { valueAlertRuleSchema } from "./value-alert.ts";
+import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /** Every channel the REST family can create an automation on. */
 export const automationRestActionSchema = z.enum([
@@ -312,7 +312,7 @@ const querySchema = z
       "with the online evaluations editor.",
   );
 
-const valueAlertSchema = valueAlertRuleSchema.describe(
+const valueAlertSchema = valueAlertRuleWireSchema.describe(
   "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the " +
     "fewest results a value may be made of, and the cooldown after an incident resolves. Only " +
     "with a `query` that selects `AS value`.",
@@ -349,7 +349,7 @@ const automationRestResponseSchemaDefinition = z.object({
   report: reportActionParamsSchema
     .nullable()
     .describe("What a report renders and when. Null for anything else."),
-  valueAlert: valueAlertRuleSchema
+  valueAlert: valueAlertRuleWireSchema
     .nullable()
     .describe("The rule an alert on a query's value fires by. Null for anything else."),
   filters: z.record(z.string(), z.unknown()),

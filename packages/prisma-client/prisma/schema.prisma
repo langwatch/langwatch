@@ -3965,6 +3965,9 @@ model TriggerSent {
   // An alert on a query's value: the group this incident is for (GROUP BY values as JSON, '' for
   // none). Kept on resolve, so the group's cooldown can read when it last resolved.
   groupKey        String?
+  // Set while a value or batch alert's claim waits for its notification; NULL once sent, and on
+  // every row written before it existed. A stale one is retried (ADR-263).
+  sendPendingAt   DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @default(now()) @updatedAt
 

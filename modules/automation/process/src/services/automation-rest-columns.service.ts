@@ -222,6 +222,7 @@ export class AutomationRestColumnsService {
       action: input.action,
       stated: input.valueAlert,
       stored: undefined,
+      owner: { monitorId: planned.monitorId, customGraphId: input.customGraphId ?? null },
     });
     const delivery = await this.persistedDelivery({
       action: input.action,

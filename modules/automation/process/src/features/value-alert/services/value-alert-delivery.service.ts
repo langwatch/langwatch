@@ -17,10 +17,13 @@ import type {
 import type { AutomationDispatchError } from "../../graph-alert/services/automation-graph-activity.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 
+/** How long a claim's send may stay pending before a later check or delivery takes it over. */
+export const VALUE_ALERT_SEND_LEASE_MS = 2 * 60_000;
+
 export type ValueAlertDeliveryDeps = Readonly<{
   incidents: Pick<
     ValueAlertIncidentRepository,
-    "findLastResolvedId" | "claimOpen" | "deleteOpenClaim"
+    "findLastResolvedId" | "claimOpen" | "reclaimStale" | "markSent" | "deleteOpenClaim"
   >;
   projects: AutomationProjectDirectory;
   notifier: AutomationGraphNotifier;
@@ -66,8 +69,9 @@ export class ValueAlertDeliveryService {
     const destination = await this.slackDestination(trigger);
     // The fire follows the group's last resolved incident, so a retry of it keeps its digest.
     const previous = await this.deps.incidents.findLastResolvedId({ ...request, groupKey });
-    const claim = await this.deps.incidents.claimOpen({ ...request, groupKey });
-    if (claim === "already-claimed") return "already_firing";
+    const claim = await this.claim({ request, groupKey, now: fire.now });
+    if (claim === "sent") return "already_firing";
+    if (claim === "pending") return "not_delivered";
     try {
       const sent = await this.deps.notifier.dispatch({
         trigger,
@@ -81,7 +85,10 @@ export class ValueAlertDeliveryService {
           .digest("hex")
           .slice(0, 16),
       });
-      if (sent.didSend) return "fire";
+      if (sent.didSend) {
+        await this.deps.incidents.markSent({ id: claim.id, projectId: request.projectId });
+        return "fire";
+      }
       await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
       return "not_breached";
     } catch (error) {
@@ -90,9 +97,32 @@ export class ValueAlertDeliveryService {
   }
 
   /**
+   * Opens the group's claim, or takes over one whose send stayed pending past the lease: a send
+   * that failed and could not free its claim is tried again, by the next due check or delivery.
+   */
+  private async claim({
+    request,
+    groupKey,
+    now,
+  }: {
+    request: { projectId: string; triggerId: string };
+    groupKey: string;
+    now: Instant;
+  }): Promise<{ id: string } | "sent" | "pending"> {
+    const claim = await this.deps.incidents.claimOpen({ ...request, groupKey, sendPendingAt: now });
+    if (claim !== "already-claimed") return claim;
+    return this.deps.incidents.reclaimStale({
+      ...request,
+      groupKey,
+      staleBefore: now.subtract({ milliseconds: VALUE_ALERT_SEND_LEASE_MS }),
+      now,
+    });
+  }
+
+  /**
    * A failed notification is recorded as the fire's outcome instead of failing the caller, so it
    * is tried again later rather than on every tick. A retryable failure frees the claim for that
-   * retry; a terminal one keeps the incident open.
+   * retry; a terminal one keeps the incident open and no longer pending.
    */
   private async notDelivered({
     request,
@@ -104,8 +134,18 @@ export class ValueAlertDeliveryService {
     error: unknown;
   }): Promise<ValueAlertFireOutcome> {
     const { projectId, triggerId } = request;
-    if (!this.deps.dispatchErrors.isTerminal(error)) {
-      await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+    try {
+      if (this.deps.dispatchErrors.isTerminal(error)) {
+        await this.deps.incidents.markSent({ id: claimId, projectId });
+      } else {
+        await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+      }
+    } catch (releaseError) {
+      // The claim stays pending, so a check or delivery after the send lease takes it over.
+      this.deps.logger.warn(
+        { projectId, triggerId, error: String(releaseError) },
+        "value alert claim could not be released; it is retried once its send lease ends",
+      );
     }
     this.deps.logger.warn(
       { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },

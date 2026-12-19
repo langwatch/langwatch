@@ -160,4 +160,31 @@ describe.skipIf(!databaseUrl)("given a value alert's incidents on the fire ledge
       );
     });
   });
+
+  describe("when a claim's send stays pending past its lease", () => {
+    /** @scenario "A notification whose incident cannot be freed is sent again once its send lease ends" */
+    it("lets one later check take the stale claim over, and none once it is sent", async () => {
+      const groupKey = JSON.stringify([["Model", "pending"]]);
+      const claimedAt = nowInstant().subtract({ minutes: 10 });
+      const claim = await incidents().claimOpen({
+        projectId,
+        triggerId,
+        groupKey,
+        sendPendingAt: claimedAt,
+      });
+      if (claim === "already-claimed") throw new Error("the claim was refused");
+      const reclaim = (staleBefore: typeof claimedAt) =>
+        incidents().reclaimStale({ projectId, triggerId, groupKey, staleBefore, now: nowInstant() });
+
+      expect(await reclaim(claimedAt.subtract({ minutes: 1 }))).toBe("pending");
+      const taken = await reclaim(claimedAt.add({ minutes: 1 }));
+      expect(taken).toMatchObject({ id: claim.id, groupKey });
+      expect(await reclaim(claimedAt.add({ minutes: 1 }))).toBe("pending");
+
+      await incidents().markSent({ id: claim.id, projectId });
+      expect(await reclaim(nowInstant().add({ minutes: 1 }))).toBe("sent");
+      const open = await incidents().findOpen({ projectId, triggerId });
+      expect(open.find((row) => row.id === claim.id)?.sendPendingAt).toBeNull();
+    });
+  });
 });

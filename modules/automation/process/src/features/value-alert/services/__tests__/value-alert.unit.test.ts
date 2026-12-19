@@ -536,6 +536,42 @@ describe("ValueAlertEvaluatorService", () => {
     expect(latest).toMatchObject({ verdict: "not_delivered", observedValue: 0.5 });
   });
 
+  /** @scenario "A notification whose incident cannot be freed is sent again once its send lease ends" */
+  it("sends again after the send lease when the failed send's incident could not be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    const dispatch = notifier.dispatch.bind(notifier);
+    let sendFails = true;
+    notifier.dispatch = async (input) => {
+      if (!sendFails) return dispatch(input);
+      sendFails = false;
+      throw new Error("the mail server is down");
+    };
+    const release = incidents.deleteOpenClaim.bind(incidents);
+    let releaseFails = true;
+    incidents.deleteOpenClaim = async (input) => {
+      if (!releaseFails) return release(input);
+      releaseFails = false;
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    const [stuck] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(stuck?.sendPendingAt).toEqual(NOW);
+    now = NOW.add({ minutes: 1 });
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    expect(notifier.sent).toHaveLength(0);
+
+    now = NOW.add({ minutes: 3 });
+    await check();
+    now = NOW.add({ minutes: 4 });
+    await check();
+
+    expect(notifier.sent).toHaveLength(1);
+    const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(open?.sendPendingAt).toBeNull();
+  });
+
   it("checks an ungrouped value with no count on the value alone", async () => {
     store.triggers.set(
       "trigger-1",

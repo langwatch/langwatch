@@ -184,6 +184,15 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And the automation shows that it could not reach its destination
 
     @unit
+    Scenario: A notification whose incident cannot be freed is sent again once its send lease ends
+      Given a breaching value alert whose notification fails
+      And freeing its incident fails too, so the incident stays open with its send pending
+      When the next due check runs inside the two minute send lease
+      Then nothing is sent and the check is recorded as not delivered
+      When a due check runs after the lease
+      Then the notification is sent once, and a later check sends nothing more
+
+    @unit
     Scenario: A grouped statement keeps one incident per group
       Given a value alert grouped by Model
       When two groups cross the threshold and one does not

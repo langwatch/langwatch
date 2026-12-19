@@ -887,22 +887,28 @@ export class TriggerValueAlertActionError extends HandledError {
   }
 }
 
+const VALUE_ALERT_RULE_MESSAGES = {
+  missing:
+    "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window.",
+  not_a_value_query: "valueAlert is only for a query that selects a value AS value.",
+  batch_without_evaluation:
+    "A batch alert follows one online evaluation: send monitorId, and no graph.",
+} as const;
+
 /** `valueAlert` travels with a value query, and a value query needs one. */
 export class TriggerValueAlertRuleError extends HandledError {
   declare readonly code: "trigger_value_alert_rule_invalid";
 
-  constructor({ reason }: { reason: "missing" | "not_a_value_query" }) {
-    super(
-      "trigger_value_alert_rule_invalid",
-      reason === "missing"
-        ? "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window."
-        : "valueAlert is only for a query that selects a value AS value.",
-      {
-        meta: { field: "valueAlert", reason },
-        httpStatus: 422,
-        ...remediation("trigger_value_alert_rule_invalid"),
-      },
-    );
+  constructor({
+    reason,
+  }: {
+    reason: "missing" | "not_a_value_query" | "batch_without_evaluation";
+  }) {
+    super("trigger_value_alert_rule_invalid", VALUE_ALERT_RULE_MESSAGES[reason], {
+      meta: { field: "valueAlert", reason },
+      httpStatus: 422,
+      ...remediation("trigger_value_alert_rule_invalid"),
+    });
     this.name = "TriggerValueAlertRuleError";
   }
 }

@@ -58,8 +58,10 @@ export function describeNextFiring({
   const valueRule = isValueQueryTrigger(trigger)
     ? parseValueAlertRule(trigger.actionParams)
     : undefined;
-  if (valueRule && !isBatchAlertRule(valueRule)) {
-    return { kind: "value", checkIntervalMs: valueAlertCheckIntervalMs(valueRule) };
+  if (valueRule) {
+    return isBatchAlertRule(valueRule)
+      ? { kind: "batch" }
+      : { kind: "value", checkIntervalMs: valueAlertCheckIntervalMs(valueRule) };
   }
   // The dispatcher's own answer, so a persist action (which ignores its cadence) reads immediate.
   const cadence = trigger.notificationCadence;

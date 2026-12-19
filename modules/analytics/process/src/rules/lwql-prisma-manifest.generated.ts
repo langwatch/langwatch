@@ -1484,6 +1484,7 @@ export interface LwqlPrismaRows {
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
     readonly groupKey: "String?";
+    readonly sendPendingAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

@@ -116,7 +116,8 @@ export class BatchAlertService {
     const { rule } = read;
     const groupKey = batchAlertGroupKey(window);
     const open = await this.deps.incidents.findOpen(request);
-    if (open.some((incident) => incident.groupKey === groupKey)) return "already_firing";
+    const sameWindow = open.find((incident) => incident.groupKey === groupKey);
+    if (sameWindow && sameWindow.sendPendingAt === null) return "already_firing";
     if ((await this.deps.incidents.findLastResolvedId({ ...request, groupKey })) !== null) {
       return "already_firing";
     }

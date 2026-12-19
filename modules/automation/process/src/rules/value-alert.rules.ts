@@ -14,12 +14,14 @@ import {
   TriggerValueAlertRuleError,
   VALUE_ALERT_MAX_GROUPS,
   VALUE_ALERT_RULE_KEYS,
+  isBatchAlertRule,
   parseValueAlertRule,
   type Trigger,
   type TriggerAction,
   type TriggerMatchPlan,
   type TriggerValueOutput,
   type ValueAlertRule,
+  type ValueAlertRuleWire,
 } from "@langwatch/automation-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -163,17 +165,20 @@ export type ValueAlertGroupDecision =
 /**
  * Too few results, or no value, decide nothing: an open incident stays open. A breach opens an
  * incident unless the group resolved one less than `cooldownMinutes` ago; recovery resolves it.
+ * An open incident whose notification never went out fires again while the breach lasts.
  */
 export function decideValueAlertGroup({
   group,
   rule,
   isOpen,
+  isSendPending = false,
   lastResolvedAt,
   now,
 }: {
   group: Pick<ValueAlertGroup, "value" | "count">;
   rule: Pick<ValueAlertRule, "operator" | "threshold" | "minResults" | "cooldownMinutes">;
   isOpen: boolean;
+  isSendPending?: boolean;
   lastResolvedAt: Instant | null;
   now: Instant;
 }): ValueAlertGroupDecision {
@@ -184,7 +189,8 @@ export function decideValueAlertGroup({
     threshold: rule.threshold,
     operator: rule.operator,
   });
-  if (isOpen) return breached ? "already_firing" : "resolve";
+  if (isOpen && !breached) return "resolve";
+  if (isOpen) return isSendPending ? "fire" : "already_firing";
   if (!breached) return "not_breached";
   const cooling =
     lastResolvedAt !== null &&
@@ -224,7 +230,7 @@ export function valueAlertActionParamsUpdate(input: {
   stored: Trigger;
   plan: TriggerMatchPlan | null | undefined;
   matchPlan: TriggerMatchPlan | null | undefined;
-  input: { valueAlert?: ValueAlertRule; actionParams?: unknown };
+  input: { valueAlert?: ValueAlertRuleWire; actionParams?: unknown };
   delivery: Record<string, unknown> | undefined;
 }): { actionParams?: Record<string, unknown> } {
   const { stored, plan, delivery } = input;
@@ -233,6 +239,7 @@ export function valueAlertActionParamsUpdate(input: {
     action: stored.action,
     stated: input.input.valueAlert,
     stored: stored.actionParams,
+    owner: { monitorId: stored.monitorId ?? null, customGraphId: stored.customGraphId },
   });
   if (delivery === undefined) {
     const isUnchanged = input.matchPlan === undefined && input.input.valueAlert === undefined;
@@ -248,13 +255,15 @@ export function valueAlertActionParamsUpdate(input: {
 
 /**
  * The rule a value query fires by: the stated one, else the stored one. A value alert only
- * notifies and always has a rule; anything else refuses a stated rule.
+ * notifies and always has a rule; anything else refuses a stated rule. A batch rule follows the
+ * trigger's own online evaluation, so it needs a monitorId and no graph.
  */
 export function readValueAlertRule(input: {
   isValue: boolean;
   action: TriggerAction;
-  stated: ValueAlertRule | undefined;
+  stated: ValueAlertRuleWire | undefined;
   stored: Record<string, unknown> | undefined;
+  owner: { monitorId: string | null; customGraphId: string | null };
 }): ValueAlertRule | Record<string, never> {
   if (!input.isValue) {
     if (input.stated !== undefined) {
@@ -263,8 +272,12 @@ export function readValueAlertRule(input: {
     return {};
   }
   assertValueAlertAction({ action: input.action });
-  const rule = input.stated ?? parseValueAlertRule(input.stored);
+  const rule = parseValueAlertRule(input.stated ?? input.stored);
   if (!rule) throw new TriggerValueAlertRuleError({ reason: "missing" });
+  const { monitorId, customGraphId } = input.owner;
+  if (isBatchAlertRule(rule) && (!monitorId || customGraphId)) {
+    throw new TriggerValueAlertRuleError({ reason: "batch_without_evaluation" });
+  }
   return rule;
 }
 

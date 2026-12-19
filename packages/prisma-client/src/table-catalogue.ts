@@ -1929,6 +1929,7 @@ export const prismaModelFieldCatalogue = {
     "resolvedAt",
     "openIncidentKey",
     "groupKey",
+    "sendPendingAt",
     "createdAt",
     "updatedAt"
   ],

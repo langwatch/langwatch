@@ -22,8 +22,7 @@ if TYPE_CHECKING:
     from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
     from ..models.patch_api_triggers_by_id_body_report import PatchApiTriggersByIdBodyReport
     from ..models.patch_api_triggers_by_id_body_templates import PatchApiTriggersByIdBodyTemplates
-    from ..models.patch_api_triggers_by_id_body_value_alert_type_0 import PatchApiTriggersByIdBodyValueAlertType0
-    from ..models.patch_api_triggers_by_id_body_value_alert_type_1 import PatchApiTriggersByIdBodyValueAlertType1
+    from ..models.patch_api_triggers_by_id_body_value_alert import PatchApiTriggersByIdBodyValueAlert
 
 
 T = TypeVar("T", bound="PatchApiTriggersByIdBody")
@@ -59,9 +58,9 @@ class PatchApiTriggersByIdBody:
             that is one.
         report (PatchApiTriggersByIdBodyReport | Unset): What this report renders and when. Only for one that is a
             report.
-        value_alert (PatchApiTriggersByIdBodyValueAlertType0 | PatchApiTriggersByIdBodyValueAlertType1 | Unset): The
-            rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value
-            may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
+        value_alert (PatchApiTriggersByIdBodyValueAlert | Unset): The rule an alert on a query's value fires by:
+            operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an
+            incident resolves. Only with a `query` that selects `AS value`.
         templates (PatchApiTriggersByIdBodyTemplates | Unset): The Liquid templates this automation's message is
             rendered from. Absent fields render the LangWatch default for the channel.
         notification_cadence (PatchApiTriggersByIdBodyNotificationCadence | Unset): How often a notification automation
@@ -91,7 +90,7 @@ class PatchApiTriggersByIdBody:
     ) = UNSET
     graph_alert: PatchApiTriggersByIdBodyGraphAlert | Unset = UNSET
     report: PatchApiTriggersByIdBodyReport | Unset = UNSET
-    value_alert: PatchApiTriggersByIdBodyValueAlertType0 | PatchApiTriggersByIdBodyValueAlertType1 | Unset = UNSET
+    value_alert: PatchApiTriggersByIdBodyValueAlert | Unset = UNSET
     templates: PatchApiTriggersByIdBodyTemplates | Unset = UNSET
     notification_cadence: PatchApiTriggersByIdBodyNotificationCadence | Unset = UNSET
     trace_debounce_ms: int | Unset = UNSET
@@ -113,7 +112,6 @@ class PatchApiTriggersByIdBody:
         from ..models.patch_api_triggers_by_id_body_action_params_type_4 import (
             PatchApiTriggersByIdBodyActionParamsType4,
         )
-        from ..models.patch_api_triggers_by_id_body_value_alert_type_0 import PatchApiTriggersByIdBodyValueAlertType0
 
         name = self.name
 
@@ -189,12 +187,8 @@ class PatchApiTriggersByIdBody:
         if not isinstance(self.report, Unset):
             report = self.report.to_dict()
 
-        value_alert: dict[str, Any] | Unset
-        if isinstance(self.value_alert, Unset):
-            value_alert = UNSET
-        elif isinstance(self.value_alert, PatchApiTriggersByIdBodyValueAlertType0):
-            value_alert = self.value_alert.to_dict()
-        else:
+        value_alert: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.value_alert, Unset):
             value_alert = self.value_alert.to_dict()
 
         templates: dict[str, Any] | Unset = UNSET
@@ -271,8 +265,7 @@ class PatchApiTriggersByIdBody:
         from ..models.patch_api_triggers_by_id_body_graph_alert import PatchApiTriggersByIdBodyGraphAlert
         from ..models.patch_api_triggers_by_id_body_report import PatchApiTriggersByIdBodyReport
         from ..models.patch_api_triggers_by_id_body_templates import PatchApiTriggersByIdBodyTemplates
-        from ..models.patch_api_triggers_by_id_body_value_alert_type_0 import PatchApiTriggersByIdBodyValueAlertType0
-        from ..models.patch_api_triggers_by_id_body_value_alert_type_1 import PatchApiTriggersByIdBodyValueAlertType1
+        from ..models.patch_api_triggers_by_id_body_value_alert import PatchApiTriggersByIdBodyValueAlert
 
         d = dict(src_dict)
         name = d.pop("name", UNSET)
@@ -430,26 +423,12 @@ class PatchApiTriggersByIdBody:
         else:
             report = PatchApiTriggersByIdBodyReport.from_dict(_report)
 
-        def _parse_value_alert(
-            data: object,
-        ) -> PatchApiTriggersByIdBodyValueAlertType0 | PatchApiTriggersByIdBodyValueAlertType1 | Unset:
-            if isinstance(data, Unset):
-                return data
-            try:
-                if not isinstance(data, dict):
-                    raise TypeError()
-                value_alert_type_0 = PatchApiTriggersByIdBodyValueAlertType0.from_dict(data)
-
-                return value_alert_type_0
-            except (TypeError, ValueError, AttributeError, KeyError):
-                pass
-            if not isinstance(data, dict):
-                raise TypeError()
-            value_alert_type_1 = PatchApiTriggersByIdBodyValueAlertType1.from_dict(data)
-
-            return value_alert_type_1
-
-        value_alert = _parse_value_alert(d.pop("valueAlert", UNSET))
+        _value_alert = d.pop("valueAlert", UNSET)
+        value_alert: PatchApiTriggersByIdBodyValueAlert | Unset
+        if isinstance(_value_alert, Unset):
+            value_alert = UNSET
+        else:
+            value_alert = PatchApiTriggersByIdBodyValueAlert.from_dict(_value_alert)
 
         _templates = d.pop("templates", UNSET)
         templates: PatchApiTriggersByIdBodyTemplates | Unset

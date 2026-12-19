@@ -187,6 +187,7 @@ export class ValueAlertEvaluatorService {
         group,
         rule: check.rule,
         isOpen: incident !== undefined,
+        isSendPending: incident !== undefined && incident.sendPendingAt !== null,
         lastResolvedAt,
         now: check.now,
       });

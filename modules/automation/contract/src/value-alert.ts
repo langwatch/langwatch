@@ -34,7 +34,7 @@ const ruleFields = {
     .default(VALUE_ALERT_DEFAULT_MIN_RESULTS)
     .describe(
       "When the statement selects a count AS n, a value made of fewer results never fires and " +
-        "leaves an open incident as it is.",
+        "leaves an open incident as it is. Not used with batch.",
     ),
   cooldownMinutes: z
     .number()
@@ -42,36 +42,39 @@ const ruleFields = {
     .min(0)
     .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
     .default(VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES)
-    .describe("Minutes after an incident resolves before the same group can fire again."),
+    .describe(
+      "Minutes after an incident resolves before the same group can fire again. Not used with " +
+        "batch: a batch alert fires at most once per settled window.",
+    ),
 };
 
+const batchField = z
+  .object({ metric: batchAlertMetricSchema })
+  .describe(
+    "Set on an alert that follows a batch-level online evaluation: it fires once per settled " +
+      "window, on the window's pass rate, average score or judged count, or when the window " +
+      "stopped early (capped, limited or failed). Send it instead of timePeriod, with " +
+      "monitorId naming the online evaluation. For pass_rate the threshold is a fraction from " +
+      "0 to 1 (0.9 is 90%).",
+  );
+
+const timePeriodField = z
+  .number()
+  .int()
+  .min(1)
+  .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
+  .describe(
+    "The window in minutes, bound to the statement's dashboard period parameters. It is " +
+      "checked every twelfth of the window, and at most once a minute. Not sent with batch.",
+  );
+
 /** A batch alert holds no `timePeriod`, so a release before batch alerts never sweeps it. */
-const batchAlertRuleSchemaDefinition = z.object({
-  ...ruleFields,
-  batch: z
-    .object({ metric: batchAlertMetricSchema })
-    .describe(
-      "Set on an alert that follows a batch-level online evaluation: it fires once per settled " +
-        "window, on the window's pass rate, average score or judged count, or when the window " +
-        "stopped early (capped, limited or failed). The window replaces timePeriod.",
-    ),
-});
+const batchAlertRuleSchemaDefinition = z.object({ ...ruleFields, batch: batchField });
 export interface BatchAlertRuleSchema extends Named<typeof batchAlertRuleSchemaDefinition> {}
 export const batchAlertRuleSchema: BatchAlertRuleSchema = batchAlertRuleSchemaDefinition;
 export type BatchAlertRule = z.output<typeof batchAlertRuleSchema>;
 
-const windowedValueAlertRuleSchema = z.object({
-  ...ruleFields,
-  timePeriod: z
-    .number()
-    .int()
-    .min(1)
-    .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
-    .describe(
-      "The window in minutes, bound to the statement's dashboard period parameters. It is " +
-        "checked every twelfth of the window, and at most once a minute.",
-    ),
-});
+const windowedValueAlertRuleSchema = z.object({ ...ruleFields, timePeriod: timePeriodField });
 export type WindowedValueAlertRule = z.output<typeof windowedValueAlertRuleSchema>;
 
 const valueAlertRuleSchemaDefinition = z.union([
@@ -82,6 +85,32 @@ export interface ValueAlertRuleSchema extends Named<typeof valueAlertRuleSchemaD
 export const valueAlertRuleSchema: ValueAlertRuleSchema = valueAlertRuleSchemaDefinition;
 export type ValueAlertRule = z.output<typeof valueAlertRuleSchema>;
 export type ValueAlertRuleInput = z.input<typeof valueAlertRuleSchema>;
+
+/**
+ * The rule as the API states it: one object holding either `timePeriod` or `batch`. It stays one
+ * object on the wire, so the generated clients keep their classes; it is read as the union.
+ */
+const valueAlertRuleWireSchemaDefinition = z
+  .object({
+    ...ruleFields,
+    timePeriod: timePeriodField.optional(),
+    batch: batchField.optional(),
+  })
+  .superRefine((rule, context) => {
+    if ((rule.timePeriod === undefined) === (rule.batch === undefined)) {
+      context.addIssue({
+        code: "custom",
+        path: ["timePeriod"],
+        message: "A value alert states either timePeriod or batch, and not both.",
+      });
+    }
+  });
+export interface ValueAlertRuleWireSchema extends Named<
+  typeof valueAlertRuleWireSchemaDefinition
+> {}
+export const valueAlertRuleWireSchema: ValueAlertRuleWireSchema =
+  valueAlertRuleWireSchemaDefinition;
+export type ValueAlertRuleWire = z.output<typeof valueAlertRuleWireSchema>;
 
 /** The stored rule of a trigger's actionParams, defaults filled; undefined when it holds none. */
 export function parseValueAlertRule(actionParams: unknown): ValueAlertRule | undefined {
