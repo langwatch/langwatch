@@ -81,6 +81,14 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     And 0.30 USD is counted toward the evaluation's spend that day
 
   @unit
+  Scenario: A grouping that fails after its embeddings still counts what they cost
+    Given the window's embeddings cost 0.02 USD
+    And naming its topics then fails
+    When the window runs
+    Then 0.02 USD is written and counted toward the evaluation's spend that day
+    And the window fails with the naming failure's reason
+
+  @unit
   Scenario: Too few texts after a model change still counts the embeddings spent
     Given the evaluation's embeddings model changed and the window has 6 texts
     And embedding them cost 0.02 USD

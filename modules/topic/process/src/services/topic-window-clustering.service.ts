@@ -134,6 +134,30 @@ export class TopicWindowClusteringService {
       ...(input.signal ? { signal: input.signal } : {}),
     });
     cost.add(embedded.costUsd);
+    try {
+      return await this.clusterEmbedded({ input, stored, texts, embedded, cost });
+    } catch (error) {
+      const { costUsd } = resultCostUsd(cost);
+      if (!costUsd) throw error;
+      return { kind: "failed", costUsd, error };
+    }
+  }
+
+  /** The window once its texts are embedded: first-window topics, or the stored ones. */
+  private async clusterEmbedded({
+    input,
+    stored,
+    texts,
+    embedded,
+    cost,
+  }: {
+    input: WindowInput;
+    stored: readonly EvaluationTopicRow[];
+    texts: readonly string[];
+    embedded: Readonly<{ model: string; embeddings: readonly (readonly number[])[] }>;
+    cost: CostTally;
+  }): Promise<TopicWindowClusteringResult> {
+    const scope = { projectId: input.projectId, monitorId: input.monitorId };
     const model = embedded.model;
     const items: ClusterItem[] = texts.map((text, index) => ({
       index,

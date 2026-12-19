@@ -101,6 +101,7 @@ function topicsRead({ withOutcome }: { withOutcome: boolean }) {
   return {
     monitorId: "mon_topics",
     totalItems: 10,
+    conversationItems: 10,
     topics: [
       {
         name: "Refund requests",
@@ -278,6 +279,8 @@ describe("given a topic clustering evaluation", () => {
       expect(alert).toHaveTextContent("Couldn't load the topics of this online evaluation");
       await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       expect(calls.topicsRefetch).toHaveBeenCalled();
+      expect(screen.getByTestId("results-headline")).toHaveTextContent("Unavailable");
+      expect(screen.getByTestId("results-runs")).toHaveTextContent("Unavailable");
     });
 
     /** @scenario "A topics refetch that fails keeps the topics already shown" */

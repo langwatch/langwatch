@@ -133,11 +133,18 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         : new Map<string, boolean>();
     const counts = new Map<string, TopicItemCounts>();
     for (const [key, topic] of this.topicItems(input)) {
-      const known = counts.get(topic) ?? { topic, items: 0, judged: 0, passed: 0 };
+      const known = counts.get(topic) ?? {
+        topic,
+        items: 0,
+        conversations: 0,
+        judged: 0,
+        passed: 0,
+      };
       const verdict = verdicts.get(key);
       counts.set(topic, {
         topic,
         items: known.items + 1,
+        conversations: known.conversations + (key.startsWith("conversation:") ? 1 : 0),
         judged: known.judged + (verdict === undefined ? 0 : 1),
         passed: known.passed + (verdict === true ? 1 : 0),
       });

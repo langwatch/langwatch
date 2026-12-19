@@ -110,7 +110,13 @@ export type OnlineEvaluationTopicCountsQuery = OnlineEvaluationTopicWindow & {
 };
 
 /** One topic's items, and of them, how many the outcome judged and how many it passed. */
-export type TopicItemCounts = { topic: string; items: number; judged: number; passed: number };
+export type TopicItemCounts = {
+  topic: string;
+  items: number;
+  conversations: number;
+  judged: number;
+  passed: number;
+};
 
 export type OnlineEvaluationBatchCountsQuery = {
   tenantId: string;

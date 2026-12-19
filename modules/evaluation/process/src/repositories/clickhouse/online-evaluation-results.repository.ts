@@ -323,6 +323,7 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   SELECT
     topics.Topic AS Topic,
     count() AS Items,
+    countIf(startsWith(topics.ItemKey, 'conversation:')) AS ConversationItems,
     countIf(outcomes.Judged = 1) AS Judged,
     countIf(outcomes.Judged = 1 AND outcomes.ItemPassed = 1) AS PassedItems
   FROM (${topicItemsSql(late)}) AS topics
@@ -332,7 +333,12 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   GROUP BY Topic
 `
     : `
-  SELECT Topic, count() AS Items, toUInt64(0) AS Judged, toUInt64(0) AS PassedItems
+  SELECT
+    Topic,
+    count() AS Items,
+    countIf(startsWith(ItemKey, 'conversation:')) AS ConversationItems,
+    toUInt64(0) AS Judged,
+    toUInt64(0) AS PassedItems
   FROM (${topicItemsSql(late)})
   GROUP BY Topic
 `;
@@ -341,6 +347,7 @@ type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string 
 type ClickHouseTopicCountsRow = {
   Topic: string;
   Items: number | string;
+  ConversationItems: number | string;
   Judged: number | string;
   PassedItems: number | string;
 };
@@ -581,6 +588,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     return rows.map((row) => ({
       topic: row.Topic,
       items: Number(row.Items),
+      conversations: Number(row.ConversationItems),
       judged: Number(row.Judged),
       passed: Number(row.PassedItems),
     }));

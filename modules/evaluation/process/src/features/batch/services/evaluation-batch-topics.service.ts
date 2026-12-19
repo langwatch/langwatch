@@ -101,6 +101,7 @@ export class EvaluationBatchTopicsService {
       throw error;
     }
     await this.count({ hold, operationKey, first, costUsd: clustered.costUsd });
+    if (clustered.kind === "failed") throw clustered.error;
     if (clustered.kind === "too_few_texts") {
       const { count, minimum } = clustered;
       return {

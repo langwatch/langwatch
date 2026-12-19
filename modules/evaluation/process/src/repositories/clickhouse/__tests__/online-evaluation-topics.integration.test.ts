@@ -210,6 +210,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation topics on ClickHouse", () => 
       });
 
       expect(read.totalItems).toBe(10);
+      expect(read.conversationItems).toBe(10);
       expect(read.topics.map(({ name, items, share }) => ({ name, items, share }))).toEqual([
         { name: "Billing", items: 4, share: 0.4 },
         { name: "Refund requests", items: 4, share: 0.4 },
@@ -284,6 +285,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation topics on ClickHouse", () => 
       });
 
       expect(read.outcome).toBeNull();
+      expect(read).toMatchObject({ totalItems: 3, conversationItems: 2 });
       expect(read.outcomes).toEqual([]);
       expect(read.topics.map(({ name, items, resolved }) => ({ name, items, resolved }))).toEqual([
         { name: "Setup", items: 2, resolved: null },

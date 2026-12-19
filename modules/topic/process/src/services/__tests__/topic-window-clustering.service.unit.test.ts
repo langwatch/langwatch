@@ -364,6 +364,27 @@ describe("TopicWindowClusteringService", () => {
   });
 });
 
+describe("TopicWindowClusteringService, when keeping the topics fails", () => {
+  /** @scenario "A failure after the embeddings returns what they cost with the error" */
+  it("reports the spend so far and the error when keeping the topics fails", async () => {
+    const { models } = modelsOver({});
+    const topics = MemoryEvaluationTopicRepository.create();
+    const failure = new Error("topic store unavailable");
+    topics.replaceForEvaluation = async () => {
+      throw failure;
+    };
+    const { service } = serviceOver(models, topics);
+
+    const result = await service.cluster(
+      window([...textsOf("billing", 12), ...textsOf("shipping", 12)]),
+    );
+
+    expect(result).toMatchObject({ kind: "failed", error: failure });
+    if (result.kind !== "failed") throw new Error(`expected failed, got ${result.kind}`);
+    expect(result.costUsd).toBeGreaterThan(0);
+  });
+});
+
 function padded(vector: number[]): number[] {
   return [...vector, ...Array.from({ length: 1536 - vector.length }, () => 0)];
 }

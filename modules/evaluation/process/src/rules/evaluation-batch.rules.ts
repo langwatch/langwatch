@@ -136,8 +136,8 @@ export function batchTimeWindowOf(window: BatchWindow): LangWatchQLTimeWindow {
 const BATCH_PAGE_TRACE_IDS = "batch_page_trace_ids";
 
 /**
- * Each page trace's conversation, so a trace-level item keys as its conversation (ADR-262). A
- * week before the window covers a query that matched its traces by another time column.
+ * Each page trace's conversation, so a trace-level item keys as its conversation (ADR-262). The
+ * lookup reaches as far back as a statement may (ADR-261: a baseline of the start minus 28 days).
  */
 export function batchTraceConversationsQueryOf(traceIds: readonly string[]): {
   sql: string;
@@ -146,7 +146,7 @@ export function batchTraceConversationsQueryOf(traceIds: readonly string[]): {
   return {
     sql: `SELECT DISTINCT TraceId, ConversationId FROM trace_metrics
 WHERE TraceId IN {${BATCH_PAGE_TRACE_IDS}:Array(String)} AND ConversationId != ''
-  AND OccurredAt >= {${LWQL_PERIOD_START_PARAMETER}:DateTime64(3)} - INTERVAL 7 DAY
+  AND OccurredAt >= {${LWQL_PERIOD_START_PARAMETER}:DateTime64(3)} - INTERVAL 28 DAY
   AND OccurredAt < {${LWQL_PERIOD_END_PARAMETER}:DateTime64(3)} + INTERVAL 1 DAY`,
     parameters: { [BATCH_PAGE_TRACE_IDS]: traceIds },
   };

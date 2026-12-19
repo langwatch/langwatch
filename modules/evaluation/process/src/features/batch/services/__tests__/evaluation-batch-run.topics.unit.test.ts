@@ -320,4 +320,28 @@ describe("a topic clustering window", () => {
     expect(window).toMatchObject({ status: "failed", matched: 300 });
     expect(window!.error).toContain("analytics.topic_clustering_embeddings");
   });
+
+  /** @scenario "A grouping that fails after its embeddings still counts what they cost" */
+  it("writes and settles the embeddings spent, then fails the window with the reason", async () => {
+    topics.answerWith(async () => ({
+      kind: "failed",
+      costUsd: 0.02,
+      error: new ModelNotConfiguredError({
+        featureKey: "analytics.topic_clustering_naming",
+        role: "DEFAULT" as never,
+        featureDisplayName: "Topic naming",
+        projectId: PROJECT,
+      }),
+    }));
+
+    await run();
+
+    expect(sent).toHaveLength(0);
+    expect(costRows.map((row) => row.amount)).toEqual([0.02]);
+    expect(settled).toEqual([0.02]);
+    expect(released).toBe(0);
+    const [window] = await recorded();
+    expect(window).toMatchObject({ status: "failed" });
+    expect(window!.error).toContain("analytics.topic_clustering_naming");
+  });
 });

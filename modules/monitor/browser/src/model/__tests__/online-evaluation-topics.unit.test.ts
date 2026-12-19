@@ -15,6 +15,7 @@ import {
 import { testBlockedReason } from "../online-evaluation-test-gate.ts";
 import {
   batchSourceSpanMsOf,
+  topicItemsWordsOf,
   isTopicClusteringEvaluator,
   topicTracesHrefOf,
 } from "../online-evaluation-topics.ts";
@@ -83,5 +84,16 @@ describe("given Topic clustering picked", () => {
     expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone, windowDays: 3 })).toBe(3 * day);
     expect(batchSourceSpanMsOf({ cron: "0 9 * * 1-5", timezone: zone })).toBe(90 * day);
     expect(batchSourceSpanMsOf(null)).toBe(90 * day);
+  });
+});
+
+describe("topicItemsWordsOf", () => {
+  /** @scenario "The Results tab of a topic clustering evaluation counts each conversation once" */
+  it("names conversations, traces, or both, as the items are", () => {
+    expect(topicItemsWordsOf({ totalItems: 10, conversationItems: 10 })).toBe("10 conversations");
+    expect(topicItemsWordsOf({ totalItems: 10, conversationItems: 0 })).toBe("10 traces");
+    expect(topicItemsWordsOf({ totalItems: 10, conversationItems: 4 })).toBe(
+      "10 conversations and traces",
+    );
   });
 });

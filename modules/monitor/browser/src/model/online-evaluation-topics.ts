@@ -69,6 +69,18 @@ export function topicTracesHrefOf({
   return `/${projectSlug}/traces#all-traces?${params.toString()}`;
 }
 
+/** The items counted, named conversations, traces, or both when a window holds both kinds. */
+export function topicItemsWordsOf(
+  topics: Pick<OnlineEvaluationTopics, "totalItems" | "conversationItems">,
+): string {
+  const { totalItems, conversationItems } = topics;
+  if (conversationItems === totalItems) {
+    return judgedCountOf({ value: totalItems, level: "conversation" });
+  }
+  if (conversationItems === 0) return judgedCountOf({ value: totalItems, level: "trace" });
+  return `${totalItems.toLocaleString("en-US")} conversations and traces`;
+}
+
 /** The Results tab's headline and Judged tiles of a topic clustering evaluation. */
 export type TopicTiles = Readonly<{
   headline: { label: string; value: string; hint: string } | null;
@@ -87,10 +99,7 @@ export function topicTilesOf(topics: OnlineEvaluationTopics): TopicTiles {
       ? {
           label: "Most common topic",
           value: leading.name,
-          hint: `${formatPercent(leading.share)} of ${judgedCountOf({
-            value: topics.totalItems,
-            level: "conversation",
-          })}`,
+          hint: `${formatPercent(leading.share)} of ${topicItemsWordsOf(topics)}`,
         }
       : null,
     judged: topics.totalItems,

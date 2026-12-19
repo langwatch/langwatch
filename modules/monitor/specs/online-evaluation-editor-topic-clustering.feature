@@ -95,6 +95,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given the topics read fails
     When the member opens the Results tab
     Then the topics card says the topics could not be loaded and offers to try again
+    And the Results tiles read unavailable rather than loading
 
   @integration
   Scenario: A topics refetch that fails keeps the topics already shown

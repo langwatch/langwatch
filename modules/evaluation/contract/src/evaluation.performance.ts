@@ -380,6 +380,8 @@ const onlineEvaluationTopicsSchemaDefinition = z.object({
   monitorId: z.string(),
   /** Every item counted once, at its latest topic. */
   totalItems: z.number().int().nonnegative(),
+  /** Of those, the items that are conversations; the rest are traces outside any. */
+  conversationItems: z.number().int().nonnegative(),
   /** Largest first, Other last. */
   topics: z.array(onlineEvaluationTopicSchemaDefinition),
   /** The evaluation Resolved reads; null when none shares an item with the topics. */

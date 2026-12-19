@@ -295,8 +295,8 @@ export function OnlineEvaluationResultsBody({
   level?: string | undefined;
   /** False when another card already shows the labels, as the Topics card does. */
   showsLabelShares?: boolean;
-  /** A topic clustering evaluation's tiles, counted as the Topics card counts; null loading. */
-  topicTiles?: TopicTiles | null | undefined;
+  /** A topic clustering evaluation's tiles, as the Topics card counts; null loading. */
+  topicTiles?: TopicTiles | "unavailable" | null | undefined;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
@@ -313,6 +313,8 @@ export function OnlineEvaluationResultsBody({
 
   const counted =
     topicTiles === undefined ? resultTilesOf({ results, matches, level }) : topicTiles;
+  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
+  const tiles = counted === "unavailable" ? null : counted;
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
@@ -323,12 +325,12 @@ export function OnlineEvaluationResultsBody({
     <VStack align="stretch" gap={4}>
       <StatTileGrid columns={3}>
         <StatTile
-          label={counted?.headline?.label ?? "Result"}
-          hint={counted?.headline?.hint}
+          label={tiles?.headline?.label ?? "Result"}
+          hint={tiles?.headline?.hint}
           data-testid="results-headline"
         >
-          <StatTileFigure muted={!counted?.headline}>
-            {counted ? (counted.headline?.value ?? "No result") : "Loading"}
+          <StatTileFigure muted={!tiles?.headline}>
+            {tiles ? (tiles.headline?.value ?? "No result") : pending}
           </StatTileFigure>
         </StatTile>
         <StatTile
@@ -336,8 +338,8 @@ export function OnlineEvaluationResultsBody({
           hint={notJudgedWordsOf({ totals, level })}
           data-testid="results-runs"
         >
-          <StatTileFigure muted={!counted}>
-            {counted ? formatCount(counted.judged) : "Loading"}
+          <StatTileFigure muted={!tiles}>
+            {tiles ? formatCount(tiles.judged) : pending}
           </StatTileFigure>
         </StatTile>
         <StatTile

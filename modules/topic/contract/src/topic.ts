@@ -68,6 +68,15 @@ const topicWindowClusteringResultSchemaDefinition = z.discriminatedUnion("kind",
       costUsd: z.number().nonnegative().nullable(),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("failed"),
+      /** Spent before the failure, so the caller still counts it against its cap. */
+      costUsd: z.number().positive(),
+      /** What failed, rethrown by the caller once the spend is counted. */
+      error: z.unknown(),
+    })
+    .strict(),
 ]);
 export interface TopicWindowClusteringResultSchema extends Named<
   typeof topicWindowClusteringResultSchemaDefinition

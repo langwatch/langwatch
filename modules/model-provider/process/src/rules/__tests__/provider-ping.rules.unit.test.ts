@@ -50,6 +50,14 @@ describe("given a chat provider", () => {
       }
     });
 
+    it("leaves out a model the row names that answers in audio, keeping its unknown models", () => {
+      const row = {
+        provider: "gemini",
+        customModels: [chatModel("lyria-3-clip-preview"), chatModel("my-tuned-model")],
+      };
+      expect(findPingModels(row)).toEqual(["my-tuned-model"]);
+    });
+
     it("falls to the row's own custom model when the catalogue knows none", () => {
       const row = { provider: "custom", customModels: [chatModel("my-model")] };
       expect(findPingModels(row)).toEqual(["my-model"]);

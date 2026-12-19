@@ -287,10 +287,11 @@ function topicTilesPropOf({
   topics,
 }: {
   clustering: boolean;
-  topics: Parameters<typeof topicTilesOf>[0] | undefined;
-}): { topicTiles?: TopicTiles | null } {
+  topics: Readonly<{ data: Parameters<typeof topicTilesOf>[0] | undefined; isError: boolean }>;
+}): { topicTiles?: TopicTiles | "unavailable" | null } {
   if (!clustering) return {};
-  return { topicTiles: topics ? topicTilesOf(topics) : null };
+  if (topics.data) return { topicTiles: topicTilesOf(topics.data) };
+  return { topicTiles: topics.isError ? "unavailable" : null };
 }
 
 /** The engine, level and status badges, with the switch that pauses or resumes. */
@@ -471,7 +472,7 @@ export default function OnlineEvaluationDetailsScreen() {
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               showsLabelShares={showsLabelSharesOf(data)}
-              {...topicTilesPropOf({ clustering, topics: topicsRead.topics.data })}
+              {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}
           <TopicsWhenClustering

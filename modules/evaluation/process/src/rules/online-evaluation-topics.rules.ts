@@ -9,7 +9,13 @@ import {
 } from "@langwatch/evaluation-contract";
 
 type OnlineEvaluationTopicOverlap = Readonly<{ monitorId: string; sharedItems: number }>;
-type TopicItemCounts = Readonly<{ topic: string; items: number; judged: number; passed: number }>;
+type TopicItemCounts = Readonly<{
+  topic: string;
+  items: number;
+  conversations: number;
+  judged: number;
+  passed: number;
+}>;
 
 /** The evaluations sharing items, most shared first, then by name; unknown ids are left out. */
 export function topicOutcomesOf({
@@ -43,6 +49,7 @@ export function pickTopicOutcome({
 /** Each topic's share of every item, largest first and Other last, with its resolved share. */
 export function topicsOf(counts: readonly TopicItemCounts[]): {
   totalItems: number;
+  conversationItems: number;
   topics: OnlineEvaluationTopic[];
 } {
   const totalItems = counts.reduce((sum, count) => sum + count.items, 0);
@@ -62,5 +69,6 @@ export function topicsOf(counts: readonly TopicItemCounts[]): {
         right.items - left.items ||
         left.name.localeCompare(right.name),
     );
-  return { totalItems, topics };
+  const conversationItems = counts.reduce((sum, count) => sum + count.conversations, 0);
+  return { totalItems, conversationItems, topics };
 }

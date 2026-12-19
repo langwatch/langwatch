@@ -129,6 +129,13 @@ Feature: Topic clustering groups one batch window's texts into named topics
     Then the spend carries no row of its own and the ledger names the row execution picked
 
   @unit
+  Scenario: A failure after the embeddings returns what they cost with the error
+    Given a window's embeddings were bought
+    And keeping its topics then fails
+    When the window is clustered
+    Then it reports a failure carrying the embeddings' cost and the error
+
+  @unit
   Scenario: No embeddings model configured fails the window by name
     Given the project has no embeddings model for topic clustering
     When a window is clustered
