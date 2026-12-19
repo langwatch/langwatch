@@ -234,7 +234,7 @@ Feature: Insights team feed
       When a project key with no person calls GET /api/insights/:insightId/reactions for it
       Then the answer is 404
 
-    @integration @unimplemented
+    @unit
     Scenario: The MCP tool platform_get_insight_reactions returns the same as the REST read
       Given a team insight that members A and B reacted to
       When platform_get_insight_reactions is called for it with a project key

@@ -39,3 +39,29 @@ export async function getInsight(insightId: string): Promise<InsightResponse> {
     `/api/v1/insights/${encodeURIComponent(insightId)}`,
   ) as Promise<InsightResponse>;
 }
+
+/** One member's opened, reacted and acted on a team insight; null until they did each. */
+export interface InsightReactionResponse {
+  userId: string;
+  openedAt: number | null;
+  reaction: "kept" | "done" | "postponed" | null;
+  reactedAt: number | null;
+  postponedUntil: number | null;
+  actedAt: number | null;
+  actionKind: "action" | "comment" | null;
+  actionId: string | null;
+}
+
+/** A team insight's reactions; a member who did nothing on it is not listed. */
+export interface InsightReactionsResponse {
+  insightId: string;
+  members: InsightReactionResponse[];
+}
+
+/** Any key with analytics:view reads them; a personal or another project's insight is a 404. */
+export async function getInsightReactions(insightId: string): Promise<InsightReactionsResponse> {
+  return makeRequest(
+    "GET",
+    `/api/v1/insights/${encodeURIComponent(insightId)}/reactions`,
+  ) as Promise<InsightReactionsResponse>;
+}

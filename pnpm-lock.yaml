@@ -1175,6 +1175,9 @@ importers:
       '@langwatch/identity-contract':
         specifier: workspace:*
         version: link:../../modules/identity/contract
+      '@langwatch/insight-contract':
+        specifier: workspace:*
+        version: link:../../modules/insight/contract
       '@langwatch/ksuid':
         specifier: workspace:*
         version: link:../../packages/ksuid
