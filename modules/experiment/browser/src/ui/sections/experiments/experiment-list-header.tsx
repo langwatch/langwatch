@@ -6,9 +6,10 @@ export function ExperimentListHeader() {
   return (
     <Table.Header>
       <Table.Row>
+        <ListTable.ColumnHeader width="40px" label="Select for comparison" />
         <ListTable.ColumnHeader width="40px" label="Open or close the row" />
-        <ListTable.ColumnHeader width="26%">Experiment</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="24%">Result, latest run</ListTable.ColumnHeader>
+        <ListTable.ColumnHeader width="25%">Experiment</ListTable.ColumnHeader>
+        <ListTable.ColumnHeader width="23%">Result, latest run</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="96px">Trend</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="9%">Runs</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="8%" align="end">

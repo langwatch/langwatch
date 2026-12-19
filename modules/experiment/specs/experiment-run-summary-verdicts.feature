@@ -60,3 +60,22 @@ Feature: A completed run's summary carries its evaluator verdicts
     When the run completes
     Then the summary carries an empty evaluator list
     And a client can tell it apart from a server that reports no evaluator results
+
+  @unit
+  Scenario: A listed run says how many items each pass/fail scorer decided
+    Given a run whose scorer "correct" passed 2 items and failed 1 and errored on 7
+    When the run is listed
+    Then the summary lists "correct" with a pass rate of 66.7 decided over 3 items
+
+  @unit
+  Scenario: A scorer with no verdicts carries no decided count
+    Given a run whose scorer "similarity" returned scores only
+    When the run is listed
+    Then the summary lists "similarity" with an average score and no decided count
+
+  @unit
+  Scenario: The public run list never carries the decided count
+    Given a listed run whose scorer carries a decided count
+    When the run list is answered through its REST schema
+    Then the scorer has its average score and pass rate and no decided count
+

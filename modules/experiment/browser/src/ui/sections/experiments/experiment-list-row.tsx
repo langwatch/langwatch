@@ -45,6 +45,7 @@ import { ExperimentNameCell } from "../../blocks/experiments/experiment-name-cel
 import { ExperimentResultCell } from "../../blocks/experiments/experiment-result-cell.tsx";
 import { ExperimentRunStatus } from "../../blocks/experiments/experiment-run-status.tsx";
 import { ExperimentRunsCell } from "../../blocks/experiments/experiment-runs-cell.tsx";
+import { ExperimentSelectCheckbox } from "../../blocks/experiments/experiment-select-checkbox.tsx";
 import { PrimaryMetricControl } from "../../blocks/experiments/primary-metric-control.tsx";
 import { PrimaryMetricLabel } from "../../blocks/experiments/primary-metric-label.tsx";
 import { RunSparkline } from "../../blocks/experiments/run-sparkline.tsx";
@@ -140,6 +141,7 @@ export function ExperimentListRowSection({
   permissions,
   open,
   runSlots,
+  selection,
   onToggle,
   onReplicate,
   onDelete,
@@ -150,6 +152,7 @@ export function ExperimentListRowSection({
   permissions: ExperimentPermissions;
   open: boolean;
   runSlots: RunSlotQueue;
+  selection: { checked: boolean; full: boolean; onChange: () => void };
   onToggle: () => void;
   onReplicate: () => void;
   onDelete: () => void;
@@ -220,6 +223,9 @@ export function ExperimentListRowSection({
           data-testid={`experiment-row-${experiment.id}`}
         >
           <ListTable.Cell width="40px" stopRowActivation>
+            <ExperimentSelectCheckbox name={displayName} {...selection} />
+          </ListTable.Cell>
+          <ListTable.Cell width="40px" stopRowActivation>
             {hasRuns && (
               <IconButton
                 ref={toggleRef}
@@ -234,7 +240,7 @@ export function ExperimentListRowSection({
               </IconButton>
             )}
           </ListTable.Cell>
-          <ListTable.Cell width="26%">
+          <ListTable.Cell width="25%">
             <ExperimentNameCell
               name={displayName}
               href={experimentPathOf({ projectSlug, experiment })}
@@ -244,7 +250,7 @@ export function ExperimentListRowSection({
               }
             />
           </ListTable.Cell>
-          <ListTable.Cell width="24%">
+          <ListTable.Cell width="23%">
             <ExperimentResultCell
               headline={view.headline}
               control={<RowMetricControl view={view} onChoose={choose} />}
