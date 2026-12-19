@@ -43,6 +43,7 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
@@ -179,6 +180,10 @@ function useEditorTest({
     run: test.runFor(draft),
     rows: test.rowsOf(draft),
     preview: listed,
+    windowLine: testWindowLineOf({
+      window: schedule ? preview.data?.window : undefined,
+      timeZone: schedule?.timezone ?? "UTC",
+    }),
     blockedReason,
     onRun: () => void test.start(draft),
     onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
@@ -521,6 +526,7 @@ export function OnlineEvaluationEditor({
               run={test.run}
               rows={test.rows}
               preview={test.preview}
+              windowLine={test.windowLine}
               canViewCost={canViewCost}
               blockedReason={test.blockedReason}
               reading={readingOf(form.judge)}

@@ -11,6 +11,8 @@ import type { EvaluationBatchWindowRepository } from "../../../repositories/eval
 import {
   BATCH_SCHEDULE_PAGES_PER_TICK,
   BATCH_SCHEDULES_PER_PAGE,
+  BATCH_STALE_REASON,
+  BATCH_STALE_RUNNING_MS,
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
@@ -26,7 +28,7 @@ export class EvaluationBatchClockService {
   static create(deps: {
     runner: Pick<EvaluationBatchRunService, "runMonitor">;
     monitors: Pick<MonitorApi, "listBatchSchedules">;
-    windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds">;
+    windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
     flag: Pick<EvaluationEditorFlagService, "isOn">;
   }): EvaluationBatchClockService {
     return new EvaluationBatchClockService(deps);
@@ -36,7 +38,7 @@ export class EvaluationBatchClockService {
     private readonly deps: {
       runner: Pick<EvaluationBatchRunService, "runMonitor">;
       monitors: Pick<MonitorApi, "listBatchSchedules">;
-      windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds">;
+      windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
       flag: Pick<EvaluationEditorFlagService, "isOn">;
     },
   ) {}
@@ -61,7 +63,10 @@ export class EvaluationBatchClockService {
     this.#commands = commands;
   }
 
-  /** One run per batch evaluation whose schedule closed a window after its latest one. */
+  /**
+   * One run per batch evaluation whose schedule closed a window after its latest one. Each page's
+   * windows stuck for over an hour are recorded as failed first, whether or not a window is due.
+   */
   async findDueRuns({ nowMs }: { nowMs: number }): Promise<RunOnlineEvaluationBatchCommandData[]> {
     const runs: RunOnlineEvaluationBatchCommandData[] = [];
     const flags = new Map<string, Promise<boolean>>();
@@ -77,8 +82,15 @@ export class EvaluationBatchClockService {
         limit: BATCH_SCHEDULES_PER_PAGE,
       });
       if (page.length === 0) break;
+      const monitorIds = page.map((monitor) => monitor.id);
+      await this.deps.windows.failStale({
+        monitorIds,
+        beforeMs: nowMs - BATCH_STALE_RUNNING_MS,
+        error: BATCH_STALE_REASON,
+        nowMs,
+      });
       const latest = await this.deps.windows.findLatestEnds({
-        monitorIds: page.map((monitor) => monitor.id),
+        monitorIds,
       });
       const latestOf = new Map(latest.map((entry) => [entry.monitorId, entry.periodEndMs]));
       for (const monitor of page) {

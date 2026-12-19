@@ -7,11 +7,22 @@ import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { batchStatusOf, batchWindowOf, noBatchYetOf } from "../online-evaluation-batch-words.ts";
-import { batchHintOf, batchLimitNoteOf, scheduleOf } from "../online-evaluation-batch.ts";
+import {
+  batchStatusOf,
+  batchWindowOf,
+  noBatchYetOf,
+  testWindowLineOf,
+} from "../online-evaluation-batch-words.ts";
+import {
+  batchHintOf,
+  batchItemOf,
+  batchLimitNoteOf,
+  scheduleOf,
+} from "../online-evaluation-batch.ts";
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 import {
   DEFAULT_QUERY_PARTS,
+  partsAcrossLevels,
   partsFromPlan,
   printStatement,
   printsBack,
@@ -63,6 +74,50 @@ describe("printStatement at batch level", () => {
     const statement = printStatement(parts, "trace", { isBatch: true });
     expect(printsBack({ statement, parts, level: "trace", isBatch: true })).toBe(true);
     expect(printsBack({ statement, parts, level: "trace" })).toBe(false);
+  });
+});
+
+describe("partsAcrossLevels", () => {
+  const unsaid = { text: "SpanCount * 2 > 9", kind: "custom" as const };
+  const parts = { ...DEFAULT_QUERY_PARTS, conditions: [CONDITION, unsaid] };
+
+  /** @scenario "Picking Batch keeps every condition when the item stays the same" */
+  it("keeps every condition when only batching changes, and the bounds come first", () => {
+    const kept = partsAcrossLevels({ parts, from: "trace", to: "trace" });
+    expect(kept).toEqual(parts);
+    expect(printStatement(kept, "trace", { isBatch: true })).toContain(
+      "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}\n" +
+        "  AND Attributes['metadata.env'] = 'prod'\n" +
+        "  AND SpanCount * 2 > 9",
+    );
+  });
+
+  /** @scenario "Picking Batch keeps every condition when the item stays the same" */
+  it("leaves out what the other item cannot read when moving to conversations", () => {
+    const moved = partsAcrossLevels({ parts, from: "trace", to: "conversation" });
+    expect(moved.conditions.map((condition) => condition.text)).not.toContain(unsaid.text);
+  });
+});
+
+describe("batchItemOf", () => {
+  /** @scenario "A saved batch statement opens at the item its own FROM reads" */
+  it("reads the statement's own FROM, never a literal, a comment or a nested query", () => {
+    expect(batchItemOf("SELECT TraceId, ConversationId FROM conversations WHERE 1")).toBe(
+      "conversation",
+    );
+    expect(batchItemOf("select TraceId, ConversationId from `conversations`")).toBe("conversation");
+    expect(batchItemOf("SELECT TraceId FROM traces WHERE TraceName = 'FROM conversations'")).toBe(
+      "trace",
+    );
+    expect(batchItemOf("SELECT TraceId FROM traces -- FROM conversations")).toBe("trace");
+    expect(batchItemOf("SELECT TraceId FROM traces /* FROM conversations */")).toBe("trace");
+    expect(
+      batchItemOf(
+        "SELECT TraceId FROM traces WHERE ConversationId IN (SELECT ConversationId FROM conversations)",
+      ),
+    ).toBe("trace");
+    expect(batchItemOf("SELECT TraceId FROM conversations_archive")).toBe("trace");
+    expect(batchItemOf(undefined)).toBe("trace");
   });
 });
 
@@ -178,5 +233,18 @@ describe("batchLimitNoteOf", () => {
     );
     expect(note("0 * * * *")).toBeUndefined();
     expect(note("0 0 * * 1")).toContain("About 100,100 traces match each week.");
+  });
+});
+
+describe("testWindowLineOf", () => {
+  /** @scenario "Test it at batch level names the window it reads" */
+  it("names the latest batch at batch level and the last 7 days otherwise", () => {
+    const window = { from: "2026-12-17T00:00:00Z", to: "2026-12-18T00:00:00Z" };
+    expect(testWindowLineOf({ window, timeZone: "UTC" })).toBe(
+      "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters",
+    );
+    expect(testWindowLineOf({ window: undefined, timeZone: "UTC" })).toBe(
+      "Last 7 days, matching the filters",
+    );
   });
 });

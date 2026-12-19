@@ -112,6 +112,14 @@ Feature: Cost strip for a draft online evaluation
       And the estimate is answered
 
     @unit
+    Scenario: A batch over conversations counts conversations, not traces
+      Given the draft runs at batch level and its statement reads FROM conversations
+      When the viewer asks for the estimate
+      Then the match statement groups the traces by their conversation id
+      And the LastTraceAt window bound the editor writes is left out of the count, never an error
+      And a batch over traces still counts traces
+
+    @unit
     Scenario: A batch evaluation's period condition is left out of the count
       Given the draft runs at batch level with a period condition
       When the viewer asks for the estimate

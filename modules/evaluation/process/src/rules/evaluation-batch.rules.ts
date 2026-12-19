@@ -2,9 +2,13 @@
  * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
  * window pages its items, and what a batch item's command carries. ADR-261.
  */
-import type { LangWatchQLTimeWindow } from "@langwatch/analytics-contract";
+import {
+  LangWatchQLRateLimitedError,
+  type LangWatchQLTimeWindow,
+} from "@langwatch/analytics-contract";
+import { evaluatorRunsQueryEngine, QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
-import type { MonitorSchedule } from "@langwatch/monitor-contract";
+import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
@@ -166,6 +170,68 @@ export function batchItemOutcomeOf({
   if (status === "processed") return "judged";
   if (status === "skipped" && details === DAILY_CAP_SKIP.details) return "capped";
   return "failed";
+}
+
+/** How long in all a window that began reading waits for the project's LangWatchQL limit. */
+export const BATCH_ADMISSION_WAIT_MS = 10 * 60 * 1000;
+const ADMISSION_RETRY_MS = { min: 1_000, fallback: 10_000, max: 60_000 } as const;
+
+/** What a refused admission does: wait before asking the limit again, or halt the window. */
+export type BatchAdmissionStep =
+  | Readonly<{ kind: "wait"; ms: number }>
+  | Readonly<{ kind: "halt" }>;
+
+/**
+ * A window that began reading waits for the per-minute limit; any other refusal, or a wait that
+ * would pass {@link BATCH_ADMISSION_WAIT_MS} in all, halts it for the next tick.
+ */
+export function batchAdmissionStepOf({
+  error,
+  waitedMs,
+}: {
+  error: unknown;
+  waitedMs: number;
+}): BatchAdmissionStep {
+  if (!(error instanceof LangWatchQLRateLimitedError)) return { kind: "halt" };
+  const seconds = Number(error.meta?.retryAfterSeconds);
+  const ms = Number.isFinite(seconds)
+    ? Math.min(Math.max(seconds * 1000, ADMISSION_RETRY_MS.min), ADMISSION_RETRY_MS.max)
+    : ADMISSION_RETRY_MS.fallback;
+  return waitedMs + ms > BATCH_ADMISSION_WAIT_MS ? { kind: "halt" } : { kind: "wait", ms };
+}
+
+/** Whether the monitor runs a query engine, which calls no judge and holds no cap (ADR-247). */
+export function batchRunsQueryEngine(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (monitor.checkType === QUERY_EVALUATOR_TYPE) return true;
+  return evaluatorRunsQueryEngine(
+    monitor.evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    },
+  );
+}
+
+/** How many times a batch item's tally write is tried before it is given up. */
+export const BATCH_TALLY_ATTEMPTS = 3;
+
+/**
+ * A window's tally as read: a tally kept reads as it is; once it expired, which happens only
+ * {@link BATCH_TALLY_TTL_MS} after the window finished, its sent items read as judged.
+ */
+export function batchTallyOf({
+  window,
+  tally,
+  nowMs,
+}: {
+  window: { sent: number; finishedAtMs: number | null };
+  tally: Readonly<Record<BatchItemOutcome, number>> | null;
+  nowMs: number;
+}): Readonly<Record<BatchItemOutcome, number>> {
+  if (tally) return tally;
+  const expired = window.finishedAtMs !== null && nowMs - window.finishedAtMs > BATCH_TALLY_TTL_MS;
+  return { judged: expired ? window.sent : 0, capped: 0, failed: 0 };
 }
 
 /** The reason a member reads on a window that ran past {@link BATCH_STALE_RUNNING_MS}. */

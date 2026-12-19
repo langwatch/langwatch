@@ -43,10 +43,9 @@ export interface EvaluationBatchWindowRepository {
   ): Promise<void>;
   /** Drops a claimed window that did not start reading, so the next tick runs it again. */
   release(input: BatchWindowKey): Promise<void>;
-  /** Marks the evaluation's windows still running since before `beforeMs` as failed. */
+  /** Marks the listed evaluations' windows running since before `beforeMs` as failed. */
   failStale(input: {
-    projectId: string;
-    monitorId: string;
+    monitorIds: readonly string[];
     beforeMs: number;
     error: string;
     nowMs: number;

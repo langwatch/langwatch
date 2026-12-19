@@ -119,9 +119,24 @@ export function isPeriodCondition(text: string): boolean {
   return PERIOD_CONDITION.test(text.trim());
 }
 
-/** The item a stored batch statement judges: a conversation over the conversations view. */
+const COMMENTS_AND_STRINGS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
+const FROM_CONVERSATIONS = /\bfrom\s+`?conversations`?(?![\w`])/i;
+
+/** The statement's own text: no comments, literals or anything inside parentheses. */
+function outerTextOf(statement: string): string {
+  let depth = 0;
+  let outer = "";
+  for (const char of statement.replace(COMMENTS_AND_STRINGS, " ")) {
+    if (char === "(") depth += 1;
+    if (depth === 0) outer += char;
+    if (char === ")") depth = Math.max(0, depth - 1);
+  }
+  return outer;
+}
+
+/** The item a stored batch statement judges: a conversation when its own FROM reads that view. */
 export function batchItemOf(statement: string | undefined): EditorLevel {
-  return statement !== undefined && /\bFROM\s+conversations\b/i.test(statement)
+  return statement !== undefined && FROM_CONVERSATIONS.test(outerTextOf(statement))
     ? "conversation"
     : "trace";
 }
@@ -154,4 +169,11 @@ export function batchLimitNoteOf({
     `About ${perWindow.toLocaleString("en-US")} ${items} match each ${periodNounOf(schedule)}. ` +
     `Each batch judges the first ${limit} and leaves the rest.`
   );
+}
+
+/** How often the Batches section reads its windows: sooner while one judges. ADR-261. */
+export function batchesRefreshMsOf(
+  batches: readonly Readonly<{ status: string }>[] | undefined,
+): number {
+  return batches?.some((batch) => batch.status === "running") ? 15_000 : 60_000;
 }

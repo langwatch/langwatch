@@ -1,15 +1,7 @@
 /** A batch-level evaluation's windows for the Results tab, newest first (ADR-261). */
 
-import type { OnlineEvaluationBatches } from "@langwatch/evaluation-contract";
-
+import { batchesRefreshMsOf } from "../model/online-evaluation-batch.ts";
 import { monitorApi } from "./monitor-api.ts";
-
-/** How often a window still judging is read again. */
-const RUNNING_REFRESH_MS = 15_000;
-
-function isJudging(data: OnlineEvaluationBatches | undefined): boolean {
-  return data?.batches.some((batch) => batch.status === "running") === true;
-}
 
 export function useOnlineEvaluationBatches({
   projectId,
@@ -24,7 +16,8 @@ export function useOnlineEvaluationBatches({
     { projectId, monitorId, limit: 50 },
     {
       enabled,
-      refetchInterval: (query) => (isJudging(query.state.data) ? RUNNING_REFRESH_MS : false),
+      // Windows and tallies record no events, so no read hint names them: read on the clock.
+      refetchInterval: (query) => batchesRefreshMsOf(query.state.data?.batches),
     },
   );
 }

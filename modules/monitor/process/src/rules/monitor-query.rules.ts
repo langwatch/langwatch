@@ -4,6 +4,8 @@
  * description. ADR-235.
  */
 import type {
+  LangWatchQLCondition,
+  LangWatchQLExpression,
   LangWatchQLSelection,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
@@ -224,6 +226,72 @@ export function conversationStatementIssues(input: {
   }));
 }
 
+const PERIOD_START = "dashboard_context_period_start";
+const PERIOD_END = "dashboard_context_period_end";
+
+/** Comparisons whose first argument is above the second, and those where it is below. */
+const ABOVE = new Set(["greater", "greaterOrEquals"]);
+const BELOW = new Set(["less", "lessOrEquals"]);
+
+/** The conditions ANDed together, a parenthesised AND split as well; an OR stays one. */
+function conjunctsOf(expression: LangWatchQLExpression): LangWatchQLExpression[] {
+  return expression.kind === "call" && expression.name === "and"
+    ? expression.arguments.flatMap(conjunctsOf)
+    : [expression];
+}
+
+function readsColumn(expression: LangWatchQLExpression): boolean {
+  if (expression.kind === "column") return true;
+  return expression.kind === "call" && expression.arguments.some(readsColumn);
+}
+
+function readsParameter({
+  expression,
+  name,
+}: {
+  expression: LangWatchQLExpression;
+  name: string;
+}): boolean {
+  if (expression.kind === "parameter") return expression.name === name;
+  return (
+    expression.kind === "call" &&
+    expression.arguments.some((argument) => readsParameter({ expression: argument, name }))
+  );
+}
+
+/** Whether a conjunct puts a column above (`lower`) or below the bound parameter `name`. */
+function bounds({
+  conjunct,
+  name,
+  lower,
+}: {
+  conjunct: LangWatchQLExpression;
+  name: string;
+  lower: boolean;
+}): boolean {
+  if (conjunct.kind !== "call" || conjunct.arguments.length !== 2) return false;
+  const [left, right] = conjunct.arguments as [LangWatchQLExpression, LangWatchQLExpression];
+  const isBound = (side: LangWatchQLExpression) =>
+    readsParameter({ expression: side, name }) && !readsColumn(side);
+  const columnFirst = lower ? ABOVE : BELOW;
+  const boundFirst = lower ? BELOW : ABOVE;
+  if (columnFirst.has(conjunct.name)) return readsColumn(left) && isBound(right);
+  if (boundFirst.has(conjunct.name)) return isBound(left) && readsColumn(right);
+  return false;
+}
+
+/**
+ * Whether the WHERE's own AND chain bounds a column from below by the period start and from
+ * above by its end; a bound inside an OR or only in the SELECT leaves the window open (ADR-261).
+ */
+function isBoundedByWindow(conditions: readonly LangWatchQLCondition[]): boolean {
+  const conjuncts = conditions.flatMap((condition) => conjunctsOf(condition.expression));
+  return (
+    conjuncts.some((conjunct) => bounds({ conjunct, name: PERIOD_START, lower: true })) &&
+    conjuncts.some((conjunct) => bounds({ conjunct, name: PERIOD_END, lower: false }))
+  );
+}
+
 /**
  * A batch window pages its items by the `TraceId` the statement outputs (and a conversation's by
  * its `ConversationId`), and is bounded by the period parameters the runtime binds. ADR-261.
@@ -245,13 +313,12 @@ export function batchStatementIssues(input: {
       code: column === TRACE_ID_COLUMN ? "query_trace_id_missing" : "query_conversation_id_missing",
       message: `Select ${column} as its own column: each batch finds its items by it.`,
     }));
-  const declared = new Set(description.parameters.map((parameter) => parameter.name));
-  if (!MONITOR_PERIOD_PARAMETERS.every((name) => declared.has(name))) {
+  if (!isBoundedByWindow(description.conditions)) {
     issues.push({
       field: "query",
       code: "batch_query_needs_period",
       message:
-        "Bound the batch by its window: read {dashboard_context_period_start:DateTime64(3)} and {dashboard_context_period_end:DateTime64(3)} in the WHERE.",
+        "Bound the batch by its window: AND into the WHERE a column >= {dashboard_context_period_start:DateTime64(3)} and the same column < {dashboard_context_period_end:DateTime64(3)}.",
     });
   }
   return issues;

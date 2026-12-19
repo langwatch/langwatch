@@ -9,6 +9,8 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import type { Instant } from "@langwatch/time";
 import { TRACE_CONVERSATION_ID_CLICKHOUSE_EXPRESSION } from "@langwatch/trace-contract";
 
+import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
+
 /** Above this many traces a day the estimate counts the last 24 hours instead of 7 days. */
 export const ESTIMATE_DAILY_TRACE_LIMIT = 100_000;
 /** The most matches one count reads in its window; past it the figure is a lower bound. */
@@ -107,6 +109,23 @@ function whereOf(conditions: readonly string[]): string {
 /** Every trace in the window: the project's traffic. */
 export function trafficStatement(): string {
   return `SELECT TraceId FROM traces WHERE ${WINDOW_BOUND}`;
+}
+
+/**
+ * A batch draft is judged with a nominal schedule: the estimate counts over its own window, so
+ * the schedule the editor will ask for does not change the count.
+ */
+export const BATCH_DESCRIBE_SCHEDULE = { cron: "0 0 * * *", timezone: "UTC", windowDays: 1 };
+
+/** The level a draft is counted at: a batch over conversations judges conversations. */
+export function estimateCountLevelOf({
+  level,
+  query,
+}: {
+  level: "trace" | "conversation" | "batch";
+  query: string;
+}): "trace" | "conversation" | "batch" {
+  return level === "batch" && readsConversationsView(query) ? "conversation" : level;
 }
 
 /**

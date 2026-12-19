@@ -74,20 +74,18 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
   }
 
   async failStale({
-    projectId,
-    monitorId,
+    monitorIds,
     beforeMs,
     error,
     nowMs,
   }: {
-    projectId: string;
-    monitorId: string;
+    monitorIds: readonly string[];
     beforeMs: number;
     error: string;
     nowMs: number;
   }): Promise<void> {
     for (const [id, row] of this.#rows) {
-      if (row.projectId !== projectId || row.monitorId !== monitorId) continue;
+      if (!monitorIds.includes(row.monitorId)) continue;
       if (row.status !== "running" || row.startedAtMs >= beforeMs) continue;
       this.#rows.set(id, { ...row, status: "failed", error, finishedAtMs: nowMs });
     }

@@ -37,6 +37,7 @@ import {
   isResultWindowValue,
   linkedWindowOf,
   levelNameOf,
+  resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
@@ -159,28 +160,32 @@ function BatchList({
   timeZone: string;
 }) {
   const batches = useOnlineEvaluationBatches({ projectId, monitorId: monitor.id, enabled: true });
-  if (batches.isError) {
-    return (
-      <Box data-testid="results-batches-error">
-        <HandledErrorAlert
-          error={batches.error}
-          fallbackTitle="Couldn't load the batches of this online evaluation"
-          onRetry={() => void batches.refetch()}
-        />
-      </Box>
-    );
+  // A failed refetch keeps the rows it had: the alert sits above them.
+  const failure = batches.isError ? (
+    <Box data-testid="results-batches-error">
+      <HandledErrorAlert
+        error={batches.error}
+        fallbackTitle="Couldn't load the batches of this online evaluation"
+        onRetry={() => void batches.refetch()}
+      />
+    </Box>
+  ) : null;
+  if (!batches.data) {
+    return failure ?? <Skeleton height="120px" data-testid="results-batches-loading" />;
   }
-  if (!batches.data) return <Skeleton height="120px" data-testid="results-batches-loading" />;
   const schedule = monitorScheduleSchema.safeParse(monitor.schedule);
   return (
-    <OnlineEvaluationBatchList
-      batches={batches.data.batches}
-      timeZone={timeZone}
-      emptyText={noBatchYetOf({
-        schedule: schedule.success ? schedule.data : null,
-        isEnabled: monitor.enabled,
-      })}
-    />
+    <>
+      {failure}
+      <OnlineEvaluationBatchList
+        batches={batches.data.batches}
+        timeZone={timeZone}
+        emptyText={noBatchYetOf({
+          schedule: schedule.success ? schedule.data : null,
+          isEnabled: monitor.enabled,
+        })}
+      />
+    </>
   );
 }
 
@@ -332,7 +337,7 @@ export default function OnlineEvaluationDetailsScreen() {
               canViewCost={canViewCost}
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
-              level={data?.level}
+              level={resultsLevelOf({ level: data?.level, query: data?.query })}
             />
           )}
           <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />

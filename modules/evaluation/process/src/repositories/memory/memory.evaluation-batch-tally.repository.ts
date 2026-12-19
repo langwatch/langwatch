@@ -13,7 +13,7 @@ function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
 /** The tally in memory, for tests; nothing expires. */
 export class MemoryEvaluationBatchTallyRepository implements EvaluationBatchTallyRepository {
   readonly #tallies = new Map<string, MutableTally>();
-  readonly #counted = new Set<string>();
+  readonly #outcomes = new Map<string, keyof BatchTally>();
 
   static create(): MemoryEvaluationBatchTallyRepository {
     return new MemoryEvaluationBatchTallyRepository();
@@ -29,9 +29,11 @@ export class MemoryEvaluationBatchTallyRepository implements EvaluationBatchTall
     ttlMs: number;
   }): Promise<void> {
     const id = `${keyOf(key)}:${evaluationId}`;
-    if (this.#counted.has(id)) return;
-    this.#counted.add(id);
+    const previous = this.#outcomes.get(id);
+    if (previous === outcome) return;
+    this.#outcomes.set(id, outcome);
     const tally = this.#tallies.get(keyOf(key)) ?? { judged: 0, capped: 0, failed: 0 };
+    if (previous) tally[previous] -= 1;
     tally[outcome] += 1;
     this.#tallies.set(keyOf(key), tally);
   }
@@ -44,12 +46,9 @@ export class MemoryEvaluationBatchTallyRepository implements EvaluationBatchTall
     projectId: string;
     monitorId: string;
     periodEndsMs: readonly number[];
-  }): Promise<BatchTally[]> {
-    return periodEndsMs.map((periodEndMs) => ({
-      judged: 0,
-      capped: 0,
-      failed: 0,
-      ...this.#tallies.get(keyOf({ projectId, monitorId, periodEndMs })),
-    }));
+  }): Promise<(BatchTally | null)[]> {
+    return periodEndsMs.map(
+      (periodEndMs) => this.#tallies.get(keyOf({ projectId, monitorId, periodEndMs })) ?? null,
+    );
   }
 }

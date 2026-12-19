@@ -335,7 +335,18 @@ function listedTraces({
   rows: Readonly<Record<string, RowRun>>;
 }): ListedTrace[] {
   if (result) {
-    return result.traces.map((trace) => ({ ...trace, judged: trace, row: undefined }));
+    // A run answers by trace; the listed row still names the conversation the trace ends.
+    const conversations = new Map(
+      listed.status === "ready"
+        ? listed.traces.map((trace) => [trace.traceId, trace.conversationId] as const)
+        : [],
+    );
+    return result.traces.map((trace) => ({
+      ...trace,
+      conversationId: conversations.get(trace.traceId),
+      judged: trace,
+      row: undefined,
+    }));
   }
   if (listed.status !== "ready") return [];
   return listed.traces.map((trace) => {
@@ -365,6 +376,7 @@ function YourTraces({
   onRunOne,
   reading,
   canViewCost,
+  windowLine,
 }: TestItPanelProps) {
   const result = run.status === "done" ? run.result : undefined;
   const summary = result ? summaryOf({ traces: result.traces, reading }) : "";
@@ -377,7 +389,7 @@ function YourTraces({
     <VStack align="stretch" gap={2.5}>
       <HStack justify="space-between" gap={2} minHeight="32px">
         <Text textStyle="xs" color="fg.muted">
-          Last 7 days, matching the filters
+          {windowLine}
         </Text>
         <HStack gap={3}>
           {result && result.traces.length > 0 && (
@@ -484,6 +496,8 @@ export type TestPreview =
     }>;
 
 type TestItPanelProps = Readonly<{
+  /** What the panel reads, such as "Last 7 days, matching the filters". */
+  windowLine: string;
   run: TestRun;
   /** Listed traces run on their own, by trace id. */
   rows: Readonly<Record<string, RowRun>>;

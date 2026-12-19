@@ -19,5 +19,10 @@ describe("readsConversationsView", () => {
       readsConversationsView("SELECT TraceId FROM traces WHERE TraceName = 'from conversations'"),
     ).toBe(false);
     expect(readsConversationsView("SELECT TraceId FROM conversations_archive")).toBe(false);
+    expect(
+      readsConversationsView(
+        "SELECT TraceId FROM traces WHERE ConversationId IN (SELECT ConversationId FROM conversations)",
+      ),
+    ).toBe(false);
   });
 });

@@ -717,6 +717,39 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       ).resolves.toEqual(["endRule"]);
     });
 
+    /** @scenario "The batch clock pages past a schedule this release cannot read" */
+    it("fills a page with readable schedules past one it cannot read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const before = id("monitor");
+      const batch = (suffix: string) => ({
+        id: `${before}_${suffix}`,
+        projectId,
+        name: `Batch ${before}_${suffix}`,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        level: "batch" as const,
+        query: "SELECT TraceId FROM traces",
+        schedule,
+        slug: `slug-${randomUUID()}`,
+      });
+      const unreadable = await repository.create(batch("a"));
+      const readable = await repository.create(batch("b"));
+      await database().monitor.update({
+        where: { id: unreadable.id, projectId },
+        data: { schedule: { cron: 7, by: "a later release" } },
+      });
+
+      await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
+        { id: readable.id, projectId, schedule },
+      ]);
+    });
+
     /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */
     it("refuses to copy it, so the replica never stores the setting as unset", async () => {
       const repository = PrismaMonitorRepository.create({ prisma: database() });

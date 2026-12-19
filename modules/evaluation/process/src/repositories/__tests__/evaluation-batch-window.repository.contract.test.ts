@@ -88,8 +88,7 @@ function contractCases(backend: Backend): void {
     expect(await claim(END, monitor)).toBe(true);
 
     await backend.repository().failStale({
-      projectId: backend.projectId,
-      monitorId: monitor,
+      monitorIds: [monitor],
       beforeMs: END + 2 * HOUR_MS,
       error: "The window stopped before it finished",
       nowMs: END + 3 * HOUR_MS,

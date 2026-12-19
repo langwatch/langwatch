@@ -88,6 +88,15 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the window runs
     Then keys passes of 1,000, 1,000 and 500 traces read them, each going on after the last trace id
     And a page pass reads the variables of each page before it is sent
+    And every count, keys and page pass counts against the project's per-minute LangWatchQL limit
+
+  @unit
+  Scenario: A window that reaches the LangWatchQL limit after it began reading waits and goes on
+    Given the window sent its first page
+    And the project's per-minute LangWatchQL limit refuses the next pass
+    When the limit frees up
+    Then the window goes on after the last trace it sent, without reading its first page again
+    And a window still refused after waiting 10 minutes is left for the next tick
 
   @unit
   Scenario: A window judges at most 10,000 items
@@ -111,6 +120,20 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the window is recorded as capped with 0 sent
 
   @unit
+  Scenario: The cap probe that finds the day spent records the evaluation as capped
+    Given the evaluation's last judged item spent its daily cap
+    When the next window asks the cap before its first page
+    Then the evaluation is recorded as capped for the day, as a capped judge call records it
+    And a probe refused only by calls still in flight records nothing
+
+  @unit
+  Scenario: The daily cap does not stop a window of a query-engine evaluation
+    Given the evaluation runs a query engine, which calls no judge
+    And its daily cap reads as spent
+    When the window runs
+    Then every matching item is sent and the window is recorded as judged
+
+  @unit
   Scenario: A page the project's LangWatchQL limit refuses leaves the window for the next tick
     Given the project is past its per-minute LangWatchQL limit
     When the window runs
@@ -126,10 +149,23 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the next tick does not run it again
 
   @unit
+  Scenario: A window that fails after it began sending keeps what it matched and sent
+    Given the window counted 3,000 matching traces and sent its first page of 1,000
+    When the next keys pass fails
+    Then the window is recorded as failed with 3,000 matched and 1,000 sent
+
+  @unit
   Scenario: A window still running after an hour is recorded as taking longer than an hour
     Given a window of the evaluation was claimed over an hour ago and never finished
     When the evaluation's next run starts
     Then that window is recorded as failed with "Took longer than an hour"
+
+  @unit
+  Scenario: The clock records a window stuck for over an hour even when no new window is due
+    Given a daily evaluation's latest window was claimed over an hour ago and never finished
+    When the clock ticks before the evaluation's next slot
+    Then that window is recorded as failed with "Took longer than an hour"
+    And it is not run again
 
   @unit
   Scenario: An evaluation deleted or turned off before its window runs records nothing
@@ -156,6 +192,20 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   Scenario: Each judged, capped or failed batch item counts toward its window
     When the items of a window are judged, skipped for the daily cap, or fail
     Then the window's tally counts them as judged, capped and failed
+    And an item skipped before its judge call, such as for missing safety credentials, counts as failed
+
+  @unit
+  Scenario: A batch item counted again counts once, as its latest outcome
+    Given a batch item was counted as failed
+    When the same item is counted again as judged, after its run was replayed
+    Then the window's tally counts it once, as judged
+
+  @unit
+  Scenario: A tally write that fails is tried again without judging the item again
+    Given the tally store refuses the first write of a judged item
+    When the item's outcome is counted
+    Then the write is tried again and the item counts once
+    And the judge is not called again
 
   # --- Reading the windows ---
 
@@ -165,6 +215,13 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When a member reads the evaluation's batches
     Then they come newest first, each with its start, end, status and counts
     And the capped one says 120 judged of 312 matched
+
+  @unit
+  Scenario: A window whose tally expired reads its sent items as judged
+    Given a window finished more than 90 days ago, so its tally expired
+    When a member reads the evaluation's batches
+    Then that window reads its sent items as judged
+    And a window that finished recently with no settled item yet still reads 0 judged
 
   @unit
   Scenario: Reading the batches needs the editor flag and evaluations:view

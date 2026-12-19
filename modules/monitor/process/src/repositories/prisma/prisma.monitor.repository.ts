@@ -178,13 +178,28 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator);
   }
 
+  /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */
   async findBatchSchedules(input: {
     afterId?: string;
     limit: number;
   }): Promise<MonitorBatchSchedule[]> {
-    const rows = await this.database.$queryRaw<
-      { id: string; projectId: string; schedule: unknown }[]
-    >`
+    const listed: MonitorBatchSchedule[] = [];
+    let afterId = input.afterId ?? "";
+    while (listed.length < input.limit) {
+      const rows = await this.#batchScheduleRows({ afterId, limit: input.limit });
+      for (const { schedule, ...row } of rows) {
+        const parsed = monitorScheduleSchema.safeParse(schedule);
+        if (parsed.success) listed.push({ ...row, schedule: parsed.data });
+      }
+      const last = rows.at(-1);
+      if (!last || rows.length < input.limit) break;
+      afterId = last.id;
+    }
+    return listed.slice(0, input.limit);
+  }
+
+  #batchScheduleRows(input: { afterId: string; limit: number }) {
+    return this.database.$queryRaw<{ id: string; projectId: string; schedule: unknown }[]>`
       SELECT "id", "projectId", "schedule"
       FROM "Monitor"
       WHERE "level" = 'batch'
@@ -192,7 +207,7 @@ export class PrismaMonitorRepository
         AND "executionMode" = 'ON_MESSAGE'
         AND "query" IS NOT NULL
         AND "schedule" IS NOT NULL
-        AND "id" > ${input.afterId ?? ""}
+        AND "id" > ${input.afterId}
       ORDER BY "id" ASC
       LIMIT ${input.limit}
       ${skipTenantCheck({
@@ -200,10 +215,6 @@ export class PrismaMonitorRepository
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return rows.flatMap(({ schedule, ...row }) => {
-      const parsed = monitorScheduleSchema.safeParse(schedule);
-      return parsed.success ? [{ ...row, schedule: parsed.data }] : [];
-    });
   }
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {

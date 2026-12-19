@@ -39,7 +39,13 @@ const PLAN: MonitorMatchPlan = {
   variables: [{ name: "question", appFunction: null, text: "ComputedInput", source: null }],
 };
 
-type Overrides = { enabled?: boolean; level?: string; query?: string | null; dailyCapUsd?: number };
+type Overrides = {
+  enabled?: boolean;
+  level?: string;
+  query?: string | null;
+  dailyCapUsd?: number;
+  checkType?: string;
+};
 
 function monitorOf(overrides: Overrides = {}) {
   return buildMonitor({
@@ -52,6 +58,9 @@ function monitorOf(overrides: Overrides = {}) {
     matchPlan: PLAN,
     schedule: { cron: "0 0 * * *", timezone: "UTC" },
     ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
+    ...(overrides.checkType === undefined
+      ? {}
+      : { checkType: overrides.checkType, evaluator: null }),
   });
 }
 
@@ -71,6 +80,12 @@ describe("a batch window's run", () => {
   let spentAfterPages: number | undefined;
   let rateLimited: boolean;
   let failCount: Error | undefined;
+  /** The 1-based admissions the limit refuses, past `rateLimited`. */
+  let refusedAdmissions: (admission: number) => boolean;
+  let admissions: number;
+  let waits: number[];
+  /** The keys pass, 1-based, that fails. */
+  let failKeysPass: number | undefined;
 
   function service() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -82,7 +97,10 @@ describe("a batch window's run", () => {
         canSeeCapturedOutput: true,
       }),
       assertLangWatchQLWithinBounds: async () => {
-        if (rateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+        admissions += 1;
+        if (rateLimited || refusedAdmissions(admissions)) {
+          throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
+        }
       },
       validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
       executeLangWatchQLPass: async (input) => {
@@ -93,6 +111,8 @@ describe("a batch window's run", () => {
           return { columns: [], rows: [{ total: matching.length }] } as never;
         }
         if (input.pass.kind !== "keys") throw new Error("unexpected pass");
+        const keysPass = passes.filter((pass) => pass.kind === "keys").length;
+        if (keysPass === failKeysPass) throw new Error("keys pass failed");
         const after = input.pass.after?.traceId;
         const rows = matching
           .filter((id) => after === undefined || id > after)
@@ -122,6 +142,9 @@ describe("a batch window's run", () => {
         sent.push(data);
       },
       now: () => NOW,
+      wait: async (ms) => {
+        waits.push(ms);
+      },
     });
   }
 
@@ -139,6 +162,67 @@ describe("a batch window's run", () => {
     spentAfterPages = undefined;
     rateLimited = false;
     failCount = undefined;
+    refusedAdmissions = () => false;
+    admissions = 0;
+    waits = [];
+    failKeysPass = undefined;
+  });
+
+  /** @scenario "A window pages its items with keys passes" */
+  it("counts every count, keys and page pass against the project's LangWatchQL limit", async () => {
+    matching = traceIds(2_500);
+
+    await run();
+
+    expect(admissions).toBe(1 + 3 + 3);
+  });
+
+  /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */
+  it("waits for the limit and goes on after its last page, reading no page twice", async () => {
+    matching = traceIds(2_500);
+    refusedAdmissions = (admission) => admission === 4;
+
+    await run();
+
+    expect(waits).toEqual([30_000]);
+    const keys = passes.filter((pass) => pass.kind === "keys");
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toMatchObject({ after: { traceId: "trace-000999" } });
+    expect(sent).toHaveLength(2_500);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 2_500 })]);
+  });
+
+  /** @scenario "A window that reaches the LangWatchQL limit after it began reading waits and goes on" */
+  it("leaves a window still refused after 10 minutes of waiting for the next tick", async () => {
+    refusedAdmissions = (admission) => admission > 1;
+
+    await run();
+
+    expect(waits).toHaveLength(20);
+    expect(await recorded()).toEqual([]);
+  });
+
+  /** @scenario "A window that fails after it began sending keeps what it matched and sent" */
+  it("records a window that fails after its first page with what it matched and sent", async () => {
+    matching = traceIds(3_000);
+    failKeysPass = 2;
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ status: "failed", matched: 3_000, sent: 1_000 }),
+    ]);
+  });
+
+  /** @scenario "The daily cap does not stop a window of a query-engine evaluation" */
+  it("sends every item of a query-engine evaluation whose cap reads as spent", async () => {
+    monitor = monitorOf({ checkType: "langwatch/query", dailyCapUsd: 1 });
+    spentAfterPages = 0;
+
+    await run();
+
+    expect(sent).toHaveLength(3);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 3 })]);
   });
 
   /** @scenario "A window pages its items with keys passes" */

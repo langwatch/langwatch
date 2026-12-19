@@ -823,6 +823,22 @@ export function partsForLevel({
   };
 }
 
+/**
+ * The parts a level change keeps: every one when the item stays (only batching changes), else
+ * the ones the other item can read.
+ */
+export function partsAcrossLevels({
+  parts,
+  from,
+  to,
+}: {
+  parts: QueryParts;
+  from: EditorLevel;
+  to: EditorLevel;
+}): QueryParts {
+  return from === to ? parts : partsForLevel({ parts, level: to });
+}
+
 /** The parts with one condition put at `index`, or added at the end when `index` is absent. */
 export function withCondition({
   parts,

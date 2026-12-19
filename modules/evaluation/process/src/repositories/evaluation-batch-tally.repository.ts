@@ -9,14 +9,14 @@ export type BatchTally = Readonly<Record<BatchItemOutcome, number>>;
  * a while, so a window reads "N of M judged" without a write per item to Postgres (ADR-261).
  */
 export interface EvaluationBatchTallyRepository {
-  /** Counts one settled item; a recorded `evaluationId` is not counted twice. */
+  /** Counts one settled item once, as its latest outcome, in one atomic write. */
   increment(
     input: BatchWindowKey & { evaluationId: string; outcome: BatchItemOutcome; ttlMs: number },
   ): Promise<void>;
-  /** The tallies of the listed windows, in their order; an expired one reads all zero. */
+  /** The tallies of the listed windows, in their order; null where none is kept. */
   findTallies(input: {
     projectId: string;
     monitorId: string;
     periodEndsMs: readonly number[];
-  }): Promise<BatchTally[]>;
+  }): Promise<(BatchTally | null)[]>;
 }

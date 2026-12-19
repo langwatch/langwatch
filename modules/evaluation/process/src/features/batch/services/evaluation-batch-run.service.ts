@@ -17,7 +17,10 @@ import { createLogger } from "@langwatch/observability";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
+  BATCH_ADMISSION_WAIT_MS,
+  batchAdmissionStepOf,
   batchFailureReasonOf,
+  batchRunsQueryEngine,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -75,10 +78,14 @@ type EvaluationBatchRunDeps = Readonly<{
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
+  wait?: (ms: number) => Promise<void>;
 }>;
 
 /** How a window's paging stopped. */
 type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean }>;
+
+/** A window's progress so far, kept when it fails; `read` once its first pass ran. */
+type WindowProgress = { matched: number; sent: number; read: boolean; waitedMs: number };
 
 /**
  * One batch-level evaluation's due windows, oldest first: a count pass, then keys passes bound to
@@ -104,8 +111,7 @@ export class EvaluationBatchRunService {
     if (!(await this.deps.flag.isOnStrictly(projectId))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
-      projectId,
-      monitorId,
+      monitorIds: [monitorId],
       beforeMs: nowMs - BATCH_STALE_RUNNING_MS,
       error: BATCH_STALE_REASON,
       nowMs,
@@ -126,8 +132,9 @@ export class EvaluationBatchRunService {
         nowMs: this.now(),
       });
       if (!claimed) continue;
+      const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
-        const outcome = await this.runWindow({ batch, window, callerOf });
+        const outcome = await this.runWindow({ batch, window, callerOf, progress });
         await this.deps.windows.finish({
           ...key,
           status: batchWindowStatusOf(outcome),
@@ -150,8 +157,8 @@ export class EvaluationBatchRunService {
         await this.deps.windows.finish({
           ...key,
           status: "failed",
-          matched: 0,
-          sent: 0,
+          matched: Math.max(progress.matched, progress.sent),
+          sent: progress.sent,
           error: batchFailureReasonOf(error),
           nowMs: this.now(),
         });
@@ -189,32 +196,53 @@ export class EvaluationBatchRunService {
     return { project, protections };
   }
 
-  /** The caller, within the project's per-minute LangWatchQL limit; else the window halts. */
-  private async admitted(
-    callerOf: () => Promise<LangWatchQLRunCaller>,
-  ): Promise<LangWatchQLRunCaller> {
-    try {
-      const caller = await callerOf();
-      await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
-      return caller;
-    } catch (error) {
-      throw new BatchWindowHaltedError(error);
+  /**
+   * The caller, within the project's per-minute LangWatchQL limit. A window that began reading
+   * waits for the limit, so it goes on after its last page; else, or past the wait, it halts.
+   */
+  private async admitted({
+    callerOf,
+    progress,
+  }: {
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+    progress: WindowProgress;
+  }): Promise<LangWatchQLRunCaller> {
+    let refusal: unknown;
+    while (progress.waitedMs <= BATCH_ADMISSION_WAIT_MS) {
+      try {
+        const caller = await callerOf();
+        await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: caller.project.id });
+        progress.read = true;
+        return caller;
+      } catch (error) {
+        refusal = error;
+        const step = progress.read
+          ? batchAdmissionStepOf({ error, waitedMs: progress.waitedMs })
+          : { kind: "halt" as const };
+        if (step.kind === "halt") break;
+        progress.waitedMs += step.ms;
+        await this.wait(step.ms);
+      }
     }
+    throw new BatchWindowHaltedError(refusal);
   }
 
   private async runWindow({
     batch,
     window,
     callerOf,
+    progress,
   }: {
     batch: BatchMonitor;
     window: BatchWindow;
     callerOf: () => Promise<LangWatchQLRunCaller>;
+    progress: WindowProgress;
   }): Promise<WindowOutcome> {
     const { monitor, query: sql } = batch;
     const projectId = monitor.projectId;
     const timeWindow = batchTimeWindowOf(window);
-    const first = await this.admitted(callerOf);
+    const admit = () => this.admitted({ callerOf, progress });
+    const first = await admit();
     const passCaller = {
       project: first.project,
       protections: first.protections,
@@ -227,6 +255,8 @@ export class EvaluationBatchRunService {
       timeWindow,
     });
     const matched = Number(counted.rows[0]?.total ?? 0);
+    progress.matched = matched;
+    const holdsCap = !batchRunsQueryEngine(monitor);
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId,
       protections: first.protections,
@@ -239,10 +269,10 @@ export class EvaluationBatchRunService {
     let sent = 0;
     let after: string | undefined;
     while (sent < BATCH_MAX_ITEMS) {
-      if (await this.deps.dailyCap.isSpent({ projectId, monitor })) {
+      if (holdsCap && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
         return { matched, sent, capped: true };
       }
-      await this.admitted(callerOf);
+      await admit();
       const limit = Math.min(size, BATCH_MAX_ITEMS - sent);
       const keys = await this.deps.analytics.executeLangWatchQLPass({
         ...passCaller,
@@ -259,6 +289,7 @@ export class EvaluationBatchRunService {
       if (traceIds.length === 0) break;
       const conversations = draftConversationsOf(keys.rows);
       const rows = await this.readPage({
+        admit,
         passCaller,
         sql,
         calls,
@@ -270,6 +301,7 @@ export class EvaluationBatchRunService {
       for (const row of rows) {
         await this.deps.dispatch(this.itemOf({ batch, window, row, conversations }));
         sent += 1;
+        progress.sent = sent;
       }
       if (keys.rows.length < limit) break;
       after = traceIds.at(-1);
@@ -279,6 +311,7 @@ export class EvaluationBatchRunService {
 
   /** The page's rows; a cut page reads the rows it left out again until none come back. */
   private async readPage({
+    admit,
     passCaller,
     sql,
     calls,
@@ -287,6 +320,7 @@ export class EvaluationBatchRunService {
     byConversation,
     timeWindow,
   }: {
+    admit: () => Promise<LangWatchQLRunCaller>;
     passCaller: Pick<LangWatchQLRunCaller, "project" | "protections"> & {
       isInstantEvalsEnabled: false;
     };
@@ -303,6 +337,7 @@ export class EvaluationBatchRunService {
       const conversationIds = byConversation
         ? [...new Set(pending.flatMap((id) => conversations.get(id) ?? []))]
         : undefined;
+      await admit();
       const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
         ...passCaller,
         sql,
@@ -367,5 +402,10 @@ export class EvaluationBatchRunService {
 
   private now(): number {
     return (this.deps.now ?? Date.now)();
+  }
+
+  private wait(ms: number): Promise<void> {
+    if (this.deps.wait) return this.deps.wait(ms);
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 }

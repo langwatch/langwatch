@@ -4,10 +4,20 @@
  * ADR-261.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
+import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { MemoryEvaluationBatchTallyRepository } from "../repositories/memory/memory.evaluation-batch-tally.repository.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { BATCH_SKIP } from "../rules/evaluation-batch.rules.ts";
-import { buildMonitor } from "./support/evaluation-execution.fixtures.ts";
+import {
+  buildExecuteCommand,
+  buildExecutionDeps,
+  buildMonitor,
+} from "./support/evaluation-execution.fixtures.ts";
 import {
   matchHarness,
   planOf,
@@ -70,6 +80,45 @@ describe("a batch item of an online evaluation", () => {
 
     expect(events).toEqual(skippedBecause(BATCH_SKIP.moved));
     expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Each judged, capped or failed batch item counts toward its window" */
+  it("counts an item skipped before its judge call as failed toward its window", async () => {
+    const monitor = buildMonitor({ id: "monitor-batch", projectId: PROJECT });
+    const tallies = MemoryEvaluationBatchTallyRepository.create();
+    const batches = EvaluationBatchResultsService.create({
+      windows: MemoryEvaluationBatchWindowRepository.create(),
+      tallies,
+      monitors: createApiFixture<MonitorApi>({}),
+      editorFlag: { isOnStrictly: async () => true },
+    });
+    const deps = buildExecutionDeps({ monitor });
+    const intent = EvaluationExecutionIntentService.create({
+      ...deps,
+      confirmedOrganization: { allowsUnattendedSpend: async () => false },
+      batches,
+    });
+
+    const events = await intent.handle(
+      buildExecuteCommand({
+        tenantId: PROJECT,
+        evaluationId: "eval-skipped",
+        evaluatorId: monitor.id,
+        traceId: "trace-skipped",
+        isGuardrail: false,
+        batch: WINDOW,
+      }),
+    );
+
+    expect(events).toEqual([expect.objectContaining({ type: "lw.evaluation.reported" })]);
+    expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    await expect(
+      tallies.findTallies({
+        projectId: PROJECT,
+        monitorId: monitor.id,
+        periodEndsMs: [WINDOW.periodEndMs],
+      }),
+    ).resolves.toEqual([{ judged: 0, capped: 0, failed: 1 }]);
   });
 
   it("drops an item with the editor flag off", async () => {

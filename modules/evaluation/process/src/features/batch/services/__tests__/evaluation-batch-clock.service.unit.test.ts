@@ -4,6 +4,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { BATCH_STALE_REASON } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchClockService } from "../evaluation-batch-clock.service.ts";
 
 const NOW = Date.parse("2026-12-18T15:00:00.000Z");
@@ -37,7 +38,7 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
       },
     },
   });
-  return { clock, flagReads };
+  return { clock, flagReads, windows };
 }
 
 describe("the batch clock", () => {
@@ -55,6 +56,27 @@ describe("the batch clock", () => {
 
     expect(runs).toEqual([
       { tenantId: "project-new", monitorId: "monitor-new", dueEndMs: LATEST_END, occurredAt: NOW },
+    ]);
+  });
+
+  /** @scenario "The clock records a window stuck for over an hour even when no new window is due" */
+  it("records a window claimed over an hour ago as failed, and sends no run for it", async () => {
+    const { clock, windows } = await clockOver({
+      schedules: [scheduleOf("monitor-ran", "project-ran")],
+      flagOn: new Set(["project-ran"]),
+    });
+
+    const runs = await clock.findDueRuns({ nowMs: NOW });
+
+    expect(runs).toEqual([]);
+    expect(
+      await windows.findRecent({ projectId: "project-ran", monitorId: "monitor-ran", limit: 5 }),
+    ).toEqual([
+      expect.objectContaining({
+        periodEndMs: LATEST_END,
+        status: "failed",
+        error: BATCH_STALE_REASON,
+      }),
     ]);
   });
 

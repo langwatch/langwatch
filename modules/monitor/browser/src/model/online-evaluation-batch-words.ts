@@ -4,6 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
+import { Temporal } from "@langwatch/time";
 
 import { periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
 
@@ -66,6 +67,22 @@ export function batchWindowOf({
       ? time.format(batch.periodEnd)
       : `${day.format(batch.periodEnd)}, ${time.format(batch.periodEnd)}`;
   return `${start} to ${end}`;
+}
+
+/** What Test it reads: at batch level the latest closed window, otherwise the last 7 days. */
+export function testWindowLineOf({
+  window,
+  timeZone,
+}: {
+  window: Readonly<{ from: string; to: string }> | undefined;
+  timeZone: string;
+}): string {
+  if (!window) return "Last 7 days, matching the filters";
+  const period = {
+    periodStart: Temporal.Instant.from(window.from).epochMilliseconds,
+    periodEnd: Temporal.Instant.from(window.to).epochMilliseconds,
+  };
+  return `Latest batch, ${batchWindowOf({ batch: period, timeZone })}, matching the filters`;
 }
 
 /** What the section says before the first window: the last full period, within a minute. */

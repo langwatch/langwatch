@@ -16,6 +16,19 @@ Feature: Batch level in the online evaluation editor
     And reading the parts back leaves the period out of the conditions
 
   @unit
+  Scenario: Picking Batch keeps every condition when the item stays the same
+    Given a trace-level statement with a condition the words cannot say, such as SpanCount * 2 > 9
+    When the member picks Batch over traces
+    Then the batch statement keeps that condition after the window bounds
+    And only moving between traces and conversations leaves out the conditions the other item cannot read
+
+  @unit
+  Scenario: A saved batch statement opens at the item its own FROM reads
+    When a saved batch statement is read for the item it judges
+    Then one whose FROM reads conversations opens at Conversation
+    And one over traces that names conversations only in a literal, a comment or a nested query opens at Trace
+
+  @unit
   Scenario: The period hint reads the schedule in plain words
     When the hint is written for every hour, every day and every week
     Then it reads "Every hour, over the hour before.", "Every day at 00:00, over the day before." and "Every Monday at 00:00, over the week before."
@@ -26,6 +39,13 @@ Feature: Batch level in the online evaluation editor
     When a batch is judged, capped, limited, failed or still judging
     Then it reads "120 of 312 judged", "Capped, 120 of 312 judged", "Limited, 9,800 of 12,000 judged" and "Judging, 40 of 312 so far"
     And a failed one reads the reason it stopped, such as "Took longer than an hour"
+
+  @unit
+  Scenario: Test it at batch level names the window it reads
+    Given a batch-level draft whose preview read 17 Dec, 00:00 to 18 Dec, 00:00 UTC
+    When Test it says what it reads
+    Then it reads "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters"
+    And a trace-level draft reads "Last 7 days, matching the filters"
 
   @unit
   Scenario: The editor says the batch limit when a window matches more than a batch judges
@@ -103,6 +123,19 @@ Feature: Batch level in the online evaluation editor
     Then the Batches section lists the windows newest first, each from its start to its end
     And the capped one reads "Capped, 120 of 312 judged"
 
+  @unit
+  Scenario: The Results tab counts a batch evaluation's items, never batches
+    Given a batch-level evaluation over traces and one over conversations
+    When the member opens their Results tab
+    Then the judged, failed and skipped counts name traces for the one and conversations for the other
+
+  @unit
+  Scenario: The Batches section reads its windows again while it is open
+    Given the Batches section of a batch-level evaluation is open
+    When a window is still judging
+    Then the section reads the windows again every 15 seconds
+    And otherwise every minute, as often as the clock looks for a new window, so a first window shows up
+
   @integration
   Scenario: The Batches section says when the first batch runs before there is one
     Given a batch-level evaluation with no window yet
@@ -120,6 +153,12 @@ Feature: Batch level in the online evaluation editor
     Given the batches cannot be read
     When the member opens the Results tab of a batch-level evaluation
     Then the Batches section shows the error with a way to try again
+
+  @integration
+  Scenario: A failed refresh of the Batches section keeps the windows it shows
+    Given the Batches section shows a batch-level evaluation's windows
+    When reading them again fails
+    Then the error with a way to try again sits above the windows it already shows
 
   @integration
   Scenario: A trace-level evaluation has no Batches section

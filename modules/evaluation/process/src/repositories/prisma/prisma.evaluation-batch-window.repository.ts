@@ -116,25 +116,27 @@ export class PrismaEvaluationBatchWindowRepository
   }
 
   async failStale({
-    projectId,
-    monitorId,
+    monitorIds,
     beforeMs,
     error,
     nowMs,
   }: {
-    projectId: string;
-    monitorId: string;
+    monitorIds: readonly string[];
     beforeMs: number;
     error: string;
     nowMs: number;
   }): Promise<void> {
+    if (monitorIds.length === 0) return;
     await this.database.$executeRaw`
       UPDATE "OnlineEvaluationBatchWindow"
       SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
-      WHERE "projectId" = ${projectId}
-        AND "monitorId" = ${monitorId}
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
         AND "status" = 'running'
         AND "startedAt" < ${new Date(beforeMs)}
+      ${skipTenantCheck({
+        // The batch clock sweeps every project's stuck windows once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
     `;
   }
 

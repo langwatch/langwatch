@@ -39,8 +39,10 @@ import {
 } from "../rules/online-evaluation-estimate-refusal.rules.ts";
 import {
   averageRowBytes,
+  BATCH_DESCRIBE_SCHEDULE,
   conversationTurnsStatement,
   countedConditions,
+  estimateCountLevelOf,
   dailyOf,
   ESTIMATE_COUNT_TTL_SECONDS,
   ESTIMATE_DAILY_TRACE_LIMIT,
@@ -151,7 +153,7 @@ export class OnlineEvaluationEstimateService {
       caller,
       viewer: protectionsFingerprint(caller.protections),
       projectId: input.projectId,
-      level: input.level,
+      level: estimateCountLevelOf(input),
       conditions: countedConditions(plan.conditions),
       now: this.deps.now?.() ?? nowInstant(),
     };
@@ -473,12 +475,6 @@ export class OnlineEvaluationEstimateService {
     }
   }
 }
-
-/**
- * A batch draft is judged with a nominal schedule: the estimate counts over its own window, so
- * the schedule the editor will ask for does not change the count.
- */
-const BATCH_DESCRIBE_SCHEDULE = { cron: "0 0 * * *", timezone: "UTC", windowDays: 1 };
 
 /** The operation's answer, or a rejection once the deadline passes. */
 function withinDeadline<T>(operation: Promise<T>): Promise<T> {

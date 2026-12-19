@@ -22,6 +22,7 @@ const { state, calls } = vi.hoisted(() => ({
     monitor: null as Record<string, unknown> | null,
     batches: null as Record<string, unknown>[] | null,
     batchesError: null as unknown,
+    heldOnError: false,
   },
   calls: { batchesQuery: vi.fn(), batchesRefetch: vi.fn() },
 }));
@@ -71,11 +72,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input, options) => {
                 if (options.enabled) calls.batchesQuery(input);
                 const failed = options.enabled && !!state.batchesError;
+                // A failed first read holds no rows; a failed refetch keeps the ones it had.
+                const held = options.enabled && (!failed || state.heldOnError) && state.batches;
                 return {
-                  data:
-                    options.enabled && !failed && state.batches
-                      ? { monitorId: "mon_batch", batches: state.batches }
-                      : undefined,
+                  data: held ? { monitorId: "mon_batch", batches: state.batches } : undefined,
                   error: failed ? state.batchesError : null,
                   isError: failed,
                   refetch: calls.batchesRefetch,
@@ -139,6 +139,7 @@ beforeEach(() => {
   state.monitor = monitor();
   state.batches = [];
   state.batchesError = null;
+  state.heldOnError = false;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -219,6 +220,20 @@ describe("given a batch-level online evaluation", () => {
     await userEvent.setup().click(within(alert).getByRole("button", { name: "Try again" }));
     expect(calls.batchesRefetch).toHaveBeenCalled();
     expect(screen.queryByTestId("results-batches")).toBeNull();
+  });
+
+  /** @scenario "A failed refresh of the Batches section keeps the windows it shows" */
+  it("keeps the loaded windows under the error when a refetch fails", () => {
+    state.batches = [batch({})];
+    state.batchesError = new Error("boom");
+    state.heldOnError = true;
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const alert = screen.getByTestId("results-batches-error");
+    const section = screen.getByTestId("results-batches");
+    expect(within(section).getByTestId(`results-batch-${LATEST_END}`)).toHaveTextContent(
+      "312 of 312 judged",
+    );
+    expect(alert.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

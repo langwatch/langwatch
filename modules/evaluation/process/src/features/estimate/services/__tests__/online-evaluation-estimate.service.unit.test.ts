@@ -242,6 +242,44 @@ const BATCH_QUERY =
   "AND OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
   "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
 
+/** The statement the editor builds for Batch, judging each conversation. */
+const BATCH_CONVERSATION_QUERY =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+
+function periodBound(name: "greaterOrEquals" | "less", parameter: string) {
+  return {
+    text: `LastTraceAt ${name === "less" ? "<" : ">="} {${parameter}:DateTime64(3)}`,
+    expression: {
+      kind: "call" as const,
+      name,
+      arguments: [
+        { kind: "column" as const, name: "LastTraceAt" },
+        { kind: "parameter" as const, name: parameter, type: "DateTime64(3)" },
+      ],
+    },
+  };
+}
+
+const BATCH_CONVERSATION_DESCRIPTION: LangWatchQLStatementDescription = {
+  valid: true,
+  view: "conversations",
+  conditions: [
+    periodBound("greaterOrEquals", "dashboard_context_period_start"),
+    periodBound("less", "dashboard_context_period_end"),
+  ],
+  selections: [
+    { text: "TraceId", alias: null, appFunction: null },
+    { text: "ConversationId", alias: null, appFunction: null },
+  ],
+  parameters: [
+    { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+    { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+  ],
+  hasLimit: false,
+};
+
 /** What analytics answers for the batch draft: the team condition and the period parameters. */
 const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
   valid: true,
@@ -262,6 +300,28 @@ const BATCH_DESCRIPTION: LangWatchQLStatementDescription = {
             ],
           },
           { kind: "literal", value: "support" },
+        ],
+      },
+    },
+    {
+      text: "OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "greaterOrEquals",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64(3)" },
+        ],
+      },
+    },
+    {
+      text: "OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+      expression: {
+        kind: "call",
+        name: "less",
+        arguments: [
+          { kind: "column", name: "OccurredAt" },
+          { kind: "parameter", name: "dashboard_context_period_end", type: "DateTime64(3)" },
         ],
       },
     },
@@ -878,6 +938,43 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(false);
       }
     });
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts conversation groups for a batch over conversations, traces for one over traces", async () => {
+    const overConversations = analyticsOf();
+    await serviceOf({ analytics: overConversations }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId, ConversationId FROM conversations" }),
+      BY,
+    );
+    expect(overConversations.counts()[1]).toContain("GROUP BY");
+
+    const overTraces = analyticsOf();
+    await serviceOf({ analytics: overTraces }).service.estimate(
+      inputOf({ level: "batch", query: "SELECT TraceId FROM traces" }),
+      BY,
+    );
+    expect(overTraces.counts()[1]).not.toContain("GROUP BY");
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts the editor's batch over conversations without its LastTraceAt window", async () => {
+    const runtime = await bootMonitors({
+      [BATCH_CONVERSATION_QUERY]: BATCH_CONVERSATION_DESCRIPTION,
+    });
+    try {
+      const analytics = analyticsOf();
+      const { service } = serviceOf({ analytics, monitors: runtime.service(MonitorApi) });
+      const estimate = await service.estimate(
+        inputOf({ level: "batch", query: BATCH_CONVERSATION_QUERY }),
+        BY,
+      );
+      expect(estimate.valid).toBe(true);
+      expect(analytics.counts()[1]).toContain("GROUP BY");
+      expect(analytics.counts()[1]).not.toContain("LastTraceAt");
+    } finally {
+      await runtime.stop();
+    }
   });
 
   /** @scenario "A batch evaluation's period condition is left out of the count" */

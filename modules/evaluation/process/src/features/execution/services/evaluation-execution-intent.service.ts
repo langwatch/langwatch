@@ -55,6 +55,7 @@ export class EvaluationExecutionIntentService {
       reportedEvents,
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+      ...(deps.batches ? { batches: deps.batches } : {}),
     });
   }
 
@@ -65,6 +66,7 @@ export class EvaluationExecutionIntentService {
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+      batches?: Pick<EvaluationBatchResultsService, "observe">;
     },
   ) {}
 
@@ -124,12 +126,25 @@ export class EvaluationExecutionIntentService {
       threadId: data.threadId,
       judged: false,
     });
-    return this.parts.reportedEvents.emit(resolved ? { ...data, evaluatorType } : data, {
-      status: "skipped",
-      details,
-      evaluatorVersion: resolved?.evaluatorVersion ?? null,
-      ...(columns ? { columns } : {}),
-    });
+    const events = await this.parts.reportedEvents.emit(
+      resolved ? { ...data, evaluatorType } : data,
+      {
+        status: "skipped",
+        details,
+        evaluatorVersion: resolved?.evaluatorVersion ?? null,
+        ...(columns ? { columns } : {}),
+      },
+    );
+    // A batch item's monitor is its evaluator id: a reported skip counts toward its window too.
+    if (events.length > 0) {
+      await this.parts.batches?.observe({
+        data,
+        monitorId: data.evaluatorId,
+        status: "skipped",
+        details,
+      });
+    }
+    return events;
   }
 }
 

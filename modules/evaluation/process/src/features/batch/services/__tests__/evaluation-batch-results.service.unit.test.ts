@@ -4,6 +4,7 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import type { EvaluationBatchTallyRepository } from "../../../../repositories/evaluation-batch-tally.repository.ts";
 import { MemoryEvaluationBatchTallyRepository } from "../../../../repositories/memory/memory.evaluation-batch-tally.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { DAILY_CAP_SKIP } from "../../../../rules/evaluation-daily-cap.rules.ts";
@@ -14,14 +15,26 @@ const MONITOR = "monitor-batch";
 const DAY_MS = 86_400_000;
 const END = Date.parse("2026-12-18T00:00:00.000Z");
 
-function harness(input: { flag?: boolean } = {}) {
+function harness(input: { flag?: boolean; nowMs?: number; refusedWrites?: number } = {}) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
-  const tallies = MemoryEvaluationBatchTallyRepository.create();
+  const memory = MemoryEvaluationBatchTallyRepository.create();
+  let refused = input.refusedWrites ?? 0;
+  const tallies: EvaluationBatchTallyRepository = {
+    increment: async (write) => {
+      if (refused > 0) {
+        refused -= 1;
+        throw new Error("tally store unavailable");
+      }
+      await memory.increment(write);
+    },
+    findTallies: (query) => memory.findTallies(query),
+  };
   const service = EvaluationBatchResultsService.create({
     windows,
     tallies,
     monitors: createApiFixture<MonitorApi>({ getById: async () => ({ id: MONITOR }) as never }),
     editorFlag: { isOnStrictly: async () => input.flag ?? true },
+    now: () => input.nowMs ?? END + DAY_MS,
   });
   return { service, windows, tallies };
 }
@@ -58,6 +71,63 @@ describe("a batch evaluation's windows", () => {
     await expect(
       tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
     ).resolves.toEqual([{ judged: 1, capped: 1, failed: 1 }]);
+  });
+
+  /** @scenario "A batch item counted again counts once, as its latest outcome" */
+  it("moves a replayed item's count to its latest outcome", async () => {
+    const { service, tallies } = harness();
+
+    await service.observe({
+      data: itemOf("eval-1"),
+      monitorId: MONITOR,
+      status: "error",
+      details: "x",
+    });
+    await service.observe({
+      data: itemOf("eval-1"),
+      monitorId: MONITOR,
+      status: "processed",
+      details: null,
+    });
+
+    await expect(
+      tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
+    ).resolves.toEqual([{ judged: 1, capped: 0, failed: 0 }]);
+  });
+
+  /** @scenario "A tally write that fails is tried again without judging the item again" */
+  it("tries a refused tally write again and counts the item once", async () => {
+    const { service, tallies } = harness({ refusedWrites: 2 });
+
+    await service.observe({
+      data: itemOf("eval-1"),
+      monitorId: MONITOR,
+      status: "processed",
+      details: null,
+    });
+
+    await expect(
+      tallies.findTallies({ projectId: PROJECT, monitorId: MONITOR, periodEndsMs: [END] }),
+    ).resolves.toEqual([{ judged: 1, capped: 0, failed: 0 }]);
+  });
+
+  /** @scenario "A window whose tally expired reads its sent items as judged" */
+  it("reads an old window with no tally as its sent judged, a recent one as 0", async () => {
+    const old = END - 200 * DAY_MS;
+    const { service, windows } = harness({ nowMs: END + DAY_MS });
+    await ran(windows, { endMs: old, status: "judged", matched: 40, sent: 40 });
+    await ran(windows, { endMs: END, status: "judged", matched: 9, sent: 9 });
+
+    const { batches } = await service.listBatches({
+      projectId: PROJECT,
+      monitorId: MONITOR,
+      limit: 50,
+    });
+
+    expect(batches.map((batch) => [batch.periodEnd, batch.judged])).toEqual([
+      [END, 0],
+      [old, 40],
+    ]);
   });
 
   /** @scenario "The windows of a batch evaluation are listed newest first with their counts" */

@@ -64,11 +64,18 @@ export function countsLatestPerConversation(
 }
 
 /**
- * Whether a stored statement reads the conversations view; an older one reads traces. Saving
- * checks the parsed view; a statement saved before the view existed cannot name it in code.
+ * Whether a stored statement's outer FROM reads the conversations view; a nested query does not
+ * count. Saving checks the parsed view; a statement saved before the view existed cannot name it.
  */
 export function readsConversationsView(query: string): boolean {
-  return READS_CONVERSATIONS.test(query.replace(COMMENTS_AND_STRINGS, " "));
+  let depth = 0;
+  let outer = "";
+  for (const char of query.replace(COMMENTS_AND_STRINGS, " ")) {
+    if (char === "(") depth += 1;
+    if (depth === 0) outer += char;
+    if (char === ")") depth = Math.max(0, depth - 1);
+  }
+  return READS_CONVERSATIONS.test(outer);
 }
 
 /** How an arriving trace ends its conversation: by a statement the end check runs, or never. */

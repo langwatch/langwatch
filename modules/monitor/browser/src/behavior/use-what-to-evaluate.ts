@@ -36,7 +36,7 @@ import {
 } from "../model/online-evaluation-end-rule.ts";
 import {
   defaultPartsFor,
-  partsForLevel,
+  partsAcrossLevels,
   partsFromPlan,
   printStatement,
   printsBack,
@@ -255,13 +255,15 @@ function useLevelState({
 /** The statement a level change prints: the parts the new level keeps, or its default ones. */
 function reprintedFor({
   statement,
+  from,
   next,
 }: {
   statement: Readonly<{ isEditableInWords: boolean; parsed: MonitorParse }>;
+  from: EditorLevel;
   next: HeldLevel;
 }) {
   const parts = statement.isEditableInWords
-    ? partsForLevel({ parts: statement.parsed.parts, level: next.level })
+    ? partsAcrossLevels({ parts: statement.parsed.parts, from, to: next.level })
     : defaultPartsFor(next.level);
   return {
     parsed: { ...statement.parsed, parts },
@@ -316,7 +318,7 @@ export function useWhatToEvaluate({
     held.set(next);
     const kept = remembered.current[toKey];
     if (kept !== undefined) statement.writeStatement(kept);
-    else statement.editParsed(reprintedFor({ statement, next }));
+    else statement.editParsed(reprintedFor({ statement, from: level, next }));
   };
 
   return {
