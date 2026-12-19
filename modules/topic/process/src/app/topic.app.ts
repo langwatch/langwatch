@@ -56,6 +56,7 @@ import { ModelProviderTopicClusteringModelsService } from "../services/topic-clu
 import { EventingTopicClusteringScheduleService } from "../services/topic-clustering-schedule.service.ts";
 import { TopicClusteringTriggerService } from "../services/topic-clustering-trigger.service.ts";
 import { TopicCountsService } from "../services/topic-counts.service.ts";
+import { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
 import { TopicMoveProvisioningService } from "../services/topic-move-provisioning.service.ts";
@@ -168,6 +169,17 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       commands,
       schedule,
     });
+    const evaluationTopics = TopicEvaluationAssignmentService.create({
+      defaults: repositories.defaultEvaluations,
+      topics: repositories.topics,
+      evaluationTopics: repositories.evaluationTopics,
+      seed: migration,
+      commands,
+      traces: dependencies.traces,
+      now: () => nowInstant().epochMilliseconds,
+    });
+    const readsFromEvaluation = (input: { projectId: string }) =>
+      evaluationTopics.readsFromEvaluation(input);
     const runner = TopicClusteringRunner.create({
       traces: dependencies.traces,
       models: ModelProviderTopicClusteringModelsService.create({
@@ -188,7 +200,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       health: TopicHealthService.create({ topics, traces: dependencies.traces }),
       commands,
       outcomes,
-      manualRun: TopicClusteringManualRunService.create({ runner }),
+      manualRun: TopicClusteringManualRunService.create({ runner, readsFromEvaluation }),
       seeds: migration,
       windows: TopicWindowClusteringService.create({
         models: dependencies.modelProviders,
@@ -226,12 +238,14 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
           commands: outcomes,
           classifyError: classifyClusteringError,
           metrics,
+          readsFromEvaluation,
         },
         seeds: migration,
         bootstrap: TopicClusteringBootstrapService.create({
           claims: repositories.claims,
           commands,
         }),
+        evaluationTopics,
       }),
     });
   }
