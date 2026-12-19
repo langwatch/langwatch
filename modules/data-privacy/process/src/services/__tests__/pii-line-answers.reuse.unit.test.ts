@@ -293,6 +293,21 @@ describe("given a line whose kept answer holds a name", () => {
       const [kept] = await service.recall({ scope, texts: [text] });
       expect(kept?.findings).toEqual([name]);
     });
+
+    /** @scenario "A clean answer never replaces a kept name under the same field" */
+    it("still holds the name under a listed field", async () => {
+      const service = answers(MemoryPiiPieceAnswerRepository.create());
+      const fieldScope = { ...scope, field: "user_name" };
+      const short = "Ana Silva";
+      const found = { ...name, start: 0, end: 9 };
+      const line = (findings: (typeof found)[]) => [{ text: short, field: "user_name", findings }];
+      await service.rememberLines({ scope: fieldScope, lines: line([found]), ttlMs: 60_000 });
+
+      await service.rememberLines({ scope: fieldScope, lines: line([]), ttlMs: 60_000 });
+
+      const [kept] = await service.recall({ scope: fieldScope, texts: [short] });
+      expect(kept?.findings).toEqual([found]);
+    });
   });
 
   describe("when its answer is written", () => {

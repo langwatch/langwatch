@@ -170,9 +170,9 @@ export class PiiPieceAnswersService {
       counted: false,
     });
     if (earlier === "unavailable") return;
-    const kept = fresh.flatMap(({ text }, index) => {
+    const kept = fresh.flatMap(({ text, field }, index) => {
       const answer = earlier[index];
-      return answer ? [{ text, findings: answer.findings }] : [];
+      return answer ? [{ text, field, findings: answer.findings }] : [];
     });
     const unique = unitedLineAnswers([...kept, ...fresh]);
     await this.#keep({
