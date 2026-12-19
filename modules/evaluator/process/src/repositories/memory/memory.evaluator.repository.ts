@@ -334,39 +334,57 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return true;
   }
 
-  async findUnpinnedWorkflowEvaluators(input: {
+  async findWorkflowEvaluators(input: {
     afterId: string | null;
     limit: number;
   }): Promise<Evaluator[]> {
     return this.#live()
       .filter(
-        (row) =>
-          row.type === "workflow" &&
-          row.workflowId !== null &&
-          (row.workflowVersionId ?? null) === null &&
-          (input.afterId === null || row.id > input.afterId),
+        (row) => row.type === "workflow" && (input.afterId === null || row.id > input.afterId),
       )
       .toSorted((left, right) => (left.id < right.id ? -1 : 1))
       .slice(0, input.limit)
       .map((row) => structuredClone(row));
   }
 
+  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
+    const workflowIds = this.#versions.flatMap((version) =>
+      version.evaluatorId === input.id &&
+      version.projectId === input.projectId &&
+      version.workflowVersionId === null &&
+      version.workflowId
+        ? [version.workflowId]
+        : [],
+    );
+    return [...new Set(workflowIds)];
+  }
+
   async pinWorkflowVersion(input: {
     id: string;
     projectId: string;
+    workflowId: string;
     workflowVersionId: string;
-  }): Promise<boolean> {
+  }): Promise<number> {
+    let written = 0;
     const row = this.#rows.get(input.id);
-    if (!row || row.projectId !== input.projectId || (row.workflowVersionId ?? null) !== null) {
-      return false;
+    if (
+      row?.projectId === input.projectId &&
+      row.workflowId === input.workflowId &&
+      (row.workflowVersionId ?? null) === null
+    ) {
+      this.#rows.set(row.id, { ...row, workflowVersionId: input.workflowVersionId });
+      written += 1;
     }
-    this.#rows.set(row.id, { ...row, workflowVersionId: input.workflowVersionId });
-    this.#versions = this.#versions.map((version) =>
-      version.evaluatorId === input.id && version.workflowVersionId === null
-        ? { ...version, workflowVersionId: input.workflowVersionId }
-        : version,
-    );
-    return true;
+    this.#versions = this.#versions.map((version) => {
+      const pins =
+        version.evaluatorId === input.id &&
+        version.projectId === input.projectId &&
+        version.workflowId === input.workflowId &&
+        version.workflowVersionId === null;
+      if (pins) written += 1;
+      return pins ? { ...version, workflowVersionId: input.workflowVersionId } : version;
+    });
+    return written;
   }
 
   /** Adds a row as an older release wrote it, with no versions and no creator. */

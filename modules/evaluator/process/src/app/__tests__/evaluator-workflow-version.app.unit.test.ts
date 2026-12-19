@@ -169,6 +169,28 @@ describe("a workflow evaluator's workflow version", () => {
       ).resolves.toEqual({ kind: "pinned", workflowVersionId: "workflow_1_v2" });
     });
 
+    /** @scenario "Updating the evaluator pins the workflow version the editor offered" */
+    it("pins the version the editor offered when a later one was published since", async () => {
+      const { app, store, createEvaluator } = setup();
+      const created = await createEvaluator();
+      const offered = store.commit({
+        workflowId: "workflow_1",
+        inputs: ["question"],
+        publish: true,
+      });
+      store.commit({ workflowId: "workflow_1", inputs: ["question", "context"], publish: true });
+
+      await app.useWorkflowVersion({
+        id: created.id,
+        projectId,
+        workflowVersionId: offered,
+        caller: ada,
+      });
+
+      const head = await app.getById({ id: created.id, projectId });
+      expect(head.workflowVersionId).toBe(offered);
+    });
+
     /** @scenario "An evaluator version at a label keeps the workflow version it recorded" */
     it("keeps a labelled earlier version on the workflow version it recorded", async () => {
       const { app, store, createEvaluator } = setup();
@@ -284,6 +306,28 @@ describe("the upgrade step that pins existing workflow evaluators", () => {
     );
 
     await expect(run(versions, { dryRun: false }).report).resolves.toMatchObject({ written: 0 });
+  });
+
+  /** @scenario "The upgrade step pins each evaluator version to its own workflow's published version" */
+  it("pins an older version that ran another workflow to that workflow's version", async () => {
+    const { app, store, repository, versions, created } = await writtenBeforePins();
+    store.add("workflow_next");
+    store.commit({ workflowId: "workflow_next", inputs: ["answer"], publish: true });
+    await repository.update({
+      id: created.id,
+      projectId,
+      data: { workflowId: "workflow_next" },
+      workflowVersionId: null,
+    });
+
+    await run(versions, { dryRun: false }).report;
+
+    const { versions: rows } = await app.listVersions({ projectId, evaluatorId: created.id });
+    expect(rows.map((row) => [row.workflowId, row.workflowVersionId])).toEqual([
+      ["workflow_next", "workflow_next_v1"],
+      ["workflow_old", "workflow_old_v2"],
+      ["workflow_old", "workflow_old_v2"],
+    ]);
   });
 
   /** @scenario "The upgrade step's dry run writes nothing" */

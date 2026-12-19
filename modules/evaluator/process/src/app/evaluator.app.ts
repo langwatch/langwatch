@@ -623,10 +623,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.update(input);
   }
 
-  /** Moves a workflow evaluator to the version its workflow publishes now. */
+  /** Moves a workflow evaluator to the workflow version it names, or the published one. */
   useWorkflowVersion(input: {
     id: string;
     projectId: string;
+    workflowVersionId?: string;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     return this.#dependencies.workflowVersions.useWorkflowVersion(input);

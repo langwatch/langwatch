@@ -53,6 +53,8 @@ export const evaluatorProcessModule: PublishedProcessModule<
       description:
         "Records on every workflow evaluator the workflow version it runs today, so a later publish no longer changes it.",
       needsOldWritersGone: true,
+      // Version 1 rows the version backfill writes must exist before they are pinned.
+      after: ["evaluator:backfill-versions"],
       run: async ({ checkpoint, dryRun, signal }) => {
         const resumed = checkpoint.resumeFrom?.afterId;
         return EvaluatorWorkflowVersionService.create({

@@ -109,6 +109,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
     app.evaluators().useWorkflowVersion({
       id: input.id,
       projectId: input.projectId,
+      ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
       caller: evaluatorCallerOf({ actor }),
     }),
   )

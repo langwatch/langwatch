@@ -18,6 +18,7 @@ import {
   evaluatorApiCopyInputSchema,
   evaluatorApiCreateInputSchema,
   evaluatorApiEvaluatorIdInputSchema,
+  evaluatorApiUseWorkflowVersionInputSchema,
   evaluatorApiEvaluatorInputSchema,
   evaluatorApiProjectInputSchema,
   evaluatorApiPushToCopiesInputSchema,
@@ -65,9 +66,9 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiUpdateInputSchema)
   .withOutput(evaluatorSchema)
 
-  /** Moves a workflow evaluator to the version its workflow publishes now. */
+  /** Moves a workflow evaluator to the workflow version it names, or the published one. */
   .mutation("useWorkflowVersion")
-  .withInput(evaluatorApiEvaluatorIdInputSchema)
+  .withInput(evaluatorApiUseWorkflowVersionInputSchema)
   .withOutput(evaluatorSchema)
 
   /** The workflow the archive confirmation names; the monitors are read from monitor. */

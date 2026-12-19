@@ -7,7 +7,12 @@ import {
   type EvaluatorCaller,
   type EvaluatorWorkflowRun,
 } from "@langwatch/evaluator-contract";
-import { WorkflowNotFoundError, type WorkflowApi } from "@langwatch/workflow-contract";
+import {
+  WorkflowNotFoundError,
+  WorkflowVersionNotFoundError,
+  type WorkflowApi,
+  type WorkflowEvaluatorFields,
+} from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 
@@ -44,10 +49,41 @@ export class EvaluatorWorkflowVersionService {
     return new EvaluatorWorkflowVersionService(deps);
   }
 
-  /** Moves the evaluator to its workflow's published version, as a new evaluator version. */
+  /** The version a workflow publishes now, which a new or re-pointed evaluator records. */
+  async getWorkflowPublication(input: {
+    workflowId: string;
+    projectId: string;
+  }): Promise<{ publishedId: string | null }> {
+    const workflow = await this.#deps.workflows.getById({
+      id: input.workflowId,
+      projectId: input.projectId,
+      includeVersion: false,
+    });
+    return { publishedId: workflow.publishedId };
+  }
+
+  /** The recorded version's fields; a pin to a version the workflow lost reads the current one. */
+  async fieldsAt(input: {
+    workflowId: string;
+    projectId: string;
+    versionId: string | null;
+  }): Promise<WorkflowEvaluatorFields> {
+    try {
+      return await this.#deps.workflows.getFields(input);
+    } catch (error) {
+      if (!(error instanceof WorkflowVersionNotFoundError) || !input.versionId) throw error;
+      return this.#deps.workflows.getFields({ ...input, versionId: null });
+    }
+  }
+
+  /**
+   * Moves the evaluator to the workflow version named (the one the editor offered), else the
+   * published one, as a new evaluator version that also records the workflow it ran.
+   */
   async useWorkflowVersion(input: {
     id: string;
     projectId: string;
+    workflowVersionId?: string;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const evaluator = await this.#deps.repository.findById(input);
@@ -55,10 +91,12 @@ export class EvaluatorWorkflowVersionService {
     if (evaluator.type !== "workflow" || !evaluator.workflowId) {
       throw new EvaluatorInvalidTypeError(evaluator.type);
     }
-    const { published } = await this.#deps.workflows.getFields({
+    const fields = await this.#deps.workflows.getFields({
       workflowId: evaluator.workflowId,
       projectId: input.projectId,
+      ...(input.workflowVersionId ? { versionId: input.workflowVersionId } : {}),
     });
+    const published = fields.version ?? fields.published;
     if (!published) {
       throw new EvaluatorWorkflowNotPublishedError({
         evaluatorId: evaluator.id,
@@ -70,7 +108,7 @@ export class EvaluatorWorkflowVersionService {
     return this.#deps.repository.update({
       id: evaluator.id,
       projectId: input.projectId,
-      data: {},
+      data: { workflowId: evaluator.workflowId },
       workflowVersionId: published.id,
       commitMessage: `Runs workflow version ${published.version}`,
       author: evaluatorWriteAuthorOf(input.caller),
@@ -118,26 +156,15 @@ export class EvaluatorWorkflowVersionService {
       unpublished: 0,
     };
     while (!input.signal.aborted) {
-      const page = await this.#deps.repository.findUnpinnedWorkflowEvaluators({
+      const page = await this.#deps.repository.findWorkflowEvaluators({
         afterId: report.afterId,
         limit: BACKFILL_PAGE,
       });
       if (page.length === 0) break;
       for (const evaluator of page) {
-        const published = await this.#publishedOrNone(evaluator);
         report.scanned += 1;
-        if (!published) {
-          report.unpublished += 1;
-        } else if (input.dryRun) {
-          report.wouldWrite += 1;
-        } else if (
-          await this.#deps.repository.pinWorkflowVersion({
-            id: evaluator.id,
-            projectId: evaluator.projectId,
-            workflowVersionId: published,
-          })
-        ) {
-          report.written += 1;
+        for (const workflowId of await this.#unpinnedWorkflows(evaluator)) {
+          await this.#pinOne({ evaluator, workflowId, dryRun: input.dryRun, report });
         }
       }
       report.afterId = page.at(-1)!.id;
@@ -146,16 +173,42 @@ export class EvaluatorWorkflowVersionService {
     return report;
   }
 
-  /** An archived or missing workflow publishes nothing the evaluator could run. */
-  async #publishedOrNone(evaluator: Evaluator): Promise<string | null> {
-    if (!evaluator.workflowId) return null;
-    try {
-      const workflow = await this.#deps.workflows.getById({
-        id: evaluator.workflowId,
+  /** The workflows the row and its versions ran that record no workflow version. */
+  async #unpinnedWorkflows(evaluator: Evaluator): Promise<string[]> {
+    const fromVersions = await this.#deps.repository.findUnpinnedVersionWorkflows(evaluator);
+    const row = evaluator.workflowVersionId ? [] : [evaluator.workflowId ?? ""];
+    return [...new Set([...row, ...fromVersions])].filter(Boolean);
+  }
+
+  /** Pins one workflow's unpinned rows of the evaluator to the version it publishes now. */
+  async #pinOne(input: {
+    evaluator: Evaluator;
+    workflowId: string;
+    dryRun: boolean;
+    report: WorkflowPinBackfillReport;
+  }): Promise<void> {
+    const { evaluator, workflowId, report } = input;
+    const published = await this.#publishedOrNone({ workflowId, projectId: evaluator.projectId });
+    if (!published) {
+      report.unpublished += 1;
+    } else if (input.dryRun) {
+      report.wouldWrite += 1;
+    } else {
+      const written = await this.#deps.repository.pinWorkflowVersion({
+        id: evaluator.id,
         projectId: evaluator.projectId,
-        includeVersion: false,
+        workflowId,
+        workflowVersionId: published,
       });
-      return workflow.publishedId;
+      if (written > 0) report.written += 1;
+    }
+  }
+
+  /** An archived or missing workflow publishes nothing the evaluator could run. */
+  async #publishedOrNone(input: { workflowId: string; projectId: string }): Promise<string | null> {
+    try {
+      const { publishedId } = await this.getWorkflowPublication(input);
+      return publishedId;
     } catch (error) {
       if (error instanceof WorkflowNotFoundError) return null;
       throw error;

@@ -164,7 +164,9 @@ export interface EvaluatorApi {
    * version; a publish alone never moves it. Refused with `EvaluatorWorkflowNotPublishedError`
    * when the workflow publishes none. Answers the evaluator unchanged when it already runs it.
    */
-  useWorkflowVersion(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
+  useWorkflowVersion(
+    input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
+  ): Promise<Evaluator>;
   /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one its evaluator
    * recorded at `version` (the latest when absent). `published` when no evaluator wraps the

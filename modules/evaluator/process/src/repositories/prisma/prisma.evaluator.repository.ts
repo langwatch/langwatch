@@ -506,7 +506,7 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
-  async findUnpinnedWorkflowEvaluators(input: {
+  async findWorkflowEvaluators(input: {
     afterId: string | null;
     limit: number;
   }): Promise<Evaluator[]> {
@@ -515,8 +515,6 @@ export class PrismaEvaluatorRepository
       where: {
         archivedAt: null,
         type: "workflow",
-        workflowId: { not: null },
-        workflowVersionId: null,
         ...(input.afterId ? { id: { gt: input.afterId } } : {}),
       },
       orderBy: { id: "asc" },
@@ -525,27 +523,54 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: input.projectId,
+        evaluatorId: input.id,
+        workflowVersionId: null,
+        workflowId: { not: null },
+      },
+      select: { workflowId: true },
+      distinct: ["workflowId"],
+    });
+    return rows.flatMap((row) => (row.workflowId ? [row.workflowId] : []));
+  }
+
   async pinWorkflowVersion(input: {
     id: string;
     projectId: string;
+    workflowId: string;
     workflowVersionId: string;
-  }): Promise<boolean> {
+  }): Promise<number> {
     return this.transaction(async (transaction) => {
+      const unpinned = {
+        id: input.id,
+        projectId: input.projectId,
+        workflowId: input.workflowId,
+        workflowVersionId: null,
+      };
       const row = await transaction.evaluator.findFirst({
-        where: { id: input.id, projectId: input.projectId, workflowVersionId: null },
+        where: unpinned,
         select: { updatedAt: true },
       });
-      if (!row) return false;
-      // updatedAt is written back as it was: a pin records history, it is not an edit.
-      await transaction.evaluator.updateMany({
-        where: { id: input.id, projectId: input.projectId, workflowVersionId: null },
-        data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
-      });
-      await transaction.evaluatorVersion.updateMany({
-        where: { projectId: input.projectId, evaluatorId: input.id, workflowVersionId: null },
+      // updatedAt is written back as read: a pin records history, it is not an edit.
+      const pinnedRow = row
+        ? await transaction.evaluator.updateMany({
+            where: { ...unpinned, updatedAt: row.updatedAt },
+            data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
+          })
+        : { count: 0 };
+      const pinnedVersions = await transaction.evaluatorVersion.updateMany({
+        where: {
+          projectId: input.projectId,
+          evaluatorId: input.id,
+          workflowId: input.workflowId,
+          workflowVersionId: null,
+        },
         data: { workflowVersionId: input.workflowVersionId },
       });
-      return true;
+      return pinnedRow.count + pinnedVersions.count;
     });
   }
 

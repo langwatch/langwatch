@@ -23,6 +23,7 @@ export function WorkflowVersionNotice({
     onSuccess: () => {
       void utils.evaluators.getById.invalidate({ id: evaluatorId, projectId });
       void utils.evaluators.getAll.invalidate({ projectId });
+      void utils.evaluators.listVersions.invalidate({ projectId, evaluatorId });
       toaster.create({ title: "Evaluator updated", type: "success", duration: 5000 });
     },
     onError: (error) => showErrorToast({ error, fallbackTitle: "Couldn't update the evaluator" }),
@@ -41,7 +42,9 @@ export function WorkflowVersionNotice({
           variant="outline"
           alignSelf="flex-start"
           loading={useVersion.isPending}
-          onClick={() => useVersion.mutate({ id: evaluatorId, projectId })}
+          onClick={() =>
+            useVersion.mutate({ id: evaluatorId, projectId, workflowVersionId: notice.publishedId })
+          }
           data-testid="workflow-version-notice-use"
         >
           {copy.action}

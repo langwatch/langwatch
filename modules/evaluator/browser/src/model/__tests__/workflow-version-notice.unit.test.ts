@@ -26,7 +26,12 @@ describe("the workflow version notice", () => {
       publishedWorkflowVersion: v2,
     });
 
-    expect(notice).toEqual({ kind: "newer", runs: "1", published: "2" });
+    expect(notice).toEqual({
+      kind: "newer",
+      runs: "1",
+      published: "2",
+      publishedId: "workflow_1_v2",
+    });
     expect(copyOf(notice)).toMatchObject({
       title: "A newer workflow version is available",
       action: "Use version 2",
@@ -40,7 +45,11 @@ describe("the workflow version notice", () => {
       publishedWorkflowVersion: v1,
     });
 
-    expect(notice).toEqual({ kind: "unpinned", published: "1" });
+    expect(notice).toEqual({
+      kind: "unpinned",
+      published: "1",
+      publishedId: "workflow_1_v1",
+    });
     expect(copyOf(notice).action).toBe("Pin version 1");
   });
 
@@ -51,7 +60,12 @@ describe("the workflow version notice", () => {
       publishedWorkflowVersion: v1,
     });
 
-    expect(notice).toEqual({ kind: "other", runs: "2", published: "1" });
+    expect(notice).toEqual({
+      kind: "other",
+      runs: "2",
+      published: "1",
+      publishedId: "workflow_1_v1",
+    });
     expect(copyOf(notice).title).toBe("The workflow publishes another version");
   });
 

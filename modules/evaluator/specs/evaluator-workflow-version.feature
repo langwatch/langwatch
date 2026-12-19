@@ -36,6 +36,14 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     And a run of the evaluator uses workflow version 2
 
   @unit
+  Scenario: Updating the evaluator pins the workflow version the editor offered
+    Given a workflow evaluator that records workflow version 1
+    And the editor offered "Use version 2"
+    And workflow version 3 was published after that
+    When the person clicks "Use version 2"
+    Then the evaluator records workflow version 2
+
+  @unit
   Scenario: An evaluator version at a label keeps the workflow version it recorded
     Given a workflow evaluator whose version 1 records workflow version 1 and carries the label "production"
     And the evaluator was updated to workflow version 2
@@ -75,6 +83,14 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     Then each evaluator and each of its versions records the version its workflow publishes
     And no evaluator version is appended
     And a second run writes nothing
+
+  @unit
+  Scenario: The upgrade step pins each evaluator version to its own workflow's published version
+    Given a workflow evaluator written before workflow versions were recorded
+    And its older versions ran workflow A and its latest version runs workflow B
+    When the upgrade step runs
+    Then the older versions record the version workflow A publishes
+    And the latest version records the version workflow B publishes
 
   @unit
   Scenario: The upgrade step's dry run writes nothing

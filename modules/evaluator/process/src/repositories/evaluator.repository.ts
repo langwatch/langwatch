@@ -133,18 +133,18 @@ export interface EvaluatorRepository {
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean>;
-  /** A page of unarchived workflow evaluators that record no workflow version, by id. */
-  findUnpinnedWorkflowEvaluators(input: {
-    afterId: string | null;
-    limit: number;
-  }): Promise<Evaluator[]>;
+  /** A page of unarchived workflow evaluators, by id, across projects. */
+  findWorkflowEvaluators(input: { afterId: string | null; limit: number }): Promise<Evaluator[]>;
+  /** The workflows the evaluator's versions ran that record no workflow version, each once. */
+  findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]>;
   /**
-   * Records the workflow version on the row and on each of its versions that recorded none,
-   * appending no version; false when the row already records one.
+   * Records `workflowVersionId` on the row and on each version that ran `workflowId` and records
+   * none, appending no version and keeping the row's updatedAt; how many rows it wrote.
    */
   pinWorkflowVersion(input: {
     id: string;
     projectId: string;
+    workflowId: string;
     workflowVersionId: string;
-  }): Promise<boolean>;
+  }): Promise<number>;
 }

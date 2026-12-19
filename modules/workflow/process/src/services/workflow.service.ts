@@ -46,6 +46,7 @@ import type {
 } from "./studio-event-preparer.service.ts";
 import { WorkflowDatasetCopyService } from "./workflow-dataset-copy.service.ts";
 import { WorkflowDslService } from "./workflow-dsl.service.ts";
+import { WorkflowEvaluatorFieldsService } from "./workflow-evaluator-fields.service.ts";
 import { WorkflowVersionHistoryService } from "./workflow-version-history.service.ts";
 
 /** KSUID resources for a workflow and a version row; the prefix is already on the database. */
@@ -118,11 +119,13 @@ export class WorkflowService {
   private constructor(private readonly options: WorkflowServiceOptions) {
     this.datasetCopies = WorkflowDatasetCopyService.create(options.datasets);
     this.versionHistory = WorkflowVersionHistoryService.create(options);
+    this.evaluatorFields = WorkflowEvaluatorFieldsService.create(options);
   }
 
   private readonly dsl = WorkflowDslService.create();
   private readonly datasetCopies: WorkflowDatasetCopyService;
   private readonly versionHistory: WorkflowVersionHistoryService;
+  private readonly evaluatorFields: WorkflowEvaluatorFieldsService;
 
   enrichStudioEvent(input: StudioEventPreparationInput): Promise<StudioClientEvent> {
     return this.options.studioEvents.enrich(input);
@@ -153,41 +156,12 @@ export class WorkflowService {
     });
   }
 
-  async getFields(input: {
+  getFields(input: {
     workflowId: string;
     projectId: string;
     versionId?: string | null;
   }): Promise<WorkflowEvaluatorFields> {
-    const workflow = await this.getById({
-      id: input.workflowId,
-      projectId: input.projectId,
-      includeVersion: true,
-    });
-    const named = input.versionId
-      ? await this.options.repository.findVersion({
-          id: input.versionId,
-          workflowId: workflow.id,
-          projectId: input.projectId,
-        })
-      : null;
-    if (input.versionId && !named) throw new WorkflowVersionNotFoundError(input.versionId);
-    const published = workflow.publishedId
-      ? await this.options.repository.findVersion({
-          id: workflow.publishedId,
-          workflowId: workflow.id,
-          projectId: input.projectId,
-        })
-      : null;
-    const fields = this.dsl.evaluatorFields((named ?? workflow.currentVersion)?.dsl);
-
-    return {
-      workflowId: workflow.id,
-      workflowName: workflow.name,
-      ...(workflow.icon ? { workflowIcon: workflow.icon } : {}),
-      ...fields,
-      ...(named ? { version: { id: named.id, version: named.version } } : {}),
-      published: published ? { id: published.id, version: published.version } : null,
-    };
+    return this.evaluatorFields.getFields(input);
   }
 
   list(input: { projectId: string }): Promise<Workflow[]> {

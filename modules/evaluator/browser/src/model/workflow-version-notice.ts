@@ -3,9 +3,9 @@ import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
 /** What the editor says about the workflow version a workflow evaluator runs. */
 export type WorkflowVersionNotice =
   | { kind: "none" }
-  | { kind: "newer"; runs: string; published: string }
-  | { kind: "other"; runs: string; published: string }
-  | { kind: "unpinned"; published: string };
+  | { kind: "newer"; runs: string; published: string; publishedId: string }
+  | { kind: "other"; runs: string; published: string; publishedId: string }
+  | { kind: "unpinned"; published: string; publishedId: string };
 
 /**
  * A publish never moves a workflow evaluator: the editor says when the workflow publishes a
@@ -21,12 +21,13 @@ export function workflowVersionNoticeOf(
   const published = evaluator.publishedWorkflowVersion;
   if (!published) return { kind: "none" };
   const runs = evaluator.workflowVersion;
-  if (!runs) return { kind: "unpinned", published: published.version };
+  if (!runs) return { kind: "unpinned", published: published.version, publishedId: published.id };
   if (runs.id === published.id) return { kind: "none" };
   return {
     kind: Number(published.version) > Number(runs.version) ? "newer" : "other",
     runs: runs.version,
     published: published.version,
+    publishedId: published.id,
   };
 }
 
