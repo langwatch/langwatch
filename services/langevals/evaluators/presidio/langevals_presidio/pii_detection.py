@@ -177,6 +177,10 @@ class PresidioPIIDetectionEvaluator(
         )
         cls.analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
         cls.word_vectors = nlp_engine.nlp["en"].vocab.vectors
+        # Read once here: the set of entities English recognizers serve does not change per call.
+        cls.supported_entities = frozenset(
+            cls.analyzer.get_supported_entities(language="en")
+        )
 
         super().preload()
 
@@ -278,8 +282,9 @@ class PresidioPIIDetectionEvaluator(
         detected, runs = (content, []) if is_valid_json else read_escapes(content)
         # Entities with no English recognizer (BR_CPF is proven on the platform side) are dropped;
         # Presidio refuses a request that none of its recognizers can serve.
-        supported = set(self.analyzer.get_supported_entities(language="en"))
-        entities = [entity for entity in entities if entity in supported]
+        entities = [
+            entity for entity in entities if entity in self.supported_entities
+        ]
         results = (
             self.analyzer.analyze(text=detected, entities=entities, language="en")
             if entities
