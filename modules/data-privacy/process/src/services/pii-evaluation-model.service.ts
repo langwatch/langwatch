@@ -209,7 +209,10 @@ export class PiiEvaluationModelService {
       callDurationsMs: answered.callDurationsMs,
       priced: routing.priced,
     });
-    const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: call.characters, free: !routing.priced });
+    const priceNanoUsd = piiRedactionPriceNanoUsd({
+      characters: call.characters,
+      free: !routing.priced,
+    });
     return {
       kind: "answered",
       findings: answered.findings,
