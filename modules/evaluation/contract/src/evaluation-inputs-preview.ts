@@ -4,8 +4,10 @@ import { z } from "zod";
 /** The field an offloaded inputs payload is replaced by in a run and its events (ADR-172). */
 export const OFFLOADED_INPUTS_MARKER_KEY = "__lw_stored_object" as const;
 
-const offloadedInputsMarkerSchema = z.looseObject({
+/** Only what the offload writes: the marker key alone, naming an id as the resolver requires. */
+const offloadedInputsMarkerSchema = z.strictObject({
   [OFFLOADED_INPUTS_MARKER_KEY]: z.looseObject({
+    id: z.string(),
     preview: z.string().catch(""),
     truncatedPreview: z.boolean().catch(false),
   }),

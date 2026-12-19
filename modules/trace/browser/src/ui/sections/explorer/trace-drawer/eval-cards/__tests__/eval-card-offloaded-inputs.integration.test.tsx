@@ -154,5 +154,23 @@ describe("EvalCard given ordinary inputs whose fields look like a preview", () =
       expect(screen.getByText("previewOnly")).toBeInTheDocument();
       expect(screen.queryByText("Inputs too large, preview only")).not.toBeInTheDocument();
     });
+
+    /** @scenario "Inputs already present are shown without an extra request" */
+    it("keeps a record that holds the marker key beside other fields as inputs", () => {
+      answerWith(undefined);
+
+      renderWithDesignSystem(
+        <EvalCard
+          eval_={{
+            ...baseEval,
+            inputs: { __lw_stored_object: { note: "user data" }, question: "kept" },
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByText("Show details"));
+
+      expect(screen.getByText("kept")).toBeInTheDocument();
+      expect(screen.queryByText("Inputs too large, preview only")).not.toBeInTheDocument();
+    });
   });
 });
