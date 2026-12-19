@@ -64,7 +64,7 @@ export function instantEvalJudgeSearchCallOf({
  * Whether any search slot, in a mode the route can reach, has a backend that is not the hosted
  * classifier. The route names no mode, so only modes up to the default one are ever used.
  */
-function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
+export function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
   const reachableModes = INSTANT_EVAL_JUDGE_MODES.slice(
     0,
     INSTANT_EVAL_JUDGE_MODES.indexOf(table.defaultMode.search) + 1,

@@ -156,6 +156,23 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
 
       expect(await app.isClassifierConfigured()).toBe(false);
     });
+
+    /** @scenario "A configured route table that names no hosted classifier never reaches it" */
+    it.each([
+      ["instant", false],
+      ["balanced", true],
+    ] as const)(
+      "reads availability from the modes up to the default %s search mode",
+      async (mode, isConfigured) => {
+        const table = tableWithoutClassifier();
+        const { app } = await boot({
+          table: { ...table, defaultMode: { ...table.defaultMode, search: mode } },
+          pricing: { version: "test", backends: { "llm-a": price, "llm-b": price } },
+        });
+
+        expect(await app.isClassifierConfigured()).toBe(isConfigured);
+      },
+    );
   });
 
   describe("and no route table", () => {

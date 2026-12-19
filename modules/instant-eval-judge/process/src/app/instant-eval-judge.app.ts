@@ -22,7 +22,6 @@ import {
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
-  isInstantEvalJudgeEntryEnabled,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
@@ -58,7 +57,10 @@ import {
   instantEvalJudgeRouteIssuesOf,
   instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
-import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
+import {
+  instantEvalJudgeSearchCallOf,
+  isSearchReachingAnLlm,
+} from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.ts";
@@ -158,7 +160,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
         ? undefined
         : setup.channels.classifier;
     this.#classifier = classifier;
-    this.#isRouterAnswering = isTableConfigured && this.#isCloud && answersSearch(routeTable);
+    this.#isRouterAnswering =
+      isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -358,12 +361,5 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 function namesHostedClassifier(table: InstantEvalJudgeRouteTable): boolean {
   return Object.values(table.backends).some(
     (backend) => backend.kind === "jev" && backend.enabled !== false,
-  );
-}
-
-/** Whether some search slot has an entry whose every backend is switched on. */
-function answersSearch(table: InstantEvalJudgeRouteTable): boolean {
-  return Object.values(table.routes.search ?? {}).some((slot) =>
-    Object.values(slot).some((entry) => entry && isInstantEvalJudgeEntryEnabled({ entry, table })),
   );
 }
