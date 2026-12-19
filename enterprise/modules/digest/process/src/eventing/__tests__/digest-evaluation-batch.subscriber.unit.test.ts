@@ -11,10 +11,8 @@ import { describe, expect, it } from "vitest";
 
 import { DigestSourceService } from "../../services/digest-source.service.ts";
 import type { ProjectActivity } from "../digest-activity.events.ts";
-import {
-  evaluationLifecycleCompletedLane,
-  evaluationReportedLane,
-} from "../digest-evaluation-batch.subscriber.ts";
+import { evaluationReportedLane } from "../digest-evaluation-batch.subscriber.ts";
+import { evaluationLifecycleCompletedLane } from "../digest-evaluation-lifecycle-drain.subscriber.ts";
 
 const OCCURRED_AT = Date.parse("2026-11-11T12:00:00Z");
 

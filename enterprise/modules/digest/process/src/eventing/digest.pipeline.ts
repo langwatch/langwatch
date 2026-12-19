@@ -39,10 +39,8 @@ import {
   projectActivityRecordedEventSchema,
   userActivityRecordedEventSchema,
 } from "./digest-activity.events.ts";
-import {
-  evaluationLifecycleCompletedLane,
-  evaluationReportedLane,
-} from "./digest-evaluation-batch.subscriber.ts";
+import { evaluationReportedLane } from "./digest-evaluation-batch.subscriber.ts";
+import { evaluationLifecycleCompletedLane } from "./digest-evaluation-lifecycle-drain.subscriber.ts";
 import { projectWeekProjection, userWeekProjection } from "./digest-week.projection.ts";
 
 /** A redelivered owner fact carries the same source key; its second send is dropped. */

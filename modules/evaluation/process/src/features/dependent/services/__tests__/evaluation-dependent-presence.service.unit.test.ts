@@ -51,20 +51,33 @@ const dependent: MonitorDependent = {
 class Monitors {
   dependents: MonitorDependent[] = [];
   failing = false;
+  microbatch: "on" | "off" | "unreadable" = "on";
+  reads = 0;
 
   readonly api = createApiFixture<MonitorApi>({
     findDependents: async () => {
+      this.reads += 1;
       if (this.failing) throw new Error("postgres is down");
       return this.dependents;
     },
   });
+
+  readonly flag = {
+    isOnStrictly: async (_projectId: string) => {
+      if (this.microbatch === "unreadable") throw new Error("the flag store is down");
+      return this.microbatch === "on";
+    },
+  };
 }
 
 function reporting(monitors: Monitors): EvaluationReportedEventService {
   return EvaluationReportedEventService.create({
     inputsOffload: { offload: async ({ inputs }) => inputs },
     erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
-    dependents: EvaluationDependentPresenceService.create({ monitors: monitors.api }),
+    dependents: EvaluationDependentPresenceService.create({
+      monitors: monitors.api,
+      flag: monitors.flag,
+    }),
   });
 }
 
@@ -126,6 +139,34 @@ describe("a recorded result and the evaluations that run after it", () => {
     it("records the result without the mark, so the subscriber is still queued", async () => {
       const monitors = new Monitors();
       monitors.failing = true;
+
+      const event = await recorded(monitors);
+
+      expect(event.data).not.toHaveProperty("hasDependents");
+      expect(mayHaveDependents(event)).toBe(true);
+    });
+  });
+
+  describe("when the project's micro-batch is off", () => {
+    /** @scenario "A project with the micro-batch off records results without reading its monitors" */
+    it("reads no monitor and marks the result as having no dependents", async () => {
+      const monitors = new Monitors();
+      monitors.microbatch = "off";
+      monitors.dependents = [dependent];
+
+      const event = await recorded(monitors);
+
+      expect(monitors.reads).toBe(0);
+      expect(event.data).toMatchObject({ hasDependents: false });
+      expect(mayHaveDependents(event)).toBe(false);
+    });
+  });
+
+  describe("when the micro-batch flag cannot be read", () => {
+    /** @scenario "A micro-batch flag that cannot be read leaves the result offered to its dependents" */
+    it("records the result without the mark, so the subscriber is still queued", async () => {
+      const monitors = new Monitors();
+      monitors.microbatch = "unreadable";
 
       const event = await recorded(monitors);
 

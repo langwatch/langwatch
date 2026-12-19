@@ -720,7 +720,10 @@ export class EvaluationModule implements EvaluationApiContract {
               }),
           }),
         }),
-        dependents: EvaluationDependentPresenceService.create({ monitors: dependencies.monitors }),
+        dependents: EvaluationDependentPresenceService.create({
+          monitors: dependencies.monitors,
+          flag: microbatchFlag,
+        }),
         dailyCap: EvaluationDailyCapService.create({
           spend: repositories.dailySpend,
           costs: repositories.costs,

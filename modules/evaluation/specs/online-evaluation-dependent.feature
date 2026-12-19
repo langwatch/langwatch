@@ -189,6 +189,19 @@ Feature: An online evaluation runs when the result it reads lands
     And the dependentEvaluations subscriber is queued for it
 
   @unit
+  Scenario: A project with the micro-batch off records results without reading its monitors
+    Given the project's online evaluation micro-batch is off
+    When "Task resolved" records a result
+    Then no monitor is read for it
+    And its reported event says nothing runs after it
+
+  @unit
+  Scenario: A micro-batch flag that cannot be read leaves the result offered to its dependents
+    When "Task resolved" records a result and the micro-batch flag cannot be read
+    Then its reported event says nothing about what runs after it
+    And the dependentEvaluations subscriber is queued for it
+
+  @unit
   Scenario: An evaluation that starts reading a result is offered the next result
     Given "Task resolved" recorded a result while nothing ran after it
     When "Why not resolved" is saved to read its result and "Task resolved" records the next one
