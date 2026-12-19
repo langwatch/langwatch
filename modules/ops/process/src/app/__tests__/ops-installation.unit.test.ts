@@ -57,7 +57,7 @@ import { MemoryProcessFleetReadingsRepository } from "../../repositories/memory/
 import { OPS_STAFF_ADDRESS, platformOperatorAuthz } from "./ops.fixture.ts";
 
 function process(
-  role: "api" | "worker",
+  role: "api" | "worker" | "tasks",
   identity: IdentityApi = createApiFixture<IdentityApi>(),
   authz: AuthzApi = platformOperatorAuthz({ holders: { user_alex: ["ops:view", "ops:manage"] } }),
   cloud: { asked?: boolean; privateKey?: string } = {},
@@ -234,6 +234,26 @@ describe("ops app installation", () => {
         expect(release).toHaveBeenCalled();
       },
     );
+  });
+
+  describe("given a tasks pass", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** @scenario "A tasks pass never runs the queue-metrics writer" */
+    it("starts and stops without contending for the writer lease", async () => {
+      const acquire = vi.spyOn(MemoryOpsSnapshotRepository.prototype, "acquireOrRenewLease");
+      const runtime = await process("tasks").boot();
+
+      try {
+        await runtime.start();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(acquire).not.toHaveBeenCalled();
+      } finally {
+        await runtime.stop();
+      }
+    });
   });
 
   describe("given the fleet collector has shared its counts", () => {

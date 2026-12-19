@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import type {
   EvaluationTopicRepository,
+  EvaluationTopicRow,
   NewEvaluationTopic,
 } from "../repositories/evaluation-topic.repository.ts";
 import {
@@ -163,6 +164,26 @@ export class TopicWindowClusteringService {
       };
     }
 
+    return this.clusterStable({ input, stored, items, model, random, cost });
+  }
+
+  /** A window over stored topics: each item joins its nearest, and enough misfits make new ones. */
+  private async clusterStable({
+    input,
+    stored,
+    items,
+    model,
+    random,
+    cost,
+  }: {
+    input: WindowInput;
+    stored: readonly EvaluationTopicRow[];
+    items: ClusterItem[];
+    model: string;
+    random: () => number;
+    cost: CostTally;
+  }): Promise<TopicWindowClusteringResult> {
+    const scope = { projectId: input.projectId, monitorId: input.monitorId };
     const storedTopics: AssignableTopic[] = stored.map((row) => ({
       centroid: row.centroid,
       p95: row.p95Distance,
