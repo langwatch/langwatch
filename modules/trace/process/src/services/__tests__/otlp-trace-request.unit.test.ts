@@ -335,6 +335,50 @@ describe("traceRequest.utils", () => {
         expect(result.items).toEqual([{ sku: "x" }]);
         expect(JSON.stringify(result)).not.toContain("kvlistValue");
       });
+
+      describe("when the objects are not a uniform list", () => {
+        const normalizeItems = (values: OtlpAnyValue[]) =>
+          OtlpTraceRequestService.normalizeOtlpAttributes([
+            { key: "items", value: { arrayValue: { values } } },
+          ]).items;
+        const sku = (value: string) => ({ key: "sku", value: { stringValue: value } });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps a scalar array inside an item as an array", () => {
+          const tags = { key: "tags", value: { arrayValue: { values: [{ stringValue: "a" }] } } };
+          expect(normalizeItems([{ kvlistValue: { values: [sku("x"), tags] } }])).toEqual([
+            { sku: "x", tags: ["a"] },
+          ]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps a nested array of objects nested", () => {
+          const inner = { arrayValue: { values: [{ kvlistValue: { values: [sku("x")] } }] } };
+          expect(normalizeItems([inner])).toEqual([[{ sku: "x" }]]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps objects with different fields, and scalars beside them, as one array", () => {
+          const quantity = { key: "quantity", value: { intValue: 2 } };
+          expect(
+            normalizeItems([
+              { kvlistValue: { values: [sku("x")] } },
+              { kvlistValue: { values: [sku("y"), quantity] } },
+              { stringValue: "z" },
+            ]),
+          ).toEqual([{ sku: "x" }, { sku: "y", quantity: 2 }, "z"]);
+        });
+
+        /** @scenario "An attribute holding an array of objects" */
+        it("keeps empty objects in their positions", () => {
+          expect(
+            normalizeItems([
+              { kvlistValue: { values: [] } },
+              { kvlistValue: { values: [sku("x")] } },
+            ]),
+          ).toEqual([{}, { sku: "x" }]);
+        });
+      });
     });
 
     describe("given multiple separate arrays in the same input", () => {
@@ -607,7 +651,7 @@ describe("traceRequest.utils", () => {
     });
 
     describe("when value is an arrayValue of objects (kvlistValue items)", () => {
-      it("flattens each item to indexed dot-paths", () => {
+      it("stores the items as a JSON array of plain objects", () => {
         const result = OtlpTraceRequestService.normalizeOtlpAnyValue(
           {
             arrayValue: {
@@ -635,10 +679,10 @@ describe("traceRequest.utils", () => {
         );
 
         expect(result).toEqual({
-          "messages.0.role": "user",
-          "messages.0.content": "Hi",
-          "messages.1.role": "assistant",
-          "messages.1.content": "Hello!",
+          messages: JSON.stringify([
+            { role: "user", content: "Hi" },
+            { role: "assistant", content: "Hello!" },
+          ]),
         });
       });
     });

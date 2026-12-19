@@ -114,16 +114,31 @@ const decodeDoubleScalar = (v: OtlpAnyValue): AttributeScalar | undefined => {
   return typeof v.doubleValue === "string" ? parseFloat(v.doubleValue) : v.doubleValue;
 };
 
+/** An array item as plain JSON: kvlists become objects, nested arrays stay arrays. */
+const toPlainValue = (v: OtlpAnyValue | null | undefined): unknown => {
+  if (!v) {
+    return null;
+  }
+  if ("arrayValue" in v && v.arrayValue && Array.isArray(v.arrayValue.values)) {
+    return v.arrayValue.values.map(toPlainValue);
+  }
+  if ("kvlistValue" in v && v.kvlistValue) {
+    return Object.fromEntries(
+      (v.kvlistValue.values ?? []).map(({ key, value }) => [key, toPlainValue(value)]),
+    );
+  }
+  const scalar = decodeScalar(v);
+  return scalar instanceof Uint8Array ? Buffer.from(scalar).toString("hex") : (scalar ?? null);
+};
+
 const decodeScalar = (v: OtlpAnyValue): AttributeScalar | undefined => {
   if ("stringValue" in v && typeof v.stringValue === "string") {
     return v.stringValue;
   }
 
   if ("arrayValue" in v && v.arrayValue && Array.isArray(v.arrayValue?.values)) {
-    // Only an all-scalar array is a scalar; any other array is left to
-    // `walkArrayValue`, which indexes its items so objects are rebuilt.
-    const items = v.arrayValue.values.map(decodeScalar);
-    return items.every((item) => item !== void 0) ? JSON.stringify(items) : void 0;
+    // Stored as JSON, which `parseJsonStringValues` turns back into the array.
+    return JSON.stringify(v.arrayValue.values.map(toPlainValue));
   }
 
   return decodeBytesScalar(v) ?? decodeBoolScalar(v) ?? decodeIntScalar(v) ?? decodeDoubleScalar(v);
