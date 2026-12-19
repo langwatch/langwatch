@@ -321,9 +321,9 @@ export class MonitorService {
   }
 
   /**
-   * A workflow or code evaluator reads its inputs under their own names, so one left unmapped
-   * runs on an empty value and scores zero. A monitor whose statement selects its variables
-   * maps nothing here. Spec: modules/monitor/specs/monitor-custom-evaluator-inputs.feature
+   * A workflow or code evaluator with no mapping runs on nothing and scores zero. Only an empty
+   * mapping is refused: the pinned or published version may read other inputs than the latest.
+   * Spec: modules/monitor/specs/monitor-custom-evaluator-inputs.feature
    */
   private async assertInputsMapped(input: {
     projectId: string;
@@ -331,15 +331,14 @@ export class MonitorService {
     mappings: { mapping: Record<string, unknown> } | null;
     query: unknown;
   }): Promise<void> {
-    if (input.query) return;
+    if (input.query || Object.keys(input.mappings?.mapping ?? {}).length > 0) return;
     const evaluator = await this.options.evaluators.findByIdWithFields({
       id: input.evaluatorId,
       projectId: input.projectId,
     });
     if (!evaluator || (evaluator.type !== "workflow" && evaluator.type !== "code")) return;
-    const mapped = new Set(Object.keys(input.mappings?.mapping ?? {}));
     const unmapped = evaluator.fields
-      .filter((field) => !field.optional && !mapped.has(field.identifier))
+      .filter((field) => !field.optional)
       .map((field) => field.identifier);
     if (unmapped.length > 0) throw new MonitorEvaluatorInputsUnmappedError(unmapped);
   }

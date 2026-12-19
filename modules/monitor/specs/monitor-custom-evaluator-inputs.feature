@@ -5,7 +5,7 @@ Feature: Online evaluations map every input a workflow or code evaluator reads
   evaluator on an empty value and store a score of zero.
 
   @unit
-  Scenario: Saving an online evaluation that leaves a custom evaluator input unmapped is refused
+  Scenario: Saving an online evaluation with an empty mapping on a custom evaluator is refused
     Given a code evaluator whose inputs are user_question and tools_usage
     When an online evaluation is saved on it with an empty mapping and no statement
     Then the save is refused with "monitor_evaluator_inputs_unmapped"
@@ -23,6 +23,12 @@ Feature: Online evaluations map every input a workflow or code evaluator reads
     Given a code evaluator whose inputs are user_question and tools_usage
     When an online evaluation is saved mapping user_question to the trace input and tools_usage to the trace output
     Then it is saved with that mapping
+
+  @unit
+  Scenario: A mapping that names some inputs is saved
+    Given a code evaluator whose inputs are user_question and tools_usage
+    When an online evaluation is saved mapping only user_question
+    Then it is saved, since the version the online evaluation runs may read other inputs than the latest
 
   @unit
   Scenario: A statement-based online evaluation is not asked for a mapping

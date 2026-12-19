@@ -63,7 +63,7 @@ const fullMapping = {
 
 describe("given a code evaluator whose inputs are user_question and tools_usage", () => {
   describe("when an online evaluation is saved with an empty mapping and no statement", () => {
-    /** @scenario Saving an online evaluation that leaves a custom evaluator input unmapped is refused */
+    /** @scenario Saving an online evaluation with an empty mapping on a custom evaluator is refused */
     it("refuses the save naming both inputs and stores nothing", async () => {
       const { app, evaluatorId } = await harness();
 
@@ -88,6 +88,21 @@ describe("given a code evaluator whose inputs are user_question and tools_usage"
         "user_question",
         "tools_usage",
       ]);
+    });
+  });
+
+  describe("when an online evaluation maps only user_question", () => {
+    /** @scenario A mapping that names some inputs is saved */
+    it("saves it, leaving the run to read the version it is pinned to", async () => {
+      const { app, evaluatorId } = await harness();
+
+      const created = await app.create({
+        ...base,
+        evaluatorId,
+        mappings: { mapping: { user_question: { source: "input" } }, expansions: [] },
+      });
+
+      expect(Object.keys(created.mappings?.mapping ?? {})).toEqual(["user_question"]);
     });
   });
 
