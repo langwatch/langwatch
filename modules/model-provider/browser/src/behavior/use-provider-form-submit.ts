@@ -165,6 +165,7 @@ const BASE_URL_REFUSALS = new Set(["endpoint_not_allowed", "endpoint_invalid_url
 function isCredentialRefusal(error: unknown): boolean {
   const handled = readHandledError(error);
   if (handled?.code === "model_provider_credentials_required") return true;
+  if (handled?.code === "model_provider_key_required_for_new_endpoint") return true;
   if (handled?.code !== "model_provider_invalid") return false;
   return BASE_URL_REFUSALS.has(String(handled.meta?.reason));
 }

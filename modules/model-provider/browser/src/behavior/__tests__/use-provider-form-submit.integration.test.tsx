@@ -221,6 +221,32 @@ describe("useProviderFormSubmit()", () => {
     });
   });
 
+  describe("given the save moves the endpoint with the stored key left masked", () => {
+    /** @scenario Moving an Azure provider to a new endpoint asks for the key again instead of dropping it */
+    it("asks for the key again beside the credential fields instead of in a toast", async () => {
+      mockUpdateMutateAsync.mockRejectedValueOnce({
+        data: {
+          error: {
+            code: "model_provider_key_required_for_new_endpoint",
+            httpStatus: 400,
+            meta: { provider: "azure" },
+          },
+        },
+      });
+      const { result } = renderSubmitHook({
+        snapshot: buildSnapshot({ useAsDefaultProvider: false }),
+      });
+
+      await act(async () => {
+        await result.current.submit();
+      });
+
+      expect(result.current.errors.customKeysRoot).toContain("Type them again");
+      expect(result.current.errors.customKeysRoot).toContain("Nothing was saved");
+      expect(mockToasterCreate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given useAsDefaultProvider is true and provider is azure", () => {
     describe("when projectDefaultModel belongs to a different provider (openai/gpt-5.2)", () => {
       beforeEach(async () => {
