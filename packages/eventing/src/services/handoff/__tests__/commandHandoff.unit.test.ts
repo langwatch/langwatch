@@ -225,8 +225,8 @@ describe("a command sent after the queue drain has finished", () => {
   });
 
   describe("when the command's lane delays every send by default", () => {
-    /** @scenario "A refused command keeps only what is left of its lane's default delay" */
-    it("records the lane delay and re-sends only the rest of it", async () => {
+    /** A send naming no delay, refused on a 30 s lane, then re-sent `elapsedMs` later. */
+    async function refuseThenResend({ elapsedMs }: { elapsedMs: number }) {
       const handoffStore = InMemoryProcessStore.createForTesting();
       const closed = sharedQueue();
       closed.send.mockRejectedValue(drainFinished());
@@ -238,45 +238,32 @@ describe("a command sent after the queue drain has finished", () => {
           aggregateId: "eval-5",
         });
         const recorded = await rows(handoffStore);
-        expect(recorded[0]?.payload).toMatchObject({ delayMs: 30_000, refusedAt });
-
         const open = sharedQueue();
-        vi.setSystemTime(refusedAt + 10_000);
+        vi.setSystemTime(refusedAt + elapsedMs);
         await processWith({ queue: open, handoffStore, laneDelayMs: 30_000 }).drain(
-          refusedAt + 10_000,
+          refusedAt + elapsedMs,
         );
-
-        expect(open.send).toHaveBeenCalledTimes(1);
-        const [, options] = open.send.mock.calls[0] as [unknown, { delay?: number }];
-        expect(options.delay).toBe(20_000);
+        const delays = open.send.mock.calls.map(
+          (call) => (call[1] as { delay?: number } | undefined)?.delay,
+        );
+        return { refusedAt, recorded, delays };
       } finally {
         vi.useRealTimers();
       }
+    }
+
+    /** @scenario "A refused command keeps only what is left of its lane's default delay" */
+    it("records the lane delay and re-sends only the rest of it", async () => {
+      const { refusedAt, recorded, delays } = await refuseThenResend({ elapsedMs: 10_000 });
+
+      expect(recorded[0]?.payload).toMatchObject({ delayMs: 30_000, refusedAt });
+      expect(delays).toEqual([20_000]);
     });
 
     it("re-sends with no delay once the delay has run out in the outbox", async () => {
-      const handoffStore = InMemoryProcessStore.createForTesting();
-      const closed = sharedQueue();
-      closed.send.mockRejectedValue(drainFinished());
-      const refusedAt = Date.now();
-      vi.useFakeTimers({ now: refusedAt, toFake: ["Date"] });
-      try {
-        await processWith({ queue: closed, handoffStore, laneDelayMs: 30_000 }).sender.send({
-          tenantId,
-          aggregateId: "eval-7",
-        });
+      const { delays } = await refuseThenResend({ elapsedMs: 45_000 });
 
-        const open = sharedQueue();
-        vi.setSystemTime(refusedAt + 45_000);
-        await processWith({ queue: open, handoffStore, laneDelayMs: 30_000 }).drain(
-          refusedAt + 45_000,
-        );
-
-        const [, options] = open.send.mock.calls[0] as [unknown, { delay?: number }];
-        expect(options.delay).toBe(0);
-      } finally {
-        vi.useRealTimers();
-      }
+      expect(delays).toEqual([0]);
     });
   });
 
