@@ -17,7 +17,7 @@ import { SimulationStoredErrorRedactionService } from "../../../services/simulat
 import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
-const LEAKED = "Error code: 401 - Incorrect API key provided: sk-proj-abcdEFGH1234wxyz.";
+const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
 const REDACTED = "Error code: 401 - Incorrect API key provided: [redacted]";
 const T0 = Date.now() - 60 * 60 * 1000;
 

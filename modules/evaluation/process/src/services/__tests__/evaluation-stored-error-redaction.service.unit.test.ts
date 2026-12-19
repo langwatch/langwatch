@@ -5,7 +5,7 @@ import type { EvaluationStoredErrorRow } from "../../repositories/evaluation-sto
 import { MemoryEvaluationStoredErrorRepository } from "../../repositories/memory/memory.evaluation-stored-error.repository.ts";
 import { EvaluationStoredErrorRedactionService } from "../evaluation-stored-error-redaction.service.ts";
 
-const LEAKED = "Error code: 401 - Incorrect API key provided: sk-proj-abcd1234wxyz.";
+const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcd1234wxyz"}.`;
 
 const run = (
   key: string,

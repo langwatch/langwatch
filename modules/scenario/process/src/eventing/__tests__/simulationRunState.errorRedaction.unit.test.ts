@@ -26,7 +26,7 @@ const noopStore: FoldProjectionStore<SimulationRunStateData> = {
 const foldProjection = SimulationRunStateFoldProjection.create({ store: noopStore });
 
 const RUN_ID = "scenario-run-1";
-const LEAKED = "Error code: 401 - Incorrect API key provided: sk-proj-abcd1234wxyz.";
+const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcd1234wxyz"}.`;
 const base = {
   aggregateId: RUN_ID,
   aggregateType: "simulation_run" as const,

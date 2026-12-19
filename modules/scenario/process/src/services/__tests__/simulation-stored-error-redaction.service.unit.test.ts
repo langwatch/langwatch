@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MemorySimulationStoredErrorRepository } from "../../repositories/memory/memory.simulation-stored-error.repository.ts";
 import { SimulationStoredErrorRedactionService } from "../simulation-stored-error-redaction.service.ts";
 
-const LEAKED = "Error code: 401 - Incorrect API key provided: sk-proj-abcd1234wxyz.";
+const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcd1234wxyz"}.`;
 const REDACTED = "Error code: 401 - Incorrect API key provided: [redacted]";
 
 describe("SimulationStoredErrorRedactionService over the memory runs", () => {

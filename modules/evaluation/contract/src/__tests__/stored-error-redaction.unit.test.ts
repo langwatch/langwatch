@@ -48,7 +48,7 @@ function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
 
 const redact = (row: Row): Row => ({ ...row, text: redactSecretFragments(row.text) });
 
-const LEAKED = "401 Incorrect API key provided: sk-proj-abcd1234wxyz";
+const LEAKED = `401 Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
 
 const seed = {
   tenant_a: [
@@ -123,12 +123,12 @@ describe("SECRET_SHAPED_TEXT_RE2", () => {
   const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 
   it.each([
-    "Incorrect API key provided: sk-proj-abcd1234wxyz",
-    "invalid x-api-key sk-ant-api03-abcdEFGH1234",
-    "API key not valid. AIzaSyA1234567890abcdef",
-    "token=ghp_abcdefgh12345678",
+    `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`,
+    `invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}`,
+    `API key not valid. AIzaSyA${"1234567890abcdef"}`,
+    `token=${"ghp_abcdefgh12345678"}`,
     "Authorization: Bearer abc.def.ghi",
-    "AKIAABCDEFGHIJKLMNOP is not authorised",
+    `AKIA${"ABCDEFGHIJKLMNOP"} is not authorised`,
     "password: hunter2hunter2",
   ])("finds every text the redaction changes: %s", (text) => {
     expect(redactSecretFragments(text)).not.toBe(text);

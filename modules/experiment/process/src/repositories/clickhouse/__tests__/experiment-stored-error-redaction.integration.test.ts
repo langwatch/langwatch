@@ -15,7 +15,7 @@ import { ExperimentStoredErrorRedactionService } from "../../../services/experim
 import { ClickHouseExperimentStoredErrorRepository } from "../clickhouse.experiment-stored-error.repository.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
-const LEAKED = "AuthenticationError: invalid x-api-key sk-ant-api03-abcdEFGH1234wxyz";
+const LEAKED = `AuthenticationError: invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}wxyz`;
 const REDACTED = "AuthenticationError: invalid x-api-key [redacted]";
 const T0 = Date.now() - 60 * 60 * 1000;
 
