@@ -21,6 +21,7 @@ import type {
 } from "./evaluation-rest.schemas.ts";
 import type {
   CustomEvaluator,
+  EvaluationInputs,
   EvaluationProjectScope,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
@@ -112,10 +113,13 @@ export interface EvaluationApi {
   resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>>;
   /** A page of one project's finished evaluations on a trace, oldest first; for backfills. */
   listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcomePage>;
-  /** Read through the proof; null when none are stored or the viewer may not read content. */
+  /**
+   * Read through the proof; the preview when only the preview was kept; null when none are stored
+   * or the viewer may not read content.
+   */
   findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null>;
+  ): Promise<EvaluationInputs>;
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]>;
   /** The seven-day trend of every monitor the project has; none when it has no monitors. */
   findMonitorPerformance(

@@ -4,11 +4,11 @@ import {
   type EvaluationOutcome,
   type EvaluationOutcomeCursor,
   type EvaluationRunData,
+  OFFLOADED_INPUTS_MARKER_KEY,
   type TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
 import { nowEpochMs } from "@langwatch/time";
 
-import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
 import {
   DEFAULT_SCHEDULED_AT_SLACK_MS,
   DEFAULT_TRACE_LOOKBACK_DAYS,
