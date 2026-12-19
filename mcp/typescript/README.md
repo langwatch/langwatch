@@ -175,14 +175,17 @@ sugar over a run plan, and creates or joins the plan `<suite name> <target name>
 | `platform_list_model_providers` | List configured model providers |
 | `platform_set_model_provider`   | Configure a model provider      |
 
-### Insights (requires a personal API key)
+### Insights (requires a personal API key, except team reactions)
 
-| Tool                     | Description                                         |
-| ------------------------ | --------------------------------------------------- |
-| `platform_list_insights` | List your own insights in the project               |
-| `platform_get_insight`   | Get one of your insights with its actions and draft |
+| Tool                             | Description                                         |
+| -------------------------------- | --------------------------------------------------- |
+| `platform_list_insights`         | List your own insights in the project               |
+| `platform_get_insight`           | Get one of your insights with its actions and draft |
+| `platform_get_insight_reactions` | Get each member's reactions to one team insight     |
 
-Both tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+`platform_list_insights` and `platform_get_insight` need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
+`platform_get_insight_reactions` takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
 ## Output Formats
 

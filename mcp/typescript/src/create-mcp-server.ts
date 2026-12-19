@@ -1855,7 +1855,7 @@ function registerAnnotationTools(server: McpServer): void {
   );
 }
 
-// --- Platform Insight Tools (require a personal API key) ---
+// --- Platform Insight Tools (a personal API key, except the team's reactions) ---
 function registerInsightTools(server: McpServer): void {
   server.tool(
     "platform_list_insights",
@@ -1881,6 +1881,21 @@ function registerInsightTools(server: McpServer): void {
       const { handleGetInsight } = await import("./tools/get-insight.ts");
       return {
         content: [{ type: "text", text: await handleGetInsight(params) }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight_reactions",
+    "Get each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. Any key with analytics:view reads it, a project key too; a personal insight or another project's answers 404.",
+    {
+      insightId: z.string().describe("The team insight ID"),
+    },
+    withToolLogging("platform_get_insight_reactions", async (params) => {
+      requireApiKey();
+      const { handleGetInsightReactions } = await import("./tools/get-insight-reactions.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsightReactions(params) }],
       };
     }),
   );
