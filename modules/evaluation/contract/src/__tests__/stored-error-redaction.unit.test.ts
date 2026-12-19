@@ -171,7 +171,7 @@ describe("redactStoredErrorTexts", () => {
     expect(report.rowsRewritten).toBe(5);
   });
 
-  it("passes a row no copy can replace, counting nothing for it", async () => {
+  it("passes a row no copy can replace and names it in the report", async () => {
     const rows = rowsOf(seed);
     const kept: StoredErrorRows<Row> = {
       ...rows,
@@ -185,6 +185,7 @@ describe("redactStoredErrorTexts", () => {
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
     expect(report.rowsRewritten).toBe(1);
     expect(report.rowsKept).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: "tenant_a", key: "a1" }]);
   });
 
   it("reads a replaced row again and redacts its newer version before moving past it", async () => {

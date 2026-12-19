@@ -4,9 +4,9 @@ import { z } from "zod";
 const storedErrorRowSchema = z.object({ key: z.string(), traceIds: z.array(z.string()) });
 
 /**
- * Where a sweep over stored error texts stopped: the last tenant it finished, the tenant and row
- * key it was inside of when it saved last, and the rows written whose erasure check could not run
- * yet. Counts add up across runs; `rowsKept` are rows no copy can replace, left as they are.
+ * Where a sweep over stored error texts stopped, and the rows written whose erasure check could
+ * not run yet. Counts add up across runs; `rowsKept` are rows no copy can replace, left as they
+ * are, and `keptRows` names the first 100 of them for an operator to remove by hand.
  */
 const storedErrorRedactionReportSchemaDefinition = z.object({
   afterTenantId: z.string(),
@@ -15,6 +15,7 @@ const storedErrorRedactionReportSchemaDefinition = z.object({
   rowsSeen: z.number(),
   rowsRewritten: z.number(),
   rowsKept: z.number().default(0),
+  keptRows: z.array(z.object({ tenantId: z.string(), key: z.string() })).default([]),
   pendingErasureCheck: z
     .object({
       tenantId: z.string(),
@@ -76,6 +77,7 @@ const EMPTY_REPORT: StoredErrorRedactionReport = {
   rowsSeen: 0,
   rowsRewritten: 0,
   rowsKept: 0,
+  keptRows: [],
   pendingErasureCheck: null,
 };
 
@@ -104,15 +106,15 @@ async function rewriteAll<Row extends StoredErrorRow>({
   tenantId: string;
   changed: Row[];
   signal: AbortSignal;
-}): Promise<{ written: Set<string>; kept: number; firstStaleKey: string | null }> {
+}): Promise<{ written: Set<string>; kept: string[]; firstStaleKey: string | null }> {
   const written = new Set<string>();
-  let kept = 0;
+  const kept: string[] = [];
   let firstStaleKey: string | null = null;
   for (const row of changed) {
     signal.throwIfAborted();
     const outcome = await rows.rewriteErrorTexts({ tenantId, row, signal });
     if (outcome === "written") written.add(row.key);
-    if (outcome === "kept") kept += 1;
+    if (outcome === "kept") kept.push(row.key);
     if (outcome === "replaced") firstStaleKey ??= row.key;
   }
   return { written, kept, firstStaleKey };
@@ -211,7 +213,7 @@ async function sweepTenant<Row extends StoredErrorRow>({
     const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
     let written = changed.length;
     let firstStaleKey: string | null = null;
-    let kept = 0;
+    let kept: string[] = [];
     if (!dryRun) {
       const rewrite = await rewriteAll({ rows, tenantId, changed, signal });
       firstStaleKey = rewrite.firstStaleKey;
@@ -220,7 +222,7 @@ async function sweepTenant<Row extends StoredErrorRow>({
         ...current,
         inTenant: { tenantId, afterKey: nextCursor({ page, cursor, staleKey: firstStaleKey }) },
         rowsSeen: current.rowsSeen + page.length,
-        rowsKept: current.rowsKept + kept,
+        ...withKept({ report: current, tenantId, keys: kept }),
       };
       const pending = {
         tenantId,
@@ -241,13 +243,32 @@ async function sweepTenant<Row extends StoredErrorRow>({
       inTenant: { tenantId, afterKey: cursor },
       rowsSeen: current.rowsSeen + page.length,
       rowsRewritten: current.rowsRewritten + written,
-      rowsKept: current.rowsKept + kept,
+      ...withKept({ report: current, tenantId, keys: kept }),
     };
     if (!dryRun) await save(current);
     if (firstStaleKey !== null && rereads > STALE_REREADS) {
       throw new StoredErrorRowKeptChangingError({ tenantId, key: firstStaleKey });
     }
   }
+}
+
+const MAX_KEPT_ROWS = 100;
+
+/** Adds the rows kept on one page to the count, and their keys up to `MAX_KEPT_ROWS`. */
+function withKept({
+  report,
+  tenantId,
+  keys,
+}: {
+  report: StoredErrorRedactionReport;
+  tenantId: string;
+  keys: string[];
+}): Pick<StoredErrorRedactionReport, "rowsKept" | "keptRows"> {
+  const named = keys.map((key) => ({ tenantId, key }));
+  return {
+    rowsKept: report.rowsKept + keys.length,
+    keptRows: [...report.keptRows, ...named].slice(0, MAX_KEPT_ROWS),
+  };
 }
 
 /** A row a newer version replaced on every re-read; the checkpoint stays before it. */
