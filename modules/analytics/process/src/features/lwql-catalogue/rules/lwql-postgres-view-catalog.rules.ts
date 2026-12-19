@@ -1558,6 +1558,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ResolvedAt: { source: "resolvedAt" },
       openIncidentKey: "omit", // secret
       groupKey: "omit", // the group values an alert incident opened for, read by automation only
+      sendPendingAt: "omit", // the send lease on an incident's claim, read by automation only
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },

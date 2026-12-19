@@ -245,30 +245,65 @@ export function batchCountsOf({
   return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
 }
 
+/** What a window's judged items said: passes among those with a verdict, and their scores. */
+export type BatchVerdicts = Readonly<{
+  passed: number;
+  withVerdict: number;
+  scored: number;
+  scoreSum: number;
+}>;
+
+/** A window's counts over its runs, with what its judged items said. */
+export type BatchWindowRunCounts = BatchItemCounts & BatchVerdicts;
+
 /** A batch run as its window's counts read it. */
 export type BatchItemRun = Readonly<{
   traceId: string;
   status: string;
   reason: string | null;
   updatedAt: number;
+  passed?: boolean | null | undefined;
+  score?: number | null | undefined;
 }>;
 
 /**
  * A window's counts over its runs: each trace once, as its latest run's outcome, so a replay or
  * a resend under a new evaluation id never counts twice.
  */
-export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchItemCounts {
+export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchWindowRunCounts {
   const latest = new Map<string, BatchItemRun>();
   for (const run of runs) {
     const known = latest.get(run.traceId);
     if (!known || run.updatedAt >= known.updatedAt) latest.set(run.traceId, run);
   }
   const counts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
+  const verdicts = { passed: 0, withVerdict: 0, scored: 0, scoreSum: 0 };
   for (const run of latest.values()) {
     const outcome = batchItemOutcomeOf({ status: run.status, reason: run.reason });
     if (outcome !== "pending") counts[outcome] += 1;
+    if (outcome === "judged") addVerdict({ verdicts, run });
   }
-  return counts;
+  return { ...counts, ...verdicts };
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Adds one judged run's pass or fail and score to the window's verdicts. */
+function addVerdict({
+  verdicts,
+  run,
+}: {
+  verdicts: Mutable<BatchVerdicts>;
+  run: BatchItemRun;
+}): void {
+  if (run.passed != null) {
+    verdicts.withVerdict += 1;
+    if (run.passed) verdicts.passed += 1;
+  }
+  if (run.score != null) {
+    verdicts.scored += 1;
+    verdicts.scoreSum += run.score;
+  }
 }
 
 /** The reason a member reads on a window that ran past {@link BATCH_STALE_RUNNING_MS}. */

@@ -16,6 +16,7 @@ describe("given clickhouse-copy-organization with an organization and a label", 
         since: undefined,
         until: undefined,
         excluded: [],
+        replaceExisting: false,
       });
     });
 
@@ -59,8 +60,36 @@ describe("given the tasks executable", () => {
       const { isModuleTaskName } = await import("../main.ts");
 
       expect(isModuleTaskName("clickhouse-copy-organization")).toBe(false);
+      expect(isModuleTaskName("clickhouse-copy-organization-back")).toBe(false);
       expect(isModuleTaskName("lwql-provision")).toBe(false);
       expect(isModuleTaskName("some-module-task")).toBe(true);
     }, 60_000);
+  });
+});
+
+describe("given clickhouse-copy-organization-back with an organization and a label", () => {
+  const back = (args: string[]) => parseCopyOrganizationArguments(args, { direction: "back" });
+
+  describe("when the arguments are parsed", () => {
+    /** @scenario "The copy back is a dry run that refuses old rows on shared unless told to replace them" */
+    it("is a dry run that keeps the organization's old rows on shared unless told to replace them", () => {
+      expect(back(["--org", "org_1", "--label", "acme"])).toMatchObject({
+        dryRun: true,
+        replaceExisting: false,
+      });
+      expect(
+        back(["--org", "org_1", "--label", "acme", "--dry-run=false", "--replace-existing"]),
+      ).toMatchObject({ dryRun: false, replaceExisting: true });
+    });
+
+    /** @scenario "The copy back is a dry run that refuses old rows on shared unless told to replace them" */
+    it("refuses --replace-existing with a window, and on the copy to the organization's server", () => {
+      expect(() =>
+        back(["--org", "o", "--label", "a", "--replace-existing", "--since=2026-12-18T10:00:00Z"]),
+      ).toThrow(expect.objectContaining({ code: "replace_existing_with_window" }));
+      expect(() =>
+        parseCopyOrganizationArguments(["--org", "o", "--label", "a", "--replace-existing"]),
+      ).toThrow(expect.objectContaining({ code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" }));
+    });
   });
 });

@@ -52,6 +52,16 @@ Feature: The Automations page lists every trigger as one statement
       When their subjects are named
       Then the chips read "Traces", "Refund check" and "Custom"
 
+    @unit
+    Scenario: A batch alert reads as its batch condition under the evaluation's batches
+      Given a batch alert of "Refund check" on a batch's pass rate under 90%
+      When its condition is put in plain words and its subject named
+      Then it reads "a batch's pass rate under 90%" and the chip reads "Refund check batches"
+      And an average score alert reads "a batch's average score under 0.5"
+      And a judged count alert reads "a batch judges fewer than 100"
+      And an early stop alert reads "a batch stops early (capped, limited or failed)"
+      And the subject filter keeps "Refund check batches" apart from "Refund check"
+
     @integration
     Scenario: The list shows name, subject, condition, action, status and last fired
       Given the project has a follow-up action of "Refund check" that sends a Slack message

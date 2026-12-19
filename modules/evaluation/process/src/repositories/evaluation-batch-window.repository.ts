@@ -50,6 +50,16 @@ export interface EvaluationBatchWindowRepository {
     error: string;
     nowMs: number;
   }): Promise<void>;
+  /**
+   * The listed evaluations' windows that finished at or after `finishedSinceMs` and whose settled
+   * fact is not recorded yet, across projects (ADR-263).
+   */
+  findUnreported(input: {
+    monitorIds: readonly string[];
+    finishedSinceMs: number;
+  }): Promise<BatchWindowRecord[]>;
+  /** Marks the window's settled fact as recorded, so the clock leaves it. */
+  markReported(input: BatchWindowKey & { nowMs: number }): Promise<void>;
   /** The evaluation's windows, newest first. */
   findRecent(input: {
     projectId: string;

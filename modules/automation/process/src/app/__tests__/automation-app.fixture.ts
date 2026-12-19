@@ -218,7 +218,10 @@ export function createCanonicalAutomationApp(): {
           assertScenarioRunAllowed: vi.fn<EntitlementApiContract["assertScenarioRunAllowed"]>(),
         },
         auditLog,
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: vi.fn(async () => false) }),
+        flags: createApiFixture<FeatureFlagApi>({
+          isEnabled: vi.fn(async () => false),
+          resolveEnabledState: vi.fn(async () => "off" as const),
+        }),
         traces: createApiFixture<TraceApi>({}),
         evaluations: createApiFixture<EvaluationApi>({}),
         webhooks: createApiFixture<WebhookApi>({}),
