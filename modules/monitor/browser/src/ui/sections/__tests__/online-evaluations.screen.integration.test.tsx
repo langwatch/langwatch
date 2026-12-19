@@ -518,7 +518,7 @@ describe("given a project with the online evaluation editor on", () => {
 
     /** @scenario "With the editor on, an evaluation the editor cannot write opens in the drawer" */
     it.each([
-      ["a conversation-level one", { level: "thread" }],
+      ["a conversation-level one set up before queries", { level: "thread", query: null }],
       ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
       [
         "one with a specialised model",

@@ -45,7 +45,14 @@ export class ExecuteEvaluationCommand implements CommandHandler<
     };
   }
 
+  /**
+   * A conversation's quiet end waits on each trace of its own: one job per thread would keep the
+   * first trace, since each job sits in its own evaluation's group. ADR-260.
+   */
   static makeJobId(payload: ExecuteEvaluationCommandData): string {
+    if (payload.conversation?.stage === "ended" && !payload.microbatch) {
+      return `exec:${payload.tenantId}:end:${payload.traceId}:${payload.evaluatorId}`;
+    }
     if (payload.threadIdleTimeout && payload.threadIdleTimeout > 0 && payload.threadId) {
       return `exec:${payload.tenantId}:thread:${payload.threadId}:${payload.evaluatorId}`;
     }
