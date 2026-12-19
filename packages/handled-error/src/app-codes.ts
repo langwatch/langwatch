@@ -351,6 +351,7 @@ export const APP_ERROR_CODES = [
   "evaluator_config_error",
   "evaluator_deployed_label_protected",
   "evaluator_execution_error",
+  "evaluator_id_taken",
   "evaluator_input_too_large",
   "evaluator_label_invalid",
   "evaluator_missing_field",

@@ -187,9 +187,10 @@ export class PrismaMonitorRepository
     let afterId = input.afterId ?? "";
     while (listed.length < input.limit) {
       const rows = await this.#batchScheduleRows({ afterId, limit: input.limit });
-      for (const { schedule, ...row } of rows) {
+      for (const { schedule, batchStartsAt, ...row } of rows) {
         const parsed = monitorScheduleSchema.safeParse(schedule);
-        if (parsed.success) listed.push({ ...row, schedule: parsed.data });
+        const batchStartsAtMs = batchStartsAt?.getTime() ?? null;
+        if (parsed.success) listed.push({ ...row, schedule: parsed.data, batchStartsAtMs });
       }
       const last = rows.at(-1);
       if (!last || rows.length < input.limit) break;
@@ -199,8 +200,10 @@ export class PrismaMonitorRepository
   }
 
   #batchScheduleRows(input: { afterId: string; limit: number }) {
-    return this.database.$queryRaw<{ id: string; projectId: string; schedule: unknown }[]>`
-      SELECT "id", "projectId", "schedule"
+    return this.database.$queryRaw<
+      { id: string; projectId: string; schedule: unknown; batchStartsAt: Date | null }[]
+    >`
+      SELECT "id", "projectId", "schedule", "batchStartsAt"
       FROM "Monitor"
       WHERE "level" = 'batch'
         AND "enabled" = true
@@ -365,6 +368,8 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.actorId ?? null,
         updatedById: input.actorId ?? null,
+        systemCreated: input.systemCreated ?? false,
+        batchStartsAt: input.batchStartsAt ?? null,
         ...queryColumns(input),
       },
     });
@@ -427,6 +432,7 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
+      systemCreated?: false;
     },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
@@ -450,6 +456,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
+          ...(input.systemCreated === false ? { systemCreated: false } : {}),
           ...queryColumns(input),
           slug: input.slug,
         },

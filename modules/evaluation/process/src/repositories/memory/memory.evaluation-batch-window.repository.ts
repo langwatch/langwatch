@@ -24,12 +24,27 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
   }: {
     monitorIds: readonly string[];
   }): Promise<BatchLatestEnd[]> {
-    const latest = new Map<string, number>();
-    for (const row of this.#rows.values()) {
-      if (!monitorIds.includes(row.monitorId)) continue;
-      latest.set(row.monitorId, Math.max(latest.get(row.monitorId) ?? 0, row.periodEndMs));
+    const rows = [...this.#rows.values()]
+      .filter((row) => monitorIds.includes(row.monitorId))
+      .toSorted((a, b) => a.periodStartMs - b.periodStartMs || a.periodEndMs - b.periodEndMs);
+    const latest = new Map<string, BatchLatestEnd>();
+    for (const row of rows) {
+      const known = latest.get(row.monitorId);
+      latest.set(row.monitorId, {
+        monitorId: row.monitorId,
+        periodEndMs: Math.max(known?.periodEndMs ?? 0, row.periodEndMs),
+        earliest: known?.earliest ?? row,
+      });
     }
-    return [...latest].map(([monitorId, periodEndMs]) => ({ monitorId, periodEndMs }));
+    return [...latest.values()].map(({ earliest, ...end }) => ({
+      ...end,
+      earliest: {
+        periodStartMs: earliest.periodStartMs,
+        periodEndMs: earliest.periodEndMs,
+        status: earliest.status,
+        error: earliest.error,
+      },
+    }));
   }
 
   async claim({
@@ -68,6 +83,28 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     const row = this.#rows.get(keyOf(key));
     if (!row) return;
     this.#rows.set(keyOf(key), { ...row, status, matched, sent, error, finishedAtMs: nowMs });
+  }
+
+  async reclaimCrashed({
+    periodStartMs,
+    nowMs,
+    error,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string }): Promise<boolean> {
+    const row = this.#rows.get(keyOf(key));
+    if (row?.status !== "failed" || row.error !== error) return false;
+    this.#reported.delete(keyOf(key));
+    this.#rows.set(keyOf(key), {
+      ...row,
+      periodStartMs,
+      status: "running",
+      matched: 0,
+      sent: 0,
+      error: null,
+      startedAtMs: nowMs,
+      finishedAtMs: null,
+    });
+    return true;
   }
 
   async release(key: BatchWindowKey): Promise<void> {

@@ -446,6 +446,11 @@
       "cells": ["C1", "C3"],
       "note": "open runs also from traffic:scenario"
     },
+    "topic:move-daily-to-evaluation": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "no seed door written yet"
+    },
     "topic:seed-clustering-schedules": {
       "status": "pending",
       "seed": "unplanned",

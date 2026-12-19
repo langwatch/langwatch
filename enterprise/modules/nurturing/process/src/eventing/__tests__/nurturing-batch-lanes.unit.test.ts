@@ -187,6 +187,22 @@ describe("nurturing's batched lanes", () => {
     });
   });
 
+  describe("when evaluation reports backfill results", () => {
+    /** @scenario "Backfill results are not billed and do not count as product use" */
+    it("counts only the results that are not backfill", async () => {
+      const { counted, deliverBatch } = nurturingRecordingDeliveries();
+      const backfill = evaluationReported("eval-1");
+
+      await deliverBatch(EVALUATION_REPORTED_EVENT_TYPE, [
+        { ...backfill, data: { ...(backfill.data as object), origin: "backfill" } } as Event,
+        evaluationReported("eval-2"),
+      ]);
+
+      expect(counted).toHaveLength(1);
+      expect(counted[0]).toEqual([expect.objectContaining({ evaluationId: "eval-2" })]);
+    });
+  });
+
   describe("when evaluation records a failed attempt", () => {
     /** @scenario "A failed evaluation attempt is not counted" */
     it("has no lane for it", () => {

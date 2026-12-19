@@ -95,6 +95,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
       details: z.string().nullable().optional(),
     })
     .optional(),
+  // The monitor was created by the system, not a member, so its result is not billed (ADR-266)
+  systemCreated: z.boolean().optional(),
 });
 export interface ExecuteEvaluationCommandDataSchema extends Named<
   typeof executeEvaluationCommandDataSchemaDefinition
@@ -180,6 +182,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   evaluatorVersion: z.number().int().positive().nullish(),
   /** Why the run happened, when the sender names it; an unknown origin is refused. */
   origin: evaluationOriginSchema.nullish(),
+  /** The conversation the evaluated trace belongs to; an older worker drops it. */
+  conversationId: z.string().min(1).nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

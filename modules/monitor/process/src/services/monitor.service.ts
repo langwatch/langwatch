@@ -52,6 +52,9 @@ import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 
+type MonitorUpdateWrite = MonitorUpdateInput &
+  Pick<Parameters<MonitorRepository["update"]>[0], "matchPlan" | "cappedUntil" | "systemCreated">;
+
 type MonitorServiceOptions = {
   repository: MonitorRepository;
   evaluators: Pick<EvaluatorApi, "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest">;
@@ -255,7 +258,7 @@ export class MonitorService {
     await this.assertParametersWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
-    const id = this.options.generateId();
+    const id = parsed.id ?? this.options.generateId();
 
     return this.options.repository.create({
       ...parsed,
@@ -271,11 +274,9 @@ export class MonitorService {
   async update({
     matchPlan,
     cappedUntil,
+    systemCreated,
     ...input
-  }: MonitorUpdateInput & {
-    matchPlan?: MonitorMatchPlan | null;
-    cappedUntil?: null;
-  }): Promise<Monitor> {
+  }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
     if (parsed.evaluatorId !== undefined) {
@@ -291,6 +292,7 @@ export class MonitorService {
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
+      ...(systemCreated === undefined ? {} : { systemCreated }),
       slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });

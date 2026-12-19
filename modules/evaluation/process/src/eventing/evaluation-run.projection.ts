@@ -14,6 +14,7 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isBackfillEvaluationReport,
   redactedText,
 } from "@langwatch/evaluation-contract";
 import {
@@ -225,6 +226,9 @@ export class EvaluationRunFoldProjection
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
       ...resultColumnsOf(event.data),
+      // History is due at its trace, as the online run would have been (ADR-266 §7)
+      scheduledAt:
+        state.scheduledAt ?? (isBackfillEvaluationReport(event) ? event.occurredAt : null),
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,

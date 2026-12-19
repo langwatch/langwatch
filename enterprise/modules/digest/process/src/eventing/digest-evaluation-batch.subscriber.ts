@@ -19,6 +19,7 @@ const reportedEvaluationSchema = evaluationReportedEventDataSchema.pick({
   evaluatorType: true,
   score: true,
   passed: true,
+  origin: true,
 });
 
 /** Evaluation's own reported fact: its tenant is the project, its instant the week it folds into. */
@@ -30,13 +31,15 @@ export function evaluationReportedLane(
     data: reportedEvaluationSchema,
     handleBatch: (items) =>
       evaluationsCompleted(
-        items.map(({ data, context }) =>
-          settledEvaluationOf({
-            data,
-            tenantId: context.tenantId,
-            occurredAt: context.occurredAt,
-          }),
-        ),
+        items
+          .filter(({ data }) => data.origin !== "backfill")
+          .map(({ data, context }) =>
+            settledEvaluationOf({
+              data,
+              tenantId: context.tenantId,
+              occurredAt: context.occurredAt,
+            }),
+          ),
       ),
     options: DIGEST_EVALUATIONS_PER_PROJECT,
   };

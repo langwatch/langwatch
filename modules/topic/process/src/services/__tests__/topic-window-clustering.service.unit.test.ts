@@ -263,8 +263,36 @@ describe("TopicWindowClusteringService", () => {
       expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping", "Billing"]);
     });
 
-    /** @scenario "A changed embeddings model starts the topics again" */
-    it("finds the topics again and replaces the stored ones", async () => {
+    /** @scenario "A changed embeddings model keeps the topic names" */
+    it("re-embeds the kept names with the new model and labels the texts that match them", async () => {
+      const { models, calls } = modelsOver({ embed: namesNearTheirSubject });
+      const topics = await seeded("openai/text-embedding-ada-002");
+      const { service } = serviceOver(models, topics);
+
+      const result = await service.cluster(
+        window([...textsOf("billing", 12), ...textsOf("login", 12)]),
+      );
+
+      expect(calls.embeds[1]?.texts).toEqual(["Billing", "Shipping"]);
+      expect(result).toMatchObject({
+        kind: "clustered",
+        mode: "stable",
+        topics: ["Billing", "Shipping"],
+        embeddingsModel: MODEL,
+        assignments: [
+          ...Array.from({ length: 12 }, () => "Billing"),
+          ...Array.from({ length: 12 }, () => null),
+        ],
+      });
+      const stored = await topics.findForEvaluation(SCOPE);
+      expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping"]);
+      expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
+      const shipping = stored.find((row) => row.name === "Shipping")!;
+      expect(shipping.centroid).toEqual(padded(namesNearTheirSubject(["Shipping"])[0]!));
+      expect(shipping.p95Distance).toBe(0.05);
+    });
+
+    it("keeps the names but labels nothing when no text matches a kept name", async () => {
       const { models } = modelsOver({});
       const topics = await seeded("openai/text-embedding-ada-002");
       const { service } = serviceOver(models, topics);
@@ -273,9 +301,49 @@ describe("TopicWindowClusteringService", () => {
         window([...textsOf("returns", 12), ...textsOf("pricing", 12)]),
       );
 
-      expect(result).toMatchObject({ kind: "clustered", mode: "first" });
+      expect(result).toMatchObject({
+        kind: "clustered",
+        topics: ["Billing", "Shipping"],
+        assignments: Array.from({ length: 24 }, () => null),
+      });
       const stored = await topics.findForEvaluation(SCOPE);
-      expect(stored.map((row) => row.name).toSorted()).toEqual(["Pricing", "Returns"]);
+      expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
+    });
+
+    describe("when the topics were carried over from the daily clustering", () => {
+      /** @scenario "The next window keeps the carried-over names" */
+      it("labels texts close to a carried-over topic with its old name", async () => {
+        const { models, calls } = modelsOver({});
+        const { service } = serviceOver(models, await seeded());
+
+        const result = await service.cluster(window(textsOf("shipping", 4)));
+
+        expect(result).toMatchObject({
+          kind: "clustered",
+          mode: "stable",
+          assignments: ["Shipping", "Shipping", "Shipping", "Shipping"],
+        });
+        expect(calls.judges).toHaveLength(0);
+      });
+
+      /** @scenario "Topics embedded with a model the project no longer uses keep their names on the first window" */
+      it("labels the first window's texts with the carried-over names", async () => {
+        const { models } = modelsOver({ embed: namesNearTheirSubject });
+        const topics = await seeded("azure/text-embedding-retired");
+        const { service } = serviceOver(models, topics);
+        const texts = [...textsOf("billing", 12), ...textsOf("shipping", 12)];
+
+        const result = await service.cluster(window(texts));
+
+        expect(result).toMatchObject({
+          kind: "clustered",
+          topics: ["Billing", "Shipping"],
+          assignments: texts.map((text) => NAMES[text.split(" ")[0]!]),
+        });
+        const stored = await topics.findForEvaluation(SCOPE);
+        expect(stored.map((row) => row.name)).toEqual(["Billing", "Shipping"]);
+        expect(stored.every((row) => row.embeddingsModel === MODEL)).toBe(true);
+      });
     });
 
     it("answers too few texts with the embeddings cost when a model change finds 6", async () => {
@@ -400,7 +468,50 @@ describe("TopicWindowClusteringService, when keeping the topics fails", () => {
     expect(result).toEqual({ kind: "failed", costUsd: 0.03, error: failure });
     await expect(topics.findForEvaluation(SCOPE)).resolves.toEqual([]);
   });
+
+  /** @scenario "An embeddings call that fails partway returns what its answered calls cost" */
+  it("adds the spent part of a failed name re-embedding to the window's cost", async () => {
+    const { models: answering } = modelsOver({});
+    const providerDown = new Error("provider down");
+    const spent = new EmbeddingsSpentError({ costUsd: 0.03, cause: providerDown });
+    let embedCalls = 0;
+    const models = createApiFixture<ModelProviderApi>({
+      embedTexts: async (input) => {
+        embedCalls++;
+        if (embedCalls === 2) throw spent;
+        return answering.embedTexts(input);
+      },
+      judgeStructured: (input) => answering.judgeStructured(input),
+    });
+    const topics = MemoryEvaluationTopicRepository.create();
+    await topics.replaceForEvaluation({
+      ...SCOPE,
+      topics: [
+        {
+          name: "Billing",
+          centroid: padded(vectorOf("billing question 0")),
+          p95Distance: 0.05,
+          embeddingsModel: "openai/text-embedding-ada-002",
+        },
+      ],
+    });
+    const { service } = serviceOver(models, topics);
+
+    const result = await service.cluster(window(textsOf("billing", 12)));
+
+    if (result.kind !== "failed") throw new Error(`expected failed, got ${result.kind}`);
+    expect(result.error).toBe(providerDown);
+    expect(result.costUsd).toBeCloseTo(0.04);
+  });
 });
+
+/** Embeds a topic name on its subject's axis, as a real model places a name near its texts. */
+function namesNearTheirSubject(texts: readonly string[]): number[][] {
+  return texts.map((text) => {
+    const subject = Object.keys(NAMES).find((key) => NAMES[key] === text);
+    return vectorOf(subject ? `${subject} topic` : text);
+  });
+}
 
 function padded(vector: number[]): number[] {
   return [...vector, ...Array.from({ length: 1536 - vector.length }, () => 0)];

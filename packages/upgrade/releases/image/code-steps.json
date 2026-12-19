@@ -752,6 +752,13 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "topic:move-daily-to-evaluation",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "topic",
+    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history."
+  },
+  {
     "id": "trace:link-unowned-trace-media",
     "kind": "tenant",
     "mode": "background",

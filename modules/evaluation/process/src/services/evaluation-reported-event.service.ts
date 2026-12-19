@@ -90,6 +90,7 @@ export class EvaluationReportedEventService {
       ...(presence === undefined || presence === "unread"
         ? {}
         : { hasDependents: presence === "some" }),
+      ...(data.systemCreated ? { systemCreated: true } : {}),
       ...result.columns,
       // A batch item's window rides its run, so the window's counts read the runs (ADR-261 §7).
       ...(data.batch ? { batchPeriodEnd: data.batch.periodEndMs } : {}),

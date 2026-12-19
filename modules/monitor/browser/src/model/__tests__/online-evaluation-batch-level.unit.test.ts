@@ -183,6 +183,15 @@ describe("batchStatusOf", () => {
     );
   });
 
+  /** @scenario "A batch still judging without a known total reads how many it judged so far" */
+  it("leaves the total out of a judging window whose total is not known", () => {
+    const line = (overrides: Partial<OnlineEvaluationBatch>) =>
+      batchStatusOf({ batch: batch({ status: "running", ...overrides }) }).line;
+    expect(line({ judged: 317, matched: 0 })).toBe("Judging, 317 so far");
+    expect(line({ judged: 317, matched: 120 })).toBe("Judging, 317 so far");
+    expect(line({ judged: 317, matched: 1_200 })).toBe("Judging, 317 of 1,200 so far");
+  });
+
   it("writes a day window with both dates and an hour window with one", () => {
     expect(batchWindowOf({ batch: batch({}), timeZone: "UTC" })).toBe(
       "17 Dec, 00:00 to 18 Dec, 00:00",
