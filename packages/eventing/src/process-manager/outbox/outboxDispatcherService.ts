@@ -95,6 +95,8 @@ export interface OutboxDispatcherServiceOptions {
    * and lag math. Injectable so fake-timer tests control both.
    */
   clock?: () => number;
+  /** A draw in `[0, 1)` for the default backoff's jitter; injectable for tests. */
+  random?: () => number;
   tracer?: Tracer;
   logger?: Logger;
 }
@@ -137,8 +139,24 @@ function identityOf(message: LeasedOutboxMessageRecord): OutboxMessageIdentity {
   };
 }
 
-function defaultRetryDelayMs({ attempt }: { attempt: number }): number {
-  return Math.min(1_000 * 2 ** (attempt - 1), 60_000);
+/** Upper bound of the default backoff's jitter, as a fraction of the delay. */
+const RETRY_JITTER_FRACTION = 0.25;
+
+/**
+ * Exponential backoff (or a longer Retry-After) stretched by up to 25%, so a
+ * burst that failed together does not retry in lockstep. Never shortens.
+ */
+function defaultRetryDelayMs({
+  attempt,
+  retryAfterMs,
+  random,
+}: {
+  attempt: number;
+  retryAfterMs: number;
+  random: () => number;
+}): number {
+  const base = Math.max(Math.min(1_000 * 2 ** (attempt - 1), 60_000), retryAfterMs);
+  return Math.floor(base * (1 + RETRY_JITTER_FRACTION * random()));
 }
 
 function retryAfterMsOf(error: unknown): number | undefined {
@@ -214,7 +232,7 @@ export class OutboxDispatcherService {
   private readonly store: ProcessStore;
   private readonly handlers: Record<string, IntentHandler>;
   private readonly maxAttempts: number;
-  private readonly retryDelayMs: (params: { attempt: number }) => number;
+  private readonly retryDelayMs: (params: { attempt: number; retryAfterMs: number }) => number;
   private readonly leaseDurationMs: number;
   private readonly leaseRenewalIntervalMs: number;
   private readonly maxSilenceMs: number;
@@ -231,7 +249,11 @@ export class OutboxDispatcherService {
     this.store = options.store;
     this.handlers = options.handlers;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-    this.retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+    const { retryDelayMs } = options;
+    const random = options.random ?? Math.random;
+    this.retryDelayMs = retryDelayMs
+      ? ({ attempt, retryAfterMs }) => Math.max(retryDelayMs({ attempt }), retryAfterMs)
+      : ({ attempt, retryAfterMs }) => defaultRetryDelayMs({ attempt, retryAfterMs, random });
     this.leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
     this.leaseRenewalIntervalMs = Math.max(
       1,
@@ -547,6 +569,7 @@ export class OutboxDispatcherService {
     span: Span;
   }): Promise<void> {
     const startedAt = performance.now();
+    const clockStartedAt = this.clock();
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
@@ -620,6 +643,7 @@ export class OutboxDispatcherService {
       await this.handleDispatchFailure({
         message,
         now,
+        failedAt: now + Math.max(0, this.clock() - clockStartedAt),
         report,
         attempt,
         identity,
@@ -801,6 +825,7 @@ export class OutboxDispatcherService {
   private async handleDispatchFailure({
     message,
     now,
+    failedAt,
     report,
     attempt,
     identity,
@@ -810,6 +835,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** When the handler failed, in the store's frame: a Retry-After counts from here. */
+    failedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -824,12 +851,12 @@ export class OutboxDispatcherService {
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
     const dead = attempt >= this.maxAttempts || isOutboxRetryRefused(error);
-    const retryDelayMs = Math.max(this.retryDelayMs({ attempt }), retryAfterMsOf(error) ?? 0);
+    const retryDelayMs = this.retryDelayMs({ attempt, retryAfterMs: retryAfterMsOf(error) ?? 0 });
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: now + retryDelayMs,
+      nextAttemptAt: failedAt + retryDelayMs,
       dead,
     });
     if (!applied) {
