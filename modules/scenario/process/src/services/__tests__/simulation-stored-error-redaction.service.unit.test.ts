@@ -21,6 +21,7 @@ describe("SimulationStoredErrorRedactionService over the memory run fold", () =>
       simulationRunState({
         ScenarioRunId: "run_1",
         Error: LEAKED,
+        Reasoning: LEAKED,
         Evaluations: [
           { evaluatorId: "judge", name: "judge", status: "error", required: true, details: LEAKED },
           {
@@ -55,6 +56,7 @@ describe("SimulationStoredErrorRedactionService over the memory run fold", () =>
     });
     const stored = read.kind === "folded" ? read.state : undefined;
     expect(stored?.Error).toBe(REDACTED);
+    expect(stored?.Reasoning).toBe(REDACTED);
     expect(stored?.Evaluations.map(({ details }) => details)).toEqual([
       REDACTED,
       "token: 1234 used",

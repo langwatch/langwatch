@@ -5,6 +5,7 @@
  */
 
 import type { Agent as TypedAgent } from "@langwatch/agent-contract";
+import { redactedErrorOf } from "@langwatch/evaluation-contract";
 import type { ExecutionCell, EvaluationV3Event } from "@langwatch/experiment-contract";
 import { createLogger } from "@langwatch/observability";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
@@ -213,7 +214,12 @@ export class ExperimentCellExecutionService {
         yield* this.runOneCellEvaluator({ ...context, evaluatorId, evaluatorNodeId });
       } catch (evalError) {
         logger.warn(
-          { error: evalError, evaluatorId, rowIndex: cell.rowIndex, targetId: cell.targetId },
+          {
+            error: redactedErrorOf(evalError),
+            evaluatorId,
+            rowIndex: cell.rowIndex,
+            targetId: cell.targetId,
+          },
           "Evaluator execution failed",
         );
         yield evaluatorErrorResult({ cell, evaluatorId, error: evalError });
@@ -489,7 +495,7 @@ export class ExperimentCellExecutionService {
       }
     } catch (error) {
       logger.error(
-        { error, rowIndex: cell.rowIndex, targetId: cell.targetId },
+        { error: redactedErrorOf(error), rowIndex: cell.rowIndex, targetId: cell.targetId },
         "Cell execution failed",
       );
       yield mapThrownErrorEvent({ error, rowIndex: cell.rowIndex, targetId: cell.targetId });

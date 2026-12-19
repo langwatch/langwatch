@@ -149,6 +149,7 @@ Feature: Evaluation service boundary
     When it is made safe for a caller
     Then every key-shaped string is replaced with "[redacted]"
     And the message reads as one named kind: credential invalid, timeout, rate limited, content filtered, provider unavailable or evaluator error
+    And a result returned to "Try it out", a skip's reason, a traceback and an error written to the logs hold none of the key either
 
   @unit
   Scenario: An online evaluation error is stored with its hint and no key text

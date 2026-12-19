@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { evaluatorFailureOf, redactSecretFragments } from "../evaluator-failure.ts";
+import {
+  evaluatorFailureOf,
+  redactedErrorOf,
+  redactSecretFragments,
+  safeEvaluatorResult,
+} from "../evaluator-failure.ts";
 
 describe("redactSecretFragments", () => {
   /** @scenario "An evaluator failure message never carries key text" */
@@ -58,5 +63,41 @@ describe("evaluatorFailureOf", () => {
 
     expect(failure.kind).toBe("evaluator_error");
     expect(failure.message.length).toBeGreaterThan(0);
+  });
+});
+
+const LEAKED_KEY_TEXT = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
+
+describe("safeEvaluatorResult", () => {
+  /** @scenario "An evaluator failure message never carries key text" */
+  it("gives an error its hint and no key text in its details or traceback", () => {
+    const safe = safeEvaluatorResult({
+      status: "error",
+      error_type: "AuthenticationError",
+      details: LEAKED_KEY_TEXT,
+      traceback: [`openai.AuthenticationError: ${LEAKED_KEY_TEXT}`],
+    });
+
+    expect(JSON.stringify(safe)).not.toMatch(/sk-proj|abcd1234/);
+    expect(safe.details).toMatch(/Settings > Model Providers/);
+  });
+
+  /** @scenario "An evaluator failure message never carries key text" */
+  it("keeps no key text in a skip's reason and leaves a verdict's explanation alone", () => {
+    expect(
+      safeEvaluatorResult({ status: "skipped", details: LEAKED_KEY_TEXT }).details,
+    ).not.toMatch(/sk-proj/);
+    const verdict = { status: "processed", details: "token count: 1234, all fine" };
+    expect(safeEvaluatorResult(verdict)).toBe(verdict);
+  });
+});
+
+describe("redactedErrorOf", () => {
+  /** @scenario "An evaluator failure message never carries key text" */
+  it("keeps no key text in a thrown error's message or stack", () => {
+    const logged = redactedErrorOf(new Error(LEAKED_KEY_TEXT));
+
+    expect(JSON.stringify(logged)).not.toMatch(/sk-proj|abcd1234/);
+    expect(logged.message).toContain("[redacted]");
   });
 });

@@ -151,6 +151,19 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return true;
+    const { rows: written } = await this.client.query<{ n: string }>({
+      tenantId,
+      sql: `
+        SELECT count() AS n
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluationId = {key:String}
+          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
+      `,
+      params: { tenantId, key: row.key, next: String(BigInt(row.version) + 1n) },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return Number(written[0]?.n ?? 0) > 0;
   }
 }

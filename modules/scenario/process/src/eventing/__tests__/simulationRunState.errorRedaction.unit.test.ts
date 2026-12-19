@@ -61,6 +61,7 @@ const finished: SimulationRunFinishedEvent = {
     status: "ERROR",
     results: {
       verdict: "failure",
+      reasoning: LEAKED,
       metCriteria: [],
       unmetCriteria: [],
       error: LEAKED,

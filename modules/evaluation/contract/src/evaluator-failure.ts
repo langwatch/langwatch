@@ -94,6 +94,37 @@ export function evaluatorErrorTextOf(details: string | null | undefined): string
 }
 
 /**
+ * An evaluator's result as returned or stored: an error carries its hint and no key text in its
+ * details or traceback, a skip's reason has none either; a verdict's explanation is left alone.
+ */
+export function safeEvaluatorResult<
+  Result extends { status: string; details?: string | null; traceback?: string[] },
+>(result: Result): Result {
+  if (result.status === "error") {
+    return {
+      ...result,
+      details: evaluatorErrorTextOf(result.details),
+      ...(result.traceback && { traceback: result.traceback.map(redactSecretFragments) }),
+    };
+  }
+  if (result.status === "skipped") {
+    return { ...result, details: redactedText(result.details ?? null) };
+  }
+
+  return result;
+}
+
+/** A thrown error as a log may hold it: its message and stack with no key text. */
+export function redactedErrorOf(error: unknown): { message: string; stack?: string } {
+  if (!(error instanceof Error)) return { message: redactSecretFragments(String(error)) };
+
+  return {
+    message: redactSecretFragments(error.message),
+    ...(error.stack && { stack: redactSecretFragments(error.stack) }),
+  };
+}
+
+/**
  * A coarse RE2 match for text redactSecretFragments may change, for a ClickHouse sweep to find
  * stored rows to rewrite. It matches more than the redaction does, never less.
  */

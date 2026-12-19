@@ -75,7 +75,7 @@ async function startMigratedClickHouse(): Promise<ClickHouseClient> {
 async function latest(scenarioRunId: string) {
   const result = await ch.query({
     query: `
-      SELECT Error, \`Evaluations.Details\` AS details, _retention_days AS retention
+      SELECT Error, Reasoning AS reasoning, \`Evaluations.Details\` AS details, _retention_days AS retention
       FROM simulation_runs FINAL
       WHERE TenantId = {tenantId:String} AND ScenarioRunId = {scenarioRunId:String}
     `,
@@ -108,7 +108,7 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
       table: "simulation_runs",
       format: "JSONEachRow",
       values: [
-        run("run_failed", { Error: LEAKED }),
+        run("run_failed", { Error: LEAKED, Reasoning: LEAKED }),
         run("run_judged", {
           Status: "FAILED",
           "Evaluations.EvaluatorId": ["evaluator_1", "evaluator_2"],
@@ -148,6 +148,7 @@ describe("given stored scenario runs whose errors quote a provider key", () => {
     expect(first.rowsRewritten).toBeGreaterThan(0);
 
     expect((await latest("run_failed"))!.Error).toBe(REDACTED);
+    expect((await latest("run_failed"))!.reasoning).toBe(REDACTED);
     expect((await latest("run_failed"))!.retention).toBe(90);
     expect((await latest("run_judged"))!.details).toEqual([
       REDACTED,

@@ -757,7 +757,7 @@ export class SimulationRunStateFoldProjection
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
       Status: settled.status,
       Verdict: settled.verdict,
-      Reasoning: results?.reasoning ?? null,
+      Reasoning: redactedText(results?.reasoning ?? null),
       MetCriteria: lists.metCriteria,
       UnmetCriteria: lists.unmetCriteria,
       InconclusiveCriteria: lists.inconclusiveCriteria,

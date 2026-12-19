@@ -8,6 +8,7 @@ import {
   evaluatorFailureOf,
   type EvaluationApi,
   type GuardrailCheckOutcome,
+  redactedErrorOf,
 } from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
@@ -365,7 +366,10 @@ export class GatewayGuardrailEvaluationService {
             : Math.max(0, deadline.at - nowInstant().epochMilliseconds),
       });
     } catch (error) {
-      logger.warn({ guardrailId: guardrail.id, projectId, error }, "guardrail evaluator threw");
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail evaluator threw",
+      );
 
       return this.onFailure({ guardrail, reason: "guardrail evaluator failed to run" });
     }

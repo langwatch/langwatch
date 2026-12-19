@@ -349,6 +349,33 @@ describe("FinishRunCommand", () => {
     });
   });
 
+  describe("when the model provider refused the run's key", () => {
+    const LEAKED = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
+
+    /** @scenario "A scenario run's judge error is stored with its hint and no key text" */
+    it.each([
+      ["a bare error", { error: `provider_error: ${LEAKED}` }],
+      [
+        "caller-supplied results",
+        {
+          results: {
+            verdict: "failure" as const,
+            reasoning: LEAKED,
+            metCriteria: [],
+            unmetCriteria: [],
+            error: LEAKED,
+          },
+        },
+      ],
+    ])("records no key text on the finished event from %s", async (_from, overrides) => {
+      const handler = new FinishRunCommand(makeDeps());
+
+      const events = await handler.handle(makeCommand({ status: "ERROR", ...overrides }));
+
+      expect(JSON.stringify(events[0]!.data)).not.toMatch(/sk-proj|abcd1234/);
+    });
+  });
+
   describe("when caller-supplied results carry an unclassified failure", () => {
     const RAW_TRANSPORT_FAILURE =
       "HTTP agent target agent.example.com could not be reached: " +

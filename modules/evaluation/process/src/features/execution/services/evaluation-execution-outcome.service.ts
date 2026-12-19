@@ -10,6 +10,7 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 import { HandledError } from "@langwatch/handled-error";
@@ -379,7 +380,7 @@ export class EvaluationExecutionOutcomeService {
           evaluationId: data.evaluationId,
           evaluatorId: data.evaluatorId,
           traceId: data.traceId,
-          error: error.message,
+          error: redactSecretFragments(error.message),
         },
         "Customer-fixable evaluator failure — skipping evaluation",
       );
@@ -399,7 +400,7 @@ export class EvaluationExecutionOutcomeService {
         evaluationId: data.evaluationId,
         evaluatorId: data.evaluatorId,
         traceId: data.traceId,
-        error: message,
+        error: redactSecretFragments(message),
       },
       "Evaluation execution failed",
     );
@@ -452,7 +453,7 @@ export class EvaluationExecutionOutcomeService {
         evaluatorId: data.evaluatorId,
         attempt: retry.attempt,
         nextAttemptAt: retry.nextAttemptAt,
-        error: error.message,
+        error: redactSecretFragments(error.message),
       },
       "The evaluator could not answer; the evaluation is retried",
     );

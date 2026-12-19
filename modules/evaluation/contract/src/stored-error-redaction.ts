@@ -35,6 +35,8 @@ export interface StoredErrorRows<Row extends { key: string }> {
 }
 
 const TENANT_PAGE = 100;
+/** How often a page is read again for a row a newer version replaced while it was rewritten. */
+const STALE_REREADS = 3;
 const ROW_PAGE = 200;
 
 const EMPTY_REPORT: StoredErrorRedactionReport = {
@@ -57,7 +59,7 @@ interface Sweep<Row extends { key: string }> {
 const isSameRow = <Row>(left: Row, right: Row): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
-/** Writes each changed row; counts only those no newer version had replaced. */
+/** Writes each changed row; counts those written and names the first a newer version replaced. */
 async function rewriteAll<Row extends { key: string }>({
   rows,
   tenantId,
@@ -66,12 +68,29 @@ async function rewriteAll<Row extends { key: string }>({
   rows: StoredErrorRows<Row>;
   tenantId: string;
   changed: Row[];
-}): Promise<number> {
+}): Promise<{ written: number; firstStaleKey: string | null }> {
   let written = 0;
+  let firstStaleKey: string | null = null;
   for (const row of changed) {
     if (await rows.rewriteErrorTexts({ tenantId, row })) written += 1;
+    else firstStaleKey ??= row.key;
   }
-  return written;
+  return { written, firstStaleKey };
+}
+
+/** Where the next page starts: just before a replaced row, so its newest version is read again. */
+function nextCursor<Row extends { key: string }>({
+  page,
+  cursor,
+  staleKey,
+}: {
+  page: Row[];
+  cursor: string;
+  staleKey: string | null;
+}): string {
+  if (staleKey === null) return page.at(-1)!.key;
+  const index = page.findIndex((row) => row.key === staleKey);
+  return index > 0 ? page[index - 1]!.key : cursor;
 }
 
 /** One tenant's rows from `afterKey` on, a page at a time, saving after each page. */
@@ -88,6 +107,7 @@ async function sweepTenant<Row extends { key: string }>({
 }): Promise<StoredErrorRedactionReport> {
   let current = report;
   let cursor = afterKey;
+  let rereads = 0;
   for (;;) {
     signal.throwIfAborted();
     const page = await rows.findRowsWithSecretShapedErrors({
@@ -97,13 +117,17 @@ async function sweepTenant<Row extends { key: string }>({
     });
     if (page.length === 0) return current;
     const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
-    const rewritten = dryRun ? changed.length : await rewriteAll({ rows, tenantId, changed });
-    cursor = page.at(-1)!.key;
+    const { written, firstStaleKey } = dryRun
+      ? { written: changed.length, firstStaleKey: null }
+      : await rewriteAll({ rows, tenantId, changed });
+    const staleKey = rereads < STALE_REREADS ? firstStaleKey : null;
+    rereads = staleKey === null ? 0 : rereads + 1;
+    cursor = nextCursor({ page, cursor, staleKey });
     current = {
       ...current,
       inTenant: { tenantId, afterKey: cursor },
       rowsSeen: current.rowsSeen + page.length,
-      rowsRewritten: current.rowsRewritten + rewritten,
+      rowsRewritten: current.rowsRewritten + written,
     };
     if (!dryRun) await save(current);
   }

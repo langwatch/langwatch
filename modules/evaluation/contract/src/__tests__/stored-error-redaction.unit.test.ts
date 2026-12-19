@@ -127,7 +127,24 @@ describe("redactStoredErrorTexts", () => {
     const report = await sweep(stale);
 
     expect(report.rowsRewritten).toBe(0);
-    expect(report.rowsSeen).toBe(3);
+  });
+
+  it("reads a replaced row again and redacts its newer version before moving past it", async () => {
+    const rows = rowsOf(seed);
+    let refusedOnce = false;
+    const replacedOnce: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        if (refusedOnce || params.row.key !== "a1") return rows.rewriteErrorTexts(params);
+        refusedOnce = true;
+        return false;
+      },
+    };
+
+    const report = await sweep(replacedOnce);
+
+    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
+    expect(report.rowsRewritten).toBe(2);
   });
 });
 

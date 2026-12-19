@@ -7,6 +7,8 @@ export interface SimulationStoredErrorRow {
   /** The version the texts were read at, so a rewrite never copies a newer row. */
   version: string;
   error: string | null;
+  /** The verdict's reasoning, which a failed run fills with the provider's refusal. */
+  reasoning: string | null;
   /** Each evaluation's status and details, in the stored order. */
   evaluationStatuses: string[];
   evaluationDetails: string[];

@@ -6,6 +6,7 @@
 import type { ChildProcess } from "node:child_process";
 import { clearTimeout, setTimeout } from "node:timers";
 
+import { redactSecretFragments } from "@langwatch/evaluation-contract";
 import {
   CHILD_PROCESS,
   ScenarioAgentInstanceSchema,
@@ -199,10 +200,11 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
+/** Logs the child's output line by line; a provider error it prints can quote a key. */
 function logChildChunk(chunk: string, level: "info" | "warn", log: ChildLog): void {
   for (const line of chunk.trim().split("\n")) {
     if (line) {
-      log(level, line);
+      log(level, redactSecretFragments(line));
     }
   }
 }
@@ -231,7 +233,7 @@ function childExitResult({
       : `Child process exited with code ${code}: ${stderr}`;
     log("error", `Child process exited with code ${code}`, {
       exitCode: code,
-      stderr,
+      stderr: redactSecretFragments(stderr),
     });
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };

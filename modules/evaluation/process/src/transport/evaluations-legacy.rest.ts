@@ -36,6 +36,8 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationRESTParams,
   type EvaluationRESTResult,
+  redactedErrorOf,
+  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
   type AVAILABLE_EVALUATORS,
@@ -748,7 +750,7 @@ async function runAndReport({
     const { kind } = evaluatorFailureOf(result.details);
     // A provider refusing the project's own key or limits is the project's to fix, not ours.
     if (kind === "evaluator_error")
-      logger.error({ err: error, projectId }, "error running evaluation");
+      logger.error({ err: redactedErrorOf(error), projectId }, "error running evaluation");
     else logger.warn({ projectId, kind }, "evaluator could not run");
   }
 
@@ -890,7 +892,7 @@ function publishedResult({
   if (result.status === "skipped") {
     return {
       status: "skipped",
-      details: result.details,
+      details: result.details ? redactSecretFragments(result.details) : result.details,
       // An evaluation that declines to score can still have spent money: the
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
@@ -983,8 +985,11 @@ function timedOut(result: SingleEvaluationResult): boolean {
   return (result.details ?? "").toLowerCase().includes("timed out");
 }
 
-/** An error result with no key text, so neither the caller nor the record sees one. */
+/** An error or skip with no key text, so neither the caller nor the record sees one. */
 function withRedactedError(result: SingleEvaluationResult): SingleEvaluationResult {
+  if (result.status === "skipped" && result.details) {
+    return { ...result, details: redactSecretFragments(result.details) };
+  }
   if (result.status !== "error") return result;
 
   return { ...result, details: evaluatorFailureOf(result.details).message };

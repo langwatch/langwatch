@@ -10,6 +10,7 @@ const TABLE_NAME = "simulation_runs" as const;
 
 const CANDIDATE = `(
   match(ifNull(Error, ''), {pattern:String})
+  OR match(ifNull(Reasoning, ''), {pattern:String})
   OR arrayExists(
     (status, details) -> status = 'error' AND match(details, {pattern:String}),
     \`Evaluations.Status\`,
@@ -70,6 +71,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
           ScenarioRunId AS key,
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
           Error AS error,
+          Reasoning AS reasoning,
           \`Evaluations.Status\` AS evaluationStatuses,
           \`Evaluations.Details\` AS evaluationDetails
         FROM ${TABLE_NAME}
@@ -125,6 +127,7 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         INSERT INTO ${TABLE_NAME}
         SELECT * REPLACE (
           {error:Nullable(String)} AS Error,
+          {reasoning:Nullable(String)} AS Reasoning,
           {evaluationDetails:Array(String)} AS \`Evaluations.Details\`,
           UpdatedAt + toIntervalMillisecond(1) AS UpdatedAt
         )
@@ -142,11 +145,25 @@ export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredE
         key: row.key,
         version: row.version,
         error: row.error,
+        reasoning: row.reasoning,
         evaluationDetails: row.evaluationDetails,
       },
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return true;
+    const { rows: written } = await this.client.query<{ n: string }>({
+      tenantId,
+      sql: `
+        SELECT count() AS n
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND ScenarioRunId = {key:String}
+          AND toUnixTimestamp64Milli(UpdatedAt) = {next:Int64}
+      `,
+      params: { tenantId, key: row.key, next: String(BigInt(row.version) + 1n) },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return Number(written[0]?.n ?? 0) > 0;
   }
 }

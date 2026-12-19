@@ -11,6 +11,7 @@ const SECRET_SHAPED = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i"
 
 const isCandidate = (row: SimulationStoredErrorRow): boolean =>
   (row.error !== null && SECRET_SHAPED.test(row.error)) ||
+  (row.reasoning !== null && SECRET_SHAPED.test(row.reasoning)) ||
   row.evaluationDetails.some(
     (details, index) => row.evaluationStatuses[index] === "error" && SECRET_SHAPED.test(details),
   );
@@ -25,6 +26,7 @@ const rowOf = (run: SimulationRunState): SimulationStoredErrorRow => ({
   key: run.aggregateId,
   version: String(run.data.UpdatedAt),
   error: run.data.Error,
+  reasoning: run.data.Reasoning,
   evaluationStatuses: run.data.Evaluations.map((evaluation) => evaluation.status),
   evaluationDetails: run.data.Evaluations.map((evaluation) => evaluation.details ?? ""),
 });
@@ -93,6 +95,7 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     const data = {
       ...run.data,
       Error: row.error,
+      Reasoning: row.reasoning,
       Evaluations: run.data.Evaluations.map((evaluation, index) =>
         evaluation.status === "error" && evaluation.details !== undefined
           ? { ...evaluation, details: row.evaluationDetails[index] }

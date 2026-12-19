@@ -25,6 +25,15 @@ describe("normalizeMonitorErrorMessage", () => {
     });
 
     /** @scenario "The reported error message carries no secret" */
+    it("redacts the key shapes a provider quotes, as every other error path does", () => {
+      const message = normalizeMonitorErrorMessage(
+        `API key not valid: AIzaSy${"A1234567890abcdef"} rejected`,
+      );
+
+      expect(message).not.toContain("1234567890abcdef");
+    });
+
+    /** @scenario "The reported error message carries no secret" */
     it("keeps the message at most 160 characters long", () => {
       const message = normalizeMonitorErrorMessage(`Evaluator failed: ${"a reason ".repeat(80)}`);
 
