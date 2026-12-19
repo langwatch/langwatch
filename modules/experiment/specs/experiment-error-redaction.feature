@@ -9,3 +9,11 @@ Feature: Experiment runs keep no key text in their errors
     When the evaluator's error is streamed from the workbench cell or stored, or a target's error is stored
     Then no part of the key is in the streamed event or the stored row
     And the evaluator's error carries the hint pointing at the model provider settings
+
+  @integration
+  Scenario: Batch evaluation errors stored before the fix are redacted by a background step
+    Given stored experiment results whose target error or errored judge details quote a provider key
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then each leaked result gets a newer version with "[redacted]" in place of the key
+    And its retention is copied unchanged, and a judge's explanation is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing

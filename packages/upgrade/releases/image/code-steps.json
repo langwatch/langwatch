@@ -222,6 +222,14 @@
     "needsOldWritersGone": false
   },
   {
+    "id": "evaluation:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluation",
+    "description": "Replaces API keys and tokens quoted in stored evaluation run errors with [redacted].",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "evaluation:fill-id-indexes",
     "kind": "data",
     "mode": "background",
@@ -243,6 +251,14 @@
     "mode": "background",
     "owner": "evaluator",
     "description": "Records version 1 of every evaluator written before versions existed, with its creator from the audit log.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "experiment:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "experiment",
+    "description": "Replaces API keys and tokens quoted in stored experiment result errors with [redacted].",
     "needsOldWritersGone": true
   },
   {
@@ -654,6 +670,14 @@
     "mode": "background",
     "owner": "scenario",
     "description": "Closes historical simulation runs that never received a terminal event.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "scenario:redact-stored-evaluator-errors",
+    "kind": "data",
+    "mode": "background",
+    "owner": "scenario",
+    "description": "Replaces API keys and tokens quoted in stored scenario run and judge errors with [redacted].",
     "needsOldWritersGone": true
   },
   {

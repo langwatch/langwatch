@@ -1,3 +1,4 @@
+import { redactedText } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionStore,
   type Projection,
@@ -49,6 +50,8 @@ import {
   extractRedTeamRunReport,
   type RedTeamRunReport,
 } from "@langwatch/scenario-contract";
+
+import { withSafeEvaluationErrors } from "../rules/scenario-evaluation-error-text.rules.ts";
 
 const projectionLogger = createLogger("simulationRunState.foldProjection");
 
@@ -759,11 +762,13 @@ export class SimulationRunStateFoldProjection
       UnmetCriteria: lists.unmetCriteria,
       InconclusiveCriteria: lists.inconclusiveCriteria,
       Criteria: results?.criteria ?? [],
-      Error: results?.error ?? null,
+      Error: redactedText(results?.error ?? null),
       // A scenario run from code sends its evaluations with the finished
       // event. An evaluated event that folded before this one (business time
       // can land it first) already wrote its results, which stay.
-      Evaluations: results?.evaluations ?? state.Evaluations,
+      Evaluations: results?.evaluations
+        ? withSafeEvaluationErrors(results.evaluations)
+        : state.Evaluations,
       // The SDK ingest path never carries it; a supplied value still wins.
       DurationMs: event.data.durationMs ?? derivedDurationMs,
       FinishedAt: event.occurredAt,
@@ -786,7 +791,7 @@ export class SimulationRunStateFoldProjection
     return withRedTeamOutcome({
       ...state,
       ScenarioRunId: state.ScenarioRunId || event.data.scenarioRunId,
-      Evaluations: event.data.evaluations,
+      Evaluations: withSafeEvaluationErrors(event.data.evaluations),
       Verdict: verdict ?? state.Verdict,
       Status: gatedStatus({ status: judgeStatus, verdict }),
     });

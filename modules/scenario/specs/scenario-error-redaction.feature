@@ -1,0 +1,20 @@
+Feature: Scenario runs keep no key text in their errors
+  A scenario run's own error and its judges' errors can quote the provider's exception, which
+  can include part of an API key. A stored run holds none of the key, and a judge's named
+  failure carries its setup hint.
+
+  @unit
+  Scenario: A scenario run's judge error is stored with its hint and no key text
+    Given a scenario run whose error and whose judge's error quote a provider key
+    When the run's finished or evaluated event is folded into the stored run
+    Then the stored run holds no part of the key
+    And the judge's error starts with the hint pointing at the model provider settings
+    And a passing judge's explanation is stored as it was sent
+
+  @integration
+  Scenario: Scenario errors stored before the fix are redacted by a background step
+    Given stored scenario runs whose error or errored judge details quote a provider key
+    When the background step "scenario:redact-stored-evaluator-errors" runs
+    Then each leaked run gets a newer version with "[redacted]" in place of the key
+    And its retention is copied unchanged, and a passing judge's explanation is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing

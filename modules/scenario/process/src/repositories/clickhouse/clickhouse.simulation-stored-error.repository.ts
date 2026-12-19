@@ -1,0 +1,138 @@
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { SECRET_SHAPED_TEXT_RE2 } from "@langwatch/evaluation-contract";
+
+import {
+  SimulationStoredErrorRepository,
+  type SimulationStoredErrorRow,
+} from "../simulation-stored-error.repository.ts";
+
+const TABLE_NAME = "simulation_runs" as const;
+
+const CANDIDATE = `(
+  match(ifNull(Error, ''), {pattern:String})
+  OR arrayExists(
+    (status, details) -> status = 'error' AND match(details, {pattern:String}),
+    \`Evaluations.Status\`,
+    \`Evaluations.Details\`
+  )
+)`;
+
+type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command">;
+
+/** Finds simulation runs whose error texts may hold a key, and rewrites their latest version. */
+export class ClickHouseSimulationStoredErrorRepository extends SimulationStoredErrorRepository {
+  static create(client: StoredErrorClient): ClickHouseSimulationStoredErrorRepository {
+    return new ClickHouseSimulationStoredErrorRepository(client);
+  }
+
+  private constructor(private readonly client: StoredErrorClient) {
+    super();
+  }
+
+  async findTenantsWithSecretShapedErrors({
+    afterTenantId,
+    limit,
+  }: {
+    afterTenantId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const { rows } = await this.client.query<{ tenantId: string }>({
+      tenantId: "",
+      sql: `
+        SELECT DISTINCT TenantId AS tenantId
+        FROM ${TABLE_NAME}
+        WHERE TenantId > {afterTenantId:String} AND ${CANDIDATE}
+        ORDER BY tenantId
+        LIMIT {limit:UInt32}
+      `,
+      params: { afterTenantId, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      // An install-wide upgrade sweep: it lists the tenants it then walks one at a time.
+      SKIP_TENANT_CHECK: true,
+      // A run of any week may hold a stored error, so the sweep has no time bound.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.tenantId);
+  }
+
+  async findRowsWithSecretShapedErrors({
+    tenantId,
+    afterKey,
+    limit,
+  }: {
+    tenantId: string;
+    afterKey: string;
+    limit: number;
+  }): Promise<SimulationStoredErrorRow[]> {
+    const { rows } = await this.client.query<SimulationStoredErrorRow>({
+      tenantId,
+      sql: `
+        SELECT
+          ScenarioRunId AS key,
+          toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          Error AS error,
+          \`Evaluations.Status\` AS evaluationStatuses,
+          \`Evaluations.Details\` AS evaluationDetails
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND (ScenarioRunId, UpdatedAt) IN (
+            SELECT ScenarioRunId, max(UpdatedAt)
+            FROM ${TABLE_NAME}
+            WHERE TenantId = {tenantId:String}
+              AND ScenarioRunId IN (
+                SELECT DISTINCT ScenarioRunId
+                FROM ${TABLE_NAME}
+                WHERE TenantId = {tenantId:String}
+                  AND ScenarioRunId > {afterKey:String}
+                  AND ${CANDIDATE}
+                ORDER BY ScenarioRunId
+                LIMIT {limit:UInt32}
+              )
+            GROUP BY ScenarioRunId
+          )
+        ORDER BY key
+        LIMIT 1 BY key
+      `,
+      params: { tenantId, afterKey, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      // A run of any week may hold a stored error, so the sweep has no time bound.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows;
+  }
+
+  async rewriteErrorTexts({
+    tenantId,
+    row,
+  }: {
+    tenantId: string;
+    row: SimulationStoredErrorRow;
+  }): Promise<void> {
+    await this.client.command({
+      tenantId,
+      sql: `
+        INSERT INTO ${TABLE_NAME}
+        SELECT * REPLACE (
+          {error:Nullable(String)} AS Error,
+          {evaluationDetails:Array(String)} AS \`Evaluations.Details\`,
+          UpdatedAt + toIntervalMillisecond(1) AS UpdatedAt
+        )
+        FROM (
+          SELECT *
+          FROM ${TABLE_NAME}
+          WHERE TenantId = {tenantId:String}
+            AND ScenarioRunId = {key:String}
+            AND toUnixTimestamp64Milli(UpdatedAt) = {version:Int64}
+          LIMIT 1
+        )
+      `,
+      params: {
+        tenantId,
+        key: row.key,
+        version: row.version,
+        error: row.error,
+        evaluationDetails: row.evaluationDetails,
+      },
+      // The one row the read named, at the version it was read: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+  }
+}

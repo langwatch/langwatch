@@ -1,0 +1,137 @@
+/** Spec: modules/evaluation/specs/evaluation-service.feature */
+import { describe, expect, it } from "vitest";
+
+import { redactSecretFragments, SECRET_SHAPED_TEXT_RE2 } from "../evaluator-failure.ts";
+import {
+  redactStoredErrorTexts,
+  type StoredErrorRedactionReport,
+  type StoredErrorRows,
+} from "../stored-error-redaction.ts";
+
+interface Row {
+  key: string;
+  text: string;
+}
+
+/** Each tenant's rows, keyed; a rewrite replaces the row in place. */
+function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
+  tables: Record<string, Row[]>;
+  rewrites: number;
+} {
+  const tables = structuredClone(seed);
+  const store = {
+    tables,
+    rewrites: 0,
+    async findTenantsWithSecretShapedErrors({ afterTenantId }: { afterTenantId: string }) {
+      return Object.keys(tables)
+        .filter((tenantId) => tenantId > afterTenantId)
+        .toSorted();
+    },
+    async findRowsWithSecretShapedErrors({
+      tenantId,
+      afterKey,
+      limit,
+    }: {
+      tenantId: string;
+      afterKey: string;
+      limit: number;
+    }) {
+      return tables[tenantId]!.filter((row) => row.key > afterKey).slice(0, limit);
+    },
+    async rewriteErrorTexts({ tenantId, row }: { tenantId: string; row: Row }) {
+      store.rewrites += 1;
+      tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
+    },
+  };
+  return store;
+}
+
+const redact = (row: Row): Row => ({ ...row, text: redactSecretFragments(row.text) });
+
+const LEAKED = "401 Incorrect API key provided: sk-proj-abcd1234wxyz";
+
+const seed = {
+  tenant_a: [
+    { key: "a1", text: LEAKED },
+    { key: "a2", text: "timed out" },
+  ],
+  tenant_b: [{ key: "b1", text: `Bearer ${"x".repeat(20)} rejected` }],
+};
+
+function sweep(
+  rows: StoredErrorRows<Row>,
+  { dryRun = false, resumeFrom = null as unknown } = {},
+): Promise<StoredErrorRedactionReport> & { saved: StoredErrorRedactionReport[] } {
+  const saved: StoredErrorRedactionReport[] = [];
+  const result = redactStoredErrorTexts({
+    rows,
+    redact,
+    dryRun,
+    signal: new AbortController().signal,
+    resumeFrom,
+    save: async (report) => void saved.push(report),
+  });
+  return Object.assign(result, { saved });
+}
+
+describe("redactStoredErrorTexts", () => {
+  /** @scenario "Stored evaluator errors written before the fix are redacted by a background step" */
+  it("rewrites every row holding a key once, and nothing on a second run", async () => {
+    const rows = rowsOf(seed);
+
+    const first = await sweep(rows);
+    const second = await sweep(rows);
+
+    expect(first.rowsRewritten).toBe(2);
+    expect(rows.tables.tenant_a![0]!.text).toBe("401 Incorrect API key provided: [redacted]");
+    expect(rows.tables.tenant_a![1]!.text).toBe("timed out");
+    expect(second.rowsRewritten).toBe(0);
+    expect(rows.rewrites).toBe(2);
+  });
+
+  it("writes nothing and saves no checkpoint on a dry run", async () => {
+    const rows = rowsOf(seed);
+
+    const run = sweep(rows, { dryRun: true });
+    const report = await run;
+
+    expect(report.rowsRewritten).toBe(2);
+    expect(rows.rewrites).toBe(0);
+    expect(run.saved).toEqual([]);
+  });
+
+  it("resumes inside the tenant it stopped in, after the last row it saved", async () => {
+    const rows = rowsOf(seed);
+
+    const report = await sweep(rows, {
+      resumeFrom: {
+        afterTenantId: "",
+        inTenant: { tenantId: "tenant_a", afterKey: "a1" },
+        tenants: 0,
+        rowsSeen: 1,
+        rowsRewritten: 0,
+      },
+    });
+
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+    expect(report.rowsRewritten).toBe(1);
+  });
+});
+
+describe("SECRET_SHAPED_TEXT_RE2", () => {
+  const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
+
+  it.each([
+    "Incorrect API key provided: sk-proj-abcd1234wxyz",
+    "invalid x-api-key sk-ant-api03-abcdEFGH1234",
+    "API key not valid. AIzaSyA1234567890abcdef",
+    "token=ghp_abcdefgh12345678",
+    "Authorization: Bearer abc.def.ghi",
+    "AKIAABCDEFGHIJKLMNOP is not authorised",
+    "password: hunter2hunter2",
+  ])("finds every text the redaction changes: %s", (text) => {
+    expect(redactSecretFragments(text)).not.toBe(text);
+    expect(prefilter.test(text)).toBe(true);
+  });
+});

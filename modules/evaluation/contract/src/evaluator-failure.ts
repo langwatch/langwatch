@@ -93,6 +93,13 @@ export function evaluatorErrorTextOf(details: string | null | undefined): string
   return `${hint} ${message}`;
 }
 
+/**
+ * A coarse RE2 match for text redactSecretFragments may change, for a ClickHouse sweep to find
+ * stored rows to rewrite. It matches more than the redaction does, never less.
+ */
+export const SECRET_SHAPED_TEXT_RE2 =
+  "(?i)(bearer|\\b(sk|pk|rk)-|aiza|\\b(gsk|xai|hf|ghp|gho|ghs|github_pat|glpat|lw)[_-]|akia|asia|eyj|api[_ -]?key|access[_ -]?key|secret|token|password|subscription[_ -]?key)";
+
 /** An optional stored text with its key-shaped strings redacted; an absent one stays absent. */
 export function redactedText<T extends string | null>(text: T): T {
   return (text === null ? text : redactSecretFragments(text)) as T;

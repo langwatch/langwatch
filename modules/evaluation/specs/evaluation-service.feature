@@ -158,6 +158,16 @@ Feature: Evaluation service boundary
     And the error starts with the hint pointing at the model provider settings
     And so does every reader of the run: the trace drawer, monitor auto-pause and triggers
 
+  @integration
+  Scenario: Stored evaluator errors written before the fix are redacted by a background step
+    Given stored evaluation runs whose error quotes part of a provider key
+    And a run whose judge explanation mentions a token count
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then each leaked run gets a newer version whose error texts read "[redacted]" in place of the key
+    And its other columns, retention included, are copied unchanged
+    And the judge explanation of a run that did not error is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing
+
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text
     Given an unsaved online evaluation whose judge provider rejects its API key

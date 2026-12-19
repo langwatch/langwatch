@@ -1,0 +1,32 @@
+import type { StoredErrorRows } from "@langwatch/evaluation-contract";
+
+/** The latest version of one simulation run, with the texts an error is stored in. */
+export interface SimulationStoredErrorRow {
+  /** The scenario run id. */
+  key: string;
+  /** The version the texts were read at, so a rewrite never copies a newer row. */
+  version: string;
+  error: string | null;
+  /** Each evaluation's status and details, in the stored order. */
+  evaluationStatuses: string[];
+  evaluationDetails: string[];
+}
+
+/** The stored simulation runs whose error texts may hold a key-shaped string. */
+export abstract class SimulationStoredErrorRepository implements StoredErrorRows<SimulationStoredErrorRow> {
+  abstract findTenantsWithSecretShapedErrors(params: {
+    afterTenantId: string;
+    limit: number;
+  }): Promise<string[]>;
+
+  abstract findRowsWithSecretShapedErrors(params: {
+    tenantId: string;
+    afterKey: string;
+    limit: number;
+  }): Promise<SimulationStoredErrorRow[]>;
+
+  abstract rewriteErrorTexts(params: {
+    tenantId: string;
+    row: SimulationStoredErrorRow;
+  }): Promise<void>;
+}

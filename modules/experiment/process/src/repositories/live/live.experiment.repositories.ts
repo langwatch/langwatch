@@ -7,6 +7,7 @@ import { ClickHouseExperimentRunProcessingRepository } from "../clickhouse/click
 import { ClickHouseExperimentRunSizeRepository } from "../clickhouse/clickhouse.experiment-run-size.repository.ts";
 import { ClickHouseExperimentRunRepository } from "../clickhouse/clickhouse.experiment-run.repository.ts";
 import { ClickHouseExperimentSession } from "../clickhouse/clickhouse.experiment-session.store.ts";
+import { ClickHouseExperimentStoredErrorRepository } from "../clickhouse/clickhouse.experiment-stored-error.repository.ts";
 import type { ExperimentRepositories } from "../experiment.repositories.ts";
 import {
   type ExperimentPeopleDatabase,
@@ -68,6 +69,7 @@ export class LiveExperimentRepositories {
         erasureClient: clickhouse,
       }),
       runSizes: ClickHouseExperimentRunSizeRepository.create(clickhouse),
+      storedErrors: ClickHouseExperimentStoredErrorRepository.create(clickhouse),
       dspySteps: ClickHouseExperimentDspyRepository.create({ resolveClient, telemetry }),
       people: PrismaExperimentPeopleRepository.create(prisma),
       resultFeedback: PrismaExperimentResultFeedbackRepository.create({ prisma }),
