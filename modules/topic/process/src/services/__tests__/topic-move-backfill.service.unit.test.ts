@@ -3,9 +3,13 @@
  * after a cut-short pass over the window it started with.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
 import {
   abortAfterReports,
   assigned,
@@ -18,6 +22,39 @@ import {
 } from "./topic-move.fixture.ts";
 
 describe("TopicMoveBackfillService", () => {
+  describe("given a row with no saved backfill window", () => {
+    /** @scenario "A row without a saved backfill window sends no history" */
+    it("reads and sends nothing and reports the move as another pass's", async () => {
+      const service = TopicMoveBackfillService.create({
+        traces: createApiFixture<TraceApi>({}),
+        evaluations: createApiFixture<EvaluationApi>({}),
+      });
+      const saved: unknown[] = [];
+
+      const report = await service.run({
+        projectId: PROJECT,
+        monitorId: MOVE_MONITOR,
+        evaluatorName: "Topics",
+        topics: [],
+        resumeFrom: {},
+        onPage: async (position) => {
+          saved.push(position);
+          return { kind: "saved" };
+        },
+        isLive: async () => true,
+      });
+
+      expect(report).toEqual({
+        sent: 0,
+        skipped: 0,
+        aborted: false,
+        evaluationGone: false,
+        superseded: true,
+      });
+      expect(saved).toEqual([]);
+    });
+  });
+
   describe("given traces assigned to topics in the last 30 days", () => {
     /** @scenario "Traces of the last 30 days with a topic become backfill results labelled by the topic" */
     it("writes one backfill result per assigned trace, labelled and dated", async () => {

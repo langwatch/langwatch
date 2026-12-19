@@ -209,6 +209,13 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And every trace of the 30 days and after is read by the backfill or one window, never both
 
   @unit
+  Scenario: A row without a saved backfill window sends no history
+    Given the move's row has no saved backfill window
+    When the backfill runs
+    Then it reads no trace and sends no result
+    And it stops as another pass's move, held for the next pass, rather than picking a window of its own
+
+  @unit
   Scenario: An evaluation deleted during the backfill stops it
     Given the step is writing backfill results
     When a member deletes the evaluation between two pages

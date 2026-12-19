@@ -349,7 +349,7 @@ function serviceOf({
         key === "release_topic_move_backfill" ? state.backfillFlag : state.flag,
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
-    backfill: TopicMoveBackfillService.create({ traces, evaluations, now }),
+    backfill: TopicMoveBackfillService.create({ traces, evaluations }),
   });
 }
 

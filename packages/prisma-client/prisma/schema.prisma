@@ -2478,7 +2478,7 @@ model EvaluationTopic {
 model TopicDefaultEvaluation {
   projectId     String    @id
   evaluatorId   String
-  /// Null until the move claims an online evaluation id; claimed before the evaluation is created.
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
   monitorId      String?
   /// Whether the move created its online evaluation; it creates it only while this is false.
   monitorCreated Boolean   @default(false)

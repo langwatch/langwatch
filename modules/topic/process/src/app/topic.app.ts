@@ -211,7 +211,6 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         backfill: TopicMoveBackfillService.create({
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
-          now: () => nowInstant().epochMilliseconds,
         }),
       }),
       pipeline: createTopicClusteringProcessingPipeline({

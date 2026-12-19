@@ -22,6 +22,7 @@ import {
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
   batchFailureReasonOf,
+  batchItemIsSystemCreated,
   batchRunsQueryEngine,
   batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
@@ -424,7 +425,7 @@ export class EvaluationBatchRunService {
         parameters: monitor.parameters,
       },
       batch: { periodStartMs: window.startMs, periodEndMs: window.endMs },
-      ...(monitor.systemCreated ? { systemCreated: true } : {}),
+      ...(batchItemIsSystemCreated(monitor) ? { systemCreated: true } : {}),
     };
   }
 

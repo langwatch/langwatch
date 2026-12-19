@@ -7,8 +7,6 @@ import {
   TOPIC_MOVE_BACKFILL_PAGE,
   TOPIC_MOVE_BACKFILL_PAGES_PER_PASS,
   topicBackfillEvaluationId,
-  topicMoveBackfillWindow,
-  topicMoveFirstWindowStartMs,
   topicLabelOf,
   type TopicMoveBackfillCheckpoint,
   type TopicMoveBackfillWindow,
@@ -20,7 +18,6 @@ const SEND_CONCURRENCY = 50;
 type TopicMoveBackfillDeps = Readonly<{
   traces: Pick<TraceApi, "readTopicAssignmentPage">;
   evaluations: Pick<EvaluationApi, "reportEvaluation">;
-  now: () => number;
 }>;
 
 export type TopicMoveBackfillReport = Readonly<{
@@ -95,21 +92,10 @@ export class TopicMoveBackfillService {
   private constructor(private readonly deps: TopicMoveBackfillDeps) {}
 
   async run(input: TopicMoveBackfillInput): Promise<TopicMoveBackfillReport> {
-    const { resumeFrom, projectId } = input;
-    // The mark saves the window; a row without one gets it here, ending before any live window.
-    const at: Cursor = {
-      window:
-        resumeFrom.window ??
-        topicMoveBackfillWindow({
-          beforeMs: topicMoveFirstWindowStartMs({ projectId, createdAtMs: this.deps.now() }),
-        }),
-      after: resumeFrom.after,
-    };
-    // The window is saved before the first result, so a retry reads the same 30 days
-    if (!resumeFrom.window && !(await savePosition({ onPage: input.onPage, at }))) {
-      return { sent: 0, skipped: 0, ...STOPPED, superseded: true };
-    }
-    return this.sendPages({ input, at });
+    const { resumeFrom } = input;
+    // The mark saves the window; a row without one is not this pass's to continue.
+    if (!resumeFrom.window) return { sent: 0, skipped: 0, ...STOPPED, superseded: true };
+    return this.sendPages({ input, at: { window: resumeFrom.window, after: resumeFrom.after } });
   }
 
   /** The pages from the cursor on, up to the pass's budget, saving the position after each. */

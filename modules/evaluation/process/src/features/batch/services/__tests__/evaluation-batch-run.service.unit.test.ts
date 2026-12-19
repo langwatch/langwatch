@@ -464,13 +464,13 @@ describe("a batch window's run", () => {
     });
   });
 
-  /** @scenario "Results of the online evaluation the move created are not billed" */
-  it("marks each item of an evaluation the system created", async () => {
+  /** @scenario "A system-created evaluation a member repurposes is billed" */
+  it("leaves the mark off the items once the evaluator runs something else", async () => {
     monitor = monitorOf({ systemCreated: true });
 
     await run();
 
     expect(sent.length).toBeGreaterThan(0);
-    expect(sent.every((item) => item.systemCreated === true)).toBe(true);
+    expect(sent.every((item) => item.systemCreated === undefined)).toBe(true);
   });
 });

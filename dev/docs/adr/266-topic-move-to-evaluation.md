@@ -158,7 +158,9 @@ everywhere. A rollback from then on lands on a release that has the guards.
   evaluation the move creates is marked: a topic clustering evaluation a member creates bills like
   any other. A member's edit that changes what it runs (check type, evaluator, query, filters,
   level or schedule) clears the mark in the same write, so a repurposed evaluation bills from then
-  on; renaming, pausing, enabling or a new daily cap keeps it. The marked results still reach alerts, automations and dependent evaluations.
+  on; renaming, pausing, enabling or a new daily cap keeps it. A batch item carries the mark only
+  while the evaluator it runs, at its resolved version, is still topic clustering, so an edit of
+  the evaluator itself into another engine bills too. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
 - Nothing is deleted. `Topic`, `TopicId` and the daily clustering remain until row 9.3.

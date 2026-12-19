@@ -13,6 +13,7 @@ import {
   backfillCheckpointOf,
   parseBackfillCheckpoint,
   TOPIC_MOVE_EVALUATOR_SLUG,
+  topicMoveBackfillWindow,
 } from "../../rules/topic-move.rules.ts";
 import {
   assigned,
@@ -88,7 +89,12 @@ describe("TopicMoveService with two passes on one project", () => {
       const h = oneTrace();
       h.state.onPresenceRead = () => {
         h.addMonitor(moveMonitor());
-        otherPassWrites(h, { monitorCreated: true });
+        // The other pass's mark saves the backfill's window in the same write.
+        const window = topicMoveBackfillWindow({ beforeMs: BEFORE });
+        otherPassWrites(h, {
+          monitorCreated: true,
+          backfillAfter: backfillCheckpointOf({ window }),
+        });
       };
 
       const outcome = await h.move();

@@ -255,6 +255,22 @@ export function batchRunsQueryEngine(
   );
 }
 
+/**
+ * Whether a batch item carries the system-created mark: only while the evaluator it runs, at its
+ * resolved version, is still topic clustering, so any edit to another engine bills (ADR-266).
+ */
+export function batchItemIsSystemCreated(
+  monitor: Pick<MonitorWithEvaluator, "systemCreated" | "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (monitor.systemCreated !== true) return false;
+  return evaluatorRunsTopicClustering(
+    monitor.evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    },
+  );
+}
+
 /** Whether a batch-level evaluation runs topic clustering over its whole window (ADR-262). */
 export function batchRunsTopicClustering(
   monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,

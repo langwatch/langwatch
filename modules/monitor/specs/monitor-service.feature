@@ -124,3 +124,4 @@ Feature: Monitor service boundary
     When a member changes its check, evaluator, query, filters, level or schedule
     Then it is no longer marked system-created, so its results are billed from that write on
     And renaming it, pausing it, enabling it or changing its daily cap keeps the mark
+    And when a member edits its evaluator to run anything but topic clustering, its items carry no mark and bill
