@@ -51,7 +51,12 @@ Its rules about what an insight is hold for a team feed too; who reads it change
    summary line, the buttons Langy wrote for it, and Comment, which is always there. Pressing a
    button or sending a comment posts into the schedule's team conversation as the person who
    pressed it, and Langy carries on there (how, and until when the buttons are disabled:
-   decision 13).
+   decision 13). A team turn files its buttons with the insight, checked as a run's are, but
+   one bad button refuses the whole filing with `validation_error`, naming each bad button and
+   the rule it breaks: the turn is live, so Langy fixes them and files again, where a run, which
+   nobody is waiting on, drops the bad button alone. An insight marked good carries no button.
+   While `release_insight_actions` is off the buttons are still checked but, as in a run, a
+   filing stores none and a renewal keeps the stored ones.
 6. **Only team members press.** A project member who is not a team member of the scope
    (ADR-232, decision 6) sees the card with its buttons and Comment disabled, and a "Read-only
    access" tooltip. That tooltip is the only explaining copy.

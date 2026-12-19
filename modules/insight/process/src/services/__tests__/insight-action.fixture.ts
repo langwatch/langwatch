@@ -100,7 +100,12 @@ export function world({
       }),
     ).commands,
   );
-  const inbox = InsightService.create({ insights: repositories.insights, commands, turnSources });
+  const inbox = InsightService.create({
+    insights: repositories.insights,
+    commands,
+    turnSources,
+    rollout: { isActionsEnabled: async () => true },
+  });
   const reactions = InsightReactionService.create({ insights: repositories.insights });
   const eventsOf = (insightId: string) =>
     eventStore.getEvents({

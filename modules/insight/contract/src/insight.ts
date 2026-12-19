@@ -448,6 +448,15 @@ export interface FileInsightInputSchema extends Named<typeof fileInsightInputSch
 export const fileInsightInputSchema: FileInsightInputSchema = fileInsightInputSchemaDefinition;
 export type FileInsightInput = z.infer<typeof fileInsightInputSchema>;
 
+/**
+ * A team Langy turn's filing: the turn it comes from and the actions Langy proposes, unchecked.
+ * One bad action refuses the filing whole (ADR-006, decision 5).
+ */
+export type FileTeamInsightInput = FileInsightInput & {
+  turn: InsightFilingTurn;
+  actions?: readonly unknown[];
+};
+
 const insightScopeSchemaDefinition = z.object({
   ...insightProjectScopeSchema.shape,
   insightId: z.string().min(1),

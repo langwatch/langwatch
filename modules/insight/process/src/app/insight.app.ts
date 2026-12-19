@@ -15,6 +15,7 @@ import {
   type ConfigureInsightDailyRunInput,
   InsightApi,
   type FileInsightInput,
+  type FileTeamInsightInput,
   type InsightActionRun,
   type InsightClicker,
   type InsightCommentSent,
@@ -26,7 +27,6 @@ import {
   type FindInsightsBySourceInput,
   type GetInsightReactionsInput,
   type InsightEntry,
-  type InsightFilingTurn,
   type InsightReactions,
   type InsightRecord,
   type InsightApi as InsightApiContract,
@@ -180,6 +180,7 @@ export class InsightModule implements InsightApiContract {
         insights: repositories.insights,
         commands,
         turnSources: channels.turnSources,
+        rollout,
       }),
       actions: InsightActionService.create({
         insights: repositories.insights,
@@ -266,9 +267,7 @@ export class InsightModule implements InsightApiContract {
     return this.#insights.file(input);
   }
 
-  async fileTeamInsight(
-    input: FileInsightInput & { turn: InsightFilingTurn },
-  ): Promise<InsightRecord> {
+  async fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord> {
     await this.#rollout.assertEnabled(input);
     return this.#insights.fileForTeam(input);
   }

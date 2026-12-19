@@ -14,13 +14,13 @@ import type {
 import type {
   CommentOnInsightInput,
   FileInsightInput,
+  FileTeamInsightInput,
   FindInsightsBySourceInput,
   GetInsightReactionsInput,
   InsightActionRun,
   InsightClicker,
   InsightCommentSent,
   InsightEntry,
-  InsightFilingTurn,
   InsightReactions,
   InsightRecord,
   PostponeInsightInput,
@@ -44,9 +44,10 @@ export interface InsightApi {
   fileInsight(input: FileInsightInput & Reader): Promise<InsightEntry>;
   /**
    * Files a team insight from a team Langy turn, the project's and nobody's. Its turn source is
-   * read from the turn, never from the input; one already filed with that source is renewed.
+   * read from the turn, never from the input; one already filed with that source is renewed. Any
+   * bad action refuses it whole with `validation_error`, naming each in `meta.fieldErrors`.
    */
-  fileTeamInsight(input: FileInsightInput & { turn: InsightFilingTurn }): Promise<InsightRecord>;
+  fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord>;
   /** Ids the reader does not own are skipped, like ids no insight has. */
   markInsightsSeen(
     input: { projectId: string; insightIds: readonly string[] } & Reader,
