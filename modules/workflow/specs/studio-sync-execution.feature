@@ -16,7 +16,7 @@ Feature: A peer's synchronous Studio event runs on the project's engine with a d
     When the event is dispatched
     Then the engine call carries that deadline and that cancellation
 
-  @unit
+  @integration
   Scenario: An engine that does not answer in time ends the run as timed out
     Given the project's engine does not answer before the deadline
     When the event is dispatched
@@ -30,7 +30,7 @@ Feature: A peer's synchronous Studio event runs on the project's engine with a d
     Then the run is refused as workflow_execution_failed
     And the line logged names the project, the upstream status and the error type Runtime.InvalidEntrypoint
 
-  @unit
+  @integration
   Scenario: An engine 4xx or 5xx answer is a failure, never a success
     Given the project's engine answers HTTP 500 with the status in the Lambda prelude
     When the event is dispatched
