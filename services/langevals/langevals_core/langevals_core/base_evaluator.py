@@ -229,12 +229,20 @@ def is_transient_provider_error(failure: Optional[BaseException]) -> bool:
     return isinstance(failure, transient)
 
 
-# A 400 from the model provider is deterministic: a content policy block, a bad
-# parameter, an oversized prompt. A refused destination or credential is
-# refused again on every attempt.
+# A terminal provider answer is deterministic: a 400 content, policy or
+# parameter failure, a 401 or 403 credential refusal, or a 404 missing model.
+# A refused destination or credential is refused again on every attempt.
 def never_retried(failure: BaseException) -> bool:
     litellm = imported("litellm")
-    if litellm is not None and isinstance(failure, litellm.BadRequestError):
+    if litellm is not None and isinstance(
+        failure,
+        (
+            litellm.BadRequestError,
+            litellm.AuthenticationError,
+            litellm.PermissionDeniedError,
+            litellm.NotFoundError,
+        ),
+    ):
         return True
     return isinstance(
         failure, (EgressDestinationRefusedError, VertexServiceAccountKeyRequiredError)
