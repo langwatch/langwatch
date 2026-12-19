@@ -15,6 +15,7 @@ import {
   decide,
   deferredScope,
   optionalCredential,
+  routeScopeOf,
   securityRequirement,
   type AccessDenial,
   type Authorize,
@@ -149,6 +150,15 @@ describe("deciding access for one call", () => {
           denials,
         }),
       ).rejects.toBeInstanceOf(AccessWiringError);
+    });
+  });
+
+  describe("given a route scope the caller supplies is absent", () => {
+    it("answers a 400 the caller can fix, while an unparsed field stays a wiring bug", () => {
+      expect(() => routeScopeOf({ param: "projectId", input: {}, callerSupplied: true })).toThrow(
+        BlankScopeIdError,
+      );
+      expect(() => routeScopeOf({ param: "projectId", input: {} })).toThrow(AccessWiringError);
     });
   });
 
