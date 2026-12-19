@@ -1,4 +1,5 @@
 import {
+  EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorConfigSchema,
@@ -237,10 +238,21 @@ export class PrismaEvaluatorRepository
     return row ? mapRow(row) : void 0;
   }
 
-  async countActiveByProjects(input: { projectIds: string[] }): Promise<number> {
+  async countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number> {
     if (input.projectIds.length === 0) return 0;
+    const excluded = input.excludingSlugs ?? [];
     return this.prisma.evaluator.count({
-      where: { projectId: { in: input.projectIds }, archivedAt: null },
+      where: {
+        projectId: { in: input.projectIds },
+        archivedAt: null,
+        // NOT IN alone would drop the evaluators with no slug.
+        ...(excluded.length > 0
+          ? { OR: [{ slug: null }, { slug: { notIn: [...excluded] } }] }
+          : {}),
+      },
     });
   }
 
@@ -313,6 +325,7 @@ export class PrismaEvaluatorRepository
 
         return mapRow(row);
       } catch (error) {
+        if (isIdCollision(error)) throw new EvaluatorIdTakenError(input.id);
         if (!isSlugCollision(error)) throw error;
 
         requestedSlug = generateEvaluatorSlug(input.name);
@@ -654,6 +667,11 @@ export class PrismaEvaluatorRepository
     });
     return version;
   }
+}
+
+function isIdCollision(error: unknown): boolean {
+  const targets = uniqueConstraintTargets(error);
+  return targets.includes("id") || targets.includes("Evaluator_pkey");
 }
 
 function isSlugCollision(error: unknown): boolean {

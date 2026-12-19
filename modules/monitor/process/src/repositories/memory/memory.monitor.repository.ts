@@ -105,7 +105,14 @@ export class MemoryMonitorRepository implements MonitorRepository {
         const schedule = monitorScheduleSchema.safeParse(row.schedule);
         if (!schedule.success) return [];
         const { id, projectId } = row;
-        return [{ id, projectId, schedule: schedule.data }];
+        return [
+          {
+            id,
+            projectId,
+            schedule: schedule.data,
+            batchStartsAtMs: row.batchStartsAt?.getTime() ?? null,
+          },
+        ];
       })
       .slice(0, input.limit);
   }
@@ -256,6 +263,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       schedule: input.schedule ?? null,
       dailyCapUsd: input.dailyCapUsd ?? null,
       matchPlan: input.matchPlan ?? null,
+      systemCreated: input.systemCreated ?? false,
+      batchStartsAt: input.batchStartsAt ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -267,6 +276,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#insert({
       ...input,
       ...NOT_AUTO_PAUSED,
+      systemCreated: false,
+      batchStartsAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -293,6 +304,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
+      systemCreated?: false;
     },
   ): Promise<Monitor> {
     const row = this.#require(input);
@@ -324,6 +336,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
+      ...(input.systemCreated === false ? { systemCreated: false } : {}),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
@@ -412,6 +425,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings:
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
+    // Postgres refuses a second row with the same primary key; so does the twin.
+    if (this.#rows.some((row) => row.id === monitor.id)) {
+      throw new Error(`Monitor ${monitor.id} already exists`);
+    }
 
     this.#rows.push({ ...monitor, evaluator: this.#evaluatorFor(monitor.evaluatorId) });
 

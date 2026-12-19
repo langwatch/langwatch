@@ -47,9 +47,13 @@ import {
   topicSamplesOf,
 } from "../rules/topic-naming.rules.ts";
 import { fixedSizeEmbedding } from "../rules/topic-vectors.rules.ts";
+import {
+  TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
+  TopicWindowRebaseService,
+} from "./topic-window-rebase.service.ts";
 
+export { TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY };
 export const TOPIC_WINDOW_NAMING_FEATURE_KEY = "analytics.topic_clustering_llm";
-export const TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY = "analytics.topic_clustering_embeddings";
 /** Attempts per naming split, and how long one naming call may take. */
 const NAMING_ATTEMPTS = 2;
 const NAMING_TIMEOUT_MS = 60_000;
@@ -57,6 +61,9 @@ const NAMING_TIMEOUT_MS = 60_000;
 type WindowModels = Pick<ModelProviderApi, "embedTexts" | "judgeStructured">;
 
 type WindowInput = TopicWindowClusteringInput & { signal?: TopicWindowSignal };
+
+/** A kept topic as a window assigns to it. */
+type StableTopic = Pick<EvaluationTopicRow, "name" | "centroid" | "p95Distance">;
 
 /** A topic the evaluation already keeps, as new topics are matched against it. */
 type KnownTopic = AssignableTopic & Readonly<{ name: string }>;
@@ -111,12 +118,14 @@ export class TopicWindowClusteringService {
     models: WindowModels;
     topics: EvaluationTopicRepository;
   }): TopicWindowClusteringService {
-    return new TopicWindowClusteringService(deps.models, deps.topics);
+    const rebase = TopicWindowRebaseService.create({ models: deps.models });
+    return new TopicWindowClusteringService(deps.models, deps.topics, rebase);
   }
 
   private constructor(
     private readonly models: WindowModels,
     private readonly topics: EvaluationTopicRepository,
+    private readonly rebase: TopicWindowRebaseService,
   ) {}
 
   async cluster(input: WindowInput): Promise<TopicWindowClusteringResult> {
@@ -177,6 +186,21 @@ export class TopicWindowClusteringService {
 
     if (!sameModel) {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
+      const { projectId, signal } = input;
+      const { topics: rebased, costUsd } = await this.rebase
+        .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
+        .catch((error: unknown) => {
+          // The part embedded before the failure was spent: the failed window reports it, with
+          // the provider's own error.
+          if (!(error instanceof EmbeddingsSpentError)) throw error;
+          cost.add(error.costUsd);
+          throw error.cause;
+        });
+      if (costUsd !== undefined) cost.add(costUsd);
+      if (rebased.length > 0) {
+        await this.topics.replaceForEvaluation({ ...scope, topics: rebased });
+        return this.clusterStable({ input, stored: rebased, items, model, random, cost });
+      }
       const named = await this.findAndName({
         input,
         items,
@@ -209,7 +233,7 @@ export class TopicWindowClusteringService {
     cost,
   }: {
     input: WindowInput;
-    stored: readonly EvaluationTopicRow[];
+    stored: readonly StableTopic[];
     items: ClusterItem[];
     model: string;
     random: () => number;

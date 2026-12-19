@@ -111,6 +111,8 @@ export type MonitorBatchSchedule = Readonly<{
   id: string;
   projectId: string;
   schedule: MonitorSchedule;
+  /** Where its first window starts, when set at creation (ADR-266). */
+  batchStartsAtMs?: number | null;
 }>;
 
 /** The periods the editor offers, each one cron; a window is one period long. ADR-261. */

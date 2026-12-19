@@ -291,6 +291,31 @@ describe("evaluationRun foldProjection", () => {
         expect(afterReported.inputs).toEqual(inputs);
       });
 
+      it("leaves a reported run with no scheduled event unscheduled", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const afterReported = projection.apply(createInitState(), createReportedEvent());
+
+        expect(afterReported.scheduledAt).toBeNull();
+      });
+
+      /** @scenario "A backfill result is scheduled at its trace's time, as an online result" */
+      it("schedules a backfill result at its trace's time", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const traceAt = 1_699_000_000_000;
+        const afterReported = projection.apply(
+          createInitState(),
+          createReportedEvent({
+            createdAt: 1_701_000_000_000,
+            occurredAt: traceAt,
+            data: { origin: "backfill", label: "Billing and refunds" },
+          }),
+        );
+
+        expect(afterReported.scheduledAt).toBe(traceAt);
+        expect(afterReported.startedAt).toBe(traceAt);
+        expect(afterReported.completedAt).toBe(traceAt);
+      });
+
       it("defaults inputs to null when not provided", () => {
         const projection = new EvaluationRunFoldProjection({
           store: createStubStore(),

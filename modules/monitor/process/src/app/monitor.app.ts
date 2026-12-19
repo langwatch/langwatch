@@ -14,6 +14,7 @@ import {
   monitorConfig,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
+  storedMonitorLevel,
   type Monitor,
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
@@ -57,6 +58,7 @@ import {
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
+import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
@@ -277,7 +279,20 @@ export class MonitorModule implements MonitorApi {
       monitorId: input.id,
       matchPlan: columns.matchPlan,
     });
-    return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
+    const write = {
+      ...input,
+      ...columns,
+      ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
+    };
+    // A system-created evaluation turned into another workload is billed from this write on.
+    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
+    return this.#asReaderSees(
+      await this.#monitors.update({
+        ...input,
+        ...columns,
+        ...(repurposed ? { systemCreated: false } : {}),
+      }),
+    );
   }
 
   async #asReaderSees(monitor: Monitor): Promise<Monitor> {

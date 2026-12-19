@@ -98,4 +98,37 @@ describe.skipIf(!databaseUrl)("Prisma evaluation topic store", () => {
     expect(first.map((row) => row.name)).toEqual(["Refunds"]);
     expect(second).toEqual([]);
   });
+
+  /** @scenario "Seeding keeps the topics a first window writes at the same time" */
+  it("seeds only an empty set, and never beside a first window written at the same time", async () => {
+    const seeded = `${namespace}-seeded`;
+    const kept = await repository.seedIfEmpty({
+      projectId,
+      monitorId: seeded,
+      topics: [topic("Billing")],
+    });
+    const again = await repository.seedIfEmpty({
+      projectId,
+      monitorId: seeded,
+      topics: [topic("Shipping")],
+    });
+    const raced = await Promise.all(
+      Array.from({ length: 5 }, async (_, index) => {
+        const monitorId = `${namespace}-race-${index}`;
+        await Promise.all([
+          repository.seedIfEmpty({ projectId, monitorId, topics: [topic("Legacy")] }),
+          repository.replaceForEvaluation({ projectId, monitorId, topics: [topic("Window")] }),
+        ]);
+        return (await repository.findForEvaluation({ projectId, monitorId })).map(
+          (row) => row.name,
+        );
+      }),
+    );
+
+    expect([kept, again]).toEqual([1, 0]);
+    expect(
+      (await repository.findForEvaluation({ projectId, monitorId: seeded })).map((row) => row.name),
+    ).toEqual(["Billing"]);
+    for (const names of raced) expect(names).toEqual(["Window"]);
+  });
 });

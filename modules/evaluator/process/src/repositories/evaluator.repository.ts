@@ -87,8 +87,11 @@ export interface EvaluatorRepository {
   /** The public address: the id, and failing that the project-unique slug. */
   findByIdOrSlug(input: { idOrSlug: string; projectId: string }): Promise<Evaluator | undefined>;
   findAll(input: { projectId: string }): Promise<Evaluator[]>;
-  /** Active evaluators across the projects, which the cloud Free evaluator cap counts. */
-  countActiveByProjects(input: { projectIds: string[] }): Promise<number>;
+  /** Active evaluators across the projects, but those with the given slugs: the evaluator cap. */
+  countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**
