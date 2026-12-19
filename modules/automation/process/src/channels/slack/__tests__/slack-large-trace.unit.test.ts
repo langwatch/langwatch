@@ -21,6 +21,7 @@ function traceRecord(traceId: string): TraceRecord {
 function deliverLarge(
   send: (payload: SlackPayload) => Promise<void>,
   input: string = LARGE,
+  events: TraceRecord["events"] = [],
 ): Promise<void> {
   return SlackWebhookDeliveryChannel.create(() => ({ send })).deliver({
     triggerWebhook: WEBHOOK,
@@ -28,7 +29,7 @@ function deliverLarge(
       traceId: `trace-${index}`,
       input,
       output: LARGE,
-      fullTrace: traceRecord(`trace-${index}`),
+      fullTrace: { ...traceRecord(`trace-${index}`), events },
     })),
     triggerName: "Quality Alert",
     projectSlug: "demo",
@@ -64,6 +65,32 @@ describe("Slack default message for large traces", () => {
       const text = sent[0] && "text" in sent[0] ? (sent[0].text ?? "") : "";
       expect(text).toContain(`*Input:* ${"x".repeat(199)}…`);
       expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    });
+  });
+
+  describe("given traces whose event details add up past Slack's limit", () => {
+    /** @scenario "A Slack default message about a large trace fits what Slack accepts" */
+    it("drops whole traces from the end and says how many it left out", async () => {
+      const sent: SlackPayload[] = [];
+      const details = Object.fromEntries(
+        Array.from({ length: 20 }, (_, index) => [`detail_${index}`, "v".repeat(200)]),
+      );
+      const events = Array.from({ length: 5 }, (_, index) => ({
+        event_id: `event-${index}`,
+        event_type: "score",
+        project_id: "project-1",
+        metrics: {},
+        event_details: details,
+        trace_id: "trace",
+        timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
+      }));
+
+      await deliverLarge(async (payload) => void sent.push(payload), LARGE, events);
+
+      const text = sent[0] && "text" in sent[0] ? (sent[0].text ?? "") : "";
+      expect(text.length).toBeLessThanOrEqual(39_000);
+      expect(text).toMatch(/…and \d+ more traces$/);
+      expect(text).toContain("|trace-0>");
     });
   });
 

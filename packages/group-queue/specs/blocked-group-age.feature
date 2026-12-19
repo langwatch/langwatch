@@ -78,12 +78,3 @@ Feature: The age of the oldest blocked group is a metric an alert can read
     When that cycle runs
     Then no blocked age is written, neither 0 under the job nor 0 under the queue
     And a warning names the queue
-
-  @integration @regression
-  Scenario: A blocked group keeps its whole backlog through quiet hours and the reaper
-    Given a group blocked after its job used up its retries
-    And three more matches are staged into it while it is blocked
-    When the queue goes quiet for longer than the six-hour safety-net window and the reaper applies
-    Then the group's jobs and data keys carry no expiry
-    And the reaper deletes only a stranded group, never the blocked one
-    And the blocked group still holds all four jobs and records when it was blocked

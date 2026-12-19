@@ -10,6 +10,10 @@ import type { TraceRecord } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { tracePath } from "../../rules/automation-platform-url.rules.ts";
+import {
+  capDefaultMessage,
+  truncateAtCodePoint,
+} from "../../rules/trigger-default-message.rules.ts";
 
 interface LinkedTrace {
   traceId?: string;
@@ -136,17 +140,10 @@ const MAX_EVENTS_PER_TRACE = 5;
 /** Under Slack's 40,000-character limit on a message's text, which refuses a longer one. */
 const MAX_TEXT_CHARS = 39_000;
 
-/** Cuts at a code point, never between the two halves of a surrogate pair (an emoji). */
-const truncate = (text: string, max: number): string => {
-  if (text.length <= max) return text;
-  const lead = text.charCodeAt(max - 1);
-  const end = lead >= 0xd800 && lead <= 0xdbff ? max - 1 : max;
-  return `${text.slice(0, end)}…`;
-};
-
 const filterText = (value: unknown): string => {
   if (value === null || value === undefined) return "";
-  return truncate(typeof value === "string" ? value : JSON.stringify(value), MAX_FIELD_CHARS);
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return truncateAtCodePoint({ text, max: MAX_FIELD_CHARS });
 };
 
 /**
@@ -218,6 +215,19 @@ function formatTraceLinks({
   return traceLinks;
 }
 
+/** Drops whole traces from the end, so no link is cut, until the text fits Slack's limit. */
+function fitWholeTraces({ header, traceLinks }: { header: string; traceLinks: string[] }): string {
+  let text = header;
+  for (const [index, link] of traceLinks.entries()) {
+    const left = traceLinks.length - index;
+    if (text.length + link.length > MAX_TEXT_CHARS - 100) {
+      return `${text}\n…and ${left} more ${left === 1 ? "trace" : "traces"}`;
+    }
+    text += link;
+  }
+  return truncateAtCodePoint({ text, max: MAX_TEXT_CHARS });
+}
+
 async function deliverSlackWebhook(
   {
     triggerWebhook,
@@ -251,14 +261,14 @@ async function deliverSlackWebhook(
     }
   };
 
+  const message = capDefaultMessage(triggerMessage);
+  const header = `${alertIcon(triggerType)} LangWatch Trigger - *${triggerName}*
+       ${message ? `\n\n*Msg:* ${message}` : ""}
+      \n`;
+
   try {
     await transport.send({
-      text: truncate(
-        `${alertIcon(triggerType)} LangWatch Trigger - *${triggerName}*
-       ${triggerMessage ? `\n\n*Msg:* ${triggerMessage}` : ""}
-      \n${traceLinks.join("")}`,
-        MAX_TEXT_CHARS,
-      ),
+      text: fitWholeTraces({ header, traceLinks }),
       username: "LangWatch",
       icon_emoji: ":robot_face:",
     });
