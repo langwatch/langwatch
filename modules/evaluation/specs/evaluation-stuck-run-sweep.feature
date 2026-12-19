@@ -15,6 +15,11 @@ Feature: Evaluation runs that stop making progress end as a visible error
   keyed by its run, so a second sweep, or a late real result, never records
   two endings; a real result arriving later still replaces the error.
 
+  Runs of a trace deleted forever are skipped, never written. Erasure deletes
+  their rows, so they only show up until it completes. A worker remembers
+  where its last sweep stopped reading past them and its next sweep reads on
+  from there; after a restart, or on another worker, a sweep starts over.
+
   @unit
   Scenario: A run unfinished past the bound ends as an error with its reason
     Given a run scheduled seven hours ago that has not changed since
@@ -32,7 +37,7 @@ Feature: Evaluation runs that stop making progress end as a visible error
   @unit
   Scenario: Two sweeps end a stuck run once
     Given a run unfinished past the bound
-    When the stuck-run sweep runs twice
+    When the stuck-run sweep runs twice on the same worker
     Then both sweeps send the same completion for the run
     And both completions carry the run's job id and event key, so it is recorded once
 
@@ -65,7 +70,7 @@ Feature: Evaluation runs that stop making progress end as a visible error
   @unit
   Scenario: The next sweep reads on from where a sweep stopped
     Given more stuck runs of deleted traces than one sweep reads
-    When the stuck-run sweep runs twice
+    When the stuck-run sweep runs twice on the same worker
     Then the first sweep ends nothing
     And the second sweep reads on from where the first stopped and ends the stuck run behind them
 

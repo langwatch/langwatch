@@ -122,7 +122,7 @@ export class ClickHouseEvaluationStuckRunRepository implements EvaluationStuckRu
 `,
       query_params: {
         // A run is scheduled before it changes, so its schedule is never after its update.
-        scheduledAfter: momentOf(fromMs - 24 * 60 * 60 * 1000),
+        scheduledAfter: momentOf(input.updatedAfterMs - 24 * 60 * 60 * 1000),
         updatedAfter: momentOf(fromMs),
         // Without a cursor, every run at the window's start sorts after the empty ids.
         afterUpdatedAt: momentOf(input.after?.updatedAtMs ?? input.updatedAfterMs),

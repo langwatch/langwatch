@@ -39,7 +39,11 @@ export class EvaluationStuckRunSweepService {
     },
   ) {}
 
-  /** Where the last sweep stopped reading when only skipped runs held it back. */
+  /**
+   * Where this worker's last sweep stopped when only skipped runs held it back. Kept in memory
+   * only: erasure deletes those runs' rows, so the prefix is short-lived and a restart costs one
+   * pass over it.
+   */
   private resumeAfter: StuckRunCursor | undefined;
 
   /**
