@@ -20,6 +20,34 @@ This repo publishes nine independently versioned components:
 
 Each gets its own release PR, its own tag and its own changelog.
 
+## A major takes a second person
+
+A `!` before the colon in the PR title or any commit, or a `BREAKING CHANGE:` footer,
+makes release-please propose a new major for every component the PR touches. Most
+changes are not breaking for people running a release: a feature that changes a
+default, removes an unused path or reshapes internal data is a `feat` or `fix`.
+
+The `pr-conventions` check fails a PR that carries a breaking marker unless it has the
+**`major-release`** label, added by someone other than the PR author and not by a bot.
+Agents push under their person's account, so the author adding it proves nothing.
+If the change is not breaking, drop the marker instead.
+
+#10483 is why. It was retitled with `!` and labelled `multi-component-major` by its
+author. That label skipped the whole check, and five release PRs regenerated as majors
+(langwatch 4.0.0 among them) for a change that broke nothing. The fix was an override
+in the merged PR's description, which release-please reads in place of the squash
+commit message:
+
+```
+BEGIN_COMMIT_OVERRIDE
+feat(scenario): drop fixtures, parameters take plain or JSON values (#10483)
+END_COMMIT_OVERRIDE
+```
+
+Then run the `release-please-sdks` workflow (`gh workflow run release-please-sdks.yml`)
+and check the release PRs regenerated. The override corrects the changelog as well as
+the version, which `Release-As:` does not.
+
 ## A breaking change belongs to one component
 
 release-please decides which components a commit affects **by path**, then applies
@@ -43,8 +71,9 @@ the only thing that keeps one component's break out of another's release.
 The `pr-conventions` check enforces this on every PR. It fails when the PR title or any
 of its commits carries a breaking marker and the changed files span more than one
 component. If the break really does apply to all of them, add the
-**`multi-component-major`** label and the check passes. Reach for that label only
-when every one of those majors is wanted.
+**`multi-component-major`** label and the scope part of the check passes. Reach for
+that label only when every one of those majors is wanted. It does not replace the
+`major-release` approval above.
 
 **A pin does not exempt a PR from this.** It used to, and #4998 is why it no longer
 does. That PR carried two Go SDK breaks alongside ordinary platform code, pinned
