@@ -84,6 +84,7 @@ import { LangevalsPiiDetectionService } from "../features/evaluators/services/la
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
+import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
@@ -119,6 +120,7 @@ import { MonitorTrendService } from "../features/monitors/services/monitor-trend
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
+import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
@@ -702,6 +704,20 @@ export class EvaluationModule implements EvaluationApiContract {
             flag: microbatchFlag,
             queue: microbatchQueue,
           },
+          conversationMarks: EvaluationConversationMarkService.create({
+            marks: repositories.conversationMarks,
+            runsOnTrace: async ({ projectId, traceId }) =>
+              repositories.runs.findByTraceId({
+                authorization: await dependencies.authz.authorizeInternal({
+                  actor: internalActor("evaluation.conversation-mark"),
+                  projectId,
+                  permission: "traces:view",
+                  purpose: { kind: "operator", entry: "EvaluationConversationMarkService.claim" },
+                }),
+                traceId,
+                lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
+              }),
+          }),
         }),
         dailyCap: EvaluationDailyCapService.create({
           spend: repositories.dailySpend,

@@ -106,7 +106,7 @@ export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
- * the variables) and the evaluator it would run. The test runs trace level only.
+ * the variables) and the evaluator it would run. A batch draft cannot be tested yet.
  */
 const onlineEvaluationDraftSchemaDefinition = z
   .object({
@@ -133,6 +133,12 @@ const onlineEvaluationTestInputSchemaDefinition = z
      * longer matches in the window is not judged and is left out of the answer.
      */
     traceIds: z.array(z.string().min(1)).min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).optional(),
+    /** At conversation level, the previewed traces' conversations, which the page pass reads. */
+    conversationIds: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
+      .optional(),
   })
   .strict();
 export interface OnlineEvaluationTestInputSchema extends Named<
@@ -142,10 +148,11 @@ export const onlineEvaluationTestInputSchema: OnlineEvaluationTestInputSchema =
   onlineEvaluationTestInputSchemaDefinition;
 export type OnlineEvaluationTestInput = z.infer<typeof onlineEvaluationTestInputSchema>;
 
-/** The traces a test would run on, before any judge runs: the draft's query, trace level. */
+/** The traces a test would run on, before any judge runs: the draft's query at its level. */
 const onlineEvaluationTestPreviewInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
+    level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
@@ -162,6 +169,8 @@ export type OnlineEvaluationTestPreviewInput = z.infer<
 /** One matched trace and the variables the query selects for it. */
 const onlineEvaluationTestPreviewTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the trace ends; a test of the trace names it. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
 });
 export type OnlineEvaluationTestPreviewTrace = z.infer<

@@ -269,6 +269,20 @@
     "TraceSource <- TraceOrigin",
     "Evaluations <- Sign"
   ],
+  "conversations <- trace_analytics": [
+    "TenantId <- TenantId",
+    "ConversationId <- ConversationId",
+    "TraceId <- TraceId",
+    "FirstTraceAt <- OccurredAt",
+    "LastTraceAt <- OccurredAt",
+    "UpdatedAt <- UpdatedAt",
+    "TraceCount <- TraceId",
+    "UserId <- UserId, OccurredAt, TraceId, UpdatedAt",
+    "CustomerId <- CustomerId, OccurredAt, TraceId, UpdatedAt",
+    "Models <- Models",
+    "Labels <- Labels",
+    "HasError <- HasError"
+  ],
   "coding_sessions <- coding_agent_sessions": [
     "TenantId <- TenantId",
     "SessionId <- SessionId",

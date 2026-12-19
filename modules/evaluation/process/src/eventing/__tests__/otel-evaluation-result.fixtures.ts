@@ -138,7 +138,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
       upsertEvaluationAnalyticsBatch: async () => undefined,
       appendEvaluationAnalyticsRollup: async () => undefined,
     }),
-    project: createApiFixture<ProjectApi>(),
+    project: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     organization: createApiFixture<OrganizationApi>(),
     notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),

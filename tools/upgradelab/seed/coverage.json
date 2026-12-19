@@ -32,6 +32,11 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
     },
+    "analytics:reprovision-lwql-conversations-view": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the view, its floored twin and their grants."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

@@ -156,12 +156,12 @@ function expectViewShapeDeclared(view: (typeof LWQL_VIEW_CATALOG)[number]): void
   ).toBeUndefined();
   if (catalogShapes.isPostgresResident(view)) return;
 
-  // Asserted before the grant loop, not inside it: `versionColumn` is optional, and an
-  // entry that forgot it would otherwise fail as "deduplicates on undefined without
-  // granting it" — which reads as a broken guard rather than as the missing declaration
-  // it is. An aggregating source is the one ClickHouse-resident shape with no version,
-  // because its rows for a key are summed rather than superseded.
-  const unversioned = view.dedup.aggregating === true || view.dedup.strategy === "none";
+  // Asserted before the grant loop, so a missing `versionColumn` fails as that, not as
+  // "deduplicates on undefined". An aggregating source has no version, its rows for a key
+  // are summed; a view that regroups a superseding source names its version (analytics ADR-011).
+  const unversioned =
+    (view.dedup.aggregating === true && view.dedup.regroups !== true) ||
+    view.dedup.strategy === "none";
   expect(
     view.dedup.versionColumn === undefined,
     unversioned

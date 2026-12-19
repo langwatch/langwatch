@@ -51,8 +51,8 @@ const logger = createLogger("langwatch:evaluation-processing:execute-evaluation"
 /** The next attempt of an evaluation whose evaluator service was not up. */
 type PlannedRetry = { attempt: number; delayMs: number; nextAttemptAt: number };
 
-/** An evaluator service that is not up (retryable `evaluator_execution_error`). */
-function isEvaluatorNotUp(error: HandledError): boolean {
+/** An evaluator service or a judge provider that is not up: a retryable evaluator error. */
+function isEvaluatorUnavailable(error: HandledError): boolean {
   return error.code === "evaluator_execution_error" && error.retryable;
 }
 
@@ -299,6 +299,7 @@ export class EvaluationExecutionOutcomeService {
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
           ...(promptCache ? { promptCache } : {}),
+          queued: true,
         },
       },
       cost: {
@@ -361,7 +362,7 @@ export class EvaluationExecutionOutcomeService {
     engine: PreparedEvaluation["engine"];
   }): Promise<EvaluationProcessingEvent[]> {
     if (HandledError.isHandled(error) && error.retryable) {
-      if (!isEvaluatorNotUp(error)) throw error;
+      if (!isEvaluatorUnavailable(error)) throw error;
       const retry = this.planRetry({ data, error });
       if (retry) return this.retryLater({ data, error, retry });
     }
@@ -457,7 +458,7 @@ export class EvaluationExecutionOutcomeService {
         nextAttemptAt: retry.nextAttemptAt,
         error: error.message,
       },
-      "Evaluator service not up; the evaluation is retried",
+      "The evaluator could not answer; the evaluation is retried",
     );
     await this.deps.retries.retryEvaluation({
       data: { ...data, attempt: retry.attempt + 1 },
