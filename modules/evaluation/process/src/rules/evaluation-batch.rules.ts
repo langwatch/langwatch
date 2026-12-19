@@ -4,6 +4,8 @@
  */
 import {
   LangWatchQLRateLimitedError,
+  LWQL_PERIOD_END_PARAMETER,
+  LWQL_PERIOD_START_PARAMETER,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import {
@@ -128,6 +130,25 @@ export function batchTimeWindowOf(window: BatchWindow): LangWatchQLTimeWindow {
   return {
     start: isoOf(window.startMs),
     end: isoOf(window.endMs),
+  };
+}
+
+const BATCH_PAGE_TRACE_IDS = "batch_page_trace_ids";
+
+/**
+ * Each page trace's conversation, so a trace-level item keys as its conversation (ADR-262). A
+ * week before the window covers a query that matched its traces by another time column.
+ */
+export function batchTraceConversationsQueryOf(traceIds: readonly string[]): {
+  sql: string;
+  parameters: Record<string, unknown>;
+} {
+  return {
+    sql: `SELECT DISTINCT TraceId, ConversationId FROM trace_metrics
+WHERE TraceId IN {${BATCH_PAGE_TRACE_IDS}:Array(String)} AND ConversationId != ''
+  AND OccurredAt >= {${LWQL_PERIOD_START_PARAMETER}:DateTime64(3)} - INTERVAL 7 DAY
+  AND OccurredAt < {${LWQL_PERIOD_END_PARAMETER}:DateTime64(3)} + INTERVAL 1 DAY`,
+    parameters: { [BATCH_PAGE_TRACE_IDS]: traceIds },
   };
 }
 

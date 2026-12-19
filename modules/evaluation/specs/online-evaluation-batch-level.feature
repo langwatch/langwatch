@@ -75,6 +75,19 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then each of the two conversations is sent once, on its latest trace, with its conversation id
     And the conversation that went on after the window waits for the window its last trace is in
 
+  @unit
+  Scenario: A trace-level batch item carries the conversation its trace belongs to
+    Given a statement over traces, and two matching traces of which one belongs to a conversation
+    When the window runs
+    Then the trace in a conversation is sent with its conversation id
+    And the trace with no conversation is sent without one
+
+  @unit
+  Scenario: A page whose conversations cannot be read still judges its traces
+    Given a statement over traces, and the conversations of a page fail to read
+    When the window runs
+    Then each trace of the page is still sent, without a conversation id
+
   @integration
   Scenario: The memory and Postgres batch window stores answer alike
     Given a window end claimed once

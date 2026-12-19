@@ -37,7 +37,6 @@ import {
 import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DRAFT_CONVERSATION_KEY,
-  draftConversationsOf,
   draftTraceIdsOf,
   draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
@@ -46,6 +45,7 @@ import type { EvaluationConfirmedOrganizationService } from "../../execution/ser
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-run");
@@ -81,6 +81,7 @@ type EvaluationBatchRunDeps = Readonly<{
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
     | "hydrateLangWatchQLTextPage"
+    | "executeLangWatchQL"
   >;
   dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
   /** The window's cost row and the unconfirmed-organization check (ADR-262). */
@@ -93,11 +94,6 @@ type EvaluationBatchRunDeps = Readonly<{
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }>;
-
-/** Who a window's passes read as. */
-type PassCaller = Pick<LangWatchQLRunCaller, "project" | "protections"> & {
-  isInstantEvalsEnabled: false;
-};
 
 /** How a window's paging stopped. */
 type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean; limit?: number }>;
@@ -116,9 +112,11 @@ export class EvaluationBatchRunService {
   }
 
   private readonly topicWindows: EvaluationBatchTopicsService;
+  private readonly pages: EvaluationBatchPageService;
 
   private constructor(private readonly deps: EvaluationBatchRunDeps) {
     this.topicWindows = EvaluationBatchTopicsService.create(deps);
+    this.pages = EvaluationBatchPageService.create(deps);
   }
 
   async runMonitor({
@@ -374,14 +372,12 @@ export class EvaluationBatchRunService {
       });
       const traceIds = draftTraceIdsOf(keys.rows);
       if (traceIds.length === 0) break;
-      const conversations = draftConversationsOf(keys.rows);
-      const rows = await this.readPage({
+      const { rows, conversations } = await this.pages.read({
         admit,
         passCaller,
         sql,
         calls,
-        traceIds,
-        conversations,
+        keys: keys.rows,
         byConversation: batch.byConversation,
         timeWindow,
       });
@@ -391,59 +387,6 @@ export class EvaluationBatchRunService {
       after = traceIds.at(-1);
     }
     return { capped: false };
-  }
-
-  /** The page's rows; a cut page reads the rows it left out again until none come back. */
-  private async readPage({
-    admit,
-    passCaller,
-    sql,
-    calls,
-    traceIds,
-    conversations,
-    byConversation,
-    timeWindow,
-  }: {
-    admit: () => Promise<LangWatchQLRunCaller>;
-    passCaller: PassCaller;
-    sql: string;
-    calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
-    traceIds: readonly string[];
-    conversations: ReadonlyMap<string, string>;
-    byConversation: boolean;
-    timeWindow: LangWatchQLTimeWindow;
-  }): Promise<Readonly<Record<string, unknown>>[]> {
-    const byTrace = new Map<string, Readonly<Record<string, unknown>>>();
-    let pending = [...traceIds];
-    while (pending.length > 0) {
-      const conversationIds = byConversation
-        ? [...new Set(pending.flatMap((id) => conversations.get(id) ?? []))]
-        : undefined;
-      await admit();
-      const page = await this.deps.analytics.hydrateLangWatchQLTextPage({
-        ...passCaller,
-        sql,
-        calls,
-        traceIds: pending,
-        ...(conversationIds ? { conversationIds } : {}),
-        timeWindow,
-      });
-      for (const row of page.rows) {
-        const traceId = String(row.TraceId);
-        if (!byTrace.has(traceId)) byTrace.set(traceId, row);
-      }
-      if (page.isComplete) break;
-      const missing = pending.filter((id) => !byTrace.has(id));
-      if (missing.length === pending.length) {
-        logger.warn(
-          { traces: missing.length },
-          "A batch page's rows are too large to read; those items are not judged",
-        );
-        break;
-      }
-      pending = missing;
-    }
-    return traceIds.flatMap((id) => [byTrace.get(id)].filter((row) => row !== undefined));
   }
 
   private itemOf({

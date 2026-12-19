@@ -87,6 +87,8 @@ describe("a batch window's run", () => {
   let waits: number[];
   /** The keys pass, 1-based, that fails. */
   let failKeysPass: number | undefined;
+  /** Each trace's conversation, as trace_metrics holds it; an Error fails the read. */
+  let conversationsOf: Record<string, string> | Error;
 
   function service() {
     const analytics = createApiFixture<AnalyticsApi>({
@@ -125,6 +127,15 @@ describe("a batch window's run", () => {
         rows: ids.map((TraceId) => ({ TraceId, question: `question of ${TraceId}` })),
         isComplete: true,
       }),
+      executeLangWatchQL: async ({ parameters }) => {
+        if (conversationsOf instanceof Error) throw conversationsOf;
+        const known = conversationsOf;
+        const ids = (parameters?.batch_page_trace_ids ?? []) as string[];
+        const rows = ids.flatMap((TraceId) =>
+          known[TraceId] ? [{ TraceId, ConversationId: known[TraceId] }] : [],
+        );
+        return { columns: [], rows } as never;
+      },
     });
     let pagesSent = 0;
     return EvaluationBatchRunService.create({
@@ -175,6 +186,30 @@ describe("a batch window's run", () => {
     admissions = 0;
     waits = [];
     failKeysPass = undefined;
+    conversationsOf = {};
+  });
+
+  /** @scenario "A trace-level batch item carries the conversation its trace belongs to" */
+  it("sends a trace in a conversation with its conversation id, and one without none", async () => {
+    matching = traceIds(2);
+    conversationsOf = { [matching[0]!]: "conversation-1" };
+
+    await run();
+
+    expect(sent.find((item) => item.traceId === matching[0])?.threadId).toBe("conversation-1");
+    expect(sent.find((item) => item.traceId === matching[1])).not.toHaveProperty("threadId");
+  });
+
+  /** @scenario "A page whose conversations cannot be read still judges its traces" */
+  it("still sends each trace of a page whose conversations fail to read", async () => {
+    matching = traceIds(2);
+    conversationsOf = new Error("trace_metrics unavailable");
+
+    await run();
+
+    expect(sent).toHaveLength(2);
+    expect(sent.every((item) => item.threadId === undefined)).toBe(true);
+    expect(await recorded()).toEqual([expect.objectContaining({ status: "judged", sent: 2 })]);
   });
 
   /** @scenario "A window pages its items with keys passes" */

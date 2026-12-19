@@ -84,7 +84,10 @@ compared with them.
    sums to the window's; an unpriced window leaves its items unpriced. An organization nobody
    confirmed spends nothing: the topic module is not called and each item's run skips it.
 9. **Results.** Each item's result is processed with `Label` set to its topic name (or "Other"),
-   no verdict and no score, on its trace with `ConversationId` and `BatchPeriodEnd`. An item with
+   no verdict and no score, on its trace with `ConversationId` and `BatchPeriodEnd`. A trace-level
+   window reads each page's conversations from `trace_metrics`, so its items carry the
+   `ConversationId` a per-trace evaluation of the same trace records; a page whose conversations
+   cannot be read is judged keyed by trace. An item with
    no text is skipped. Topics are queryable in LangWatchQL as any label:
    `SELECT Label, count() FROM evaluations WHERE EvaluatorId = '<id>' GROUP BY Label`.
 10. **Topics and Resolved.** `listOnlineEvaluationTopics` reads, for the Results tab's period,

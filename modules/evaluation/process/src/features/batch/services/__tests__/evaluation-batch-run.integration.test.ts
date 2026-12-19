@@ -90,6 +90,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     "UNION ALL SELECT TraceId FROM conversations WHERE TenantId = {tenant:String})";
 
   const analytics = createApiFixture<AnalyticsApi>({
+    executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
     resolveProjectProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,

@@ -49,6 +49,7 @@ describe("a topic clustering window", () => {
 
   function run() {
     const analytics = createApiFixture<AnalyticsApi>({
+      executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
       resolveProjectProtections: async () => ({
         catalogue: { permissions: [] },
