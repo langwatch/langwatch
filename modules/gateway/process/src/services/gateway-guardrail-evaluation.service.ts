@@ -134,9 +134,8 @@ export class GatewayGuardrailEvaluationService {
     };
 
     if (direction === "request") {
-      // tools and mcps are part of what a request-direction guardrail is meant
-      // to inspect. Scoring only the messages would let a policy that exists to
-      // catch a dangerous tool call pass on an empty string.
+      // A request guardrail inspects tools and mcps too: scoring only the messages would let a
+      // policy that exists to catch a dangerous tool call pass on an empty string.
       const parts = (
         toolsFirst
           ? [content?.tools, content?.mcps, content?.messages]
