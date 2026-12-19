@@ -4,16 +4,15 @@ import type { TraceApi, TraceTopicLabelledTrace } from "@langwatch/trace-contrac
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 import {
-  TOPIC_MOVE_BACKFILL_DAYS,
   TOPIC_MOVE_BACKFILL_PAGE,
   TOPIC_MOVE_BACKFILL_PAGES_PER_PASS,
   topicBackfillEvaluationId,
+  topicMoveBackfillWindow,
   topicLabelOf,
   type TopicMoveBackfillCheckpoint,
   type TopicMoveBackfillWindow,
 } from "../rules/topic-move.rules.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** Results sent at once inside a page. */
 const SEND_CONCURRENCY = 50;
 
@@ -95,13 +94,11 @@ export class TopicMoveBackfillService {
   private constructor(private readonly deps: TopicMoveBackfillDeps) {}
 
   async run(input: TopicMoveBackfillInput): Promise<TopicMoveBackfillReport> {
-    const { resumeFrom } = input;
-    const now = this.deps.now();
+    const { resumeFrom, projectId } = input;
+    // The mark saves the window; a row without one gets it here, ending before any live window.
     const at: Cursor = {
-      window: resumeFrom.window ?? {
-        sinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
-        beforeMs: now,
-      },
+      window:
+        resumeFrom.window ?? topicMoveBackfillWindow({ projectId, createdAtMs: this.deps.now() }),
       after: resumeFrom.after,
     };
     // The window is saved before the first result, so a retry reads the same 30 days

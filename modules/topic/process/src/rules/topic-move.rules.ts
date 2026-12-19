@@ -12,6 +12,7 @@ import {
 import { derive } from "@langwatch/ksuid";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
+import { nextDailySlot } from "./topic-clustering-process.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -157,6 +158,21 @@ export function topicBackfillEvaluationId({
 /** The time range the backfill reads, fixed when it starts so a resumed pass reads the same. */
 export type TopicMoveBackfillWindow = Readonly<{ sinceMs: number; beforeMs: number }>;
 
+/**
+ * The 30 days before the online evaluation's first live window, which starts one day before the
+ * last daily slot at or before its creation: the history and the live windows never overlap.
+ */
+export function topicMoveBackfillWindow({
+  projectId,
+  createdAtMs,
+}: {
+  projectId: string;
+  createdAtMs: number;
+}): TopicMoveBackfillWindow {
+  const beforeMs = nextDailySlot({ projectId, afterMs: createdAtMs - DAY_MS }) - DAY_MS;
+  return { sinceMs: beforeMs - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS, beforeMs };
+}
+
 /** Where the backfill stopped: its window, and the last trace it sent. */
 export type TopicMoveBackfillCheckpoint = Readonly<{
   window?: TopicMoveBackfillWindow;
@@ -177,12 +193,11 @@ export function backfillCheckpointOf({
   return `${window.sinceMs}..${window.beforeMs}|${after ? `${after[0]}:${after[1]}` : ""}`;
 }
 
-/** Reads a saved position; an older one is a bare `<occurredAtMs>:<traceId>` with no window. */
+/** Reads a saved position; anything without a window reads as no position. */
 export function parseBackfillCheckpoint(saved: string | null): TopicMoveBackfillCheckpoint {
-  if (!saved) return {};
-  const bar = saved.indexOf("|");
-  const after = parseAfter(bar < 0 ? saved : saved.slice(bar + 1));
-  if (bar < 0) return after ? { after } : {};
+  const bar = saved ? saved.indexOf("|") : -1;
+  if (!saved || bar < 0) return {};
+  const after = parseAfter(saved.slice(bar + 1));
   const [since, before] = saved.slice(0, bar).split("..").map(Number);
   const window =
     since !== undefined && before !== undefined && Number.isFinite(since) && Number.isFinite(before)

@@ -2,9 +2,10 @@
  * The move run again, held on its flags or a refusal, and over an evaluation a member deleted or
  * changed. Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
+import { EvaluatorNotFoundError } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { assigned, harness, MOVE_MONITOR, PROJECT } from "./topic-move.fixture.ts";
+import { assigned, harness, MOVE_MONITOR, moveObjectId, PROJECT } from "./topic-move.fixture.ts";
 
 describe("TopicMoveService re-runs and holds", () => {
   describe("when the step runs again", () => {
@@ -194,6 +195,28 @@ describe("TopicMoveService re-runs and holds", () => {
           error: "The online evaluation was refused",
         },
       });
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
+    });
+  });
+
+  describe("given a member archived the evaluator before its online evaluation was created", () => {
+    /** @scenario "A move whose evaluator a member archived before its evaluation existed finishes" */
+    it("finishes with no evaluation or default, and creates none on a re-run", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      h.state.onMonitorCreate = () => {
+        throw new EvaluatorNotFoundError(moveObjectId("evaluator"));
+      };
+
+      const outcome = await h.move();
+      const again = await h.move();
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { skipped: "evaluator_archived" },
+      });
+      expect(again.status).toBe("finalized");
+      expect(h.monitors).toHaveLength(0);
+      expect(h.reported).toHaveLength(0);
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
     });
   });

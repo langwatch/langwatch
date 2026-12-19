@@ -12,6 +12,8 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TopicApi`)
 
+The project's conversation topics, and what the last clustering run did.
+
 Peers call these through the token, declared at `../contract/src/topic.ts:298`; nothing else in this package is public.
 
 #### `getAll`

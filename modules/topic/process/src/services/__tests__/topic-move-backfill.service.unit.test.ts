@@ -12,6 +12,7 @@ import {
   DAY,
   harness,
   MOVE_MONITOR,
+  BEFORE,
   NOW,
   PROJECT,
 } from "./topic-move.fixture.ts";
@@ -36,11 +37,11 @@ describe("TopicMoveBackfillService", () => {
         expect(result.evaluatorType).toBe(TOPIC_CLUSTERING_EVALUATOR_TYPE);
       }
       const byTrace = new Map(h.reported.map((result) => [result.traceId, result]));
-      expect(byTrace.get("trace_a")).toMatchObject({ label: "Billing", occurredAt: NOW - DAY });
+      expect(byTrace.get("trace_a")).toMatchObject({ label: "Billing", occurredAt: BEFORE - DAY });
       expect(byTrace.get("trace_b")).toMatchObject({
         label: "Shipping",
         conversationId: "conv_1",
-        occurredAt: NOW - 2 * DAY,
+        occurredAt: BEFORE - 2 * DAY,
       });
       expect(byTrace.get("trace_c")?.label).toBe("Billing");
     });
@@ -91,7 +92,7 @@ describe("TopicMoveBackfillService", () => {
         "trace_c",
         "trace_d",
       ]);
-      expect(h.pageReads.at(-2)?.after).toEqual([NOW - 2 * DAY, "trace_b"]);
+      expect(h.pageReads.at(-2)?.after).toEqual([BEFORE - 2 * DAY, "trace_b"]);
       expect(h.monitors).toHaveLength(1);
     });
 
@@ -110,8 +111,8 @@ describe("TopicMoveBackfillService", () => {
       expect(second.status).toBe("finalized");
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_new", "trace_old"]);
       expect(h.pageReads.at(-1)).toMatchObject({
-        occurredSinceMs: NOW - 30 * DAY,
-        occurredBeforeMs: NOW,
+        occurredSinceMs: BEFORE - 30 * DAY,
+        occurredBeforeMs: BEFORE,
       });
     });
 
@@ -132,8 +133,8 @@ describe("TopicMoveBackfillService", () => {
       expect(second.status).toBe("finalized");
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_new", "trace_old"]);
       expect(h.pageReads.at(-1)).toMatchObject({
-        occurredSinceMs: NOW - 30 * DAY,
-        occurredBeforeMs: NOW,
+        occurredSinceMs: BEFORE - 30 * DAY,
+        occurredBeforeMs: BEFORE,
       });
     });
   });
@@ -157,6 +158,27 @@ describe("TopicMoveBackfillService", () => {
       });
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual([]);
+    });
+  });
+
+  describe("given the backfill is held while the evaluation's live windows run", () => {
+    /** @scenario "A held backfill that runs after live windows gives each trace exactly one result" */
+    it("writes history only before the first live window, whenever it runs", async () => {
+      const traces = [
+        assigned("trace_history", "topic_billing", 1),
+        assigned("trace_first_window", "topic_billing", 0),
+        assigned("trace_later_window", "topic_billing", -1.5),
+      ];
+      const h = harness({ traces, backfillFlag: "off" });
+
+      await h.move();
+      h.state.now = NOW + 3 * DAY;
+      h.state.backfillFlag = "on";
+      const moved = await h.move();
+
+      expect(moved.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_history"]);
+      expect(h.pageReads.at(-1)).toMatchObject({ occurredBeforeMs: BEFORE });
     });
   });
 });

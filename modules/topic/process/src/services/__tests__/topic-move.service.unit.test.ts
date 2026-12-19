@@ -36,6 +36,7 @@ describe("TopicMoveService", () => {
         checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
         evaluatorId: h.evaluators[0]?.id,
         schedule: { cron: dailySlotCron(PROJECT), timezone: "UTC" },
+        systemCreated: true,
       });
       expect(h.store.clusteringProject(PROJECT).seedTopics).toEqual(before);
     });

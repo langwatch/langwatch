@@ -256,6 +256,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       schedule: input.schedule ?? null,
       dailyCapUsd: input.dailyCapUsd ?? null,
       matchPlan: input.matchPlan ?? null,
+      systemCreated: input.systemCreated ?? false,
       createdAt: now,
       updatedAt: now,
     });
@@ -267,6 +268,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#insert({
       ...input,
       ...NOT_AUTO_PAUSED,
+      systemCreated: false,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,

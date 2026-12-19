@@ -39,10 +39,11 @@ daily clustering and langevals can be removed later (row 9.3).
    (UTC). It reads one item per conversation from `conversations` when traces of the last 30 days
    (removed ones left out) carry `gen_ai.conversation.id`, else one item per trace with its input.
    That choice is made once, when the evaluation is created, over traces dated before that moment,
-   so a trace with a skewed future date cannot pick it. A re-run adopts an evaluation already on
-   the evaluator only when it is a batch-level topic clustering one, whatever its name (`MonitorApi`
-   may suffix a taken name). The cap counts neither this evaluator nor any other system one
-   (`SYSTEM_EVALUATOR_SLUGS` in the evaluator contract), so members keep their allowance.
+   so a trace with a skewed future date cannot pick it. A re-run adopts an evaluation only under
+   the move's derived id (decision 5) or one its saved row already marks created; a fitting
+   evaluation under another id does not stop the create. The cap counts neither this evaluator
+   nor any other system one (`SYSTEM_EVALUATOR_SLUGS` in the evaluator contract), so members keep
+   their allowance.
 4. **The cap.** Twice the most the daily clustering spent in one UTC day over the last 90 days,
    rounded up to the cent, at least 1 USD.
 5. **The default mark and progress.** A topic-owned Postgres table `TopicDefaultEvaluation` keeps
@@ -65,7 +66,12 @@ daily clustering and langevals can be removed later (row 9.3).
    row again and finds the version it read; a pass behind the row creates nothing. Once marked,
    no pass creates it again, so a member's delete sticks and the move never deletes anything.
    A per-project lock with fencing was weighed and not taken: the step framework holds no lock
-   inside a tenant, and the derived ids close the class without one.
+   inside a tenant, and the derived ids close the class without one. No route takes a caller's
+   id: the evaluator create and copy inputs drop a sent id and generate one, and the online
+   evaluation routes take none, so a member of another project cannot take a derived id first.
+   A member who archives the evaluator after the row is written but before the online evaluation
+   exists makes its create refuse the evaluator (`evaluator_not_found`) on every pass, so the move
+   finishes there with `evaluator_archived`, no evaluation and no default.
 
    Accepted, each needing a lease expiry and a member's edit within the same moment: a member
    who deletes the evaluation between that re-read and the insert of a pass behind sees it
@@ -87,8 +93,12 @@ daily clustering and langevals can be removed later (row 9.3).
 7. **Backfill.** The last 30 days of traces with a `TopicId` become results of the evaluation with
    origin `backfill`, labelled by their top-level topic's name, carrying the conversation id. A
    result is dated at its trace: the run is scheduled, started and completed at the trace's time,
-   as the online run would have been, so the results chart spreads the history over the window. A trace whose topic is gone gets none. Pages of 500, newest first; the window
-   and the cursor are saved after each page, so a resumed pass reads the window it started with.
+   as the online run would have been, so the results chart spreads the history over the window.
+   A trace whose topic is gone gets none. The window is saved with the mark that records the
+   evaluation as created: the 30 days before its first live window, which starts one day before
+   the last daily slot at or before its creation. History and live windows never overlap, however
+   long the backfill is held. Pages of 500, newest first; the cursor is saved after each page, so
+   a resumed pass reads the window it started with.
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
@@ -111,7 +121,9 @@ daily clustering and langevals can be removed later (row 9.3).
 The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
 the `specialised` kind it already parses, and the evaluation is a batch-level monitor it already
 lists. The report command's new `conversationId` is dropped by an older worker's parse, and the
-event already carried `conversationId`. The previous release does not know `origin: backfill` is
+event already carried `conversationId`. The previous release ignores `Monitor.systemCreated` and
+drops `systemCreated` from batch items and reported results, so after a rollback the move's live
+results are billed like any online result. The previous release does not know `origin: backfill` is
 history, so it must never meet one: backfill results are written only once
 `release_topic_move_backfill` is on, which happens after a release with the guards is serving
 everywhere. A rollback from then on lands on a release that has the guards.
@@ -120,6 +132,11 @@ everywhere. A rollback from then on lands on a release that has the guards.
 
 - Between this release and the next, a moved project pays for both clusterings; the cap bounds
   the new one.
+- The move's results are not billed. The online evaluation the move creates is marked
+  `systemCreated` on its `Monitor` row, which no route can set; its batch items and reported
+  results carry the mark, and the billing meter skips them as it skips backfill results. Only the
+  evaluation the move creates is marked: a topic clustering evaluation a member creates bills like
+  any other. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
 - Nothing is deleted. `Topic`, `TopicId` and the daily clustering remain until row 9.3.

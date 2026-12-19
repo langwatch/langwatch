@@ -423,6 +423,7 @@ export class EvaluationBatchRunService {
         parameters: monitor.parameters,
       },
       batch: { periodStartMs: window.startMs, periodEndMs: window.endMs },
+      ...(monitor.systemCreated ? { systemCreated: true } : {}),
     };
   }
 

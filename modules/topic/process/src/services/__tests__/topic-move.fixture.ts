@@ -27,7 +27,7 @@ import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memor
 import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
 import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clustering.repository.ts";
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
-import { topicMoveObjectId } from "../../rules/topic-move.rules.ts";
+import { topicMoveBackfillWindow, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
@@ -41,6 +41,8 @@ export function moveObjectId(resource: "monitor" | "evaluator", projectId = PROJ
 export const MOVE_MONITOR = moveObjectId("monitor");
 export const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
 export const DAY = 24 * 60 * 60 * 1000;
+/** Where the backfill of an evaluation created at {@link NOW} ends: its first live window. */
+export const BEFORE = topicMoveBackfillWindow({ projectId: PROJECT, createdAtMs: NOW }).beforeMs;
 export const MODEL = "openai/text-embedding-3-small";
 
 export function topic(
@@ -79,7 +81,7 @@ export function assigned(
     topicId,
     subtopicId: null,
     conversationId,
-    occurredAtMs: NOW - ageDays * DAY,
+    occurredAtMs: BEFORE - ageDays * DAY,
   };
 }
 
@@ -106,6 +108,7 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
     query: input.query ?? null,
     schedule: input.schedule ?? null,
     dailyCapUsd: input.dailyCapUsd ?? null,
+    systemCreated: input.systemCreated ?? false,
   };
 }
 

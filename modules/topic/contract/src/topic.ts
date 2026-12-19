@@ -287,7 +287,6 @@ export interface TopicHealthSchema extends Named<typeof topicHealthSchemaDefinit
 export const topicHealthSchema: TopicHealthSchema = topicHealthSchemaDefinition;
 export type TopicHealth = z.infer<typeof topicHealthSchema>;
 
-/** The project's conversation topics, and what the last clustering run did. */
 /** The online evaluation a project's topics are read from: at most one per project (ADR-266). */
 export type TopicDefaultEvaluation = Readonly<{
   projectId: string;
@@ -295,6 +294,7 @@ export type TopicDefaultEvaluation = Readonly<{
   evaluatorId: string;
 }>;
 
+/** The project's conversation topics, and what the last clustering run did. */
 export interface TopicApi {
   getAll(input: TopicProjectInput): Promise<Topic[]>;
   getNamesByIds(input: TopicNamesInput): Promise<Map<string, string>>;

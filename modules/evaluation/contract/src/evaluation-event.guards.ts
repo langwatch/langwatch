@@ -65,9 +65,32 @@ export function isEvaluationAttemptFailedEvent(
  * usage signal follows.
  */
 export function isBackfillEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return reportedDataHas({ event, key: "origin", value: "backfill" });
+}
+
+/**
+ * A result of an online evaluation the system created rather than a member (ADR-266): it reaches
+ * alerts, automations and dependents like any online result, but is not billed.
+ */
+export function isSystemCreatedEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return reportedDataHas({ event, key: "systemCreated", value: true });
+}
+
+function reportedDataHas({
+  event,
+  key,
+  value,
+}: {
+  event: { type: string; data?: unknown };
+  key: string;
+  value: unknown;
+}): boolean {
   if (event.type !== EVALUATION_REPORTED_EVENT_TYPE) return false;
   const data = event.data;
   return (
-    typeof data === "object" && data !== null && "origin" in data && data.origin === "backfill"
+    typeof data === "object" &&
+    data !== null &&
+    key in data &&
+    (data as Record<string, unknown>)[key] === value
   );
 }

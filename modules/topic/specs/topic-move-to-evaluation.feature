@@ -143,6 +143,18 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the billing meter records nothing for it
     And no digest, nurturing signal or evaluation day counts it
 
+  @unit
+  Scenario: Results of the online evaluation the move created are not billed
+    Given the move created the project's topic clustering online evaluation, marked as system-created
+    When one of its daily windows records a result
+    Then the billing meter records nothing for it
+
+  @unit
+  Scenario: Results of a topic clustering evaluation a member created are billed
+    Given a member created a topic clustering online evaluation themselves
+    When one of its daily windows records a result
+    Then the billing meter records it as one billable event
+
   @integration
   Scenario: The assigned traces of a window are read in pages, newest first
     Given 5 traces in the last 30 days, 4 of them with a topic and 2 of those in conversations
@@ -171,6 +183,14 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a day passed, so a trace near the start of the window is now older than 30 days
     When it runs again
     Then it still sends that trace's backfill result
+
+  @unit
+  Scenario: A held backfill that runs after live windows gives each trace exactly one result
+    Given the move created the evaluation and saved the backfill's window with it
+    And the backfill was held while the evaluation's daily windows ran for 3 days
+    When the backfill runs
+    Then it reads only traces before the start of the evaluation's first live window
+    And a trace a live window already judged gets no backfill result
 
   @unit
   Scenario: An evaluation deleted during the backfill stops it
@@ -224,6 +244,19 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And the paused pass resumes
     Then the paused pass stops without deleting anything and the edited evaluation stays
     And a later run reports the move as already done
+
+  @unit
+  Scenario: A move whose evaluator a member archived before its evaluation existed finishes
+    Given the move saved its row with its evaluator, and a member archived that evaluator
+    When the step creates the online evaluation and it is refused for the missing evaluator
+    Then the move finishes with no evaluation and no default topic evaluation
+    And a later run creates nothing
+
+  @unit
+  Scenario: A member cannot create an evaluator under the id the move derives
+    Given a member of another project knows the id the move derives for a project's evaluator
+    When they create or copy an evaluator and send that id
+    Then the id they sent is dropped and the evaluator gets a generated one
 
   @unit
   Scenario: A pass whose write was refused adopts the saved window and position

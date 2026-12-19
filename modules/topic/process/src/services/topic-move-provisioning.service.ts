@@ -20,6 +20,7 @@ import {
   TOPIC_MOVE_EVALUATOR_SLUG,
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
+  topicMoveBackfillWindow,
   topicMoveDailyCapUsd,
   topicMoveObjectId,
   type TopicMoveBackfillWindow,
@@ -118,19 +119,27 @@ export class TopicMoveProvisioningService {
       if (row.monitorId && row.monitorCreated) return { row, monitorId: row.monitorId };
       const created = await this.createUnlessMarked({ row, monitorId });
       if ("status" in created) return created;
-      if (created.stale) {
+      if ("stale" in created) {
         row = created.stale;
         continue;
       }
-      const result = await this.deps.defaults.save({ ...row, monitorId, monitorCreated: true });
+      // The backfill's window is fixed with the mark: it ends where the first live window starts.
+      const window = topicMoveBackfillWindow({ projectId, createdAtMs: created.createdAtMs });
+      const result = await this.deps.defaults.save({
+        ...row,
+        monitorId,
+        monitorCreated: true,
+        backfillAfter: row.backfillAfter ?? backfillCheckpointOf({ window }),
+      });
       row = result.saved ? result.row : await this.deps.defaults.find({ projectId });
     }
     return TOPIC_MOVE_TAKEN_OVER;
   }
 
   /**
-   * Creates the evaluation unless it exists, right after reading the row again: a pass whose read
-   * is out of date creates nothing and answers the saved row as `stale`. The hold when it failed.
+   * Creates the evaluation unless it exists, right after reading the row again, and answers when
+   * it was created: a pass whose read is out of date creates nothing and answers the saved row as
+   * `stale`. The hold when it failed.
    */
   private async createUnlessMarked({
     row,
@@ -138,24 +147,38 @@ export class TopicMoveProvisioningService {
   }: {
     row: TopicDefaultEvaluationRow;
     monitorId: string;
-  }): Promise<{ stale?: TopicDefaultEvaluationRow } | TenantMigrationOutcome> {
+  }): Promise<
+    { createdAtMs: number } | { stale: TopicDefaultEvaluationRow } | TenantMigrationOutcome
+  > {
     const { projectId, evaluatorId } = row;
-    if (await this.deps.monitors.findById({ id: monitorId, projectId })) return {};
+    const existing = await this.deps.monitors.findById({ id: monitorId, projectId });
+    if (existing) return { createdAtMs: existing.createdAt.getTime() };
     const input = await this.monitorInput({ projectId, evaluatorId, id: monitorId });
     const current = await this.deps.defaults.find({ projectId });
     if (!current) return TOPIC_MOVE_TAKEN_OVER;
     if (current.version !== row.version) return { stale: current };
-    const failed = await this.deps.monitors.create(input).then(
-      () => undefined,
+    const created = await this.deps.monitors.create(input).then(
+      (monitor) => monitor,
       (error: unknown) => error as Error,
     );
+    if (!(created instanceof Error)) return { createdAtMs: created.createdAt.getTime() };
     // A pass creating under the same id at once wins the insert; the other then finds it.
-    if (!failed || (await this.deps.monitors.findById({ id: monitorId, projectId }))) return {};
+    const raced = await this.deps.monitors.findById({ id: monitorId, projectId });
+    if (raced) return { createdAtMs: raced.createdAt.getTime() };
+    if (isEvaluatorGone(created)) return this.finishWithoutEvaluation(current);
     return {
       status: "migrated",
       heldReason: "proof",
-      report: { reason: "online_evaluation_not_saved", error: failed.message },
+      report: { reason: "online_evaluation_not_saved", error: created.message },
     };
+  }
+
+  /** A member archived the move's evaluator before its evaluation existed: every retry fails. */
+  private async finishWithoutEvaluation(
+    row: TopicDefaultEvaluationRow,
+  ): Promise<TenantMigrationOutcome> {
+    if (!(await this.finish({ row, monitorId: null }))) return TOPIC_MOVE_TAKEN_OVER;
+    return { status: "finalized", report: { skipped: "evaluator_archived" } };
   }
 
   /** Saves a backfill position on the row's version; when refused, adopts the one saved. */
@@ -284,7 +307,13 @@ export class TopicMoveProvisioningService {
       query: topicMoveStatement(presence.hasConversations ? "conversation" : "trace"),
       endRule: null,
       schedule: { cron: dailySlotCron(projectId), timezone: "UTC" },
+      systemCreated: true,
       dailyCapUsd: topicMoveDailyCapUsd(maxDailyUsd),
     };
   }
+}
+
+/** The monitor refused its evaluator as archived or gone (ADR-266, decision 5). */
+function isEvaluatorGone(error: Error): boolean {
+  return (error as { code?: unknown }).code === "evaluator_not_found";
 }

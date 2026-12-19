@@ -1155,6 +1155,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       dailyCapUsd: "omit",
       matchPlan: "omit",
       cappedUntil: "omit",
+      systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
     },
   }),
   notifications: defineTableCatalogue({

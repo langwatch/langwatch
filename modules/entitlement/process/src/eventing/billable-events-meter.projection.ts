@@ -1,4 +1,7 @@
-import { isBackfillEvaluationReport } from "@langwatch/evaluation-contract";
+import {
+  isBackfillEvaluationReport,
+  isSystemCreatedEvaluationReport,
+} from "@langwatch/evaluation-contract";
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
@@ -60,9 +63,9 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      // A result written for history is not billed.
+      // A result written for history, or from an evaluation the system created, is not billed.
       map: (event: Event): BillableEventRecord | null =>
-        isBackfillEvaluationReport(event)
+        isBackfillEvaluationReport(event) || isSystemCreatedEvaluationReport(event)
           ? null
           : {
               organizationId: "", // resolved by the store

@@ -365,6 +365,7 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.actorId ?? null,
         updatedById: input.actorId ?? null,
+        systemCreated: input.systemCreated ?? false,
         ...queryColumns(input),
       },
     });

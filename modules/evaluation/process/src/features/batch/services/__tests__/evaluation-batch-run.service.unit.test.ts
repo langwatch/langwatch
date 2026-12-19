@@ -46,6 +46,7 @@ type Overrides = {
   query?: string | null;
   dailyCapUsd?: number;
   checkType?: string;
+  systemCreated?: boolean;
 };
 
 function monitorOf(overrides: Overrides = {}) {
@@ -59,6 +60,7 @@ function monitorOf(overrides: Overrides = {}) {
     matchPlan: PLAN,
     schedule: { cron: "0 0 * * *", timezone: "UTC" },
     ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
+    ...(overrides.systemCreated === undefined ? {} : { systemCreated: overrides.systemCreated }),
     ...(overrides.checkType === undefined
       ? {}
       : { checkType: overrides.checkType, evaluator: null }),
@@ -442,5 +444,16 @@ describe("a batch window's run", () => {
       evaluatorId: MONITOR,
       batch: { periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"), periodEndMs: WINDOW_END },
     });
+    expect(sent[0]).not.toHaveProperty("systemCreated");
+  });
+
+  /** @scenario "Results of the online evaluation the move created are not billed" */
+  it("marks each item of an evaluation the system created", async () => {
+    monitor = monitorOf({ systemCreated: true });
+
+    await run();
+
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((item) => item.systemCreated === true)).toBe(true);
   });
 });

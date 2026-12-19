@@ -187,6 +187,38 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
     expect(projection.map(reported("backfill"))).toBeNull();
     expect(projection.map(reported("online"))).not.toBeNull();
   });
+
+  const online = ({ systemCreated }: { systemCreated?: boolean }) =>
+    eventOf({
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      data: {
+        evaluationId: "eval_window",
+        status: "processed",
+        origin: "online",
+        ...(systemCreated === undefined ? {} : { systemCreated }),
+      },
+      idempotencyKey: "project_a:eval_window",
+      at: "2026-11-12T14:00:00Z",
+    });
+
+  /** @scenario "Results of the online evaluation the move created are not billed" */
+  it("records nothing for an online result of a system-created evaluation", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(online({ systemCreated: true }))).toBeNull();
+  });
+
+  /** @scenario "Results of a topic clustering evaluation a member created are billed" */
+  it("bills an online result of an evaluation a member created", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(online({}))).toMatchObject({ tenantId: "project_a" });
+    expect(projection.map(online({ systemCreated: false }))).not.toBeNull();
+  });
 });
 
 /** The append store the projection is built over, writing into the memory meter. */

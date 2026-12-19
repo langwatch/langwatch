@@ -5,12 +5,16 @@
 import { KSUID_REGEX, parse } from "@langwatch/ksuid";
 import { describe, expect, it } from "vitest";
 
+import { nextDailySlot } from "../topic-clustering-process.rules.ts";
 import {
   backfillCheckpointOf,
   parseBackfillCheckpoint,
+  topicMoveBackfillWindow,
   topicMoveDailyCapUsd,
   topicMoveObjectId,
 } from "../topic-move.rules.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe("topicMoveObjectId", () => {
   /** @scenario "Every pass targets the same evaluator and online evaluation, derived from the project" */
@@ -80,13 +84,26 @@ describe("the backfill's saved position", () => {
     });
   });
 
-  describe("given a position an earlier build saved without its window", () => {
-    /** @scenario "A resumed backfill reads the window it started with" */
-    it("reads the last trace and no window", () => {
-      expect(parseBackfillCheckpoint("1765000000000:trace_b")).toEqual({
-        after: [1765000000000, "trace_b"],
-      });
+  describe("given nothing saved", () => {
+    it("reads no position", () => {
       expect(parseBackfillCheckpoint(null)).toEqual({});
+    });
+  });
+});
+
+describe("topicMoveBackfillWindow", () => {
+  /** @scenario "A held backfill that runs after live windows gives each trace exactly one result" */
+  it("ends where the first live window starts: one day before the last slot at or before creation", () => {
+    const projectId = "project_a";
+    const createdAtMs = Date.UTC(2026, 11, 19, 12, 0);
+    const lastSlotMs = nextDailySlot({ projectId, afterMs: createdAtMs - DAY_MS });
+
+    const window = topicMoveBackfillWindow({ projectId, createdAtMs });
+
+    expect(lastSlotMs).toBeLessThanOrEqual(createdAtMs);
+    expect(window).toEqual({
+      sinceMs: lastSlotMs - DAY_MS - 30 * DAY_MS,
+      beforeMs: lastSlotMs - DAY_MS,
     });
   });
 });

@@ -524,7 +524,7 @@ type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/
 // Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:58)
 
 // evaluators.create
-type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:116
+type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:120
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:76
 
 // evaluators.update
@@ -580,12 +580,11 @@ type Output = {
 }[];
 
 // evaluators.copy
-// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:130
+// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:134
 interface Input {
   evaluatorId: string;
   projectId: string;
   sourceProjectId: string;
-  newEvaluatorId?: string;
 }
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:76
 

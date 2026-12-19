@@ -130,6 +130,8 @@ const monitorSchemaDefinition = z
     cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
+    /** Made by the system, not a member; its results are not billed (ADR-266). */
+    systemCreated: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -226,6 +228,8 @@ const monitorCreateInputSchemaDefinition = z
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    /** Set only by a module caller creating it for the system; no route takes it (ADR-266). */
+    systemCreated: z.boolean().optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();

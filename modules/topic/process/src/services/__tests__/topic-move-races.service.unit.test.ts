@@ -20,6 +20,7 @@ import {
   harness,
   MOVE_MONITOR,
   moveObjectId,
+  BEFORE,
   NOW,
   PROJECT,
   type TopicMoveHarness,
@@ -221,7 +222,7 @@ describe("TopicMoveService with two passes on one project", () => {
       h.onReport(() => {
         if (!first) return;
         first = false;
-        const after: [number, string] = [NOW - DAY, "trace_a"];
+        const after: [number, string] = [BEFORE - DAY, "trace_a"];
         otherPassWrites(h, { backfillAfter: backfillCheckpointOf({ window: otherWindow, after }) });
       });
 

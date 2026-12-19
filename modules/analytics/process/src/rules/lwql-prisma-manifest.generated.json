@@ -8585,6 +8585,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "systemCreated",
+          "columnName": "systemCreated",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     },
@@ -9116,7 +9125,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "Whether the claimed online evaluation was created; false while only its id is reserved."
+          "documentation": "Whether the move created its online evaluation; it creates it only while this is false."
         },
         {
           "name": "backfillAfter",
@@ -9125,7 +9134,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The last backfilled trace, as `<occurredAtMs>:<traceId>`; null before the first page."
+          "documentation": "The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as\n`<since>..<before>|` when the evaluation is marked created, before the first page."
         },
         {
           "name": "movedAt",

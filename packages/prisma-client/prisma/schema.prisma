@@ -2359,6 +2359,7 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -2478,9 +2479,10 @@ model TopicDefaultEvaluation {
   evaluatorId   String
   /// Null until the move claims an online evaluation id; claimed before the evaluation is created.
   monitorId      String?
-  /// Whether the claimed online evaluation was created; false while only its id is reserved.
+  /// Whether the move created its online evaluation; it creates it only while this is false.
   monitorCreated Boolean   @default(false)
-  /// The last backfilled trace, as `<occurredAtMs>:<traceId>`; null before the first page.
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
   backfillAfter String?
   movedAt       DateTime?
   /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).

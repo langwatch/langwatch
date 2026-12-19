@@ -1181,7 +1181,8 @@ export const prismaModelFieldCatalogue = {
     "schedule",
     "dailyCapUsd",
     "cappedUntil",
-    "matchPlan"
+    "matchPlan",
+    "systemCreated"
   ],
   "OnlineEvaluationBatchWindow": [
     "id",
