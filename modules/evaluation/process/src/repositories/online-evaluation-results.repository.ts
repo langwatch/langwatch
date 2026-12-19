@@ -2,7 +2,7 @@
  * The online evaluation results read model over `evaluation_runs`: each run at its latest
  * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
  */
-import type { BatchItemCounts } from "../rules/evaluation-batch.rules.ts";
+import type { BatchWindowRunCounts } from "../rules/evaluation-batch.rules.ts";
 import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
 
 export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
@@ -79,7 +79,7 @@ export abstract class OnlineEvaluationResultsRepository {
    */
   abstract findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
-  ): Promise<(BatchItemCounts | null)[]>;
+  ): Promise<(BatchWindowRunCounts | null)[]>;
 }
 
 export type OnlineEvaluationBatchCountsQuery = {

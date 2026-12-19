@@ -24252,35 +24252,79 @@
                                 "type": "number",
                                 "description": "The line the value is compared to."
                               },
-                              "timePeriod": {
-                                "type": "integer",
-                                "minimum": 1,
-                                "maximum": 10080,
-                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                              },
                               "minResults": {
                                 "default": 20,
-                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                                "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 9007199254740991
                               },
                               "cooldownMinutes": {
                                 "default": 60,
-                                "description": "Minutes after an incident resolves before the same group can fire again.",
+                                "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 10080
+                              },
+                              "timePeriod": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080,
+                                "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                              },
+                              "batch": {
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "additionalProperties": false,
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                               }
                             },
                             "required": [
                               "operator",
                               "threshold",
-                              "timePeriod",
                               "minResults",
                               "cooldownMinutes"
                             ],
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "not": {
+                              "anyOf": [
+                                {
+                                  "required": [
+                                    "timePeriod",
+                                    "batch"
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "anyOf": [
+                                      {
+                                        "required": [
+                                          "timePeriod"
+                                        ]
+                                      },
+                                      {
+                                        "required": [
+                                          "batch"
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
                           },
                           {
                             "type": "null"
@@ -24317,7 +24361,7 @@
                       },
                       "pausedWithEvaluation": {
                         "type": "boolean",
-                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                        "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                       },
                       "kind": {
                         "type": "string",
@@ -24706,35 +24750,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -24771,7 +24859,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -25210,32 +25298,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -25597,32 +25728,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26000,32 +26174,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26394,32 +26611,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -26776,32 +27036,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -27148,32 +27451,75 @@
                             "type": "number",
                             "description": "The line the value is compared to."
                           },
-                          "timePeriod": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 10080,
-                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                          },
                           "minResults": {
                             "default": 20,
-                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                            "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
                           },
                           "cooldownMinutes": {
                             "default": 60,
-                            "description": "Minutes after an incident resolves before the same group can fire again.",
+                            "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "timePeriod": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 10080,
+                            "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                          },
+                          "batch": {
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ],
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                           }
                         },
                         "required": [
                           "operator",
-                          "threshold",
-                          "timePeriod"
+                          "threshold"
                         ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "timePeriod",
+                                "batch"
+                              ]
+                            },
+                            {
+                              "not": {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "timePeriod"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "batch"
+                                    ]
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
                         "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                       },
                       "templates": {
@@ -27480,35 +27826,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -27545,7 +27935,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -27966,35 +28356,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -28031,7 +28465,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -28696,32 +29130,75 @@
                         "type": "number",
                         "description": "The line the value is compared to."
                       },
-                      "timePeriod": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 10080,
-                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                      },
                       "minResults": {
                         "default": 20,
-                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                        "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 9007199254740991
                       },
                       "cooldownMinutes": {
                         "default": 60,
-                        "description": "Minutes after an incident resolves before the same group can fire again.",
+                        "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10080
+                      },
+                      "timePeriod": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10080,
+                        "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                      },
+                      "batch": {
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string",
+                            "enum": [
+                              "pass_rate",
+                              "average_score",
+                              "judged",
+                              "stopped"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "metric"
+                        ],
+                        "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                       }
                     },
                     "required": [
                       "operator",
-                      "threshold",
-                      "timePeriod"
+                      "threshold"
                     ],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "timePeriod",
+                            "batch"
+                          ]
+                        },
+                        {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "batch"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    },
                     "description": "The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`."
                   },
                   "templates": {
@@ -29263,35 +29740,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -29328,7 +29849,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",
@@ -29751,35 +30272,79 @@
                               "type": "number",
                               "description": "The line the value is compared to."
                             },
-                            "timePeriod": {
-                              "type": "integer",
-                              "minimum": 1,
-                              "maximum": 10080,
-                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute."
-                            },
                             "minResults": {
                               "default": 20,
-                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.",
+                              "description": "When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 9007199254740991
                             },
                             "cooldownMinutes": {
                               "default": 60,
-                              "description": "Minutes after an incident resolves before the same group can fire again.",
+                              "description": "Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.",
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "timePeriod": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10080,
+                              "description": "The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch."
+                            },
+                            "batch": {
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%)."
                             }
                           },
                           "required": [
                             "operator",
                             "threshold",
-                            "timePeriod",
                             "minResults",
                             "cooldownMinutes"
                           ],
-                          "additionalProperties": false
+                          "additionalProperties": false,
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "timePeriod",
+                                  "batch"
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "anyOf": [
+                                    {
+                                      "required": [
+                                        "timePeriod"
+                                      ]
+                                    },
+                                    {
+                                      "required": [
+                                        "batch"
+                                      ]
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
                         },
                         {
                           "type": "null"
@@ -29816,7 +30381,7 @@
                     },
                     "pausedWithEvaluation": {
                       "type": "boolean",
-                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written."
+                      "description": "True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written."
                     },
                     "kind": {
                       "type": "string",

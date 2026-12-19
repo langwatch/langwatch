@@ -1882,6 +1882,7 @@ const registry = {
     tips: [
       "Read meta.reason: missing means send valueAlert { operator, threshold, timePeriod }",
       "not_a_value_query means drop valueAlert or select a value AS value",
+      "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
   },
   trigger_query_conflict: {
