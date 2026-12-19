@@ -28,3 +28,10 @@ Feature: A settlement refused for want of capacity waits instead of dead-letteri
     When the digest settles
     Then the refusal goes back to the outbox to wait
     And no error is reported for it
+
+  @unit
+  Scenario: A persist page with an ordinary failure beside a capacity refusal spends its attempt
+    Given a persist page where one trace is refused for want of a statement slot
+    And another trace fails with an ordinary retryable error
+    When the page settles
+    Then the page rethrows the ordinary failure, so the outbox spends an attempt on it

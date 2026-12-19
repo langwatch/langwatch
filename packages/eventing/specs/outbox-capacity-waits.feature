@@ -44,6 +44,17 @@ Feature: An outbox message refused for want of capacity waits instead of dying
     Then the message is offered again no sooner than thirty seconds later
 
   @unit
+  Scenario: A capacity wait starts when the refusal happened
+    Given a handler refused for want of a statement slot five seconds into the drain
+    Then the message is offered again no sooner than two seconds after the refusal
+
+  @unit
+  Scenario: A rate limit a wrapper keeps as its cause waits like any rate limit
+    Given the handler fails with a retryable error whose cause is an HTTP 429 refusal
+    Then the message waits without spending its attempt
+    But a wrapper that refused a retry still retires the message
+
+  @unit
   Scenario: A failure that is not about capacity still spends its attempts
     Given the handler fails with an error that names no capacity refusal
     When its delivery attempts run out

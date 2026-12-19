@@ -552,6 +552,7 @@ export class OutboxDispatcherService {
     span: Span;
   }): Promise<void> {
     const startedAt = performance.now();
+    const clockStartedAt = this.clock();
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
@@ -625,6 +626,7 @@ export class OutboxDispatcherService {
       await this.handleDispatchFailure({
         message,
         now,
+        failedAt: now + Math.max(0, this.clock() - clockStartedAt),
         report,
         attempt,
         identity,
@@ -806,6 +808,7 @@ export class OutboxDispatcherService {
   private async handleDispatchFailure({
     message,
     now,
+    failedAt,
     report,
     attempt,
     identity,
@@ -815,6 +818,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** When the handler failed, on the drain's logical clock: retries wait from here. */
+    failedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -839,13 +844,13 @@ export class OutboxDispatcherService {
       retryAfterMsOf(error) ?? 0,
       refusal === undefined
         ? 0
-        : capacityWaitMs({ refusal, ageMs: now - message.createdAt, random: this.random }),
+        : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
     );
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: now + retryDelayMs,
+      nextAttemptAt: failedAt + retryDelayMs,
       dead,
       refundAttempt: capacityWait,
     });

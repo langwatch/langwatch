@@ -13,12 +13,21 @@ export type CapacityRefusal =
   | "server_memory"
   | "rate_limited";
 
-/** Read by field, not instanceof: the error may have crossed a serialisation boundary. */
-function isRateLimited(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  return Reflect.get(error, "rateLimited") === true || Reflect.get(error, "httpStatus") === 429;
+/**
+ * Read by field, not instanceof: the error may have crossed a serialisation boundary. A wrapper
+ * keeps a rate limit in `cause` (a LangWatchQL budget refusal inside a DispatchError) unless the
+ * wrapper itself refused a retry.
+ */
+function isRateLimited(error: unknown, depth = 0): boolean {
+  if (typeof error !== "object" || error === null || depth > 4) return false;
+  if (Reflect.get(error, "rateLimited") === true || Reflect.get(error, "httpStatus") === 429) {
+    return true;
+  }
+  if (Reflect.get(error, "retryable") === false) return false;
+  return isRateLimited(Reflect.get(error, "cause"), depth + 1);
 }
 
+/** What capacity refused the delivery, or undefined when the failure is about the delivery. */
 export function capacityRefusalOf(error: unknown): CapacityRefusal | undefined {
   if (isTenantBacklogFull(error)) return "tenant_backlog";
   if (isOutOfStatementSlots(error)) return "statement_slots";
@@ -27,6 +36,7 @@ export function capacityRefusalOf(error: unknown): CapacityRefusal | undefined {
   return undefined;
 }
 
+/** Whether the failure is a wait on capacity, which the outbox waits out without an attempt. */
 export function isCapacityRefusal(error: unknown): boolean {
   return capacityRefusalOf(error) !== undefined;
 }

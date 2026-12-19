@@ -227,4 +227,65 @@ describe("OutboxDispatcherService capacity waits", () => {
       expect(message.status).toBe("dead");
     });
   });
+
+  describe("given a handler refused for want of a slot five seconds into the drain", () => {
+    /** @scenario "A capacity wait starts when the refusal happened" */
+    it("waits at least two seconds from the refusal, not from the drain's start", async () => {
+      let wallMs = 0;
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: {
+          "worker-dispatch": vi.fn(async () => {
+            wallMs += 5_000;
+            throw new Overloaded();
+          }),
+        },
+        clock: () => wallMs,
+        random: () => 0,
+      });
+
+      await dispatcher.runOnce({ now: T0 + 1 });
+
+      expect((await messageOf(store)).nextAttemptAt).toBeGreaterThanOrEqual(T0 + 1 + 5_000 + 2_000);
+    });
+  });
+
+  describe("given a retryable wrapper whose cause is an HTTP 429 refusal", () => {
+    /** @scenario "A rate limit a wrapper keeps as its cause waits like any rate limit" */
+    it("waits without spending the attempt", async () => {
+      const wrapped = new DispatchError({
+        message: "query refused",
+        retryable: true,
+        cause: new RateLimitedRefusal(),
+      });
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: { "worker-dispatch": vi.fn().mockRejectedValue(wrapped) },
+        maxAttempts: 1,
+      });
+
+      const report = await dispatcher.runOnce({ now: T0 + 1 });
+
+      expect(report.dead).toEqual([]);
+      expect((await messageOf(store)).attempts).toBe(0);
+    });
+
+    /** @scenario "A rate limit a wrapper keeps as its cause waits like any rate limit" */
+    it("still retires the message when the wrapper refused a retry", async () => {
+      const wrapped = new DispatchError({
+        message: "refused for good",
+        retryable: false,
+        cause: new RateLimitedRefusal(),
+      });
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: { "worker-dispatch": vi.fn().mockRejectedValue(wrapped) },
+        maxAttempts: 5,
+      });
+
+      const report = await dispatcher.runOnce({ now: T0 + 1 });
+
+      expect(report.dead).toEqual([MESSAGE_KEY]);
+    });
+  });
 });

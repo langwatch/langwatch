@@ -95,4 +95,32 @@ describe("settlement refused for want of capacity", () => {
       });
     });
   });
+
+  describe("given a persist page with a capacity refusal and an ordinary failure", () => {
+    describe("when the page settles", () => {
+      /** @scenario "A persist page with an ordinary failure beside a capacity refusal spends its attempt" */
+      it("rethrows the ordinary failure", async () => {
+        const fixture = createSettlementFixture(
+          settlementTrigger("ADD_TO_DATASET", {
+            actionParams: {
+              datasetId: "dataset-1",
+              datasetMapping: { mapping: {}, expansions: [] },
+            },
+          }),
+        );
+        const outage = new Error("connection reset");
+        fixture.writer.errors.set("trace-1", new Overloaded());
+        fixture.writer.errors.set("trace-2", outage);
+
+        const thrown = await refusalOf(
+          fixture.service.persistMatch(
+            { triggerId: "trigger-1", traceIds: ["trace-1", "trace-2"] },
+            settlementContext("persist:page-1"),
+          ),
+        );
+
+        expect(thrown).toBe(outage);
+      });
+    });
+  });
 });
