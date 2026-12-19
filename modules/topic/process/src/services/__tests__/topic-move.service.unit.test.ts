@@ -108,6 +108,7 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 
 type Setup = {
   flag?: "on" | "off" | "unreadable";
+  backfillFlag?: "on" | "off" | "unreadable";
   topics?: TopicClusteringSeedTopicRow[];
   traces?: TraceTopicLabelledTrace[];
   hasConversations?: boolean;
@@ -139,7 +140,11 @@ function harness(setup: Setup = {}) {
   const monitorIds: string[] = [];
   const reported: ReportEvaluationCommandData[] = [];
   const pageReads: TraceTopicAssignmentPageInput[] = [];
-  const state = { flag: setup.flag ?? "on", refuseMonitor: setup.refuseMonitor ?? false };
+  const state = {
+    flag: setup.flag ?? "on",
+    backfillFlag: setup.backfillFlag ?? "on",
+    refuseMonitor: setup.refuseMonitor ?? false,
+  };
   const traces = (setup.traces ?? []).toSorted(
     (a, b) => b.occurredAtMs - a.occurredAtMs || a.traceId.localeCompare(b.traceId),
   );
@@ -202,7 +207,10 @@ function harness(setup: Setup = {}) {
         return monitorOf({ id, input });
       },
     }),
-    flags: createApiFixture<FeatureFlagApi>({ resolveEnabledState: async () => state.flag }),
+    flags: createApiFixture<FeatureFlagApi>({
+      resolveEnabledState: async (key) =>
+        key === "release_topic_move_backfill" ? state.backfillFlag : state.flag,
+    }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
     traces: tracesApi,
     backfill: TopicMoveBackfillService.create({
@@ -500,6 +508,44 @@ describe("TopicMoveService", () => {
         status: "migrated",
         heldReason: "pending",
         report: { reason: "flag_unreadable" },
+      });
+    });
+
+    /** @scenario "Backfill results wait for their own flag, after the evaluation and its topics" */
+    it("creates and seeds the evaluation but writes no backfill result until the flag is on", async () => {
+      const h = harness({
+        backfillFlag: "off",
+        traces: [assigned("trace_a", "topic_billing", 1)],
+      });
+
+      const held = await h.move();
+
+      expect(held).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { reason: "backfill_off", monitorId: "monitor_1", seeded: 2 },
+      });
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported).toHaveLength(0);
+      await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toHaveLength(
+        1,
+      );
+
+      h.state.backfillFlag = "on";
+      const moved = await h.move();
+
+      expect(moved.status).toBe("finalized");
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
+    });
+
+    it("waits without a person when the backfill flag cannot be read", async () => {
+      const h = harness({ backfillFlag: "unreadable" });
+
+      await expect(h.move()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "flag_unreadable", flag: "release_topic_move_backfill" },
       });
     });
 

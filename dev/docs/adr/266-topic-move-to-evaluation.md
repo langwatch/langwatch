@@ -52,9 +52,16 @@ daily clustering and langevals can be removed later (row 9.3).
    conversation id. A trace whose topic is gone gets none. Pages of 500, newest first; the cursor
    is saved after each page. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
+   The backfill runs only with `release_topic_move_backfill` on (off by default). Until then the
+   step creates the evaluation, seeds it and marks it as the default, then holds the project
+   (`person`). The flag is turned on only after this release serves everywhere (rule 9).
 8. **Backfill results are history.** Nothing reacts to them: no dependent evaluation, no
    automation or label change, no billing meter row, no digest, no nurturing signal or evaluation
    day. The trace outcome projection still folds them, since it only stores.
+9. **Guards ship one release before the writes.** The release that adds the guards in rule 8 is
+   the one that may roll back to the release before it, which has no guards. No backfill result is
+   written until the guards are serving: the backfill flag stays off through this release's
+   rollout and is turned on after the next deploy, as with a new engine kind.
 
 ## Rollback
 
@@ -62,8 +69,9 @@ The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The eva
 the `specialised` kind it already parses, and the evaluation is a batch-level monitor it already
 lists. The report command's new `conversationId` is dropped by an older worker's parse, and the
 event already carried `conversationId`. The previous release does not know `origin: backfill` is
-history, so a backfill result it processes may be billed or offered to automations; the step only
-runs on a release with the guards, so this applies only to results in flight during a rollback.
+history, so it must never meet one: backfill results are written only once
+`release_topic_move_backfill` is on, which happens after a release with the guards is serving
+everywhere. A rollback from then on lands on a release that has the guards.
 
 ## Consequences
 

@@ -33,6 +33,8 @@ import type { TopicMoveBackfillService } from "./topic-move-backfill.service.ts"
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EDITOR_FLAG = "release_online_evaluations_editor" as const;
+/** Turned on once a release that keeps backfill results out of bills and reactions serves. */
+const BACKFILL_FLAG = "release_topic_move_backfill" as const;
 /** The app's KSUID resource for an evaluator id (`KSUID_RESOURCES.EVALUATOR`). */
 const EVALUATOR_KSUID_RESOURCE = "evaluator";
 
@@ -51,6 +53,12 @@ type TopicMoveDeps = Readonly<{
   backfill: Pick<TopicMoveBackfillService, "run">;
   now: () => number;
 }>;
+
+type FlagHold = {
+  status: "migrated";
+  heldReason: "person" | "pending";
+  report: Record<string, unknown>;
+};
 
 type MigrateTenantArgs = Readonly<{
   tenantId: string;
@@ -99,8 +107,15 @@ export class TopicMoveService {
     signal,
     waitForRoom,
   }: MigrateTenantArgs): Promise<TenantMigrationOutcome> {
-    const gate = await this.gate(projectId);
-    if (gate) return gate;
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return { status: "finalized", report: { skipped: "project_not_found" } };
+    const scope = { projectId, organizationId };
+    const editorHold = await this.flagHold({
+      ...scope,
+      flag: EDITOR_FLAG,
+      offReason: "online_evaluations_editor_off",
+    });
+    if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
@@ -131,6 +146,17 @@ export class TopicMoveService {
     }
     const monitorId = row.monitorId!;
     const seeded = await this.seed({ projectId, monitorId, topics });
+    const backfillHold = await this.flagHold({
+      ...scope,
+      flag: BACKFILL_FLAG,
+      offReason: "backfill_off",
+    });
+    if (backfillHold) {
+      return {
+        ...backfillHold,
+        report: { ...backfillHold.report, monitorId, evaluatorId, seeded },
+      };
+    }
     const backfill = await this.deps.backfill.run({
       projectId,
       monitorId,
@@ -150,22 +176,27 @@ export class TopicMoveService {
     return { status: "finalized", report };
   }
 
-  /** Why the project waits, or nothing when it may move now. */
-  private async gate(projectId: string): Promise<TenantMigrationOutcome | undefined> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
-    if (!organizationId) return { status: "finalized", report: { skipped: "project_not_found" } };
-    const flag = await this.deps.flags.resolveEnabledState(EDITOR_FLAG, {
+  /** The hold while a flag is off (a person turns it on) or unreadable, or nothing when on. */
+  private async flagHold({
+    projectId,
+    organizationId,
+    flag,
+    offReason,
+  }: {
+    projectId: string;
+    organizationId: string;
+    flag: typeof EDITOR_FLAG | typeof BACKFILL_FLAG;
+    offReason: string;
+  }): Promise<FlagHold | undefined> {
+    const state = await this.deps.flags.resolveEnabledState(flag, {
       kind: "project",
       projectId,
       organizationId,
     });
-    if (flag === "on") return undefined;
-    const reason = flag === "off" ? "online_evaluations_editor_off" : "flag_unreadable";
-    return {
-      status: "migrated",
-      heldReason: flag === "off" ? "person" : "pending",
-      report: { reason },
-    };
+    if (state === "on") return undefined;
+    return state === "off"
+      ? { status: "migrated", heldReason: "person", report: { reason: offReason } }
+      : { status: "migrated", heldReason: "pending", report: { reason: "flag_unreadable", flag } };
   }
 
   private async evaluatorFor(projectId: string): Promise<string> {

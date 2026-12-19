@@ -162,6 +162,15 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
+  Scenario: Backfill results wait for their own flag, after the evaluation and its topics
+    Given release_topic_move_backfill is off for the project
+    When the step runs for the project
+    Then the evaluation is created, its topics are seeded and it is the default topic evaluation
+    And no backfill result is sent and the project is held, waiting on the flag
+    When release_topic_move_backfill is turned on and the step runs again
+    Then the backfill results are sent and the project is moved
+
+  @unit
   Scenario: A project whose evaluation cannot be saved is held with the reason
     Given saving the online evaluation is refused
     When the step runs for the project
