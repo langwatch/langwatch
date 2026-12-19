@@ -1299,7 +1299,20 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {

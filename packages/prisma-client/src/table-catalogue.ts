@@ -2402,6 +2402,8 @@ export const prismaModelFieldCatalogue = {
     "copiedFromEvaluatorId",
     "copiedFrom",
     "copiedEvaluators",
+    "templateId",
+    "templateVersion",
     "monitors",
     "gatewayGuardrails",
     "archivedAt",

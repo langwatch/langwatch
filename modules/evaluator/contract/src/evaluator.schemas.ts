@@ -7,6 +7,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { decisionAsksSchema, judgeFailOnSchema } from "./evaluator-engine.ts";
+import { evaluatorTemplateRefSchema } from "./evaluator-template.ts";
 import {
   evaluatorFieldSchema,
   evaluatorSchema,
@@ -105,6 +106,8 @@ const evaluatorApiCreateInputSchemaDefinition = z.object({
   failOn: judgeFailOnSchema.optional(),
   /** A decision model judge's extra questions and reason codes (ADR-240). */
   decisionAsks: decisionAsksSchema.optional(),
+  /** The shipped template this evaluator is made from (ADR-265). */
+  template: evaluatorTemplateRefSchema.optional(),
 });
 export interface EvaluatorApiCreateInputSchema extends Named<
   typeof evaluatorApiCreateInputSchemaDefinition

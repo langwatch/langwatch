@@ -137,3 +137,31 @@ export class MonitorQueryInvalidError extends ValidationError {
     this.name = "MonitorQueryInvalidError";
   }
 }
+
+/** A ticked template names a span and the request named none. ADR-265. */
+export class MonitorTemplateNeedsSpanError extends HandledError {
+  declare readonly code: "monitor_template_needs_span";
+
+  constructor(templateId: string) {
+    super(
+      "monitor_template_needs_span",
+      "This template reads a span. Name the span, or open the template in the editor.",
+      { httpStatus: 422, meta: { templateId }, fault: "customer" },
+    );
+    this.name = "MonitorTemplateNeedsSpanError";
+  }
+}
+
+/** Templates turn on only where the project has the online evaluation editor. ADR-265. */
+export class MonitorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "monitor_templates_not_enabled";
+
+  constructor() {
+    super(
+      "monitor_templates_not_enabled",
+      "Online evaluation templates are not available for this project.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "MonitorTemplatesNotEnabledError";
+  }
+}

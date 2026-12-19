@@ -15,6 +15,7 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorSourcePermissionDeniedError,
   EvaluatorWorkflowEvaluatorExistsError,
+  type EvaluatorTemplate,
   newEvaluatorId,
   type CodeEvaluatorExecutionInput,
   type Evaluator,
@@ -73,6 +74,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
@@ -125,6 +127,7 @@ type EvaluatorAppParts = Readonly<{
   /** The cloud Free cap on custom evaluators. */
   creationCaps: EvaluatorCreationCapService;
   publicBaseUrl: string | undefined;
+  templates: EvaluatorTemplateService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -162,6 +165,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
     const { dependencies, repositories, config } = setup;
+    const engines = EvaluatorEngineService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,
       users: dependencies.users,
@@ -178,10 +185,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
-      engines: EvaluatorEngineService.create({
-        flags: dependencies.flags,
-        projects: dependencies.projects,
-      }),
+      engines,
     });
 
     const creationCaps = EvaluatorCreationCapService.create({
@@ -208,6 +212,9 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         lifecycleFacts,
       }),
       publicBaseUrl: config.publicBaseUrl,
+      templates: EvaluatorTemplateService.create({
+        isEnabled: (projectId) => engines.isRecording(projectId),
+      }),
     });
   }
 
@@ -481,8 +488,17 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * with no program and a workflow that already answers for one.
    */
   async create(input: EvaluatorCreateInput): Promise<Evaluator> {
+    if (input.template) await this.getTemplate({ templateId: input.template.id });
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     return this.#createGuarded(input);
+  }
+
+  listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
+    return this.#dependencies.templates.findAll(input);
+  }
+
+  async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
+    return this.#dependencies.templates.getById(input);
   }
 
   /** The create guards without the plan's cap, which a copy asks for itself. */

@@ -1,0 +1,172 @@
+/**
+ * The shipped evaluator templates and the pure rules over them: filling the span slot and turning
+ * a template into the evaluator fields the editor writes.
+ * @see modules/evaluator/specs/evaluator-templates.feature
+ */
+import {
+  EVALUATOR_TEMPLATE_SPAN_SLOT,
+  evaluatorTemplateSchema,
+  fillTemplateQuery,
+  templateEvaluatorWriteOf,
+  templateNeedsSpan,
+  templateVariablesOf,
+  type EvaluatorTemplate,
+} from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
+
+const RUNS_IN_LANGWATCH = [
+  "langevals/llm_boolean",
+  "langevals/llm_score",
+  "langevals/llm_category",
+  "langwatch/query",
+  "code",
+];
+
+const MODELS = { llmJudge: "openai/gpt-5-mini", decision: "langwatch/instant" };
+
+function templateOf(id: string): EvaluatorTemplate {
+  const template = EVALUATOR_TEMPLATES.find((candidate) => candidate.id === id);
+  if (!template) throw new Error(`no template ${id}`);
+  return template;
+}
+
+/** The `{{name}}` references a prompt reads, slots aside. */
+function promptVariables(prompt: string): string[] {
+  return [...prompt.matchAll(/\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi)].map((match) => match[1] ?? "");
+}
+
+/** The parameters a code template's `__call__` takes. */
+function codeParameters(code: string): string[] {
+  const signature = /def __call__\(self,([^)]*)\)/.exec(code)?.[1] ?? "";
+  return signature.split(",").map((part) => part.split(":")[0]?.trim() ?? "");
+}
+
+/** The names a judge reads: a code judge's parameters, a query's column, a prompt's variables. */
+function variablesReadBy(judge: EvaluatorTemplate["judge"]): string[] {
+  if (judge.engine === "code") return codeParameters(judge.code);
+  if (judge.engine === "query") return [judge.column];
+  return promptVariables(judge.prompt);
+}
+
+describe("the shipped evaluator templates", () => {
+  /** @scenario "Every shipped template is complete and judges on an engine LangWatch runs itself" */
+  it("parses, has unique ids and judges on an engine LangWatch runs", () => {
+    const ids = EVALUATOR_TEMPLATES.map((template) => template.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const template of EVALUATOR_TEMPLATES) {
+      expect(evaluatorTemplateSchema.parse(template)).toEqual(template);
+      expect(["llm_judge", "decision", "code", "query"]).toContain(template.judge.engine);
+      const write = templateEvaluatorWriteOf({ template, models: MODELS });
+      // The judge aliases name the engine union's LLM and decision judges, which run in TS.
+      expect(RUNS_IN_LANGWATCH).toContain(write.evaluatorType);
+    }
+  });
+
+  /** @scenario "The conversation-level templates ship" */
+  it("ships Task resolved and Caller frustration at conversation level", () => {
+    for (const name of ["Task resolved", "Caller frustration"]) {
+      const template = EVALUATOR_TEMPLATES.find((candidate) => candidate.name === name);
+      expect(template?.level).toBe("conversation");
+      expect(template?.query).toContain("conversation(ConversationId) AS conversation");
+      expect(template?.query).toContain("FROM conversations");
+    }
+  });
+
+  /** @scenario "The safety templates judge on the decision model" */
+  it("ships Prompt injection and Harmful content on the decision model, failing when found", () => {
+    for (const id of ["prompt-injection", "harmful-content"]) {
+      const template = templateOf(id);
+      expect(template.security).toBe(true);
+      expect(template.judge).toMatchObject({ engine: "decision", failOn: ["true"] });
+      const write = templateEvaluatorWriteOf({ template, models: MODELS });
+      expect(write.config).toMatchObject({ settings: { model: MODELS.decision } });
+      expect(write.failOn).toEqual(["true"]);
+    }
+  });
+
+  /** @scenario "Every template's prompt reads only variables its query selects" */
+  it("reads only variables the query selects", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      const selected = templateVariablesOf(template.query);
+      const { judge } = template;
+      const read = variablesReadBy(judge);
+      expect(read.length, template.id).toBeGreaterThan(0);
+      for (const name of read) expect(selected, template.id).toContain(name);
+    }
+  });
+
+  /** @scenario "A template that names a span says so" */
+  it("names the span kind and an example exactly when the query holds the slot", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      expect(template.span !== null, template.id).toBe(templateNeedsSpan(template));
+    }
+    expect(templateOf("confirmation-code-matches").span).toEqual({
+      kind: "tool",
+      example: "book_appointment",
+    });
+  });
+});
+
+describe("fillTemplateQuery", () => {
+  /** @scenario "A span name fills the slot as a quoted literal" */
+  it("escapes the name inside its quotes and refuses a missing name", () => {
+    const template = {
+      query: `SELECT TraceId FROM traces WHERE x = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'`,
+    };
+    expect(fillTemplateQuery({ template, span: "it's\\here" })).toEqual({
+      kind: "filled",
+      query: "SELECT TraceId FROM traces WHERE x = 'it\\'s\\\\here'",
+    });
+    expect(fillTemplateQuery({ template, span: "  " })).toEqual({ kind: "needs_span" });
+    expect(fillTemplateQuery({ template })).toEqual({ kind: "needs_span" });
+    expect(fillTemplateQuery({ template: { query: "SELECT TraceId FROM traces" } })).toEqual({
+      kind: "filled",
+      query: "SELECT TraceId FROM traces",
+    });
+  });
+});
+
+describe("templateEvaluatorWriteOf", () => {
+  /** @scenario "A template becomes the evaluator fields the editor writes" */
+  it("writes the fields each engine stores", () => {
+    expect(
+      templateEvaluatorWriteOf({ template: templateOf("task-resolved"), models: MODELS }),
+    ).toMatchObject({
+      type: "evaluator",
+      evaluatorType: "langevals/llm_category",
+      failOn: ["not_resolved"],
+      config: { settings: { model: MODELS.decision, categories: expect.any(Array) } },
+    });
+    expect(
+      templateEvaluatorWriteOf({ template: templateOf("read-back-before-acting"), models: MODELS }),
+    ).toMatchObject({
+      evaluatorType: "langevals/llm_boolean",
+      failOn: ["false"],
+      decisionAsks: null,
+      config: { settings: { model: MODELS.llmJudge } },
+    });
+    expect(
+      templateEvaluatorWriteOf({
+        template: templateOf("caller-frustration"),
+        models: MODELS,
+      }).decisionAsks?.reasons?.options.map((option) => option.name),
+    ).toContain("asked_for_person");
+    const code = templateEvaluatorWriteOf({
+      template: templateOf("confirmation-code-matches"),
+      models: MODELS,
+    });
+    expect(code.type).toBe("code");
+    expect(code.config.inputs).toEqual([
+      { identifier: "output", type: "str" },
+      { identifier: "tool_result", type: "str" },
+    ]);
+    expect(
+      templateEvaluatorWriteOf({ template: templateOf("tool-loop"), models: MODELS }),
+    ).toMatchObject({
+      evaluatorType: "langwatch/query",
+      config: { settings: { resultType: "matched", column: "matched", failOnMatch: true } },
+    });
+  });
+});

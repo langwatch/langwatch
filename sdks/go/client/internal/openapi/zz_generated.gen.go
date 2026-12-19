@@ -17355,6 +17355,195 @@ func (e PostApiEvaluatorsJSONBodyType) Valid() bool {
 	}
 }
 
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine.
+const (
+	LlmJudge GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine) Valid() bool {
+	switch e {
+	case LlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeCategory GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "category"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypePassFail GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "pass_fail"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeScore    GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeCategory:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypePassFail:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine.
+const (
+	Decision GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine = "decision"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine) Valid() bool {
+	switch e {
+	case Decision:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeCategory GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "category"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypePassFail GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "pass_fail"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeScore    GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeCategory:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypePassFail:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge2EngineCode GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine = "code"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge2EngineCode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine.
+const (
+	Query GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine = "query"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine) Valid() bool {
+	switch e {
+	case Query:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeMatched GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType = "matched"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeScore   GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeMatched:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyLevel.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyLevelConversation GetApiEvaluatorsTemplates200JSONResponseBodyLevel = "conversation"
+	GetApiEvaluatorsTemplates200JSONResponseBodyLevelTrace        GetApiEvaluatorsTemplates200JSONResponseBodyLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyLevel enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyLevel) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyLevelConversation:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodySpanKind.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodySpanKindTool GetApiEvaluatorsTemplates200JSONResponseBodySpanKind = "tool"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodySpanKind enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodySpanKind) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodySpanKindTool:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyUseCases.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesBackOffice GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "back_office"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "coding"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "copilot"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "financial"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "knowledge"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales      GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "sales"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "support"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice      GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "voice"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyUseCases enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyUseCases) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesBackOffice:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved.
 const (
 	DeleteApiEvaluatorsLabel200JSONResponseBodyRemovedTrue DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved = true
@@ -39059,13 +39248,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Role4) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Role5.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Role5Tool PostApiScenarioEventsJSONBody2Messages2Role5 = "tool"
+	Tool PostApiScenarioEventsJSONBody2Messages2Role5 = "tool"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Role5 enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Role5) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Role5Tool:
+	case Tool:
 		return true
 	default:
 		return false
@@ -58838,6 +59027,80 @@ type PostApiEvaluators200JSONResponseBody_Version struct {
 	union json.RawMessage
 }
 
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 struct {
+	Categories *[]struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"categories,omitempty"`
+	Engine     GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine     `json:"engine"`
+	FailOn     *[]string                                                    `json:"failOn,omitempty"`
+	Prompt     string                                                       `json:"prompt"`
+	ResultType GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1 struct {
+	Categories *[]struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"categories,omitempty"`
+	Engine     GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine     `json:"engine"`
+	FailOn     *[]string                                                    `json:"failOn,omitempty"`
+	Prompt     string                                                       `json:"prompt"`
+	Reasons    *[]string                                                    `json:"reasons,omitempty"`
+	ResultType GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge2 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge2 struct {
+	Code   string                                                   `json:"code"`
+	Engine GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine `json:"engine"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3 struct {
+	Column      string                                                       `json:"column"`
+	Engine      GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine     `json:"engine"`
+	FailOnMatch bool                                                         `json:"failOnMatch"`
+	ResultType  GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBody_Judge defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBody_Judge struct {
+	union json.RawMessage
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyLevel defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyLevel string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodySpanKind defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodySpanKind string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyUseCases defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyUseCases string
+
 // DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved defines parameters for DeleteApiEvaluatorsLabel.
 type DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved bool
 
@@ -62313,6 +62576,18 @@ type PostApiMonitors201JSONResponseBodyQuery0 = string
 // PostApiMonitors201JSONResponseBody_Query defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBody_Query struct {
 	union json.RawMessage
+}
+
+// PostApiMonitorsTemplatesApplyJSONBody defines parameters for PostApiMonitorsTemplatesApply.
+type PostApiMonitorsTemplatesApplyJSONBody struct {
+	Models *struct {
+		Decision *string `json:"decision,omitempty"`
+		LlmJudge *string `json:"llmJudge,omitempty"`
+	} `json:"models,omitempty"`
+	Templates []struct {
+		Span       *string `json:"span,omitempty"`
+		TemplateId string  `json:"templateId"`
+	} `json:"templates"`
 }
 
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
@@ -72866,6 +73141,9 @@ type PutApiModelProvidersByProviderJSONRequestBody PutApiModelProvidersByProvide
 
 // PostApiMonitorsJSONRequestBody defines body for PostApiMonitors for application/json ContentType.
 type PostApiMonitorsJSONRequestBody PostApiMonitorsJSONBody
+
+// PostApiMonitorsTemplatesApplyJSONRequestBody defines body for PostApiMonitorsTemplatesApply for application/json ContentType.
+type PostApiMonitorsTemplatesApplyJSONRequestBody PostApiMonitorsTemplatesApplyJSONBody
 
 // PatchApiMonitorsByIdJSONRequestBody defines body for PatchApiMonitorsById for application/json ContentType.
 type PatchApiMonitorsByIdJSONRequestBody PatchApiMonitorsByIdJSONBody
@@ -120731,6 +121009,120 @@ func (t *PostApiEvaluators200JSONResponseBody_Version) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge0() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge0, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge0(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge0(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge1() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge1, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge1(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge1(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge2() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge2, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge2(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge2(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge3() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge3, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge3(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge3(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
 func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0, error) {
 	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
@@ -154341,6 +154733,9 @@ type ClientInterface interface {
 
 	PostApiEvaluators(ctx context.Context, body PostApiEvaluatorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiEvaluatorsTemplates request
+	GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteApiEvaluatorsLabel request
 	DeleteApiEvaluatorsLabel(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -154775,6 +155170,14 @@ type ClientInterface interface {
 	PostApiMonitorsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsTemplateSpanNames request
+	GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiMonitorsTemplatesApplyWithBody request with any body
+	PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteApiMonitorsById request
 	DeleteApiMonitorsById(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -158434,6 +158837,18 @@ func (c *Client) PostApiEvaluators(ctx context.Context, body PostApiEvaluatorsJS
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiEvaluatorsTemplatesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) DeleteApiEvaluatorsLabel(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteApiEvaluatorsLabelRequest(c.Server, evaluatorId, label)
 	if err != nil {
@@ -160344,6 +160759,42 @@ func (c *Client) PostApiMonitorsWithBody(ctx context.Context, contentType string
 
 func (c *Client) PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiMonitorsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsTemplateSpanNamesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTemplatesApplyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTemplatesApplyRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -171264,6 +171715,33 @@ func NewPostApiEvaluatorsRequestWithBody(server string, contentType string, body
 	return req, nil
 }
 
+// NewGetApiEvaluatorsTemplatesRequest generates requests for GetApiEvaluatorsTemplates
+func NewGetApiEvaluatorsTemplatesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/evaluators/templates")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteApiEvaluatorsLabelRequest generates requests for DeleteApiEvaluatorsLabel
 func NewDeleteApiEvaluatorsLabelRequest(server string, evaluatorId string, label string) (*http.Request, error) {
 	var err error
@@ -176608,6 +177086,73 @@ func NewPostApiMonitorsRequestWithBody(server string, contentType string, body i
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/monitors")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetApiMonitorsTemplateSpanNamesRequest generates requests for GetApiMonitorsTemplateSpanNames
+func NewGetApiMonitorsTemplateSpanNamesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/template-span-names")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPostApiMonitorsTemplatesApplyRequest calls the generic PostApiMonitorsTemplatesApply builder with application/json body
+func NewPostApiMonitorsTemplatesApplyRequest(server string, body PostApiMonitorsTemplatesApplyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsTemplatesApplyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsTemplatesApplyRequestWithBody generates requests for PostApiMonitorsTemplatesApply with any type of body
+func NewPostApiMonitorsTemplatesApplyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/templates/apply")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -185240,6 +185785,9 @@ type ClientWithResponsesInterface interface {
 
 	PostApiEvaluatorsWithResponse(ctx context.Context, body PostApiEvaluatorsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsResponse, error)
 
+	// GetApiEvaluatorsTemplatesWithResponse request
+	GetApiEvaluatorsTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsTemplatesResponse, error)
+
 	// DeleteApiEvaluatorsLabelWithResponse request
 	DeleteApiEvaluatorsLabelWithResponse(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*DeleteApiEvaluatorsLabelResponse, error)
 
@@ -185674,6 +186222,14 @@ type ClientWithResponsesInterface interface {
 	PostApiMonitorsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsResponse, error)
 
 	PostApiMonitorsWithResponse(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsResponse, error)
+
+	// GetApiMonitorsTemplateSpanNamesWithResponse request
+	GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error)
+
+	// PostApiMonitorsTemplatesApplyWithBodyWithResponse request with any body
+	PostApiMonitorsTemplatesApplyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
+
+	PostApiMonitorsTemplatesApplyWithResponse(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
 
 	// DeleteApiMonitorsByIdWithResponse request
 	DeleteApiMonitorsByIdWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteApiMonitorsByIdResponse, error)
@@ -198832,6 +199388,50 @@ func (r PostApiEvaluatorsResponse) ContentType() string {
 	return ""
 }
 
+type GetApiEvaluatorsTemplatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]struct {
+		Id       string                                             `json:"id"`
+		Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+		Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+		Name     string                                             `json:"name"`
+		Query    string                                             `json:"query"`
+		Question string                                             `json:"question"`
+		Security bool                                               `json:"security"`
+		Span     *struct {
+			Example string                                               `json:"example"`
+			Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
+		} `json:"span"`
+		UseCases []GetApiEvaluatorsTemplates200JSONResponseBodyUseCases `json:"useCases"`
+		Version  int                                                    `json:"version"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiEvaluatorsTemplatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiEvaluatorsTemplatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiEvaluatorsTemplatesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteApiEvaluatorsLabelResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -207729,6 +208329,78 @@ func (r PostApiMonitorsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiMonitorsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsTemplateSpanNamesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Names []struct {
+			Count float32 `json:"count"`
+			Name  string  `json:"name"`
+		} `json:"names"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsTemplateSpanNamesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsTemplateSpanNamesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsTemplateSpanNamesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiMonitorsTemplatesApplyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *struct {
+		Created []struct {
+			EvaluatorId string `json:"evaluatorId"`
+			MonitorId   string `json:"monitorId"`
+			Name        string `json:"name"`
+			TemplateId  string `json:"templateId"`
+		} `json:"created"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsTemplatesApplyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsTemplatesApplyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsTemplatesApplyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -221161,6 +221833,15 @@ func (c *ClientWithResponses) PostApiEvaluatorsWithResponse(ctx context.Context,
 	return ParsePostApiEvaluatorsResponse(rsp)
 }
 
+// GetApiEvaluatorsTemplatesWithResponse request returning *GetApiEvaluatorsTemplatesResponse
+func (c *ClientWithResponses) GetApiEvaluatorsTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsTemplatesResponse, error) {
+	rsp, err := c.GetApiEvaluatorsTemplates(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiEvaluatorsTemplatesResponse(rsp)
+}
+
 // DeleteApiEvaluatorsLabelWithResponse request returning *DeleteApiEvaluatorsLabelResponse
 func (c *ClientWithResponses) DeleteApiEvaluatorsLabelWithResponse(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*DeleteApiEvaluatorsLabelResponse, error) {
 	rsp, err := c.DeleteApiEvaluatorsLabel(ctx, evaluatorId, label, reqEditors...)
@@ -222554,6 +223235,32 @@ func (c *ClientWithResponses) PostApiMonitorsWithResponse(ctx context.Context, b
 		return nil, err
 	}
 	return ParsePostApiMonitorsResponse(rsp)
+}
+
+// GetApiMonitorsTemplateSpanNamesWithResponse request returning *GetApiMonitorsTemplateSpanNamesResponse
+func (c *ClientWithResponses) GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
+	rsp, err := c.GetApiMonitorsTemplateSpanNames(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsTemplateSpanNamesResponse(rsp)
+}
+
+// PostApiMonitorsTemplatesApplyWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsTemplatesApplyResponse
+func (c *ClientWithResponses) PostApiMonitorsTemplatesApplyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	rsp, err := c.PostApiMonitorsTemplatesApplyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTemplatesApplyResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsTemplatesApplyWithResponse(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	rsp, err := c.PostApiMonitorsTemplatesApply(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTemplatesApplyResponse(rsp)
 }
 
 // DeleteApiMonitorsByIdWithResponse request returning *DeleteApiMonitorsByIdResponse
@@ -238646,6 +239353,46 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 	return response, nil
 }
 
+// ParseGetApiEvaluatorsTemplatesResponse parses an HTTP response from a GetApiEvaluatorsTemplatesWithResponse call
+func ParseGetApiEvaluatorsTemplatesResponse(rsp *http.Response) (*GetApiEvaluatorsTemplatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiEvaluatorsTemplatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Id       string                                             `json:"id"`
+			Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+			Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+			Name     string                                             `json:"name"`
+			Query    string                                             `json:"query"`
+			Question string                                             `json:"question"`
+			Security bool                                               `json:"security"`
+			Span     *struct {
+				Example string                                               `json:"example"`
+				Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
+			} `json:"span"`
+			UseCases []GetApiEvaluatorsTemplates200JSONResponseBodyUseCases `json:"useCases"`
+			Version  int                                                    `json:"version"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeleteApiEvaluatorsLabelResponse parses an HTTP response from a DeleteApiEvaluatorsLabelWithResponse call
 func ParseDeleteApiEvaluatorsLabelResponse(rsp *http.Response) (*DeleteApiEvaluatorsLabelResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -248419,6 +249166,70 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsTemplateSpanNamesResponse parses an HTTP response from a GetApiMonitorsTemplateSpanNamesWithResponse call
+func ParseGetApiMonitorsTemplateSpanNamesResponse(rsp *http.Response) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsTemplateSpanNamesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Names []struct {
+				Count float32 `json:"count"`
+				Name  string  `json:"name"`
+			} `json:"names"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiMonitorsTemplatesApplyResponse parses an HTTP response from a PostApiMonitorsTemplatesApplyWithResponse call
+func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsTemplatesApplyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Created []struct {
+				EvaluatorId string `json:"evaluatorId"`
+				MonitorId   string `json:"monitorId"`
+				Name        string `json:"name"`
+				TemplateId  string `json:"templateId"`
+			} `json:"created"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

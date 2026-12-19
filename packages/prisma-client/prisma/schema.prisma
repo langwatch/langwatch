@@ -4852,6 +4852,9 @@ model Evaluator {
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
+  /// The shipped template this evaluator was made from and its version (ADR-265); never re-synced.
+  templateId            String?
+  templateVersion       Int?
   monitors              Monitor[] // Monitors using this evaluator
   gatewayGuardrails     GatewayGuardrail[] @relation("EvaluatorGatewayGuardrails")
   archivedAt            DateTime?

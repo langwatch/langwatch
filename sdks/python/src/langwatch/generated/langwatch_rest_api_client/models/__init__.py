@@ -1261,6 +1261,41 @@ from .get_api_evaluators_response_200_item_fields_item import GetApiEvaluatorsRe
 from .get_api_evaluators_response_200_item_labels_item import GetApiEvaluatorsResponse200ItemLabelsItem
 from .get_api_evaluators_response_200_item_output_fields_item import GetApiEvaluatorsResponse200ItemOutputFieldsItem
 from .get_api_evaluators_response_200_item_updated_by_type_0 import GetApiEvaluatorsResponse200ItemUpdatedByType0
+from .get_api_evaluators_templates_response_200_item import GetApiEvaluatorsTemplatesResponse200Item
+from .get_api_evaluators_templates_response_200_item_judge_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_2 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType2,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_level import GetApiEvaluatorsTemplatesResponse200ItemLevel
+from .get_api_evaluators_templates_response_200_item_span_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemSpanType0,
+)
+from .get_api_evaluators_templates_response_200_item_use_cases_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem,
+)
 from .get_api_evaluators_versions_response_200 import GetApiEvaluatorsVersionsResponse200
 from .get_api_evaluators_versions_response_200_data_item import GetApiEvaluatorsVersionsResponse200DataItem
 from .get_api_evaluators_versions_response_200_data_item_author_kind_type_0 import (
@@ -2898,6 +2933,10 @@ from .get_api_monitors_response_200_item_match_plan_type_0_version import (
     GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
 from .get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
+from .get_api_monitors_template_span_names_response_200 import GetApiMonitorsTemplateSpanNamesResponse200
+from .get_api_monitors_template_span_names_response_200_names_item import (
+    GetApiMonitorsTemplateSpanNamesResponse200NamesItem,
+)
 from .get_api_prompts_by_id_response_200 import GetApiPromptsByIdResponse200
 from .get_api_prompts_by_id_response_200_demonstrations import GetApiPromptsByIdResponse200Demonstrations
 from .get_api_prompts_by_id_response_200_demonstrations_inline import GetApiPromptsByIdResponse200DemonstrationsInline
@@ -8763,6 +8802,13 @@ from .post_api_monitors_response_201_match_plan_type_0_variables_item_source_typ
 )
 from .post_api_monitors_response_201_match_plan_type_0_version import PostApiMonitorsResponse201MatchPlanType0Version
 from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
+from .post_api_monitors_templates_apply_body import PostApiMonitorsTemplatesApplyBody
+from .post_api_monitors_templates_apply_body_models import PostApiMonitorsTemplatesApplyBodyModels
+from .post_api_monitors_templates_apply_body_templates_item import PostApiMonitorsTemplatesApplyBodyTemplatesItem
+from .post_api_monitors_templates_apply_response_201 import PostApiMonitorsTemplatesApplyResponse201
+from .post_api_monitors_templates_apply_response_201_created_item import (
+    PostApiMonitorsTemplatesApplyResponse201CreatedItem,
+)
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -13025,6 +13071,19 @@ __all__ = (
     "GetApiEvaluatorsResponse200ItemLabelsItem",
     "GetApiEvaluatorsResponse200ItemOutputFieldsItem",
     "GetApiEvaluatorsResponse200ItemUpdatedByType0",
+    "GetApiEvaluatorsTemplatesResponse200Item",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType2",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemLevel",
+    "GetApiEvaluatorsTemplatesResponse200ItemSpanType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem",
     "GetApiEvaluatorsVersionsResponse200",
     "GetApiEvaluatorsVersionsResponse200DataItem",
     "GetApiEvaluatorsVersionsResponse200DataItemAuthorKindType0",
@@ -13908,6 +13967,8 @@ __all__ = (
     "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItemSourceType0",
     "GetApiMonitorsResponse200ItemMatchPlanType0Version",
     "GetApiMonitorsResponse200ItemScheduleType0",
+    "GetApiMonitorsTemplateSpanNamesResponse200",
+    "GetApiMonitorsTemplateSpanNamesResponse200NamesItem",
     "GetApiPromptsByIdResponse200",
     "GetApiPromptsByIdResponse200Demonstrations",
     "GetApiPromptsByIdResponse200DemonstrationsInline",
@@ -16691,6 +16752,11 @@ __all__ = (
     "PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0",
     "PostApiMonitorsResponse201MatchPlanType0Version",
     "PostApiMonitorsResponse201ScheduleType0",
+    "PostApiMonitorsTemplatesApplyBody",
+    "PostApiMonitorsTemplatesApplyBodyModels",
+    "PostApiMonitorsTemplatesApplyBodyTemplatesItem",
+    "PostApiMonitorsTemplatesApplyResponse201",
+    "PostApiMonitorsTemplatesApplyResponse201CreatedItem",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",

@@ -22859,6 +22859,15 @@ openapi: "GET /api/v1/evaluators/{evaluatorId}/versions"
 
 ---
 
+# FILE: ./api-reference/evaluators-config/list-evaluator-templates.mdx
+
+---
+title: "List evaluator templates"
+openapi: "GET /api/v1/evaluators/templates"
+---
+
+---
+
 # FILE: ./api-reference/evaluators-config/list-evaluators.mdx
 
 ---
@@ -25173,6 +25182,15 @@ openapi: "GET /api/v1/monitors"
 
 ---
 
+# FILE: ./api-reference/monitors/list-template-span-names.mdx
+
+---
+title: "List template span names"
+openapi: "GET /api/v1/monitors/template-span-names"
+---
+
+---
+
 # FILE: ./api-reference/monitors/overview.mdx
 
 ---
@@ -25183,6 +25201,15 @@ description: "Manage online evaluation monitors that automatically evaluate trac
 ## Intro
 
 Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
+
+---
+
+# FILE: ./api-reference/monitors/turn-on-templates.mdx
+
+---
+title: "Turn on templates"
+openapi: "POST /api/v1/monitors/templates/apply"
+---
 
 ---
 

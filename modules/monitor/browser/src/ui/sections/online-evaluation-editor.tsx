@@ -49,11 +49,13 @@ import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
+import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
+import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
@@ -221,7 +223,7 @@ function EditorHeader({
         {!isEdit && (
           <>
             <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
-              New online evaluation
+              <MonitorLink href={`${listHref}/templates`}>New online evaluation</MonitorLink>
             </Text>
             <Box color="fg.subtle" flexShrink={0}>
               <ChevronRight size={14} aria-hidden />
@@ -365,10 +367,13 @@ export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
   edit,
+  start,
 }: {
   projectId: string;
   projectSlug: string;
   edit?: EditContext | undefined;
+  /** The template a new evaluation opens with, unsaved (ADR-265). */
+  start?: TemplateStart | undefined;
 }) {
   const host = useMonitorHost();
   const canViewCost = host.hasPermission("cost:view");
@@ -376,8 +381,8 @@ export function OnlineEvaluationEditor({
   const listHref = `/${projectSlug}/online-evaluations`;
   const what = useWhatToEvaluate({
     projectId,
-    initialStatement: origin?.monitor.query ?? undefined,
-    initialLevel: origin?.monitor.level,
+    initialStatement: origin?.monitor.query ?? start?.statement,
+    initialLevel: origin?.monitor.level ?? start?.level,
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,
   });
@@ -387,6 +392,7 @@ export function OnlineEvaluationEditor({
     projectId,
     what,
     origin,
+    start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
       // one then opens as saved, so Save again retries the actions and not the evaluation.
@@ -472,6 +478,7 @@ export function OnlineEvaluationEditor({
               </Text>
             )}
             <VStack align="stretch" gap={1.5} maxWidth="760px">
+              {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
               <WhatToEvaluateSection
                 what={what}
                 reading={sentenceReadingOf(form.judge)}

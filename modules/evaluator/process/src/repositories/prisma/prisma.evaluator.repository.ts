@@ -54,6 +54,8 @@ type EvaluatorRow = {
   engine?: unknown;
   workflowId: string | null;
   copiedFromEvaluatorId: string | null;
+  templateId?: string | null;
+  templateVersion?: number | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -75,6 +77,8 @@ function mapRow(row: EvaluatorRow): Evaluator {
     engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
+    templateId: row.templateId ?? null,
+    templateVersion: row.templateVersion ?? null,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -143,6 +147,36 @@ function isVersionRace(error: unknown): boolean {
   return (
     targets.includes("version") || targets.includes("EvaluatorVersion_evaluatorId_version_key")
   );
+}
+
+/** The row a create writes, from the input and the slug this attempt tries. */
+function createDataOf({
+  input,
+  slug,
+  createdById,
+}: {
+  input: PersistEvaluatorInput;
+  slug: string;
+  createdById: string | null;
+}): Prisma.EvaluatorUncheckedCreateInput {
+  return {
+    id: input.id,
+    projectId: input.projectId,
+    name: input.name,
+    slug,
+    type: input.type,
+    config: jsonInput(input.config),
+    ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+    ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
+    ...(input.copiedFromEvaluatorId !== void 0
+      ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
+      : {}),
+    ...(input.template
+      ? { templateId: input.template.id, templateVersion: input.template.version }
+      : {}),
+    createdById,
+    updatedById: createdById,
+  };
 }
 
 export class PrismaEvaluatorRepository
@@ -266,21 +300,7 @@ export class PrismaEvaluatorRepository
         const slug = requestedSlug;
         const row = await this.transaction(async (transaction) => {
           const created = await transaction.evaluator.create({
-            data: {
-              id: input.id,
-              projectId: input.projectId,
-              name: input.name,
-              slug,
-              type: input.type,
-              config: jsonInput(input.config),
-              ...(input.engine ? { engine: engineInput(input.engine) } : {}),
-              ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
-              ...(input.copiedFromEvaluatorId !== void 0
-                ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
-                : {}),
-              createdById,
-              updatedById: createdById,
-            },
+            data: createDataOf({ input, slug, createdById }),
           });
           await this.#appendVersion({
             transaction,
