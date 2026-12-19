@@ -27,7 +27,6 @@
 * **redaction:** redact a typed password that starts with $ or holds a lone &lt; or &gt; ([#10478](https://github.com/langwatch/langwatch/issues/10478)) ([5bddef5](https://github.com/langwatch/langwatch/commit/5bddef5521cc8518df0d7158d05fb3ecc9a441ef))
 * **security:** fix 8 advisories (@opentelemetry/core, sanitize-html, launder) ([#10695](https://github.com/langwatch/langwatch/issues/10695)) ([d339a85](https://github.com/langwatch/langwatch/commit/d339a8566747f09e326b6ddd22f7b02c595db7aa))
 * **security:** fix CVE-2026-137194, CVE-2026-137193, CVE-2026-137192 (protobufjs) ([#10433](https://github.com/langwatch/langwatch/issues/10433)) ([aef800c](https://github.com/langwatch/langwatch/commit/aef800caa59c6eb36fc7d4184df7db9e56aea401))
-* **security:** fix GHSA-773W-M6CF-WW8G, GHSA-C66R-83J7-MW2J, GHSA-W6CG-JJ4J-V96R and 6 more (opentelemetry core, sanitize-html, launder) ([d339a85](https://github.com/langwatch/langwatch/commit/d339a8566747f09e326b6ddd22f7b02c595db7aa))
 * **tests:** move test models from retired gpt-5-mini/nano to gpt-6-luna ([#10527](https://github.com/langwatch/langwatch/issues/10527)) ([de81fdd](https://github.com/langwatch/langwatch/commit/de81fddc8bebc59af87e156036bad2924ecc9af9))
 
 
