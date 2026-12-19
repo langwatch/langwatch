@@ -112,8 +112,11 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(dryRunSaves).toEqual([]);
     expect((await latest("target_leaked"))!.TargetError).toBe(LEAKED);
 
-    const first = await sweep(false, []);
+    const checkpoints: StoredErrorRedactionReport[] = [];
+    const first = await sweep(false, checkpoints);
     expect(first.rowsRewritten).toBeGreaterThan(0);
+    expect(checkpoints.length).toBeGreaterThan(0);
+    expect(checkpoints.map((report) => JSON.stringify(report)).join("")).not.toContain("\\u0000");
 
     expect((await latest("target_leaked"))!.TargetError).toBe(REDACTED);
     expect((await latest("judge_leaked"))!.EvaluationDetails).toBe(REDACTED);

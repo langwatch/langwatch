@@ -16,7 +16,8 @@ import {
 
 const TABLE_NAME = "experiment_run_items" as const;
 
-const ROW_KEY = "concat(RunId, char(0), ProjectionId)";
+/** Sorts as (RunId, ProjectionId); never a NUL separator, which a jsonb checkpoint refuses. */
+const ROW_KEY = "concat(RunId, '\\n', ProjectionId)";
 
 /** A dataset row of a run, as the trace erasure keys a verdict's cell. */
 const CELL_ROW_KEY = "concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex))";
