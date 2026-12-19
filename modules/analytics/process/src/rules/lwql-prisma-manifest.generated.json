@@ -11644,6 +11644,15 @@
           "documentation": ""
         },
         {
+          "name": "actionKind",
+          "columnName": "actionKind",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "triggerKind",
           "columnName": "triggerKind",
           "type": "TriggerKind",

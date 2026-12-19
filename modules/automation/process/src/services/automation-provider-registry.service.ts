@@ -5,6 +5,7 @@
 import {
   annotationQueueProvider as annotationQueueShared,
   datasetProvider as datasetShared,
+  askLangyProvider as askLangyShared,
   labelProvider as labelShared,
   emailProvider as emailShared,
   slackActionParamsSchema,
@@ -106,6 +107,10 @@ export class AutomationProviderRegistryService {
       [TriggerAction.ADD_LABEL]: {
         shared: labelShared,
         server: { action: TriggerAction.ADD_LABEL },
+      },
+      [TriggerAction.ASK_LANGY]: {
+        shared: askLangyShared,
+        server: { action: TriggerAction.ASK_LANGY },
       },
     };
   }

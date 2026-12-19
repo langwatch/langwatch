@@ -184,6 +184,16 @@ export interface EvaluationApi {
   requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
   /** One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call. */
   detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
+  /**
+   * Holds `usd` of an online evaluation's daily cap for work done on its behalf (ADR-264), keyed by
+   * `spendId` so a retried hold is the same hold. `held: false` when the cap has no room.
+   */
+  holdOnlineEvaluationSpend(input: {
+    projectId: string;
+    monitorId: string;
+    usd: number;
+    spendId: string;
+  }): Promise<{ held: boolean }>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");

@@ -1103,6 +1103,7 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly projectId: "String";
     readonly action: "TriggerAction";
+    readonly actionKind: "String?";
     readonly triggerKind: "TriggerKind";
     readonly actionParams: "Json";
     readonly filters: "Json";

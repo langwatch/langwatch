@@ -8,6 +8,10 @@ import { z } from "zod";
 
 export const TRIGGER_MATCH_PLAN_VERSION = 1 as const;
 
+/** Actions stored outside the TriggerAction enum; their plans name them in `requires` (ADR-264). */
+export const TRIGGER_PLAN_REQUIRED_ACTIONS = ["ASK_LANGY"] as const;
+export type TriggerPlanRequiredAction = (typeof TRIGGER_PLAN_REQUIRED_ACTIONS)[number];
+
 /** The views a trigger statement may read. */
 export const TRIGGER_QUERY_SUBJECTS = ["traces", "evaluations"] as const;
 export const triggerQuerySubjectSchema = z.enum(TRIGGER_QUERY_SUBJECTS);
@@ -137,6 +141,8 @@ const triggerMatchPlanSchemaDefinition = z
     usesPeriod: z.boolean(),
     /** A value statement's output; null or absent for rows. */
     value: triggerValueOutputSchema.nullable().optional(),
+    /** Actions a release must know to match by this plan; an older strict schema refuses it. */
+    requires: z.array(z.enum(TRIGGER_PLAN_REQUIRED_ACTIONS)).optional(),
   })
   .strict();
 export interface TriggerMatchPlanSchema extends Named<typeof triggerMatchPlanSchemaDefinition> {}

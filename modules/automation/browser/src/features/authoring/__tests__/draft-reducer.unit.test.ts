@@ -109,6 +109,7 @@ const CLIENT_DEFINITIONS = {
   [TriggerAction.ADD_TO_DATASET]: datasetClient,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueClient,
   [TriggerAction.ADD_LABEL]: annotationQueueClient,
+  [TriggerAction.ASK_LANGY]: annotationQueueClient,
 };
 const CLIENT_PROVIDERS = createClientProviderRegistry(CLIENT_DEFINITIONS);
 

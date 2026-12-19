@@ -1,4 +1,6 @@
 import type {
+  DailySpendCharge,
+  DailySpendChargeInput,
   DailySpendFactClaim,
   DailySpendHold,
   DailySpendHoldInput,
@@ -8,7 +10,8 @@ import type {
 } from "../evaluation-daily-spend.repository.ts";
 
 type DayState = {
-  totals: { spent: number; calls: number } | null;
+  /** `charged`: fixed charges inside `spent`, left out of the mean a hold takes. */
+  totals: { spent: number; calls: number; charged: number } | null;
   holds: Map<string, { amount: number; lapsesAt: number }>;
   counted: Set<string>;
   /** Settles that met no counter, by spend id, for the seed to add. */
@@ -36,16 +39,12 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
   async hold(input: DailySpendHoldInput): Promise<DailySpendHold> {
     const state = this.#state(input);
     if (!state.totals) return { kind: "unseeded" };
-    const { spent, calls } = state.totals;
+    const { spent, calls, charged } = state.totals;
     if (state.counted.has(input.spendId)) {
       return { kind: "held", spentNanoUsd: spent, heldNanoUsd: 0 };
     }
-    let held = 0;
-    for (const [holdId, entry] of state.holds) {
-      if (entry.lapsesAt <= input.now) state.holds.delete(holdId);
-      else if (holdId !== input.holdId) held += entry.amount;
-    }
-    const amount = calls > 0 ? Math.floor(spent / calls) : 0;
+    const held = this.#liveHolds({ state, now: input.now, except: input.holdId });
+    const amount = calls > 0 ? Math.max(0, Math.floor((spent - charged) / calls)) : 0;
     const exhausted = spent >= input.capNanoUsd || spent + amount > input.capNanoUsd;
     if (exhausted || spent + held + amount > input.capNanoUsd) {
       return { kind: "refused", spentNanoUsd: spent, heldNanoUsd: held, exhausted };
@@ -54,10 +53,25 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     return { kind: "held", spentNanoUsd: spent, heldNanoUsd: held + amount };
   }
 
+  async charge(input: DailySpendChargeInput): Promise<DailySpendCharge> {
+    const state = this.#state(input);
+    if (!state.totals) return { kind: "unseeded" };
+    const { spent } = state.totals;
+    if (state.counted.has(input.spendId)) return { kind: "counted", spentNanoUsd: spent };
+    const held = this.#liveHolds({ state, now: input.now });
+    if (spent + held + input.nanoUsd > input.capNanoUsd) {
+      return { kind: "refused", spentNanoUsd: spent };
+    }
+    state.counted.add(input.spendId);
+    state.totals.spent += input.nanoUsd;
+    state.totals.charged += input.nanoUsd;
+    return { kind: "charged", spentNanoUsd: state.totals.spent };
+  }
+
   async seed(input: DailySpendSeed): Promise<void> {
     const state = this.#state(input);
     if (state.totals) return;
-    const totals = { spent: input.spentNanoUsd, calls: input.calls };
+    const totals = { spent: input.spentNanoUsd, calls: input.calls, charged: 0 };
     for (const spendId of input.spendIds ?? []) state.counted.add(spendId);
     for (const [spendId, nanoUsd] of state.unseeded) {
       if (state.counted.has(spendId)) continue;
@@ -118,7 +132,18 @@ export class MemoryEvaluationDailySpendRepository implements EvaluationDailySpen
     | Readonly<{ kind: "seeded"; spent: number; calls: number; holds: number }> {
     const state = this.#days.get(keyOf(key));
     if (!state?.totals) return { kind: "unseeded" };
-    return { kind: "seeded", ...state.totals, holds: state.holds.size };
+    const { spent, calls } = state.totals;
+    return { kind: "seeded", spent, calls, holds: state.holds.size };
+  }
+
+  /** Drops lapsed holds and sums the rest, leaving out `except`. */
+  #liveHolds({ state, now, except }: { state: DayState; now: number; except?: string }): number {
+    let held = 0;
+    for (const [holdId, entry] of state.holds) {
+      if (entry.lapsesAt <= now) state.holds.delete(holdId);
+      else if (holdId !== except) held += entry.amount;
+    }
+    return held;
   }
 
   #state(key: DailySpendKey): DayState {

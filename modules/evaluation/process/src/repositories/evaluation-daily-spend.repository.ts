@@ -19,6 +19,22 @@ export type DailySpendHoldInput = DailySpendKey & {
   holdTtlMs: number;
 };
 
+/**
+ * What a fixed charge answered: added now, added before under the same `spendId`, refused for
+ * want of room, or no counter for the day yet.
+ */
+export type DailySpendCharge =
+  | Readonly<{ kind: "charged" | "counted" | "refused"; spentNanoUsd: number }>
+  | Readonly<{ kind: "unseeded" }>;
+
+/** Input of a fixed charge: the cost id it counts under, its amount, the cap and the clock. */
+export type DailySpendChargeInput = DailySpendKey & {
+  spendId: string;
+  nanoUsd: number;
+  capNanoUsd: number;
+  now: number;
+};
+
 /** A seed: the cost rows' total and their ids, read together, so a retry is not counted twice. */
 export type DailySpendSeed = DailySpendKey & {
   spentNanoUsd: number;
@@ -40,6 +56,11 @@ export interface EvaluationDailySpendRepository {
    * with nothing held: its call was paid before.
    */
   hold(input: DailySpendHoldInput): Promise<DailySpendHold>;
+  /**
+   * Adds a fixed amount once per `spendId` when spent plus live holds plus it stays within the
+   * cap (ADR-264). It is spend, not a judge call: the mean a hold takes leaves it out.
+   */
+  charge(input: DailySpendChargeInput): Promise<DailySpendCharge>;
   /**
    * Starts the day's counter from what the cost rows hold, marking `spendIds` counted and adding
    * the settles that met no counter whose ids it does not hold. A counter already there wins;

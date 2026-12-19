@@ -2991,6 +2991,9 @@ model Trigger {
   projectId            String
   project              Project                   @relation(fields: [projectId], references: [id])
   action               TriggerAction
+  // An action the TriggerAction enum does not hold (ADR-264): the row then stores a known
+  // `action` and a plan the previous release cannot read. NULL = the action is `action`.
+  actionKind           String?
   // ADR-042: the automation kind. Backfilled AUTOMATION/ALERT from
   // customGraphId; REPORT is set by the scheduled-report upsert path.
   triggerKind          TriggerKind               @default(AUTOMATION)

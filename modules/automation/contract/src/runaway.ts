@@ -36,7 +36,7 @@ export type AutomationLimitNextStep =
   | { kind: "account_team"; contactUrl: string };
 
 /** Persisted reasons why the platform paused an automation. */
-export const AUTOMATION_PAUSE_REASONS = ["runaway_volume"] as const;
+export const AUTOMATION_PAUSE_REASONS = ["runaway_volume", "langy_findings_ignored"] as const;
 
 export type AutomationPauseReason = (typeof AUTOMATION_PAUSE_REASONS)[number];
 
@@ -53,4 +53,14 @@ export function isAutomationPauseReason(
   reason: string | null | undefined,
 ): reason is AutomationPauseReason {
   return reason != null && (AUTOMATION_PAUSE_REASONS as readonly string[]).includes(reason);
+}
+
+/** The last findings of an Ask Langy action got no reaction, so it paused itself (ADR-264). */
+export const LANGY_FINDINGS_IGNORED_PAUSE_REASON: AutomationPauseReason = "langy_findings_ignored";
+
+/** The pause line the editor and the Automations page show, with the action's own number. */
+export function langyFindingsIgnoredExplanation(stopAfterIgnored: number): string {
+  return stopAfterIgnored === 1
+    ? "Paused: Langy's last finding got no reaction"
+    : `Paused: Langy's last ${stopAfterIgnored} findings got no reaction`;
 }

@@ -1520,6 +1520,7 @@ export const prismaModelFieldCatalogue = {
     "projectId",
     "project",
     "action",
+    "actionKind",
     "triggerKind",
     "actionParams",
     "filters",

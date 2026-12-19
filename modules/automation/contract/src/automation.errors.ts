@@ -348,6 +348,7 @@ const PERSIST_ACTION_VERBS: Readonly<Record<string, string>> = {
   ADD_TO_DATASET: "add to a dataset",
   ADD_TO_ANNOTATION_QUEUE: "add to an annotation queue",
   ADD_LABEL: "add a label",
+  ASK_LANGY: "ask Langy to investigate",
 };
 
 /** Graph alerts and reports notify and have no row destination: persist actions are refused. */

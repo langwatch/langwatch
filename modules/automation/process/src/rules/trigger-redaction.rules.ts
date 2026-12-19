@@ -5,6 +5,7 @@
  */
 import {
   annotationQueueProvider,
+  askLangyProvider,
   labelProvider,
   datasetProvider,
   emailProvider,
@@ -62,6 +63,7 @@ const CHANNEL_SCHEMAS: Record<TriggerActionValue, ZodType> = {
   [TriggerAction.ADD_TO_DATASET]: datasetProvider.actionParamsSchema,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueProvider.actionParamsSchema,
   [TriggerAction.ADD_LABEL]: labelProvider.actionParamsSchema,
+  [TriggerAction.ASK_LANGY]: askLangyProvider.actionParamsSchema,
 };
 
 /** Every field name any channel delivers by: one channel's field is delivery wherever found. */

@@ -1,5 +1,6 @@
 import {
   annotationQueueProvider,
+  askLangyProvider,
   datasetProvider,
   emailProvider,
   labelProvider,
@@ -35,6 +36,7 @@ export type ProviderClients = {
   ADD_TO_DATASET: ProviderClientShape;
   ADD_TO_ANNOTATION_QUEUE: ProviderClientShape;
   ADD_LABEL: ProviderClientShape;
+  ASK_LANGY: ProviderClientShape;
 };
 
 export type ClientProviderRegistry<C extends ProviderClients = ProviderClients> = {
@@ -51,6 +53,7 @@ const sharedProviders = {
   [TriggerAction.ADD_TO_DATASET]: datasetProvider,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueProvider,
   [TriggerAction.ADD_LABEL]: labelProvider,
+  [TriggerAction.ASK_LANGY]: askLangyProvider,
 } as const;
 
 export type SliceFor<C extends ProviderClients, A extends TriggerAction> = C[A] extends {
@@ -99,6 +102,10 @@ export function createClientProviderRegistry<C extends ProviderClients>(
       shared: labelProvider,
       client: clients[TriggerAction.ADD_LABEL],
     },
+    [TriggerAction.ASK_LANGY]: {
+      shared: askLangyProvider,
+      client: clients[TriggerAction.ASK_LANGY],
+    },
   } as ClientProviderRegistry<C>;
 }
 
@@ -114,6 +121,7 @@ export function initialSlices<C extends ProviderClients>(
     [TriggerAction.ADD_TO_ANNOTATION_QUEUE]:
       registry[TriggerAction.ADD_TO_ANNOTATION_QUEUE].client.initialSlice(),
     [TriggerAction.ADD_LABEL]: registry[TriggerAction.ADD_LABEL].client.initialSlice(),
+    [TriggerAction.ASK_LANGY]: registry[TriggerAction.ASK_LANGY].client.initialSlice(),
   } as AllSlices<C>;
 }
 

@@ -2,6 +2,7 @@ import {
   TriggerNotFoundError,
   type CreateTriggerCommand,
   type Trigger,
+  type TriggerAction,
   type TriggerMatchPlan,
   type TriggerQueryMigration,
   type TriggerSummary,
@@ -23,7 +24,14 @@ import {
   type TriggerQueryMigrationWrite,
   type TriggerSecretCipher,
 } from "../trigger.repository.ts";
-import { mapTriggerRow } from "./prisma.trigger.mapper.ts";
+import {
+  ACTION_KIND_TEMPLATE_MARKER,
+  mapTriggerRow,
+  mapTriggerRows,
+  isReadableTriggerRow,
+  toStoredActionColumns,
+  type StoredActionColumns,
+} from "./prisma.trigger.mapper.ts";
 
 function toPrismaJsonValue(value: unknown): Prisma.InputJsonValue | null {
   if (value === null) return null;
@@ -131,7 +139,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
     const rows = await this.database.trigger.findMany({
       where: { projectId, active: true, deleted: false },
     });
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
   async findActiveReportTargets(): Promise<ReportScheduleTarget[]> {
     return this.database.$queryRaw<ReportScheduleTarget[]>`
@@ -232,14 +240,14 @@ export class PrismaTriggerRepository extends TriggerRepository {
     const row = await this.database.trigger.findFirst({
       where: { id: input.triggerId, projectId: input.projectId },
     });
-    return row === null ? null : mapTriggerRow(row);
+    return row === null || !isReadableTriggerRow(row) ? null : mapTriggerRow(row);
   }
   async findAllByProjectId(input: { projectId: string }): Promise<Trigger[]> {
     const rows = await this.database.trigger.findMany({
       where: { projectId: input.projectId, deleted: false },
       orderBy: { createdAt: "desc" },
     });
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
   async findSlackTriggers(input: { projectIds: readonly string[] }): Promise<Trigger[]> {
     if (input.projectIds.length === 0) return [];
@@ -251,7 +259,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
   async findActiveSlackTriggerPage({
     after,
@@ -274,7 +282,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
         SKIP_TENANT_CHECK: true,
       })}
 		`;
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
 
   async replaceActionParamsIfUnchanged(input: {
@@ -382,7 +390,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
         SKIP_TENANT_CHECK: true,
       })}
 		`;
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
 
   /** Raw SQL: the guard is the WHERE, which an updateMany under relationMode may drop. */
@@ -418,7 +426,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
     const row = await this.database.trigger.findFirst({
       where: { projectId: input.projectId, customGraphId: input.customGraphId },
     });
-    return row === null ? null : mapTriggerRow(row);
+    return row === null || !isReadableTriggerRow(row) ? null : mapTriggerRow(row);
   }
   async findByCustomGraphIds(input: {
     projectId: string;
@@ -431,23 +439,25 @@ export class PrismaTriggerRepository extends TriggerRepository {
         customGraphId: { in: input.customGraphIds },
       },
     });
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
   async findByMonitorId(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
     const rows = await this.database.trigger.findMany({
       where: { projectId: input.projectId, monitorId: input.monitorId, deleted: false },
       orderBy: { createdAt: "asc" },
     });
-    return rows.map((row: unknown) => mapTriggerRow(row));
+    return mapTriggerRows(rows);
   }
 
   async create(input: CreateTriggerCommand): Promise<Trigger> {
     const { actionParams, filters, matchPlan, queryMigration, ...rest } = input;
+    const stored = toStoredActionColumns({ action: input.action, matchPlan: matchPlan ?? null });
     const row = await this.database.trigger.create({
       data: {
         ...(rest.id ? { id: rest.id } : {}),
         ...rest,
-        matchPlan: toPrismaMatchPlan(matchPlan ?? null),
+        ...storedActionData(stored),
+        matchPlan: toPrismaMatchPlan(stored.matchPlan),
         queryMigration: toPrismaQueryMigration(queryMigration ?? null),
         actionParams: toPrismaJsonObject(actionParams),
         lastRunAt: input.lastRunAt?.getTime() ?? this.clock.now().epochMilliseconds,
@@ -462,13 +472,25 @@ export class PrismaTriggerRepository extends TriggerRepository {
     return mapTriggerRow(row);
   }
   async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const { id, projectId, lastRunAt, actionParams, filters, matchPlan, queryMigration, ...data } =
-      input;
+    const {
+      id,
+      projectId,
+      lastRunAt,
+      action,
+      actionParams,
+      filters,
+      matchPlan,
+      queryMigration,
+      ...data
+    } = input;
+    const stored = await this.storedActionFor({ id, projectId, action, matchPlan });
     const row = await this.database.trigger.update({
       where: { id, projectId },
       data: {
         ...data,
-        ...(matchPlan !== undefined ? { matchPlan: toPrismaMatchPlan(matchPlan) } : {}),
+        ...(stored === undefined
+          ? {}
+          : { ...storedActionData(stored), matchPlan: toPrismaMatchPlan(stored.matchPlan) }),
         ...(queryMigration !== undefined
           ? { queryMigration: toPrismaQueryMigration(queryMigration) }
           : {}),
@@ -481,4 +503,47 @@ export class PrismaTriggerRepository extends TriggerRepository {
     });
     return mapTriggerRow(row);
   }
+
+  /**
+   * An update that names the action or the plan rewrites both together, so the stored action
+   * kind and the plan's `requires` always agree. Undefined when it names neither.
+   */
+  private async storedActionFor({
+    id,
+    projectId,
+    action,
+    matchPlan,
+  }: {
+    id: string;
+    projectId: string;
+    action: TriggerAction | undefined;
+    matchPlan: TriggerMatchPlan | null | undefined;
+  }): Promise<(StoredActionColumns & { leavesKind: boolean }) | undefined> {
+    if (action === undefined && matchPlan === undefined) return undefined;
+    const current = await this.findById({ triggerId: id, projectId });
+    const effectiveAction = action ?? current?.action;
+    if (effectiveAction === undefined) return undefined;
+    const plan = matchPlan === undefined ? (current?.matchPlan ?? null) : matchPlan;
+    const stored = toStoredActionColumns({ action: effectiveAction, matchPlan: plan });
+    const wasKind =
+      current !== null &&
+      toStoredActionColumns({ action: current.action, matchPlan: current.matchPlan ?? null })
+        .actionKind !== null;
+    return { ...stored, leavesKind: wasKind && stored.actionKind === null };
+  }
+}
+
+/** The columns that carry the action; a kind row also carries the template marker. */
+function storedActionData(stored: StoredActionColumns & { leavesKind?: boolean }) {
+  const columns = { action: stored.action, actionKind: stored.actionKind };
+  if (stored.actionKind === null) {
+    return stored.leavesKind ? { ...columns, emailSubjectTemplate: null } : columns;
+  }
+  return {
+    ...columns,
+    emailSubjectTemplate: ACTION_KIND_TEMPLATE_MARKER,
+    emailBodyTemplate: null,
+    slackTemplateType: null,
+    slackTemplate: null,
+  };
 }

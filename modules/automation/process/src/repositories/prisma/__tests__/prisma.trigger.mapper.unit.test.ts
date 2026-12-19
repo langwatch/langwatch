@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { mapTriggerRow } from "../prisma.trigger.mapper.ts";
+import { mapTriggerRow, mapTriggerRows } from "../prisma.trigger.mapper.ts";
 
 const AT = new Date("2026-10-01T00:00:00.000Z");
 
@@ -81,6 +81,19 @@ describe("mapTriggerRow", () => {
       const trigger = mapTriggerRow(row({ filters: null, actionParams: null }));
       expect(trigger.filters).toEqual({});
       expect(trigger.actionParams).toEqual({});
+    });
+  });
+});
+
+describe("mapTriggerRows", () => {
+  describe("given a stored trigger whose actionKind is one this release does not know", () => {
+    /** @scenario "A row whose action kind this release does not know is left out" */
+    it("leaves that row out and keeps the others", () => {
+      const triggers = mapTriggerRows([
+        row({ id: "known" }),
+        row({ id: "later", actionKind: "SOMETHING_LATER" }),
+      ]);
+      expect(triggers.map((trigger) => trigger.id)).toEqual(["known"]);
     });
   });
 });

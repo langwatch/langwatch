@@ -1,6 +1,7 @@
 import type * as providerTypesModule from "./provider-types.ts";
 /** Shared provider vocabulary used by the automation contract and adapters. */
 import { annotationQueueActionParamsSchema } from "./providers/annotation-queue.ts";
+import { askLangyActionParamsSchema } from "./providers/ask-langy.ts";
 import { datasetActionParamsSchema } from "./providers/dataset.ts";
 import { emailActionParamsSchema } from "./providers/email.ts";
 import { labelActionParamsSchema } from "./providers/label.ts";
@@ -18,6 +19,21 @@ export type {
 } from "./provider-types.ts";
 export type AlertType = triggerModule.AlertType;
 export type TriggerAction = triggerModule.TriggerAction;
+export {
+  ASK_LANGY_DEFAULT_CADENCE,
+  ASK_LANGY_INVESTIGATION_CHARGE_USD,
+  ASK_LANGY_MAX_PER_DAY_DEFAULT,
+  ASK_LANGY_MAX_PER_DAY_MAX,
+  ASK_LANGY_MAX_PER_DAY_MIN,
+  ASK_LANGY_MAX_TRACE_IDS,
+  ASK_LANGY_PROJECT_MAX_PER_DAY,
+  ASK_LANGY_STOP_AFTER_IGNORED_DEFAULT,
+  ASK_LANGY_STOP_AFTER_IGNORED_MAX,
+  ASK_LANGY_STOP_AFTER_IGNORED_MIN,
+  askLangyActionParamsSchema,
+  type AskLangyActionParams,
+  type AskLangyActionParamsSchema,
+} from "./providers/ask-langy.ts";
 export {
   annotationQueueActionParamsSchema,
   type AnnotationQueueActionParams,
@@ -80,6 +96,7 @@ export const providerActionValues = [
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
   "ADD_LABEL",
+  "ASK_LANGY",
 ] as const;
 
 /**
@@ -93,6 +110,7 @@ export const TriggerAction = {
   SEND_SLACK_MESSAGE: "SEND_SLACK_MESSAGE",
   SEND_WEBHOOK: "SEND_WEBHOOK",
   ADD_LABEL: "ADD_LABEL",
+  ASK_LANGY: "ASK_LANGY",
 } as const;
 
 export const AlertType = {
@@ -149,4 +167,14 @@ export const webhookProvider: providerTypesModule.SharedDef = {
   description: "Send a request with a body you shape to your own endpoint when a trace matches.",
   alertDescription: "Send a request with a body you shape to your own endpoint when it fires.",
   actionParamsSchema: webhookActionParamsSchema,
+};
+export const askLangyProvider: providerTypesModule.SharedDef = {
+  action: TriggerAction.ASK_LANGY,
+  category: "notify",
+  label: "Ask Langy to investigate",
+  description:
+    "Langy reads each batch of failing results and posts what it found to your Agent Feed.",
+  alertDescription:
+    "Langy reads the results behind the alert and posts what it found to your Agent Feed.",
+  actionParamsSchema: askLangyActionParamsSchema,
 };

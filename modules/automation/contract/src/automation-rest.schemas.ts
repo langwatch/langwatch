@@ -24,6 +24,7 @@ export const automationRestActionSchema = z.enum([
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
   "ADD_LABEL",
+  "ASK_LANGY",
 ]);
 
 export const automationRestAlertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);

@@ -42,6 +42,7 @@ export function createCanonicalAutomationApp(): {
     projectId: "project_1",
     name: "test",
     action: "SEND_SLACK_MESSAGE",
+    actionKind: null,
     triggerKind: "AUTOMATION",
     actionParams: {},
     filters: {},

@@ -144,13 +144,15 @@ export function notifyingActionOr(
     | BuildGraphAlertTriggerDataInput["action"]
     | "ADD_TO_DATASET"
     | "ADD_TO_ANNOTATION_QUEUE"
-    | "ADD_LABEL",
+    | "ADD_LABEL"
+    | "ASK_LANGY",
   triggerKind: "graph alert" | "report",
 ): BuildGraphAlertTriggerDataInput["action"] {
   if (
     action === "ADD_TO_DATASET" ||
     action === "ADD_TO_ANNOTATION_QUEUE" ||
-    action === "ADD_LABEL"
+    action === "ADD_LABEL" ||
+    action === "ASK_LANGY"
   ) {
     throw new TriggerActionUnsupportedError(triggerKind, action);
   }

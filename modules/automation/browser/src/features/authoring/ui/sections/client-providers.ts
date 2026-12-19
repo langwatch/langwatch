@@ -12,6 +12,7 @@ import type { DatasetSlice } from "../../model/dataset-slice.ts";
 import { createAutomationDraftModel } from "../../model/draft-reducer.ts";
 import type { SlackSlice } from "../../model/slack-slice.ts";
 import annotationQueueClient, { type AnnotationQueueSlice } from "./annotation-queue.client.tsx";
+import askLangyClient from "./ask-langy.client.tsx";
 import datasetClient from "./dataset.client.tsx";
 import emailClient, { type EmailSlice } from "./email.client.tsx";
 import labelClient, { type LabelSlice } from "./label.client.tsx";
@@ -25,6 +26,7 @@ export const CLIENT_PROVIDERS = createClientProviderRegistry({
   [TriggerAction.ADD_TO_DATASET]: datasetClient,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueClient,
   [TriggerAction.ADD_LABEL]: labelClient,
+  [TriggerAction.ASK_LANGY]: askLangyClient,
 });
 
 export const AUTOMATION_DRAFT_MODEL = createAutomationDraftModel(CLIENT_PROVIDERS);

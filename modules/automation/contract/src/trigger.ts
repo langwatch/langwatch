@@ -12,6 +12,7 @@ export const triggerActionSchema = z.enum([
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
   "ADD_LABEL",
+  "ASK_LANGY",
 ]);
 export const triggerKindSchema = z.enum(["AUTOMATION", "ALERT", "REPORT"]);
 export const alertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);

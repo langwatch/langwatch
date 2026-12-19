@@ -2,6 +2,8 @@ import { generate } from "@langwatch/ksuid";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import type {
+  DailySpendCharge,
+  DailySpendChargeInput,
   DailySpendFactClaim,
   DailySpendHold,
   DailySpendHoldInput,
@@ -57,8 +59,9 @@ for i = 1, #entries, 2 do
     held = held + amount
   end
 end
+local charged = tonumber(redis.call('HGET', KEYS[1], 'charged') or '0')
 local hold = 0
-if calls > 0 then hold = math.floor(spent / calls) end
+if calls > 0 then hold = math.max(0, math.floor((spent - charged) / calls)) end
 local cap = tonumber(ARGV[2])
 if spent >= cap or spent + hold > cap then
   return {0, string.format('%.0f', spent), string.format('%.0f', held)}
@@ -70,6 +73,42 @@ local lapsesAt = now + tonumber(ARGV[4])
 redis.call('HSET', KEYS[2], ARGV[1], string.format('%.0f', hold) .. ':' .. string.format('%.0f', lapsesAt))
 redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
 return {1, string.format('%.0f', spent), string.format('%.0f', held + hold)}
+`;
+
+/**
+ * A fixed charge (ADR-264): `{-1}` with no counter, `{2, spent}` for a spend id already counted,
+ * `{0, spent}` when spent plus live holds plus the charge passes the cap, else `{1, spent}` with
+ * the charge added to `spent` and to `charged`, which the hold's mean leaves out.
+ */
+const CHARGE_SCRIPT = `
+if redis.call('EXISTS', KEYS[1]) == 0 then return {-1, '0'} end
+local spent = tonumber(redis.call('HGET', KEYS[1], 'spent') or '0')
+if redis.call('SISMEMBER', KEYS[3], ARGV[1]) == 1 then
+  return {2, string.format('%.0f', spent)}
+end
+local now = tonumber(ARGV[4])
+local held = 0
+local entries = redis.call('HGETALL', KEYS[2])
+for i = 1, #entries, 2 do
+  local value = entries[i + 1]
+  local sep = string.find(value, ':', 1, true)
+  local amount = tonumber(string.sub(value, 1, sep - 1))
+  local lapsesAt = tonumber(string.sub(value, sep + 1))
+  if lapsesAt <= now then
+    redis.call('HDEL', KEYS[2], entries[i])
+  else
+    held = held + amount
+  end
+end
+local charge = tonumber(ARGV[2])
+if spent + held + charge > tonumber(ARGV[3]) then
+  return {0, string.format('%.0f', spent)}
+end
+redis.call('SADD', KEYS[3], ARGV[1])
+redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
+redis.call('HINCRBY', KEYS[1], 'spent', ARGV[2])
+redis.call('HINCRBY', KEYS[1], 'charged', ARGV[2])
+return {1, string.format('%.0f', spent + charge)}
 `;
 
 /** Drops the hold; adds the cost once per spend id, or keeps it for the seed with no counter. */
@@ -143,6 +182,16 @@ function readHold(reply: unknown): DailySpendHold {
   return { kind: "refused", ...amounts, exhausted: granted === 0 };
 }
 
+function readCharge(reply: unknown): DailySpendCharge {
+  if (!Array.isArray(reply) || reply.length < 2) return { kind: "unseeded" };
+  const [code, spent] = reply.map((value) => Number(value));
+  const spentNanoUsd = spent ?? 0;
+  if (code === 1) return { kind: "charged", spentNanoUsd };
+  if (code === 2) return { kind: "counted", spentNanoUsd };
+  if (code === 0) return { kind: "refused", spentNanoUsd };
+  return { kind: "unseeded" };
+}
+
 /** Per monitor and UTC day: a totals hash, a holds hash, the counted cost ids and fact claims. */
 export class RedisEvaluationDailySpendRepository implements EvaluationDailySpendRepository {
   private constructor(private readonly redis: RedisConnection) {}
@@ -169,6 +218,23 @@ export class RedisEvaluationDailySpendRepository implements EvaluationDailySpend
       input.spendId,
     );
     return readHold(reply);
+  }
+
+  async charge(input: DailySpendChargeInput): Promise<DailySpendCharge> {
+    const keys = keysOf(input);
+    const reply = await this.redis.eval(
+      CHARGE_SCRIPT,
+      3,
+      keys.totals,
+      keys.holds,
+      keys.counted,
+      input.spendId,
+      String(Math.max(0, Math.round(input.nanoUsd))),
+      String(Math.round(input.capNanoUsd)),
+      String(Math.round(input.now)),
+      String(TTL_SECONDS),
+    );
+    return readCharge(reply);
   }
 
   async seed(input: DailySpendSeed): Promise<void> {

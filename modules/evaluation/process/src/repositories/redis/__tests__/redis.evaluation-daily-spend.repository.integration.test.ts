@@ -111,6 +111,33 @@ describe.skipIf(!redisUrl)("the daily spend counter over Redis", () => {
     await redis?.quit();
   });
 
+  describe("when work done for the evaluation charges a fixed amount", () => {
+    it("counts it once per spend id, within the cap, outside the judge call mean", async () => {
+      const key = keyOf("monitor-charge");
+      await spend.seed({ ...key, spentNanoUsd: toNanoUsd(0.2), calls: 2 });
+      const charge = { ...key, nanoUsd: toNanoUsd(0.5), capNanoUsd: CAP, now: NOW };
+
+      const first = await spend.charge({ ...charge, spendId: "investigation-1" });
+      const again = await spend.charge({ ...charge, spendId: "investigation-1" });
+      const over = await spend.charge({ ...charge, spendId: "investigation-2" });
+      const judge = await spend.hold({
+        ...key,
+        ...HOLD,
+        holdId: "evaluation-after-charge",
+        spendId: "evaluation-cost:after-charge",
+        now: NOW,
+      });
+
+      expect([first.kind, again.kind, over.kind]).toEqual(["charged", "counted", "refused"]);
+      expect(await totalsOf("monitor-charge", key.day)).toEqual({
+        spent: String(toNanoUsd(0.7)),
+        calls: "2",
+        charged: String(toNanoUsd(0.5)),
+      });
+      expect(judge).toMatchObject({ kind: "held", heldNanoUsd: toNanoUsd(0.1) });
+    });
+  });
+
   describe("when two workers hold for the last of the budget at once", () => {
     /** @scenario "Two workers holding at once cannot both spend the last of the budget" */
     it("grants one hold and refuses the other", async () => {

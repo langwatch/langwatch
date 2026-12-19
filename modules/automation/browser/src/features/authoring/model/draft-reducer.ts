@@ -595,6 +595,8 @@ export function configurationSummary<C extends ProviderClients>(
       );
     case TriggerAction.ADD_LABEL:
       return registry.ADD_LABEL.client.summary(draft.slices.ADD_LABEL, identity);
+    case TriggerAction.ASK_LANGY:
+      return registry.ASK_LANGY.client.summary(draft.slices.ASK_LANGY, identity);
   }
 }
 

@@ -6,6 +6,7 @@ import { nowEpochMs } from "@langwatch/time";
 
 import type { EvaluationCostRepository } from "../../../repositories/evaluation-cost.repository.ts";
 import type {
+  DailySpendCharge,
   DailySpendHold,
   DailySpendKey,
   EvaluationDailySpendRepository,
@@ -158,6 +159,46 @@ export class EvaluationDailyCapService {
     return true;
   }
 
+  /**
+   * Counts a fixed `usd` of work done for the monitor (ADR-264) once per `spendId`; false when
+   * the cap has no room. No cap, the editor flag off or an unreachable store answer true, as a
+   * judge call goes ahead then. A refusal records no capped fact: judge calls may still fit.
+   */
+  async charge({
+    projectId,
+    monitor,
+    usd,
+    spendId,
+  }: {
+    projectId: string;
+    monitor: Pick<MonitorWithEvaluator, "id" | "dailyCapUsd">;
+    usd: number;
+    spendId: string;
+  }): Promise<boolean> {
+    const capUsd = monitor.dailyCapUsd;
+    if (capUsd === null || capUsd === undefined) return true;
+    if (!(await this.deps.editorFlag.isOn(projectId))) return true;
+    const now = nowEpochMs();
+    const day = dailyCapDayOf(now);
+    const key = { projectId, monitorId: monitor.id, day: day.day };
+    const charge = { ...key, spendId, nanoUsd: toNanoUsd(usd), capNanoUsd: toNanoUsd(capUsd), now };
+    let answer: DailySpendCharge;
+    try {
+      answer = await this.deps.spend.charge(charge);
+      if (answer.kind === "unseeded") {
+        await this.seedDay({ key, day });
+        answer = await this.deps.spend.charge(charge);
+      }
+    } catch (error) {
+      this.logger.warn(
+        { ...key, error: errorText(error) },
+        "The daily spend counter could not be read; the charge goes ahead uncounted",
+      );
+      return true;
+    }
+    return answer.kind !== "refused";
+  }
+
   /** Drops the hold and counts the cost once per spend id. Never throws. */
   async settle({
     hold,
@@ -211,7 +252,12 @@ export class EvaluationDailyCapService {
     const hold = { ...key, holdId, spendId, capNanoUsd: toNanoUsd(capUsd), now };
     const answer = await this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
     if (answer.kind !== "unseeded") return answer;
+    await this.seedDay({ key, day });
+    return this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
+  }
 
+  /** Starts the day's counter from the cost rows of runs held that day. */
+  private async seedDay({ key, day }: { key: DailySpendKey; day: DailyCapDay }): Promise<void> {
     const spent = await this.deps.costs.findMonitorSpend({
       projectId: key.projectId,
       monitorId: key.monitorId,
@@ -225,7 +271,6 @@ export class EvaluationDailyCapService {
       calls: spent.calls,
       spendIds: spent.spendIds,
     });
-    return this.deps.spend.hold({ ...hold, holdTtlMs: DAILY_CAP_HOLD_TTL_MS });
   }
 
   /**

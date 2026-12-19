@@ -115,6 +115,7 @@ import { EvaluationResultColumnsService } from "../features/execution/services/e
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
+import { OnlineEvaluationSpendHoldService } from "../features/execution/services/online-evaluation-spend-hold.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../features/microbatch/services/evaluation-microbatch-queue.service.ts";
@@ -379,6 +380,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #batch: EvaluationBatchLevel | undefined;
   readonly #dependents: EvaluationDependentDispatchService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
+  readonly #spendHolds: OnlineEvaluationSpendHoldService | undefined;
 
   private constructor({
     service,
@@ -395,6 +397,7 @@ export class EvaluationModule implements EvaluationApiContract {
     microbatch,
     batch,
     dependents,
+    spendHolds,
   }: {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
@@ -410,8 +413,10 @@ export class EvaluationModule implements EvaluationApiContract {
     microbatch: EvaluationMicrobatchClockService | undefined;
     batch: EvaluationBatchLevel | undefined;
     dependents: EvaluationDependentDispatchService | undefined;
+    spendHolds: OnlineEvaluationSpendHoldService | undefined;
   }) {
     this.#service = service;
+    this.#spendHolds = spendHolds;
     this.#microbatch = microbatch;
     this.#batch = batch;
     this.#dependents = dependents;
@@ -704,6 +709,10 @@ export class EvaluationModule implements EvaluationApiContract {
       microbatch,
       batch,
       dependents,
+      spendHolds: OnlineEvaluationSpendHoldService.create({
+        monitors: dependencies.monitors,
+        dailyCap,
+      }),
       clustering: LangevalsClusteringService.create({
         endpoint: config.langevalsEndpoint,
         langevals,
@@ -812,6 +821,8 @@ export class EvaluationModule implements EvaluationApiContract {
     batch?: EvaluationBatchLevel;
     /** Absent where a suite composes none; no evaluation then runs after another's result. */
     dependents?: EvaluationDependentDispatchService;
+    /** Absent where a suite composes none; holding spend on a daily cap then throws (ADR-264). */
+    spendHolds?: OnlineEvaluationSpendHoldService;
     clustering: LangevalsClusteringService;
     piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
@@ -826,6 +837,7 @@ export class EvaluationModule implements EvaluationApiContract {
       microbatch,
       batch,
       dependents,
+      spendHolds,
       clustering,
       piiDetection,
       executionIntent,
@@ -852,6 +864,7 @@ export class EvaluationModule implements EvaluationApiContract {
       microbatch,
       batch,
       dependents,
+      spendHolds,
       clustering,
       piiDetection,
       executionIntent,
@@ -989,6 +1002,10 @@ export class EvaluationModule implements EvaluationApiContract {
   requestTopicClustering: EvaluationApiContract["requestTopicClustering"] = (input) =>
     this.#clustering.request(input);
   detectPii: EvaluationApiContract["detectPii"] = (input) => this.#piiDetection.detect(input);
+  holdOnlineEvaluationSpend: EvaluationApiContract["holdOnlineEvaluationSpend"] = (input) => {
+    if (!this.#spendHolds) throw new Error("This evaluation app was composed without spend holds");
+    return this.#spendHolds.hold(input);
+  };
 
   async reportEvaluation(data: ReportEvaluationCommandData): Promise<void> {
     await this.#report.reportEvaluation(data);

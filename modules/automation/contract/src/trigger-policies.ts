@@ -7,6 +7,7 @@ export const NOTIFY_TRIGGER_ACTIONS = new Set<TriggerAction>([
   "SEND_EMAIL",
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
+  "ASK_LANGY",
 ]);
 
 export const PERSIST_TRIGGER_ACTIONS = new Set<TriggerAction>([
