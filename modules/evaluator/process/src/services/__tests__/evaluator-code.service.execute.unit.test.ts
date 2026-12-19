@@ -55,6 +55,7 @@ function unusedRepository(): EvaluatorRepository {
     findUnversioned: notUsedHere,
     backfillFirstVersion: notUsedHere,
     findUnpinnedVersionWorkflows: notUsedHere,
+    findVersionsRunning: notUsedHere,
     pinWorkflowVersion: notUsedHere,
   };
 }

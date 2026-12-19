@@ -2,6 +2,7 @@ import {
   EvaluatorInvalidTypeError,
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotPublishedError,
+  EvaluatorWorkflowVersionNotPublishedError,
   evaluatorWriteAuthorOf,
   type Evaluator,
   type EvaluatorCaller,
@@ -14,7 +15,10 @@ import {
   type WorkflowEvaluatorFields,
 } from "@langwatch/workflow-contract";
 
-import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import type {
+  EvaluatorRepository,
+  EvaluatorVersionRecord,
+} from "../repositories/evaluator.repository.ts";
 
 const BACKFILL_PAGE = 200;
 
@@ -22,6 +26,11 @@ type Dependencies = {
   repository: EvaluatorRepository;
   workflows: Pick<WorkflowApi, "getById" | "getFields">;
 };
+
+/** What an evaluator update does to its recorded workflow version. */
+export type WorkflowPinOnUpdate =
+  | { kind: "keep" }
+  | { kind: "write"; workflowVersionId: string | null };
 
 /** A backfill's progress, as the step's checkpoint and report keep it. */
 export type WorkflowPinBackfillReport = {
@@ -63,6 +72,29 @@ export class EvaluatorWorkflowVersionService {
   }
 
   /**
+   * The pin an update writes: the published version of a workflow it moves to, none when it
+   * leaves workflows (code, or no workflow), else it keeps the stored one.
+   */
+  async pinOnUpdate(input: {
+    existing: Evaluator;
+    projectId: string;
+    data: { type?: string; workflowId?: string | null };
+  }): Promise<WorkflowPinOnUpdate> {
+    const { data, existing } = input;
+    if (data.workflowId === null || (data.type !== undefined && data.type !== "workflow")) {
+      return { kind: "write", workflowVersionId: null };
+    }
+    if (!data.workflowId) return { kind: "keep" };
+    const { publishedId } = await this.getWorkflowPublication({
+      workflowId: data.workflowId,
+      projectId: input.projectId,
+    });
+    return data.workflowId === existing.workflowId
+      ? { kind: "keep" }
+      : { kind: "write", workflowVersionId: publishedId };
+  }
+
+  /**
    * The fields of the version a run uses: the recorded one, else (unpinned, or a pin to a version
    * the workflow lost) the published one, else the current one. Only a pin names `version`.
    */
@@ -88,8 +120,9 @@ export class EvaluatorWorkflowVersionService {
   }
 
   /**
-   * Moves the evaluator to the workflow version named (the one the editor offered), else the
-   * published one, as a new evaluator version that also records the workflow it ran.
+   * Moves the evaluator to the version its workflow publishes now, as a new evaluator version
+   * that also records the workflow it ran. A named version (the one the editor offered) must be
+   * that published version, so a stale notice never pins a draft or an older publish.
    */
   async useWorkflowVersion(input: {
     id: string;
@@ -102,16 +135,20 @@ export class EvaluatorWorkflowVersionService {
     if (evaluator.type !== "workflow" || !evaluator.workflowId) {
       throw new EvaluatorInvalidTypeError(evaluator.type);
     }
-    const fields = await this.#deps.workflows.getFields({
+    const { published } = await this.#deps.workflows.getFields({
       workflowId: evaluator.workflowId,
       projectId: input.projectId,
-      ...(input.workflowVersionId ? { versionId: input.workflowVersionId } : {}),
     });
-    const published = fields.published ? (fields.version ?? fields.published) : null;
     if (!published) {
       throw new EvaluatorWorkflowNotPublishedError({
         evaluatorId: evaluator.id,
         workflowId: evaluator.workflowId,
+      });
+    }
+    if (input.workflowVersionId && input.workflowVersionId !== published.id) {
+      throw new EvaluatorWorkflowVersionNotPublishedError({
+        evaluatorId: evaluator.id,
+        workflowVersionId: input.workflowVersionId,
       });
     }
     if (evaluator.workflowVersionId === published.id) return evaluator;
@@ -126,7 +163,11 @@ export class EvaluatorWorkflowVersionService {
     });
   }
 
-  /** The workflow version a run of the workflow as an evaluator uses, at an evaluator version. */
+  /**
+   * The workflow version a run of the workflow as an evaluator uses, at an evaluator version: the
+   * pin of the version row that ran this workflow (the wrapping evaluator's first, else the only
+   * one at that number). Published when none, or when two evaluators' rows could be meant.
+   */
   async resolveWorkflowVersion(input: {
     projectId: string;
     workflowId: string;
@@ -136,17 +177,24 @@ export class EvaluatorWorkflowVersionService {
       workflowId: input.workflowId,
       projectId: input.projectId,
     });
-    if (!evaluator) return { kind: "published" };
-    const row =
+    const pinned =
       typeof input.version === "number"
-        ? await this.#deps.repository.findVersion({
-            projectId: input.projectId,
-            evaluatorId: evaluator.id,
-            version: input.version,
+        ? this.#pinAt({
+            rows: await this.#deps.repository.findVersionsRunning({
+              projectId: input.projectId,
+              workflowId: input.workflowId,
+              version: input.version,
+            }),
+            owner: evaluator,
           })
-        : undefined;
-    const pinned = row ? row.workflowVersionId : (evaluator.workflowVersionId ?? null);
+        : (evaluator?.workflowVersionId ?? null);
     return pinned ? { kind: "pinned", workflowVersionId: pinned } : { kind: "published" };
+  }
+
+  #pinAt(input: { rows: EvaluatorVersionRecord[]; owner: Evaluator | undefined }): string | null {
+    const owned = input.rows.find((row) => row.evaluatorId === input.owner?.id);
+    const row = owned ?? (input.rows.length === 1 ? input.rows[0] : undefined);
+    return row?.workflowVersionId ?? null;
   }
 
   /**

@@ -36,12 +36,13 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     And a run of the evaluator uses workflow version 2
 
   @unit
-  Scenario: Updating the evaluator pins the workflow version the editor offered
+  Scenario: Updating to a version the workflow no longer publishes is refused
     Given a workflow evaluator that records workflow version 1
     And the editor offered "Use version 2"
     And workflow version 3 was published after that
     When the person clicks "Use version 2"
-    Then the evaluator records workflow version 2
+    Then the update is refused with "evaluator_workflow_version_not_published"
+    And the evaluator still records workflow version 1
 
   @unit
   Scenario: An evaluator version at a label keeps the workflow version it recorded
@@ -49,6 +50,20 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     And the evaluator was updated to workflow version 2
     When an online evaluation pinned to "production" runs
     Then the workflow runs at version 1
+
+  @unit
+  Scenario: A run at an evaluator version that ran another workflow uses that version's pin
+    Given a workflow evaluator whose version 1 ran workflow A and records A's version 1
+    And the evaluator was moved to workflow B
+    When workflow A runs as that evaluator at version 1
+    Then the workflow runs at A's version 1
+    And a run of workflow B at evaluator version 1 runs B's published version
+
+  @unit
+  Scenario: Moving an evaluator from a workflow to code clears its workflow version
+    Given a workflow evaluator that records workflow version 1
+    When the evaluator is changed to a code evaluator with no workflow
+    Then the new evaluator version records no workflow version
 
   @unit
   Scenario: Updating to the published version when it already runs it writes nothing
@@ -90,6 +105,7 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     And a draft that reads "question" and "context" was saved after version 1 was published
     When the evaluator is read with its fields
     Then it asks for "question" only, the fields of the version a run uses
+    And resolving it for a run asks for "question" only
 
   @unit
   Scenario: Existing workflow evaluators are pinned to the published version at upgrade

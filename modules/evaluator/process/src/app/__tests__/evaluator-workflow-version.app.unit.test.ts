@@ -169,8 +169,8 @@ describe("a workflow evaluator's workflow version", () => {
       ).resolves.toEqual({ kind: "pinned", workflowVersionId: "workflow_1_v2" });
     });
 
-    /** @scenario "Updating the evaluator pins the workflow version the editor offered" */
-    it("pins the version the editor offered when a later one was published since", async () => {
+    /** @scenario "Updating to a version the workflow no longer publishes is refused" */
+    it("refuses the version the editor offered when a later one was published since", async () => {
       const { app, store, createEvaluator } = setup();
       const created = await createEvaluator();
       const offered = store.commit({
@@ -180,15 +180,65 @@ describe("a workflow evaluator's workflow version", () => {
       });
       store.commit({ workflowId: "workflow_1", inputs: ["question", "context"], publish: true });
 
-      await app.useWorkflowVersion({
+      await expect(
+        app.useWorkflowVersion({
+          id: created.id,
+          projectId,
+          workflowVersionId: offered,
+          caller: ada,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_version_not_published" });
+
+      const head = await app.getById({ id: created.id, projectId });
+      expect(head.workflowVersionId).toBe("workflow_1_v1");
+    });
+
+    /** @scenario "A run at an evaluator version that ran another workflow uses that version's pin" */
+    it("reads a version's pin only for the workflow that version ran", async () => {
+      const { app, store, createEvaluator } = setup();
+      const created = await createEvaluator();
+      store.add("workflow_b");
+      store.commit({ workflowId: "workflow_b", inputs: ["answer"], publish: true });
+      await app.update({
         id: created.id,
         projectId,
-        workflowVersionId: offered,
+        data: { workflowId: "workflow_b" },
         caller: ada,
       });
 
-      const head = await app.getById({ id: created.id, projectId });
-      expect(head.workflowVersionId).toBe(offered);
+      await expect(
+        app.resolveWorkflowVersion({ projectId, workflowId: "workflow_1", version: 1 }),
+      ).resolves.toEqual({ kind: "pinned", workflowVersionId: "workflow_1_v1" });
+      await expect(
+        app.resolveWorkflowVersion({ projectId, workflowId: "workflow_b", version: 1 }),
+      ).resolves.toEqual({ kind: "published" });
+    });
+
+    /** @scenario "Moving an evaluator from a workflow to code clears its workflow version" */
+    it("records no workflow version once the evaluator runs code", async () => {
+      const { app, createEvaluator } = setup();
+      const created = await createEvaluator();
+
+      await app.update({
+        id: created.id,
+        projectId,
+        data: {
+          type: "code",
+          workflowId: null,
+          config: {
+            code: "def evaluate(data):\n  return True",
+            inputs: [{ identifier: "output", type: "str" }],
+            outputs: [{ identifier: "passed", type: "bool" }],
+          },
+        },
+        caller: ada,
+      });
+
+      const { versions } = await app.listVersions({ projectId, evaluatorId: created.id });
+      expect(versions.map((row) => [row.type, row.workflowVersionId])).toEqual([
+        ["code", null],
+        ["workflow", "workflow_1_v1"],
+      ]);
     });
 
     /** @scenario "An evaluator version at a label keeps the workflow version it recorded" */
@@ -293,6 +343,8 @@ describe("a workflow evaluator's workflow version", () => {
       expect(withFields?.fields.map((field) => field.identifier)).toEqual(["question"]);
       expect(withFields?.workflowVersion).toBeUndefined();
       expect(withFields?.publishedWorkflowVersion).toEqual({ id: "workflow_1_v1", version: "1" });
+      const resolved = await app.resolveForExecution({ idOrSlug: created.id, projectId });
+      expect(resolved.requiredFields).toEqual(["question"]);
     });
   });
 });

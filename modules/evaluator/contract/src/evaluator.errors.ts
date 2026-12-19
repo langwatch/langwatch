@@ -126,6 +126,24 @@ export class EvaluatorWorkflowNotPublishedError extends HandledError {
   }
 }
 
+/** A workflow evaluator was asked to run a workflow version other than the one published now. */
+export class EvaluatorWorkflowVersionNotPublishedError extends HandledError {
+  declare readonly code: "evaluator_workflow_version_not_published";
+
+  constructor(input: { evaluatorId: string; workflowVersionId: string }) {
+    super(
+      "evaluator_workflow_version_not_published",
+      "This workflow version is not the one the workflow publishes",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { evaluatorId: input.evaluatorId, workflowVersionId: input.workflowVersionId },
+      },
+    );
+    this.name = "EvaluatorWorkflowVersionNotPublishedError";
+  }
+}
+
 /**
  * A second evaluator attached to a workflow that already has one: 400,
  * not the 409 `EvaluatorWorkflowAlreadyAssignedError` uses — the status

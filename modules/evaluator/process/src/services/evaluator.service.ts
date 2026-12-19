@@ -283,14 +283,11 @@ export class EvaluatorService {
       }
     }
 
-    let workflowVersionId: string | null | undefined;
-    if (input.data.workflowId) {
-      const { publishedId } = await this.workflowVersions.getWorkflowPublication({
-        workflowId: input.data.workflowId,
-        projectId: input.projectId,
-      });
-      if (input.data.workflowId !== existing.workflowId) workflowVersionId = publishedId;
-    }
+    const pin = await this.workflowVersions.pinOnUpdate({
+      existing,
+      projectId: input.projectId,
+      data: input.data,
+    });
 
     const { failOn, decisionAsks } = input;
     const engine =
@@ -313,7 +310,7 @@ export class EvaluatorService {
       data: input.data,
       commitMessage: input.commitMessage,
       author: evaluatorWriteAuthorOf(input.caller),
-      ...(workflowVersionId === undefined ? {} : { workflowVersionId }),
+      ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
     });
   }

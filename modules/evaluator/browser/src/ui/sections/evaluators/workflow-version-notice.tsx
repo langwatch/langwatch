@@ -26,7 +26,11 @@ export function WorkflowVersionNotice({
       void utils.evaluators.listVersions.invalidate({ projectId, evaluatorId });
       toaster.create({ title: "Evaluator updated", type: "success", duration: 5000 });
     },
-    onError: (error) => showErrorToast({ error, fallbackTitle: "Couldn't update the evaluator" }),
+    onError: (error) => {
+      // A refusal can mean the workflow publishes another version now: read the notice again.
+      void utils.evaluators.getById.invalidate({ id: evaluatorId, projectId });
+      showErrorToast({ error, fallbackTitle: "Couldn't update the evaluator" });
+    },
   });
   if (notice.kind === "none") return null;
   const copy = workflowVersionNoticeCopy(notice);

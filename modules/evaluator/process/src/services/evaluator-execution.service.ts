@@ -16,8 +16,11 @@ import { WorkflowNotFoundError } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
+import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
 export class EvaluatorExecutionService {
+  private readonly workflowVersions: EvaluatorWorkflowVersionService;
+
   static create(options: {
     repository: EvaluatorRepository;
     workflows: WorkflowApi;
@@ -32,7 +35,9 @@ export class EvaluatorExecutionService {
       workflows: WorkflowApi;
       versions: EvaluatorVersionService;
     },
-  ) {}
+  ) {
+    this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
+  }
 
   /** `toxicity`, `toxicity:production` or `toxicity:2`: the suffix picks the version run. */
   async resolve(addressed: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
@@ -117,7 +122,7 @@ export class EvaluatorExecutionService {
   }): Promise<ResolvedEvaluatorExecution> {
     try {
       // The fields the run asks for are the ones of the version it runs.
-      const { fields } = await this.options.workflows.getFields({
+      const { fields } = await this.workflowVersions.fieldsAt({
         workflowId,
         projectId: input.projectId,
         versionId: workflowVersionId,

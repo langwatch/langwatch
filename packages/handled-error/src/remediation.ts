@@ -1054,6 +1054,12 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_workflow_version_not_published: {
+    tips: [
+      "Reopen the evaluator to see the version its workflow publishes now, then update to that version",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
   monitor_evaluator_inputs_unmapped: {
     tips: [
       'meta.fields lists the evaluator inputs with no mapping; add one under mappings.mapping for each, for example { "user_question": { "source": "input" } }',

@@ -509,6 +509,17 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, workflowId: input.workflowId, version: input.version },
+    });
+    return rows.map(mapVersionRow);
+  }
+
   async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
     const rows = await this.prisma.evaluatorVersion.findMany({
       where: {

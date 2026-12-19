@@ -133,6 +133,12 @@ export interface EvaluatorRepository {
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean>;
+  /** The version rows numbered `version` that ran `workflowId`, across the project's evaluators. */
+  findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]>;
   /** The workflows the evaluator's versions ran that record no workflow version, each once. */
   findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]>;
   /**
