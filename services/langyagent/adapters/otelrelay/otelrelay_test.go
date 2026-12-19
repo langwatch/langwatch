@@ -109,7 +109,7 @@ func TestRelayTraces(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Register: %v", err)
 		}
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.OTLPEndpointFor(token)+"/v1/traces", "application/x-protobuf", bytes.NewReader(protoBatch(t)))
 		if err != nil {
@@ -253,7 +253,7 @@ func TestRelayTraces_JSONEncodedExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	relay.SetTurnContext(token, turnContext())
+	relay.SetTurnContext(token, turnContext(), "")
 
 	td, _, _ := workerBatch()
 	payload, err := (&ptrace.JSONMarshaler{}).MarshalTraces(td)
@@ -304,7 +304,7 @@ func TestForwardTurnSpan(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	turn := turnContext()
-	relay.SetTurnContext(token, turn)
+	relay.SetTurnContext(token, turn, "")
 
 	start := time.Now().Add(-3 * time.Second)
 	relay.ForwardTurnSpan(token, turn, start, time.Now(), nil)
@@ -368,7 +368,7 @@ func TestForwardTurnSpanFailure(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	turn := turnContext()
-	relay.SetTurnContext(token, turn)
+	relay.SetTurnContext(token, turn, "")
 
 	failure := &domain.TurnFailure{
 		Code:    "agent_error",
@@ -452,7 +452,7 @@ func TestRelayTracesCodexNonBillable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Register: %v", err)
 		}
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 		resp, err := http.Post(relay.OTLPEndpointFor(token)+"/v1/traces", "application/x-protobuf", bytes.NewReader(payload))
 		if err != nil {
 			t.Fatalf("POST traces: %v", err)

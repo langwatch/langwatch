@@ -29,6 +29,7 @@ import {
   langyMessageRecordedEventDataSchema,
   langyPlanUpdatedEventDataSchema,
   langyQueuedMessageDroppedEventDataSchema,
+  langyTurnCostRecordedEventDataSchema,
   langyToolCallFailedEventDataSchema,
   langyToolCallInitiatedEventDataSchema,
   langyToolCallSucceededEventDataSchema,
@@ -603,5 +604,24 @@ export const DropQueuedMessageCommand = defineCommand({
     "payload.conversation.id": d.conversationId,
     "payload.turn.id": d.turnId,
     "payload.drop.reason": d.reason,
+  }),
+});
+
+/**
+ * RecordTurnCost → turn_cost_recorded (ADR-232 decision 20). Keyed on the gateway request, so a
+ * redelivered spend fact records its call once.
+ */
+export const RecordTurnCostCommand = defineCommand({
+  commandType: LANGY_CONVERSATION_COMMAND_TYPES.RECORD_TURN_COST,
+  eventType: LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED,
+  eventVersion: LANGY_CONVERSATION_EVENT_VERSIONS.TURN_COST_RECORDED,
+  aggregateType: "langy_conversation",
+  schema: langyTurnCostRecordedEventDataSchema,
+  aggregateId: (d) => d.conversationId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.conversationId}:turn-cost:${d.gatewayRequestId}`,
+  spanAttributes: (d) => ({
+    "payload.conversation.id": d.conversationId,
+    "payload.turn.id": d.turnId,
+    "payload.gateway_request.id": d.gatewayRequestId,
   }),
 });

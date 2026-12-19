@@ -109,7 +109,7 @@ func registerPiWorker(t *testing.T, relay *Relay, gatewayURL, ingestURL string) 
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	relay.SetTurnContext(token, turnContext())
+	relay.SetTurnContext(token, turnContext(), "")
 	return token
 }
 

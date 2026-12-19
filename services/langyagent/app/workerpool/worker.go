@@ -272,13 +272,13 @@ func (w *Worker) rememberHandled(turnID string) {
 	w.handled[turnID] = struct{}{}
 }
 
-// SetTurnTraceContext records the current turn's trace context on this
-// worker's relay entry: the parent the worker's exported spans are re-parented
-// under, and the traceparent injected on its mediated LLM calls. Called by the
-// app at each turn start; a no-op without a relay.
-func (w *Worker) SetTurnTraceContext(sc trace.SpanContext) {
+// SetTurnTraceContext records the current turn on this worker's relay entry:
+// the trace context the worker's exported spans are re-parented under and its
+// mediated LLM calls carry as traceparent, and the turn id those calls name.
+// Called by the app at each turn start; a no-op without a relay.
+func (w *Worker) SetTurnTraceContext(sc trace.SpanContext, turnID string) {
 	if w.otelRelay != nil {
-		w.otelRelay.SetTurnContext(w.otelToken, sc)
+		w.otelRelay.SetTurnContext(w.otelToken, sc, turnID)
 	}
 }
 

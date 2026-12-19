@@ -158,6 +158,12 @@ export class LangyConversationService {
     return this.reads.findTurnSource(input);
   }
 
+  findTurnCost(
+    input: Parameters<LangyConversationReadService["findTurnCost"]>[0],
+  ): ReturnType<LangyConversationReadService["findTurnCost"]> {
+    return this.reads.findTurnCost(input);
+  }
+
   getLocalRecord(
     input: Parameters<LangyConversationReadService["getLocalRecord"]>[0],
   ): ReturnType<LangyConversationReadService["getLocalRecord"]> {

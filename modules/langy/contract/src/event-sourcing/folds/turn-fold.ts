@@ -34,6 +34,7 @@ import type {
   LangyToolCallFailedEventData,
   LangyToolCallInitiatedEventData,
   LangyToolCallSucceededEventData,
+  LangyTurnCostRecordedEventData,
   LangyUserWaitEndedEventData,
   LangyUserWaitStartedEventData,
 } from "../contracts/langy.events.ts";
@@ -189,6 +190,18 @@ const langyTurnToolCallSchemaDefinition = z.record(z.string(), langyJsonValueSch
 export interface LangyTurnToolCallSchema extends Named<typeof langyTurnToolCallSchemaDefinition> {}
 export const langyTurnToolCallSchema: LangyTurnToolCallSchema = langyTurnToolCallSchemaDefinition;
 
+/** The turn's priced model calls, summed (ADR-232 decision 20). */
+const langyTurnCostSchemaDefinition = z.object({
+  /** Integer nano-USD over every counted call. */
+  costNanoUsd: z.number().int().min(0),
+  callCount: z.number().int().min(0),
+  /** The calls already counted, so a redelivered fact adds nothing. */
+  gatewayRequestIds: z.array(z.string()),
+});
+export interface LangyTurnCostSchema extends Named<typeof langyTurnCostSchemaDefinition> {}
+export const langyTurnCostSchema: LangyTurnCostSchema = langyTurnCostSchemaDefinition;
+export type LangyTurnCostData = z.infer<typeof langyTurnCostSchema>;
+
 /** A wait with no answer yet, from what the start event carried. */
 function pendingWait(data: LangyUserWaitStartedEventData): LangyTurnWait {
   const permission = data.permission ?? null;
@@ -253,6 +266,8 @@ export interface LangyConversationTurnData {
   EndedAt: number | null;
   /** A team turn's caller key and source, off its accepted event, so its settle links back. */
   TeamRun?: LangyTeamRunData;
+  /** What the turn's model calls cost; absent until the first one is priced. */
+  Cost?: LangyTurnCostData;
   CreatedAt: number;
   UpdatedAt: number;
   LastEventOccurredAt: number;
@@ -336,6 +351,10 @@ export type LangyConversationTurnEvent =
   | TurnFoldEvent<
       typeof LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
       LangyQueuedMessageDroppedEventData
+    >
+  | TurnFoldEvent<
+      typeof LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED,
+      LangyTurnCostRecordedEventData
     >;
 
 /** Set identity from any turn event (the fold may hydrate mid-stream). */
@@ -610,6 +629,27 @@ function foldQueuedMessageDropped<S extends LangyConversationTurnFoldState>(
   };
 }
 
+/** Adds one priced call to the turn's cost; a call already counted adds nothing. */
+function foldTurnCostRecorded<S extends LangyConversationTurnFoldState>(
+  state: S,
+  event: Extract<
+    LangyConversationTurnEvent,
+    { type: typeof LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED }
+  >,
+): S {
+  const cost = state.Cost ?? { costNanoUsd: 0, callCount: 0, gatewayRequestIds: [] };
+  const { gatewayRequestId, costNanoUsd } = event.data;
+  if (cost.gatewayRequestIds.includes(gatewayRequestId)) return withIdentity(event, state);
+  return {
+    ...withIdentity(event, state),
+    Cost: {
+      costNanoUsd: cost.costNanoUsd + costNanoUsd,
+      callCount: cost.callCount + 1,
+      gatewayRequestIds: [...cost.gatewayRequestIds, gatewayRequestId],
+    },
+  };
+}
+
 /**
  * Fold ONE turn event onto the turn document. Pure and total over the turn
  * vocabulary; unknown events must be filtered before the call.
@@ -667,6 +707,9 @@ export function foldLangyConversationTurn<S extends LangyConversationTurnFoldSta
     }
     case LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED: {
       return foldQueuedMessageDropped(state, event);
+    }
+    case LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED: {
+      return foldTurnCostRecorded(state, event);
     }
   }
 }

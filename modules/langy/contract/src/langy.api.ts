@@ -387,6 +387,9 @@ export type LangyTurnExistsInput = {
 };
 export type LangyFindRunTokenInput = { projectId: string; conversationId: string };
 export type LangyFindTurnSourceInput = LangyTurnExistsInput;
+export type LangyFindTurnCostInput = LangyTurnExistsInput;
+/** What a turn's priced model calls cost, summed (ADR-232 decision 20). */
+export type LangyTurnCost = Readonly<{ costUsd: number; callCount: number }>;
 export type LangyRecordToolCallStartedInput = {
   projectId: string;
   conversationId: string;
@@ -497,6 +500,11 @@ export interface LangyApi {
    * that turn: one entry, or none for a turn started without one. No reader is asked.
    */
   findTurnSource(input: LangyFindTurnSourceInput): Promise<LangyTurnSource[]>;
+  /**
+   * What a turn's model calls cost so far, summed off its fold (ADR-232 decision 20): one entry,
+   * or none before the gateway priced a call of it. No reader is asked.
+   */
+  findTurnCost(input: LangyFindTurnCostInput): Promise<LangyTurnCost[]>;
   ingestAgentTurnResult(input: LangyTurnResultInput): Promise<void>;
   findRunToken(input: LangyFindRunTokenInput): Promise<string | null>;
   recordToolCallStarted(input: LangyRecordToolCallStartedInput): Promise<void>;

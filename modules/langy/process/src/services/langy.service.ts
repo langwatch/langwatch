@@ -16,6 +16,7 @@ import {
   type LangyLocalRecord,
   type LangyTurnFacts,
   type LangyTurnOutcomeCounts,
+  type LangyTurnCost,
   type LangyTurnSource,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
@@ -345,6 +346,15 @@ export class LangyService {
     turnId: string;
   }): Promise<LangyTurnSource[]> {
     return this.conversations.findTurnSource(input);
+  }
+
+  /** What a turn's priced model calls cost so far (ADR-232 decision 20). */
+  findTurnCost(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnCost[]> {
+    return this.conversations.findTurnCost(input);
   }
 
   ingestAgentTurnResult(input: LangyTurnResultInput): Promise<void> {

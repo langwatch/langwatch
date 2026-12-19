@@ -97,6 +97,7 @@ const EXPECTED_COMMANDS = [
   "endUserWait",
   "queueMemberMessage",
   "dropQueuedMessage",
+  "recordTurnCost",
 ] as const;
 
 describe("langy-conversation-processing pipeline shape", () => {

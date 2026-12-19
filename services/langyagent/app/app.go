@@ -312,7 +312,7 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	if !sc.IsValid() {
 		sc = langyotel.MintSpanContext()
 	}
-	worker.SetTurnTraceContext(sc)
+	worker.SetTurnTraceContext(sc, req.TurnID)
 	// The customer's copy of the turn span, emitted when the turn ends:
 	// the real root under which the worker's re-parented spans and the
 	// gateway's retold LLM spans already sit.

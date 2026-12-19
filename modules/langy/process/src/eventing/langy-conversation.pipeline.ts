@@ -55,6 +55,7 @@ import {
   LangyUserWaitEndedEventSchema,
   LangyMemberMessageQueuedEventSchema,
   LangyQueuedMessageDroppedEventSchema,
+  LangyTurnCostRecordedEventSchema,
 } from "./langy-conversation-state.projection.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 import { LangyConversationTurnFoldProjection } from "./langy-conversation-turn.projection.ts";
@@ -78,6 +79,7 @@ import {
   QueueMemberMessageCommand,
   RecordAgentResponseCommand,
   RecordMessageCommand,
+  RecordTurnCostCommand,
   RecordTurnHandoffCommand,
   RequestLocalControlCommand,
   StartUserWaitCommand,
@@ -152,6 +154,7 @@ function defineLangyConversationEvents() {
     LangyUserWaitEndedEventSchema,
     LangyMemberMessageQueuedEventSchema,
     LangyQueuedMessageDroppedEventSchema,
+    LangyTurnCostRecordedEventSchema,
   ]);
 }
 
@@ -222,6 +225,7 @@ export function buildLangyConversationPipeline(
     .withCommand("endUserWait", EndUserWaitCommand)
     .withCommand("queueMemberMessage", QueueMemberMessageCommand)
     .withCommand("dropQueuedMessage", DropQueuedMessageCommand)
+    .withCommand("recordTurnCost", RecordTurnCostCommand)
     .build();
 }
 

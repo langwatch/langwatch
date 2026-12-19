@@ -3793,6 +3793,8 @@ model LangyConversationTurnProjection {
   EndedAt           Float?  @map("endedAt")
   /// LangyTeamRunData | null: a team turn's caller key and source (ADR-232 decision 15).
   TeamRun           Json?   @map("teamRun")
+  /// LangyTurnCostData | null: the turn's priced model calls, summed (ADR-232 decision 20).
+  Cost              Json?   @map("cost")
   CreatedAt         Float   @map("createdAt")
   UpdatedAt         Float   @map("updatedAt")
   OccurredAt        Float   @map("occurredAt")

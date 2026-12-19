@@ -22,6 +22,7 @@ import type {
   LangyToolCallFailedEvent,
   LangyToolCallInitiatedEvent,
   LangyToolCallSucceededEvent,
+  LangyTurnCostRecordedEvent,
   LangyUserWaitEndedEvent,
   LangyUserWaitStartedEvent,
 } from "./langy-conversation-state.projection.ts";
@@ -35,6 +36,7 @@ import {
   LangyToolCallFailedEventSchema,
   LangyToolCallInitiatedEventSchema,
   LangyToolCallSucceededEventSchema,
+  LangyTurnCostRecordedEventSchema,
   LangyUserWaitEndedEventSchema,
   LangyUserWaitStartedEventSchema,
 } from "./langy-conversation-state.projection.ts";
@@ -51,6 +53,7 @@ const langyConversationTurnEvents = [
   LangyUserWaitEndedEventSchema,
   LangyMemberMessageQueuedEventSchema,
   LangyQueuedMessageDroppedEventSchema,
+  LangyTurnCostRecordedEventSchema,
 ] as const;
 
 /**
@@ -168,6 +171,14 @@ export class LangyConversationTurnFoldProjection
 
   handleLangyConversationQueuedMessageDropped(
     event: LangyQueuedMessageDroppedEvent,
+    state: LangyConversationTurnData,
+  ): LangyConversationTurnData {
+    return foldLangyConversationTurn(state, event);
+  }
+
+  /** A priced model call of the turn, summed into `Cost` (ADR-232 decision 20). */
+  handleLangyConversationTurnCostRecorded(
+    event: LangyTurnCostRecordedEvent,
     state: LangyConversationTurnData,
   ): LangyConversationTurnData {
     return foldLangyConversationTurn(state, event);

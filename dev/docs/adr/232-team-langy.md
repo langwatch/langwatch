@@ -388,6 +388,18 @@ Each decision carries one label, or none:
     and acts on the write-capable team key; what bounds it is the team key's write set, as for any
     team turn that shares the scope's session. It waits for the product owner's sign-off.
 
+20. **A turn's cost is summed from the gateway's priced calls.** The Langy relay stamps
+    `X-LangWatch-Metadata` with `langy_conversation_id` and `langy_turn_id` on every model call
+    of a turn, merged over the worker's own keys; a turn the worker names is replaced. The
+    gateway echoes it onto the call's spend record, priced once on the control plane. Langy's
+    `langyTurnCost` peer subscriber on `lw.gateway.spend.confirmed` checks the turn is the
+    spend's project's own and records one `turn_cost_recorded` per gateway request, keyed on that
+    request. The turn fold sums them into `Cost` and skips a request it already counted, so a
+    redelivered call counts once and no writer reads a running total. A module reads it with
+    `LangyApi.findTurnCost`: one `{ costUsd, callCount }`, or none before a call is priced.
+    A failed call's partial cost is not counted yet. Spec:
+    `modules/langy/specs/langy-turn-cost.feature`.
+
 ## Rationale / Trade-offs
 
 A live check instead of a stored member list costs an authorisation read on every list, detail and

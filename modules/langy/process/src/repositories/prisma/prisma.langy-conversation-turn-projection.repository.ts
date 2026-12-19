@@ -11,6 +11,7 @@ import {
   langyMessagePartSchema,
   langyPlanItemSchema,
   langyTeamRunSchema,
+  langyTurnCostSchema,
   langyTurnToolCallSchema,
   parseConversationTurnKey,
 } from "@langwatch/langy-contract";
@@ -55,6 +56,7 @@ function fromRow(row: Row): StoredProjection<LangyConversationTurnData> {
     ToolCalls,
     Plan,
     TeamRun,
+    Cost,
     ...state
   } = row;
   return {
@@ -71,6 +73,7 @@ function fromRow(row: Row): StoredProjection<LangyConversationTurnData> {
       ToolCalls: toolCallsSchema.parse(ToolCalls),
       Plan: Plan === null ? null : planSchema.parse(Plan),
       ...(TeamRun === null ? {} : { TeamRun: langyTeamRunSchema.parse(TeamRun) }),
+      ...(Cost === null ? {} : { Cost: langyTurnCostSchema.parse(Cost) }),
       LastEventOccurredAt: OccurredAt,
     },
     cursor: { acceptedAt: AcceptedAt, eventId: LastEventId },

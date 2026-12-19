@@ -22,6 +22,7 @@ import type {
   LangyToolCallFailedEventData,
   LangyToolCallInitiatedEventData,
   LangyToolCallSucceededEventData,
+  LangyTurnCostRecordedEventData,
   LangyUserWaitEndedEventData,
   LangyUserWaitStartedEventData,
 } from "@langwatch/langy-contract";
@@ -29,7 +30,7 @@ import type {
 /** Command dispatchers injected from the event-sourcing pipeline registry. */
 type Dispatch<T> = (data: T & CommandEnvelope) => Promise<void>;
 
-/** All twenty-four conversation writes from the agent-pipeline dispatcher. A dependency token
+/** All twenty-five conversation writes from the agent-pipeline dispatcher. A dependency token
  * (shared with scenario feature). Declared as abstract PROPERTIES not methods (like LangyHarness)
  * to make contravariance catch shape mismatches at compile time. */
 export abstract class LangyConversationCommands {
@@ -67,6 +68,8 @@ export abstract class LangyConversationCommands {
   // ADR-232 decision 9: the server queue of members' posts.
   abstract queueMemberMessage: Dispatch<LangyMemberMessageQueuedEventData>;
   abstract dropQueuedMessage: Dispatch<LangyQueuedMessageDroppedEventData>;
+  // ADR-232 decision 20: a priced model call of a turn.
+  abstract recordTurnCost: Dispatch<LangyTurnCostRecordedEventData>;
 }
 
 /**
@@ -76,7 +79,7 @@ export abstract class LangyConversationCommands {
 
 const LANGY_CONVERSATION_PIPELINE_NAME = "langy_conversation_processing";
 
-/** All twenty-four conversation writes, listed once;
+/** All twenty-five conversation writes, listed once;
  * a command the registration lost fails the boot. */
 const LANGY_CONVERSATION_COMMAND_NAMES = [
   "createConversation",
@@ -103,6 +106,7 @@ const LANGY_CONVERSATION_COMMAND_NAMES = [
   "endUserWait",
   "queueMemberMessage",
   "dropQueuedMessage",
+  "recordTurnCost",
 ] as const satisfies readonly (keyof LangyConversationCommands)[];
 
 type LangyCommandSender = { send(data: unknown): Promise<unknown> };
@@ -123,7 +127,7 @@ export class LangyConversationCommandSenders implements LangyConversationCommand
     return new LangyConversationCommandSenders();
   }
 
-  /** Binds the registration's senders, refusing the boot when any of the twenty-four is missing. */
+  /** Binds the registration's senders, refusing the boot when any of the twenty-five is missing. */
   connect(commands: Readonly<Record<string, unknown>>): void {
     const senders = new Map<string, LangyCommandSender>();
     for (const name of LANGY_CONVERSATION_COMMAND_NAMES) {
@@ -189,6 +193,8 @@ export class LangyConversationCommandSenders implements LangyConversationCommand
     this.#send("queueMemberMessage", data);
   readonly dropQueuedMessage: LangyConversationCommands["dropQueuedMessage"] = (data) =>
     this.#send("dropQueuedMessage", data);
+  readonly recordTurnCost: LangyConversationCommands["recordTurnCost"] = (data) =>
+    this.#send("recordTurnCost", data);
 
   async #send(name: string, data: unknown): Promise<void> {
     const sender = this.#senders?.get(name);

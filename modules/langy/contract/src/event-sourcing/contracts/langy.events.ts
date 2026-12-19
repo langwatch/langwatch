@@ -670,3 +670,23 @@ export const langyQueuedMessageDroppedEventDataSchema: LangyQueuedMessageDropped
 export type LangyQueuedMessageDroppedEventData = z.infer<
   typeof langyQueuedMessageDroppedEventDataSchema
 >;
+
+/**
+ * TurnCostRecorded — one model call of the turn, priced by the gateway (ADR-232 decision 20).
+ * `gatewayRequestId` is the call's identity, so the turn fold counts each call once.
+ */
+const langyTurnCostRecordedEventDataSchemaDefinition = z.object({
+  conversationId: z.string(),
+  turnId: z.string(),
+  gatewayRequestId: z.string(),
+  /** Integer nano-USD, as the gateway's spend ledger holds it. */
+  costNanoUsd: z.number().int().min(0),
+  costUsd: z.number().min(0),
+  tokens: z.object({ input: z.number().int().min(0), output: z.number().int().min(0) }).optional(),
+});
+export interface LangyTurnCostRecordedEventDataSchema extends Named<
+  typeof langyTurnCostRecordedEventDataSchemaDefinition
+> {}
+export const langyTurnCostRecordedEventDataSchema: LangyTurnCostRecordedEventDataSchema =
+  langyTurnCostRecordedEventDataSchemaDefinition;
+export type LangyTurnCostRecordedEventData = z.infer<typeof langyTurnCostRecordedEventDataSchema>;

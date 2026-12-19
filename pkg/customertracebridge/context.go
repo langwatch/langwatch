@@ -28,6 +28,11 @@ const HeaderLangyMirror = "X-LangWatch-Langy-Mirror"
 // LangyMirrorWithheld is the one HeaderLangyMirror value the gateway honors.
 const LangyMirrorWithheld = "skip"
 
+// HeaderRequestMetadata is the caller's metadata echo: a JSON object the
+// gateway validates (ValidateRequestMetadataJSON) and stamps on the span and
+// the spend record, then strips before the call goes upstream.
+const HeaderRequestMetadata = "X-LangWatch-Metadata"
+
 // WithMirrorWithheld marks the call as one whose turn mirrors nothing.
 func WithMirrorWithheld(ctx context.Context) context.Context {
 	return context.WithValue(ctx, mirrorWithheldKey{}, true)

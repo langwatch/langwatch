@@ -51,6 +51,8 @@ import {
   LangyToolCallInitiatedEventSchema,
   type LangyToolCallSucceededEvent,
   LangyToolCallSucceededEventSchema,
+  type LangyTurnCostRecordedEvent,
+  LangyTurnCostRecordedEventSchema,
   type LangyUserWaitEndedEvent,
   LangyUserWaitEndedEventSchema,
   type LangyUserWaitStartedEvent,
@@ -116,6 +118,7 @@ const analyticsEvents = [
   LangyUserWaitEndedEventSchema,
   LangyMemberMessageQueuedEventSchema,
   LangyQueuedMessageDroppedEventSchema,
+  LangyTurnCostRecordedEventSchema,
 ] as const;
 
 /**
@@ -281,6 +284,12 @@ export class LangyAnalyticsEventMapProjection
 
   mapLangyConversationQueuedMessageDropped(
     event: LangyQueuedMessageDroppedEvent,
+  ): LangyAnalyticsEventProjectionRecord {
+    return this.record(event);
+  }
+
+  mapLangyConversationTurnCostRecorded(
+    event: LangyTurnCostRecordedEvent,
   ): LangyAnalyticsEventProjectionRecord {
     return this.record(event);
   }

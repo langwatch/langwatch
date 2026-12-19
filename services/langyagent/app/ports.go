@@ -149,11 +149,11 @@ type Worker interface {
 	// StreamEvents forwards this session's agent events into sink until a
 	// terminal event or ctx cancellation.
 	StreamEvents(ctx context.Context, sink ChatSink) error
-	// SetTurnTraceContext records the current turn's trace context for
-	// host-mediated worker telemetry: the worker's exported spans are re-parented
-	// under it, and its mediated LLM calls carry it as traceparent. Called at
-	// each turn start; implementations without a telemetry relay no-op.
-	SetTurnTraceContext(sc trace.SpanContext)
+	// SetTurnTraceContext records the current turn for host-mediated worker
+	// telemetry: the worker's exported spans are re-parented under sc, and its
+	// mediated LLM calls carry sc as traceparent and turnID in their gateway
+	// metadata. Called at each turn start; implementations without a relay no-op.
+	SetTurnTraceContext(sc trace.SpanContext, turnID string)
 	// ForwardTurnSpan emits the turn's customer-facing root span — the real
 	// parent for everything the worker and gateway put in the customer's
 	// trace this turn. Called once at turn end with the turn's span context

@@ -167,6 +167,7 @@ import { LangyVirtualKeyProvisioningService } from "../features/session-key/serv
 import { LangyAttachmentService } from "../features/turn/services/langy-attachment.service.ts";
 import { LangyMemberPostService } from "../features/turn/services/langy-member-post.service.ts";
 import { LangyQueuedTurnStartService } from "../features/turn/services/langy-queued-turn-start.service.ts";
+import { LangyTurnCostService } from "../features/turn/services/langy-turn-cost.service.ts";
 import { LangyTurnSettlementWaiterService } from "../features/turn/services/langy-turn-settlement-waiter.service.ts";
 import type { LangyTurnLocalWork } from "../features/turn/services/langy-turn-shared.service.ts";
 import { LangyTurnsBoundsService } from "../features/turn/services/langy-turns-bounds.service.ts";
@@ -230,6 +231,8 @@ type LangyAppDependencies = {
   memberPosts: LangyMemberPostService;
   /** Turns CI starts on the pull requests Langy opened. */
   ciFollowUps: LangyCiFollowUpService;
+  /** Adds each priced model call to the turn that made it (ADR-232 decision 20). */
+  turnCosts: LangyTurnCostService;
   virtualKeyProvisioning: LangyVirtualKeyProvisioningService;
   /** The rollout gate and key-owner bridge every key-authenticated door runs. */
   callers: LangyRestCallerService;
@@ -548,6 +551,7 @@ export class LangyModule implements LangyApiContract {
         bounds: turnBounds,
         turns: langy,
       }),
+      turnCosts: LangyTurnCostService.create({ turns: langy, commands }),
       virtualKeyProvisioning: LangyVirtualKeyProvisioningService.create({
         virtualKeys: built.credentials.virtualKeys,
       }),
@@ -777,6 +781,7 @@ export class LangyModule implements LangyApiContract {
     return buildLangyMaintenancePipeline({
       virtualKeyProvisioning: this.dependencies.virtualKeyProvisioning,
       ciFollowUps: this.dependencies.ciFollowUps,
+      turnCosts: this.dependencies.turnCosts,
     });
   }
 
@@ -1065,6 +1070,12 @@ export class LangyModule implements LangyApiContract {
     input: langyContractModule.LangyFindTurnSourceInput,
   ): Promise<langyContractModule.LangyTurnSource[]> {
     return this.dependencies.langy.findTurnSource(input);
+  }
+
+  findTurnCost(
+    input: langyContractModule.LangyFindTurnCostInput,
+  ): Promise<langyContractModule.LangyTurnCost[]> {
+    return this.dependencies.langy.findTurnCost(input);
   }
 
   ingestAgentTurnResult(input: langyContractModule.LangyTurnResultInput): Promise<void> {

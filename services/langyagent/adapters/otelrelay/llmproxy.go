@@ -139,6 +139,10 @@ func (r *Relay) handleLLM(w http.ResponseWriter, req *http.Request) {
 			if domain.NormalizeMirrorTier(entry.info.MirrorTier) == domain.MirrorTierSkip {
 				pr.Out.Header.Set(customertracebridge.HeaderLangyMirror, customertracebridge.LangyMirrorWithheld)
 			}
+			// The gateway echoes this onto the call's spend record, which is how
+			// the turn's cost is summed (ADR-232 decision 20). The relay, never
+			// the worker, names the turn.
+			stampLangyTurnMetadata(pr.Out.Header, entry.info.ConversationID, entry.currentTurnID())
 			// Stamp a traceparent so the gateway's customer-facing gen_ai span
 			// joins the turn's trace, nested where the call really happened.
 			// The worker's own traceparent is never continued verbatim: its

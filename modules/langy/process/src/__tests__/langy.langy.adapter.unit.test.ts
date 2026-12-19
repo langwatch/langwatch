@@ -79,6 +79,7 @@ function commands(): LangyConversationCommands {
     endUserWait: vi.fn(sent),
     queueMemberMessage: vi.fn(sent),
     dropQueuedMessage: vi.fn(sent),
+    recordTurnCost: vi.fn(sent),
   };
 }
 

@@ -67,6 +67,8 @@ type fakeWorker struct {
 	// turnTraceContexts records every SetTurnTraceContext call, so tests can
 	// assert the turn's trace context is pinned on the worker before the prompt.
 	turnTraceContexts []trace.SpanContext
+	// turnIDs records the turn id each SetTurnTraceContext call named.
+	turnIDs []string
 	// llmErr/llmErrOK stub LastLLMError — the captured gateway herr a mediated
 	// LLM call failed with, riding the agent_error frame as a reason.
 	llmErr   herr.E
@@ -101,8 +103,9 @@ func (w *fakeWorker) ForwardTurnSpan(_ trace.SpanContext, _, _ time.Time, failur
 	w.forwardedTurnSpans++
 }
 
-func (w *fakeWorker) SetTurnTraceContext(sc trace.SpanContext) {
+func (w *fakeWorker) SetTurnTraceContext(sc trace.SpanContext, turnID string) {
 	w.turnTraceContexts = append(w.turnTraceContexts, sc)
+	w.turnIDs = append(w.turnIDs, turnID)
 }
 func (w *fakeWorker) LastLLMError() (herr.E, bool) { return w.llmErr, w.llmErrOK }
 func (w *fakeWorker) PostMessage(_ context.Context, _, prompt, historySeed, resumeToken string, _ []domain.TurnImage) error {
@@ -275,6 +278,26 @@ func TestApp_Turn_PinsTurnTraceContextOnWorker(t *testing.T) {
 	if got := worker.turnTraceContexts[0]; got.TraceID() != sc.TraceID() || got.SpanID() != sc.SpanID() {
 		t.Errorf("pinned trace context = %v/%v, want the request's %v/%v",
 			got.TraceID(), got.SpanID(), sc.TraceID(), sc.SpanID())
+	}
+}
+
+// The relay names the turn on every mediated model call, so the gateway's
+// spend record joins the turn's cost; the app hands it the request's turn id.
+// @scenario "The relay names the turn on every model call"
+func TestApp_Turn_PinsTurnIDOnWorker(t *testing.T) {
+	worker := &fakeWorker{claimOK: true, streamWrites: true}
+	a := newTestApp(&fakePool{worker: worker}, &fakeRelay{})
+	r := req()
+	r.TurnID = "turn-7"
+
+	run, err := a.StartTurn(context.Background(), r)
+	if err != nil {
+		t.Fatalf("StartTurn: %v", err)
+	}
+	run(context.Background())
+
+	if len(worker.turnIDs) != 1 || worker.turnIDs[0] != "turn-7" {
+		t.Fatalf("pinned turn ids = %v, want exactly [turn-7]", worker.turnIDs)
 	}
 }
 

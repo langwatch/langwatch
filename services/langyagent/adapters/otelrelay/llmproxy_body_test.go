@@ -344,7 +344,7 @@ func TestLLMProxy_ScrubsUpstreamRelayedProseFromMarkedEnvelopes(t *testing.T) {
 
 		relay := startRelay(t)
 		token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 		if err != nil {
@@ -375,7 +375,7 @@ func TestLLMProxy_ScrubsUpstreamRelayedProseFromMarkedEnvelopes(t *testing.T) {
 
 		relay := startRelay(t)
 		token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 		if err != nil {
@@ -421,7 +421,7 @@ func TestLLMProxy_ScrubsUpstreamRelayedProseAtEveryDepth(t *testing.T) {
 
 	relay := startRelay(t)
 	token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-	relay.SetTurnContext(token, turnContext())
+	relay.SetTurnContext(token, turnContext(), "")
 
 	resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 	if err != nil {
@@ -484,7 +484,7 @@ func TestLLMProxy_CapturesProviderIdentityOnUntypedFailures(t *testing.T) {
 
 	relay := startRelay(t)
 	token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-	relay.SetTurnContext(token, turnContext())
+	relay.SetTurnContext(token, turnContext(), "")
 
 	resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 	if err != nil {

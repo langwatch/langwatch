@@ -42,8 +42,8 @@ func (w *stubWorker) Prewarmed() bool     { return false }
 func (*stubWorker) ForwardTurnSpan(trace.SpanContext, time.Time, time.Time, *domain.TurnFailure) {
 }
 
-func (w *stubWorker) SetTurnTraceContext(trace.SpanContext) {}
-func (w *stubWorker) LastLLMError() (herr.E, bool)          { return herr.E{}, false }
+func (w *stubWorker) SetTurnTraceContext(trace.SpanContext, string) {}
+func (w *stubWorker) LastLLMError() (herr.E, bool)                  { return herr.E{}, false }
 func (w *stubWorker) PostMessage(_ context.Context, _, _, _, _ string, images []domain.TurnImage) error {
 	if w.posted != nil {
 		w.posted <- images

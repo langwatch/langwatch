@@ -130,6 +130,9 @@ type workerEntry struct {
 
 	mu   sync.RWMutex
 	turn trace.SpanContext
+	// turnID names the current turn on mediated LLM calls, so the gateway's
+	// spend record joins the turn's cost (ADR-232 decision 20).
+	turnID string
 	// llmErr is the most recent typed herr the gateway answered a mediated LLM
 	// call with (decoded from its wire envelope via herr.FromBody) — the real
 	// cause behind the agent's laundered error event, captured so the turn's
@@ -179,9 +182,10 @@ func (e *workerEntry) noteParamsDropped(set string) bool {
 	return true
 }
 
-func (e *workerEntry) setTurn(sc trace.SpanContext) {
+func (e *workerEntry) setTurn(sc trace.SpanContext, turnID string) {
 	e.mu.Lock()
 	e.turn = sc
+	e.turnID = turnID
 	// A new turn must never inherit the previous turn's failure as its cause,
 	// nor its rate-limit strikes: the user asked something new, so let the SDK
 	// retry from a clean slate (a hard limit will re-strike immediately).
@@ -195,6 +199,12 @@ func (e *workerEntry) turnContext() trace.SpanContext {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return e.turn
+}
+
+func (e *workerEntry) currentTurnID() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.turnID
 }
 
 func (e *workerEntry) setLLMError(err herr.E) {
@@ -547,13 +557,14 @@ func (r *Relay) ForwardTurnSpan(token string, sc trace.SpanContext, start, end t
 	}()
 }
 
-// SetTurnContext records the conversation's current turn trace context —
-// the parent every subsequently exported worker span is stitched under, and
-// the traceparent injected on mediated LLM calls. Called by the app at each
-// turn start. No-op for an unknown token (worker already recycled).
-func (r *Relay) SetTurnContext(token string, sc trace.SpanContext) {
+// SetTurnContext records the conversation's current turn: its trace context
+// (the parent every subsequently exported worker span is stitched under, and
+// the traceparent injected on mediated LLM calls) and its id, stamped on those
+// calls' gateway metadata. Called by the app at each turn start. No-op for an
+// unknown token (worker already recycled).
+func (r *Relay) SetTurnContext(token string, sc trace.SpanContext, turnID string) {
 	if e := r.lookup(token); e != nil {
-		e.setTurn(sc)
+		e.setTurn(sc, turnID)
 	}
 }
 

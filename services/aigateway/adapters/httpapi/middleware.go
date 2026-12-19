@@ -199,7 +199,7 @@ const (
 	headerInstanceID       = "X-LangWatch-Instance"
 	headerEndUserID        = "X-LangWatch-End-User-Id"
 	headerEndUserIDLiteLLM = "X-Litellm-End-User-Id"
-	headerRequestMetadata  = "X-LangWatch-Metadata"
+	headerRequestMetadata  = customertracebridge.HeaderRequestMetadata
 )
 
 // endUserIDFromHeaders resolves the caller-declared external end-user id:

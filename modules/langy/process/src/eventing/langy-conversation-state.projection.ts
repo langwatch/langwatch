@@ -35,6 +35,7 @@ import {
   langyMessageRecordedEventDataSchema,
   langyPlanUpdatedEventDataSchema,
   langyQueuedMessageDroppedEventDataSchema,
+  langyTurnCostRecordedEventDataSchema,
   langyToolCallFailedEventDataSchema,
   langyToolCallInitiatedEventDataSchema,
   langyToolCallSucceededEventDataSchema,
@@ -254,6 +255,14 @@ export const LangyQueuedMessageDroppedEventSchema = z.object({
 });
 export type LangyQueuedMessageDroppedEvent = z.infer<typeof LangyQueuedMessageDroppedEventSchema>;
 
+export const LangyTurnCostRecordedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED),
+  version: z.literal(LANGY_CONVERSATION_EVENT_VERSIONS.TURN_COST_RECORDED),
+  data: langyTurnCostRecordedEventDataSchema,
+});
+export type LangyTurnCostRecordedEvent = z.infer<typeof LangyTurnCostRecordedEventSchema>;
+
 /**
  * Union of all langy-conversation-processing event types.
  */
@@ -281,7 +290,8 @@ export type LangyConversationProcessingEvent =
   | LangyUserWaitStartedEvent
   | LangyUserWaitEndedEvent
   | LangyMemberMessageQueuedEvent
-  | LangyQueuedMessageDroppedEvent;
+  | LangyQueuedMessageDroppedEvent
+  | LangyTurnCostRecordedEvent;
 
 const langyConversationEvents = [
   LangyConversationStartedEventSchema,
@@ -313,6 +323,7 @@ const langyConversationEvents = [
   LangyUserWaitEndedEventSchema,
   LangyMemberMessageQueuedEventSchema,
   LangyQueuedMessageDroppedEventSchema,
+  LangyTurnCostRecordedEventSchema,
 ] as const;
 
 /**
@@ -520,6 +531,13 @@ export class LangyConversationStateFoldProjection
 
   handleLangyConversationQueuedMessageDropped(
     _event: LangyQueuedMessageDroppedEvent,
+    state: LangyConversationStateData,
+  ): LangyConversationStateData {
+    return state;
+  }
+
+  handleLangyConversationTurnCostRecorded(
+    _event: LangyTurnCostRecordedEvent,
     state: LangyConversationStateData,
   ): LangyConversationStateData {
     return state;

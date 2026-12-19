@@ -589,7 +589,7 @@ func TestCustomerForwardFiltersPlumbingSpans(t *testing.T) {
 	})
 	require.NoError(t, err)
 	turn := turnContext()
-	relay.SetTurnContext(token, turn)
+	relay.SetTurnContext(token, turn, "")
 
 	td := ptrace.NewTraces()
 	ss := td.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty()
@@ -736,7 +736,7 @@ func TestTurnRootMirror(t *testing.T) {
 		})
 		token := register(t, relay, customer.srv.URL, "content")
 		turn := turnContext()
-		relay.SetTurnContext(token, turn)
+		relay.SetTurnContext(token, turn, "")
 		relay.ForwardTurnSpan(token, turn, time.Now().Add(-time.Second), time.Now(), failure)
 
 		mirrored, err := (&ptrace.ProtoUnmarshaler{}).UnmarshalTraces(mirror.await(t))

@@ -35,7 +35,7 @@ func TestLLMProxy(t *testing.T) {
 			GatewayBaseURL: gateway.URL + "/openai/v1",
 			LLMVirtualKey:  "vk-real",
 		})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		req, _ := http.NewRequest(http.MethodPost, relay.LLMBaseURLFor(token)+"/chat/completions?stream=false", strings.NewReader(`{}`))
 		// The worker only holds the placeholder; the relay must REPLACE it.
@@ -110,7 +110,7 @@ func TestLLMProxy(t *testing.T) {
 				GatewayBaseURL: gateway.URL,
 				LLMVirtualKey:  "vk-real",
 			})
-			relay.SetTurnContext(token, turnContext())
+			relay.SetTurnContext(token, turnContext(), "")
 
 			req, _ := http.NewRequest(http.MethodPost, relay.LLMBaseURLFor(token)+"/chat/completions", strings.NewReader(`{}`))
 			if workerTraceparent != "" {
@@ -279,7 +279,7 @@ func TestLLMProxy_ErrorCapture(t *testing.T) {
 
 		relay := startRelay(t)
 		token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 		if err != nil {
@@ -325,7 +325,7 @@ func TestLLMProxy_ErrorCapture(t *testing.T) {
 
 		relay := startRelay(t)
 		token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 		if err != nil {
@@ -336,7 +336,7 @@ func TestLLMProxy_ErrorCapture(t *testing.T) {
 			t.Fatal("precondition: error captured")
 		}
 
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 		if _, ok := relay.LastLLMError(token); ok {
 			t.Error("a new turn must never inherit the previous turn's failure as its cause")
 		}
@@ -354,7 +354,7 @@ func TestLLMProxy_ErrorCapture(t *testing.T) {
 
 		relay := startRelay(t)
 		token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-		relay.SetTurnContext(token, turnContext())
+		relay.SetTurnContext(token, turnContext(), "")
 
 		resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 		if err != nil {
@@ -477,7 +477,7 @@ func TestLLMProxy_ErrorCapture(t *testing.T) {
 
 				relay := startRelay(t)
 				token, _ := relay.Register(WorkerInfo{ConversationID: "c", GatewayBaseURL: gateway.URL, LLMVirtualKey: "vk"})
-				relay.SetTurnContext(token, turnContext())
+				relay.SetTurnContext(token, turnContext(), "")
 
 				resp, err := http.Post(relay.LLMBaseURLFor(token)+"/chat/completions", "application/json", strings.NewReader(`{}`))
 				if err != nil {

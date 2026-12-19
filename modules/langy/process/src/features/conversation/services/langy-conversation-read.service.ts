@@ -12,6 +12,7 @@ import {
   type LangyConversationTurnWireEvent,
   type LangyEventCursor,
   type LangyLocalRecord,
+  type LangyTurnCost,
   type LangyTurnSource,
   langyConversationTurnEventSchema,
   LangyConversationNotFoundError,
@@ -36,6 +37,7 @@ import {
   pickLatestControlRequest,
   type LatestControlRequestReading,
 } from "../../../rules/langy-local-control-request-state.rules.ts";
+import { turnCostOfFold } from "../../../rules/langy-turn-cost.rules.ts";
 import {
   type AskTeam,
   type LangyTeamReadAnswer,
@@ -337,6 +339,27 @@ export class LangyConversationReadService {
     });
     const source = read.kind === "folded" ? read.projection.state.TeamRun?.source : undefined;
     return source ? [source] : [];
+  }
+
+  /** A turn's summed model-call cost off its fold (ADR-232 decision 20). */
+  async findTurnCost({
+    projectId,
+    conversationId,
+    turnId,
+  }: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnCost[]> {
+    if (!this.deps.turnStates) {
+      return [];
+    }
+
+    const read = await this.deps.turnStates.get(makeConversationTurnKey(conversationId, turnId), {
+      tenantId: createTenantId(projectId),
+      aggregateId: conversationId,
+    });
+    return read.kind === "folded" ? turnCostOfFold({ turn: read.projection.state }) : [];
   }
 
   /**

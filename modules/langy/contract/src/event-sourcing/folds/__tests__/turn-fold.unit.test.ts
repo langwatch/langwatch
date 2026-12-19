@@ -245,6 +245,39 @@ describe("conversation turn keys", () => {
     });
   });
 
+  describe("given priced model calls of the turn", () => {
+    const priced = (gatewayRequestId: string, costNanoUsd: number): LangyConversationTurnEvent => ({
+      type: LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED,
+      occurredAt: 2_000,
+      data: { ...IDS, gatewayRequestId, costNanoUsd, costUsd: costNanoUsd / 1e9 },
+    });
+
+    /** @scenario "A turn's calls add up, and a redelivered call counts once" */
+    it("sums the calls and counts a redelivered call once", () => {
+      const state = fold([
+        accepted(),
+        priced("req-1", 1_000_000),
+        priced("req-2", 2_500_000),
+        priced("req-1", 1_000_000),
+      ]);
+
+      expect(state.Cost).toEqual({
+        costNanoUsd: 3_500_000,
+        callCount: 2,
+        gatewayRequestIds: ["req-1", "req-2"],
+      });
+    });
+
+    /** @scenario "A turn's calls add up, and a redelivered call counts once" */
+    it("leaves the turn's status and answer alone", () => {
+      const ended = fold([accepted(), responded("completed")]);
+      const state = fold([priced("req-1", 1_000_000)], ended);
+
+      expect(state.Status).toBe(LANGY_CONVERSATION_TURN_STATUS.COMPLETED);
+      expect(state.AnswerParts).toEqual(ended.AnswerParts);
+    });
+  });
+
   describe("given a member's post queued on the server", () => {
     const queued: LangyConversationTurnEvent = {
       type: LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,

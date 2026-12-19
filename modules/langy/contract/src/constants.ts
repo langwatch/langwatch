@@ -51,6 +51,8 @@ export const LANGY_CONVERSATION_EVENT_TYPES = {
   // when its author may no longer write by the time it would start.
   MEMBER_MESSAGE_QUEUED: "lw.langy_conversation.member_message_queued",
   QUEUED_MESSAGE_DROPPED: "lw.langy_conversation.queued_message_dropped",
+  // ADR-232 decision 20: one model call of a turn, priced by the gateway.
+  TURN_COST_RECORDED: "lw.langy_conversation.turn_cost_recorded",
 } as const;
 
 export const LANGY_CONVERSATION_PROCESSING_EVENT_TYPES = [
@@ -78,6 +80,7 @@ export const LANGY_CONVERSATION_PROCESSING_EVENT_TYPES = [
   LANGY_CONVERSATION_EVENT_TYPES.USER_WAIT_ENDED,
   LANGY_CONVERSATION_EVENT_TYPES.MEMBER_MESSAGE_QUEUED,
   LANGY_CONVERSATION_EVENT_TYPES.QUEUED_MESSAGE_DROPPED,
+  LANGY_CONVERSATION_EVENT_TYPES.TURN_COST_RECORDED,
 ] as const;
 
 export type LangyConversationProcessingEventType =
@@ -131,6 +134,8 @@ export const LANGY_CONVERSATION_COMMAND_TYPES = {
   // ADR-232 decision 9: the server queue of members' posts.
   QUEUE_MEMBER_MESSAGE: "lw.langy_conversation.queue_member_message",
   DROP_QUEUED_MESSAGE: "lw.langy_conversation.drop_queued_message",
+  // ADR-232 decision 20: a priced model call of a turn.
+  RECORD_TURN_COST: "lw.langy_conversation.record_turn_cost",
 } as const;
 
 export const LANGY_CONVERSATION_PROCESSING_COMMAND_TYPES = [
@@ -158,6 +163,7 @@ export const LANGY_CONVERSATION_PROCESSING_COMMAND_TYPES = [
   LANGY_CONVERSATION_COMMAND_TYPES.END_USER_WAIT,
   LANGY_CONVERSATION_COMMAND_TYPES.QUEUE_MEMBER_MESSAGE,
   LANGY_CONVERSATION_COMMAND_TYPES.DROP_QUEUED_MESSAGE,
+  LANGY_CONVERSATION_COMMAND_TYPES.RECORD_TURN_COST,
 ] as const;
 
 export type LangyConversationProcessingCommandType =
@@ -364,6 +370,7 @@ export const LANGY_CONVERSATION_EVENT_VERSIONS = {
   USER_WAIT_ENDED: "2026-09-02",
   MEMBER_MESSAGE_QUEUED: "2026-12-18",
   QUEUED_MESSAGE_DROPPED: "2026-12-18",
+  TURN_COST_RECORDED: "2026-12-19",
 } as const;
 
 /**
