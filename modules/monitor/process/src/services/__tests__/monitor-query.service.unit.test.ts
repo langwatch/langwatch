@@ -69,7 +69,7 @@ describe("the query columns a write stores", () => {
         unreadable: ["endRule"],
       });
 
-      expect(columns).toEqual({ endRule: null, matchPlan: null });
+      expect(columns).toEqual({ endRule: null, matchPlan: null, threadIdleTimeout: null });
     });
   });
 });

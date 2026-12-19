@@ -6,6 +6,7 @@ export type CodeStepId =
   | "analytics:reprovision-lwql-session-interval-views"
   | "analytics:reprovision-lwql-metric-points-final"
   | "analytics:reprovision-lwql-evaluations-ids-twin"
+  | "analytics:reprovision-lwql-conversations-view"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
   | "authz:engine"

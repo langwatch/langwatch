@@ -1,5 +1,6 @@
 import type { LangevalsPayloadStaging } from "../channels/langevals.channel.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analytics-fold-cache.repository.ts";
+import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
@@ -26,6 +27,8 @@ export interface EvaluationRepositories {
   readonly dailySpend: EvaluationDailySpendRepository;
   /** The traces each micro-batch online evaluation waits to check, for up to a day (ADR-246). */
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
+  /** The judged mark of each conversation end, for 30 days (ADR-260). */
+  readonly conversationMarks: EvaluationConversationMarkRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */
   readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   /** The online evaluations list and Results tab read over the runs (ADR-245). */

@@ -16,7 +16,11 @@ export const monitorLevelInputSchema = z.enum(["trace", "thread", "conversation"
 export type MonitorLevelInput = z.infer<typeof monitorLevelInputSchema>;
 
 /** The statement as stored: no LIMIT and no time bounds, which the runtime adds per run. */
-export const monitorQueryStatementSchema = z.string().trim().min(1).max(20_000);
+export const monitorQueryStatementSchema = z
+  .string()
+  .trim()
+  .min(1, "Write a query.")
+  .max(20_000, "A query can be at most 20,000 characters. Shorten it and save again.");
 
 /**
  * When a conversation ends: the reserved span attribute `langwatch.conversation.ended`, a
@@ -293,6 +297,28 @@ export function storedMonitorLevel(level: MonitorLevelInput): "trace" | "thread"
 export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   if (stored === "thread" || stored === "conversation") return "conversation";
   return stored === "batch" ? "batch" : "trace";
+}
+
+/** Whether a stored monitor runs a conversation-level query, so it judges conversation ends. */
+export function monitorRunsConversationQuery(input: {
+  level: string;
+  query?: string | null;
+}): boolean {
+  return monitorQueryLevelOf(input.level) === "conversation" && !!input.query;
+}
+
+/**
+ * Whether a conversation-level query checks its end on each arriving trace: on the reserved
+ * attribute or an "Also ends when" condition, rather than only after quiet minutes. ADR-260.
+ */
+export function monitorEndsOnArrival(input: {
+  level: string;
+  query?: string | null;
+  endRule?: unknown;
+}): boolean {
+  if (!monitorRunsConversationQuery(input)) return false;
+  const parsed = monitorEndRuleSchema.safeParse(input.endRule);
+  return parsed.success && (parsed.data.onEndedAttribute || parsed.data.alsoEndsWhen !== null);
 }
 
 /** A stored JSON query setting a later release may have written in a shape this one cannot read. */

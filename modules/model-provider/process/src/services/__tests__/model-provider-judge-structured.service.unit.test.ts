@@ -257,10 +257,16 @@ describe("ModelProviderJudgeStructuredService", () => {
     const invalid = harness({
       provider: answering(JSON.stringify({ reasoning: "Fine.", verdict: "yes" })),
     });
-    await expect(invalid.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(invalid.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
 
     const prose = harness({ provider: chatting() });
-    await expect(prose.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(prose.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
   });
 
   /** @scenario "The verdict schema reaches the model as a forced tool call" */
