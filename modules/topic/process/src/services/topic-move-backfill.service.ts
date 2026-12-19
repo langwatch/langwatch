@@ -36,6 +36,51 @@ export type TopicMoveBackfillReport = Readonly<{
 
 const STOPPED = { aborted: false, evaluationGone: false, superseded: false } as const;
 
+type BackfillPosition = { window: TopicMoveBackfillWindow; after?: [number, string] };
+
+/**
+ * What saving a position did: saved; refused, with the window and position another pass saved,
+ * which this pass adopts; or refused because the move is no longer this pass's to continue.
+ */
+export type TopicMoveBackfillSave =
+  | Readonly<{ kind: "saved" }>
+  | Readonly<{ kind: "adopted"; position: BackfillPosition }>
+  | Readonly<{ kind: "superseded" }>;
+
+export type TopicMoveBackfillInput = Readonly<{
+  projectId: string;
+  monitorId: string;
+  evaluatorName: string;
+  topics: readonly TopicClusteringSeedTopicRow[];
+  resumeFrom: TopicMoveBackfillCheckpoint;
+  /** Saves the window and position on the version this pass last read. */
+  onPage: (position: BackfillPosition) => Promise<TopicMoveBackfillSave>;
+  /** Whether the evaluation is still the move's, asked before each page. */
+  isLive: () => Promise<boolean>;
+  signal?: AbortSignal;
+  waitForRoom?: () => Promise<void>;
+}>;
+
+/** The window being read and the last trace sent, moved by each page and by adoption. */
+type Cursor = { window: TopicMoveBackfillWindow; after: [number, string] | undefined };
+
+/** Saves the cursor, or moves it to the one another pass saved; false when the pass must stop. */
+async function savePosition({
+  onPage,
+  at,
+}: {
+  onPage: TopicMoveBackfillInput["onPage"];
+  at: Cursor;
+}): Promise<boolean> {
+  const result = await onPage({ window: at.window, ...(at.after ? { after: at.after } : {}) });
+  if (result.kind === "superseded") return false;
+  if (result.kind === "adopted") {
+    at.window = result.position.window;
+    at.after = result.position.after;
+  }
+  return true;
+}
+
 /**
  * Writes the last 30 days of a project's topic-labelled traces as backfill results of the topic
  * clustering evaluation, newest first, a page at a time, saving the window and position after each
@@ -49,54 +94,43 @@ export class TopicMoveBackfillService {
 
   private constructor(private readonly deps: TopicMoveBackfillDeps) {}
 
-  async run({
-    projectId,
-    monitorId,
-    evaluatorName,
-    topics,
-    resumeFrom,
-    onPage,
-    isLive,
-    signal,
-    waitForRoom,
-  }: {
-    projectId: string;
-    monitorId: string;
-    evaluatorName: string;
-    topics: readonly TopicClusteringSeedTopicRow[];
-    resumeFrom: TopicMoveBackfillCheckpoint;
-    /** Saves the position; false when the move's row no longer takes this pass's writes. */
-    onPage: (checkpoint: {
-      window: TopicMoveBackfillWindow;
-      after?: [number, string];
-    }) => Promise<boolean>;
-    /** Whether the evaluation is still the move's, asked before each page. */
-    isLive: () => Promise<boolean>;
-    signal?: AbortSignal;
-    waitForRoom?: () => Promise<void>;
-  }): Promise<TopicMoveBackfillReport> {
-    const byId = new Map(topics.map((topic) => [topic.id, topic]));
+  async run(input: TopicMoveBackfillInput): Promise<TopicMoveBackfillReport> {
+    const { resumeFrom } = input;
     const now = this.deps.now();
-    const window = resumeFrom.window ?? {
-      sinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
-      beforeMs: now,
+    const at: Cursor = {
+      window: resumeFrom.window ?? {
+        sinceMs: now - TOPIC_MOVE_BACKFILL_DAYS * DAY_MS,
+        beforeMs: now,
+      },
+      after: resumeFrom.after,
     };
-    let cursor = resumeFrom.after;
+    // The window is saved before the first result, so a retry reads the same 30 days
+    if (!resumeFrom.window && !(await savePosition({ onPage: input.onPage, at }))) {
+      return { sent: 0, skipped: 0, ...STOPPED, superseded: true };
+    }
+    return this.sendPages({ input, at });
+  }
+
+  /** The pages from the cursor on, up to the pass's budget, saving the position after each. */
+  private async sendPages({
+    input,
+    at,
+  }: {
+    input: TopicMoveBackfillInput;
+    at: Cursor;
+  }): Promise<TopicMoveBackfillReport> {
+    const { projectId, monitorId, evaluatorName, signal } = input;
+    const byId = new Map(input.topics.map((topic) => [topic.id, topic]));
     let sent = 0;
     let skipped = 0;
-    // The window is saved before the first result, so a retry reads the same 30 days
-    const windowSaved =
-      resumeFrom.window !== undefined ||
-      (await onPage({ window, ...(cursor ? { after: cursor } : {}) }));
-    if (!windowSaved) return { sent, skipped, ...STOPPED, superseded: true };
     for (let pageIndex = 0; pageIndex < TOPIC_MOVE_BACKFILL_PAGES_PER_PASS; pageIndex++) {
       if (signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
-      if (!(await isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
+      if (!(await input.isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
       const page = await this.deps.traces.readTopicAssignmentPage({
         projectId,
-        occurredSinceMs: window.sinceMs,
-        occurredBeforeMs: window.beforeMs,
-        ...(cursor ? { after: cursor } : {}),
+        occurredSinceMs: at.window.sinceMs,
+        occurredBeforeMs: at.window.beforeMs,
+        ...(at.after ? { after: at.after } : {}),
         limit: TOPIC_MOVE_BACKFILL_PAGE,
       });
       const counts = await this.sendPage({
@@ -109,11 +143,11 @@ export class TopicMoveBackfillService {
       skipped += counts.skipped;
       sent += counts.sent;
       if (!page.next) return { sent, skipped, ...STOPPED };
-      cursor = page.next;
-      if (!(await onPage({ window, after: cursor }))) {
+      at.after = page.next;
+      if (!(await savePosition({ onPage: input.onPage, at }))) {
         return { sent, skipped, ...STOPPED, superseded: true };
       }
-      await waitForRoom?.();
+      await input.waitForRoom?.();
     }
     return { sent, skipped, ...STOPPED, aborted: true };
   }

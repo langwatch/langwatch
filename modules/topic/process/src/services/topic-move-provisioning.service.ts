@@ -12,19 +12,25 @@ import type {
 } from "../repositories/topic-default-evaluation.repository.ts";
 import { dailySlotCron } from "../rules/topic-clustering-process.rules.ts";
 import {
+  backfillCheckpointOf,
   isTopicMoveMonitor,
+  parseBackfillCheckpoint,
   TOPIC_MOVE_BACKFILL_DAYS,
   TOPIC_MOVE_EVALUATION_NAME,
   TOPIC_MOVE_EVALUATOR_SLUG,
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
   topicMoveDailyCapUsd,
+  type TopicMoveBackfillWindow,
   topicMoveStatement,
 } from "../rules/topic-move.rules.ts";
+import type { TopicMoveBackfillSave } from "./topic-move-backfill.service.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The app's KSUID resource for an evaluator id (`KSUID_RESOURCES.EVALUATOR`). */
 const EVALUATOR_KSUID_RESOURCE = "evaluator";
+/** Writes one pass tries before it leaves the row to the pass that keeps getting ahead. */
+const SAVE_ATTEMPTS = 3;
 
 type TopicMoveProvisioningDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findMaxDailyClusteringSpend">;
@@ -42,9 +48,9 @@ export type TopicMoveProvisioned = Readonly<{ row: TopicDefaultEvaluationRow; mo
 export type TopicMoveMonitorState = "live" | "deleted" | "changed";
 
 /**
- * The move's evaluator and online evaluation: found again, adopted or created, and saved on the
- * move's row. Only the evaluation the row accepts stays; one a losing pass created is deleted.
- * ADR-266.
+ * The move's evaluator, online evaluation and saved row. Every write to the row goes through
+ * here, on the version this pass last read; a refused write reloads the row and adopts what is
+ * saved. ADR-266.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicMoveProvisioningService {
@@ -79,7 +85,7 @@ export class TopicMoveProvisioningService {
     if (existing?.monitorId) return { row: existing, monitorId: existing.monitorId };
     if (!existing) {
       const evaluatorId = await this.evaluatorFor(projectId);
-      await this.deps.defaults.save({
+      await this.deps.defaults.create({
         projectId,
         evaluatorId,
         monitorId: null,
@@ -87,7 +93,7 @@ export class TopicMoveProvisioningService {
         movedAtMs: null,
       });
     }
-    // Read back: another pass may have saved the row, or its evaluation, first.
+    // Read back: another pass may have created the row, or saved its evaluation, first.
     const row = await this.deps.defaults.find({ projectId });
     if (!row || row.movedAtMs !== null) return TOPIC_MOVE_TAKEN_OVER;
     if (row.monitorId) return { row, monitorId: row.monitorId };
@@ -101,29 +107,93 @@ export class TopicMoveProvisioningService {
         report: { reason: "online_evaluation_not_saved", error: monitor.message },
       };
     }
-    const withMonitor = { ...row, monitorId: monitor.id };
-    if (await this.deps.defaults.save(withMonitor))
-      return { row: withMonitor, monitorId: monitor.id };
-    return this.yieldTo({ projectId, monitor });
+    return this.saveMonitor({ row, monitor });
   }
 
   /**
-   * Another pass saved its evaluation first: the one this pass created is deleted, so only one
-   * schedule runs, and the move goes on with the saved one.
+   * Saves the evaluation on the row's version. When another write got ahead, the pass adopts the
+   * saved row; it deletes its evaluation only when it created it and the saved row names another.
    */
-  private async yieldTo({
-    projectId,
+  private async saveMonitor({
+    row: read,
     monitor,
   }: {
-    projectId: string;
+    row: TopicDefaultEvaluationRow;
     monitor: { id: string; created: boolean };
   }): Promise<TopicMoveProvisioned | TenantMigrationOutcome> {
-    if (monitor.created) await this.deps.monitors.delete({ id: monitor.id, projectId });
-    const saved = await this.deps.defaults.find({ projectId });
-    if (saved?.monitorId && saved.movedAtMs === null) {
-      return { row: saved, monitorId: saved.monitorId };
+    const { projectId } = read;
+    let row: TopicDefaultEvaluationRow | null = read;
+    for (let attempt = 0; row && attempt < SAVE_ATTEMPTS; attempt++) {
+      if (row.monitorId === null && row.movedAtMs === null) {
+        const result = await this.deps.defaults.save({ ...row, monitorId: monitor.id });
+        if (result.saved) return { row: result.row, monitorId: monitor.id };
+        row = await this.deps.defaults.find({ projectId });
+        continue;
+      }
+      const ours = row.monitorId === monitor.id;
+      if (!ours && monitor.created) await this.deps.monitors.delete({ id: monitor.id, projectId });
+      if (row.monitorId && row.movedAtMs === null) return { row, monitorId: row.monitorId };
+      return TOPIC_MOVE_TAKEN_OVER;
     }
+    // Still unsaved: the evaluation stays, and the next pass adopts it as a cut-short pass's.
     return TOPIC_MOVE_TAKEN_OVER;
+  }
+
+  /** Saves a backfill position on the row's version; when refused, adopts the one saved. */
+  async savePosition({
+    row,
+    monitorId,
+    position,
+  }: {
+    row: TopicDefaultEvaluationRow;
+    monitorId: string;
+    position: Readonly<{ window: TopicMoveBackfillWindow; after?: [number, string] }>;
+  }): Promise<{ row: TopicDefaultEvaluationRow; save: TopicMoveBackfillSave }> {
+    let current: TopicDefaultEvaluationRow | null = row;
+    for (let attempt = 0; current && attempt < SAVE_ATTEMPTS; attempt++) {
+      if (current.movedAtMs !== null || current.monitorId !== monitorId) break;
+      const committed = parseBackfillCheckpoint(current.backfillAfter);
+      if (current !== row && committed.window) {
+        const after = committed.after ? { after: committed.after } : {};
+        return {
+          row: current,
+          save: { kind: "adopted", position: { window: committed.window, ...after } },
+        };
+      }
+      const result = await this.deps.defaults.save({
+        ...current,
+        backfillAfter: backfillCheckpointOf(position),
+      });
+      if (result.saved) return { row: result.row, save: { kind: "saved" } };
+      current = await this.deps.defaults.find({ projectId: row.projectId });
+    }
+    return { row, save: { kind: "superseded" } };
+  }
+
+  /**
+   * Finishes the move on the row's version, naming `monitorId` (null once the evaluation is
+   * gone). True once the row is finished, by this pass or another; false when it names another.
+   */
+  async finish({
+    row,
+    monitorId,
+  }: {
+    row: TopicDefaultEvaluationRow;
+    monitorId: string | null;
+  }): Promise<boolean> {
+    let current: TopicDefaultEvaluationRow | null = row;
+    for (let attempt = 0; current && attempt < SAVE_ATTEMPTS; attempt++) {
+      if (current.movedAtMs !== null) return true;
+      if (current.monitorId !== row.monitorId) return false;
+      const result = await this.deps.defaults.save({
+        ...current,
+        monitorId,
+        movedAtMs: this.deps.now(),
+      });
+      if (result.saved) return true;
+      current = await this.deps.defaults.find({ projectId: row.projectId });
+    }
+    return false;
   }
 
   private async evaluatorFor(projectId: string): Promise<string> {

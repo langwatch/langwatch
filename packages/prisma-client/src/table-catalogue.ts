@@ -1243,6 +1243,7 @@ export const prismaModelFieldCatalogue = {
     "monitorId",
     "backfillAfter",
     "movedAt",
+    "version",
     "createdAt",
     "updatedAt"
   ],

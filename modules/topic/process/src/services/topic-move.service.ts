@@ -13,7 +13,6 @@ import type {
   TopicDefaultEvaluationRow,
 } from "../repositories/topic-default-evaluation.repository.ts";
 import {
-  backfillCheckpointOf,
   parseBackfillCheckpoint,
   TOPIC_MOVE_EVALUATION_NAME,
   TOPIC_MOVE_TAKEN_OVER,
@@ -32,12 +31,14 @@ const BACKFILL_FLAG = "release_topic_move_backfill" as const;
 type TopicMoveDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findSeedTopicRows" | "findProjectsWithTopicsPage">;
   evaluationTopics: Pick<EvaluationTopicRepository, "seedIfEmpty">;
-  defaults: TopicDefaultEvaluationRepository;
-  provisioning: Pick<TopicMoveProvisioningService, "provision" | "monitorState">;
+  defaults: Pick<TopicDefaultEvaluationRepository, "find">;
+  provisioning: Pick<
+    TopicMoveProvisioningService,
+    "provision" | "monitorState" | "savePosition" | "finish"
+  >;
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
-  now: () => number;
 }>;
 
 type FlagHold = {
@@ -162,9 +163,10 @@ export class TopicMoveService {
       evaluatorName: TOPIC_MOVE_EVALUATION_NAME,
       topics,
       resumeFrom: parseBackfillCheckpoint(row.backfillAfter),
-      onPage: (checkpoint) => {
-        row = { ...row, backfillAfter: backfillCheckpointOf(checkpoint) };
-        return this.deps.defaults.save(row);
+      onPage: async (position) => {
+        const saved = await this.deps.provisioning.savePosition({ row, monitorId, position });
+        row = saved.row;
+        return saved.save;
       },
       isLive: async () => {
         seen.state = await this.deps.provisioning.monitorState({
@@ -178,15 +180,19 @@ export class TopicMoveService {
       ...(waitForRoom ? { waitForRoom } : {}),
     });
     const report = { ...reported, ...backfill };
-    if (backfill.superseded) {
-      return { ...TOPIC_MOVE_TAKEN_OVER, report: { ...report, ...TOPIC_MOVE_TAKEN_OVER.report } };
-    }
+    const takenOver = {
+      ...TOPIC_MOVE_TAKEN_OVER,
+      report: { ...report, reason: "move_taken_over" },
+    };
+    if (backfill.superseded) return takenOver;
     if (backfill.aborted) return { status: "migrated", heldReason: "pending", report };
-    if (backfill.evaluationGone && seen.state !== "live") {
-      await this.deps.defaults.save({ ...row, monitorId: null, movedAtMs: this.deps.now() });
-      return { status: "finalized", report: { ...report, skipped: GONE_REASON[seen.state] } };
-    }
-    await this.deps.defaults.save({ ...row, movedAtMs: this.deps.now() });
+    const gone = backfill.evaluationGone && seen.state !== "live" ? seen.state : undefined;
+    const finished = await this.deps.provisioning.finish({
+      row,
+      monitorId: gone ? null : monitorId,
+    });
+    if (!finished) return takenOver;
+    if (gone) return { status: "finalized", report: { ...report, skipped: GONE_REASON[gone] } };
     return { status: "finalized", report };
   }
 
@@ -211,7 +217,8 @@ export class TopicMoveService {
       evaluatorId: existing.evaluatorId,
     });
     if (state === "live") return undefined;
-    await this.deps.defaults.save({ ...existing, monitorId: null, movedAtMs: this.deps.now() });
+    const finished = await this.deps.provisioning.finish({ row: existing, monitorId: null });
+    if (!finished) return TOPIC_MOVE_TAKEN_OVER;
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
   }
 

@@ -7,7 +7,22 @@ import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { assigned, harness, PROJECT } from "./topic-move.fixture.ts";
+import type { TopicDefaultEvaluationRow } from "../../repositories/topic-default-evaluation.repository.ts";
+import { backfillCheckpointOf, parseBackfillCheckpoint } from "../../rules/topic-move.rules.ts";
+import {
+  assigned,
+  DAY,
+  harness,
+  NOW,
+  PROJECT,
+  type TopicMoveHarness,
+} from "./topic-move.fixture.ts";
+
+/** Another pass's write landing first: the saved row changes and its version moves on. */
+function otherPassWrites(h: TopicMoveHarness, patch: Partial<TopicDefaultEvaluationRow>): void {
+  const row = h.store.defaultEvaluations.get(PROJECT)!;
+  h.store.defaultEvaluations.set(PROJECT, { ...row, ...patch, version: row.version + 1 });
+}
 
 function linkedMonitor(input: {
   evaluatorId: string;
@@ -174,8 +189,7 @@ describe("TopicMoveService re-runs and holds", () => {
       h.state.onMonitorCreate = () => {
         const evaluatorId = h.evaluators[0]!.id;
         const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
-        const row = h.store.defaultEvaluations.get(PROJECT)!;
-        h.store.defaultEvaluations.set(PROJECT, { ...row, monitorId: other.id });
+        otherPassWrites(h, { monitorId: other.id });
       };
 
       const outcome = await h.move();
@@ -194,8 +208,7 @@ describe("TopicMoveService re-runs and holds", () => {
       h.state.onMonitorCreate = () => {
         const evaluatorId = h.evaluators[0]!.id;
         const other = h.addMonitor(linkedMonitor({ evaluatorId, level: "batch" }));
-        const row = h.store.defaultEvaluations.get(PROJECT)!;
-        h.store.defaultEvaluations.set(PROJECT, { ...row, monitorId: other.id, movedAtMs: 1 });
+        otherPassWrites(h, { monitorId: other.id, movedAtMs: 1 });
       };
 
       const outcome = await h.move();
@@ -215,10 +228,7 @@ describe("TopicMoveService re-runs and holds", () => {
         pageSize: 1,
         traces: [assigned("trace_a", "topic_billing", 1), assigned("trace_b", "topic_billing", 2)],
       });
-      h.onReport(() => {
-        const row = h.store.defaultEvaluations.get(PROJECT)!;
-        h.store.defaultEvaluations.set(PROJECT, { ...row, movedAtMs: 1 });
-      });
+      h.onReport(() => otherPassWrites(h, { movedAtMs: 1 }));
 
       const outcome = await h.move();
 
@@ -228,6 +238,49 @@ describe("TopicMoveService re-runs and holds", () => {
         report: { reason: "move_taken_over", superseded: true },
       });
       expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
+    });
+
+    /** @scenario "A pass that loses the race for the online evaluation deletes the one it created" */
+    it("keeps the evaluation it created when the saved row names it, even finished", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      h.state.onMonitorCreate = () => otherPassWrites(h, { monitorId: "monitor_1", movedAtMs: 1 });
+
+      const outcome = await h.move();
+
+      expect(outcome).toMatchObject({ status: "migrated", report: { reason: "move_taken_over" } });
+      expect(h.liveMonitorIds).toEqual(["monitor_1"]);
+    });
+
+    /** @scenario "A pass whose write was refused adopts the saved window and position" */
+    it("adopts the window and position another pass saved and finishes the history in it", async () => {
+      const traces = [
+        assigned("trace_a", "topic_billing", 1),
+        assigned("trace_b", "topic_billing", 2),
+        assigned("trace_c", "topic_billing", 3),
+      ];
+      const h = harness({ pageSize: 1, traces });
+      const otherWindow = { sinceMs: NOW - 31 * DAY, beforeMs: NOW + DAY };
+      let first = true;
+      h.onReport(() => {
+        if (!first) return;
+        first = false;
+        const after: [number, string] = [NOW - DAY, "trace_a"];
+        otherPassWrites(h, { backfillAfter: backfillCheckpointOf({ window: otherWindow, after }) });
+      });
+
+      const outcome = await h.move();
+
+      expect(outcome.status).toBe("finalized");
+      expect(h.pageReads.at(-1)).toMatchObject({
+        occurredSinceMs: otherWindow.sinceMs,
+        occurredBeforeMs: otherWindow.beforeMs,
+      });
+      expect(new Set(h.reported.map((result) => result.traceId))).toEqual(
+        new Set(["trace_a", "trace_b", "trace_c"]),
+      );
+      const saved = h.store.defaultEvaluations.get(PROJECT)!;
+      expect(saved.movedAtMs).not.toBeNull();
+      expect(parseBackfillCheckpoint(saved.backfillAfter).window).toEqual(otherWindow);
     });
   });
 

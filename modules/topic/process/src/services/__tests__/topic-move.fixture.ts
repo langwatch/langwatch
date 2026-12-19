@@ -25,6 +25,7 @@ import { MemoryTopicClusteringRepository } from "../../repositories/memory/memor
 import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memory/memory.topic-default-evaluation.repository.ts";
 import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
 import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clustering.repository.ts";
+import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
@@ -109,6 +110,12 @@ type Setup = {
   pageSize?: number;
   refuseMonitor?: boolean;
   costs?: { amount: number; atMs: number }[];
+  /** The project moved; `PROJECT` unless a suite shares a real database. */
+  project?: string;
+  /** The move's saved row; the memory one over the store unless a suite brings its own. */
+  defaults?: TopicDefaultEvaluationRepository;
+  /** The clock; the harness's `state.now` unless a suite moves it per read. */
+  clock?: () => number;
 };
 
 type StoredMonitor = { id: string; input: MonitorCreateInput; deleted: boolean };
@@ -129,10 +136,10 @@ export type TopicMoveHarness = ReturnType<typeof harness>;
 /** The memory store with the project's old topics and the daily clustering's cost rows. */
 function storeOf(setup: Setup): TopicMemoryStore {
   const store = TopicMemoryStore.create();
-  store.clusteringProject(PROJECT).seedTopics = [...(setup.topics ?? TOPICS)];
+  store.clusteringProject(setup.project ?? PROJECT).seedTopics = [...(setup.topics ?? TOPICS)];
   for (const cost of setup.costs ?? []) {
     store.costs.push({
-      projectId: PROJECT,
+      projectId: setup.project ?? PROJECT,
       amount: cost.amount,
       currency: "USD",
       tracesCount: 1,
@@ -253,6 +260,7 @@ function evaluationsOf(state: HarnessState, reported: ReportEvaluationCommandDat
 
 /** The move and its collaborators over the harness's stores and scripted peers. */
 function serviceOf({
+  setup,
   store,
   evaluationTopics,
   evaluators,
@@ -261,6 +269,7 @@ function serviceOf({
   evaluations,
   state,
 }: {
+  setup: Setup;
   store: TopicMemoryStore;
   evaluationTopics: MemoryEvaluationTopicRepository;
   evaluators: Evaluator[];
@@ -270,8 +279,8 @@ function serviceOf({
   state: HarnessState;
 }): TopicMoveService {
   const clustering = MemoryTopicClusteringRepository.create(store);
-  const defaults = MemoryTopicDefaultEvaluationRepository.create(store);
-  const now = () => state.now;
+  const defaults = setup.defaults ?? MemoryTopicDefaultEvaluationRepository.create(store);
+  const now = setup.clock ?? (() => state.now);
   return TopicMoveService.create({
     clustering,
     evaluationTopics,
@@ -290,7 +299,6 @@ function serviceOf({
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
     backfill: TopicMoveBackfillService.create({ traces, evaluations, now }),
-    now,
   });
 }
 
@@ -311,6 +319,7 @@ export function harness(setup: Setup = {}) {
   const monitors = monitorsOf(state);
   const evaluations = evaluationsOf(state, reported);
   const service = serviceOf({
+    setup,
     store,
     evaluationTopics,
     evaluators,
@@ -341,7 +350,10 @@ export function harness(setup: Setup = {}) {
     pageReads,
     state,
     move: (signal?: AbortSignal) =>
-      service.migrateTenant({ tenantId: PROJECT, ...(signal ? { signal } : {}) }),
+      service.migrateTenant({
+        tenantId: setup.project ?? PROJECT,
+        ...(signal ? { signal } : {}),
+      }),
   };
 }
 

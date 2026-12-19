@@ -1,7 +1,8 @@
-import { isMoveRowWriteAllowed } from "../../rules/topic-move.rules.ts";
 import type {
+  TopicDefaultEvaluationDraft,
   TopicDefaultEvaluationRepository,
   TopicDefaultEvaluationRow,
+  TopicDefaultEvaluationSave,
 } from "../topic-default-evaluation.repository.ts";
 import type { TopicMemoryStore } from "./topic-memory.store.ts";
 
@@ -17,10 +18,23 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     return Promise.resolve(this.store.defaultEvaluations.get(input.projectId) ?? null);
   }
 
-  save(row: TopicDefaultEvaluationRow): Promise<boolean> {
-    const current = this.store.defaultEvaluations.get(row.projectId);
-    if (current && !isMoveRowWriteAllowed({ current, next: row })) return Promise.resolve(false);
-    this.store.defaultEvaluations.set(row.projectId, { ...row });
+  create(row: TopicDefaultEvaluationDraft): Promise<boolean> {
+    if (this.store.defaultEvaluations.has(row.projectId)) return Promise.resolve(false);
+    this.store.defaultEvaluations.set(row.projectId, { ...row, version: 0 });
     return Promise.resolve(true);
+  }
+
+  save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave> {
+    const current = this.store.defaultEvaluations.get(row.projectId);
+    if (current?.version !== row.version) return Promise.resolve({ saved: false });
+    const next = {
+      ...current,
+      monitorId: row.monitorId,
+      backfillAfter: row.backfillAfter,
+      movedAtMs: row.movedAtMs,
+      version: row.version + 1,
+    };
+    this.store.defaultEvaluations.set(row.projectId, next);
+    return Promise.resolve({ saved: true, row: next });
   }
 }

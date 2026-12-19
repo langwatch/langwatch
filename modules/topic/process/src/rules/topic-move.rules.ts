@@ -170,29 +170,6 @@ export function parseBackfillCheckpoint(saved: string | null): TopicMoveBackfill
   return { ...(window ? { window } : {}), ...(after ? { after } : {}) };
 }
 
-type MoveRowState = Readonly<{
-  evaluatorId: string;
-  monitorId: string | null;
-  movedAtMs: number | null;
-}>;
-
-/**
- * Whether a save may replace the move's saved row: never over a finished move or another
- * evaluator, and a saved evaluation id is only kept, or cleared by finishing the move.
- */
-export function isMoveRowWriteAllowed({
-  current,
-  next,
-}: {
-  current: MoveRowState;
-  next: MoveRowState;
-}): boolean {
-  if (current.movedAtMs !== null || current.evaluatorId !== next.evaluatorId) return false;
-  if (current.monitorId === null) return true;
-  if (next.monitorId === null) return next.movedAtMs !== null;
-  return next.monitorId === current.monitorId;
-}
-
 function parseAfter(cursor: string): [number, string] | undefined {
   const split = cursor.indexOf(":");
   const occurredAtMs = Number(cursor.slice(0, split));

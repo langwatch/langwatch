@@ -2481,6 +2481,8 @@ model TopicDefaultEvaluation {
   /// The last backfilled trace, as `<occurredAtMs>:<traceId>`; null before the first page.
   backfillAfter String?
   movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @default(now()) @updatedAt
 }

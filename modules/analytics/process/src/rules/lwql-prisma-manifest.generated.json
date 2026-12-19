@@ -9128,6 +9128,15 @@
           "documentation": ""
         },
         {
+          "name": "version",
+          "columnName": "version",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Bumped by every write; a write lands only on the version its pass last read (ADR-266)."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

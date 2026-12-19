@@ -200,12 +200,24 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the step sends no further backfill page and finishes the move
     And the project has no default topic evaluation
 
+  # Two passes can run the step for one project at once after a lease expiry. Every write to the
+  # move's row lands only on the version its pass last read; a refused pass reloads the row and
+  # adopts what is saved; a pass deletes only what it created and the saved row does not name.
+
   @unit
   Scenario: A pass that loses the race for the online evaluation deletes the one it created
     Given two passes run the step for the same project at once and each creates an online evaluation
     When the other pass saves its evaluation first
     Then this pass deletes the evaluation it created, so only one schedule runs
     And it goes on with the saved evaluation, or stops when the other pass finished the move
+    But it keeps the evaluation it created when the saved row names it, finished or not
+
+  @unit
+  Scenario: A pass whose write was refused adopts the saved window and position
+    Given the step is writing backfill results
+    When another pass saves a different window and position first
+    Then this pass goes on from the saved position in the saved window
+    And the move finishes with the full history of that window
 
   @unit
   Scenario: A pass stops sending history once another pass took the move over
@@ -250,12 +262,19 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And marking it again keeps one row
 
   @integration
-  Scenario: A pass that lost its claim cannot overwrite the move's saved row
-    Given the move saved a project's online evaluation
-    When a stale pass saves another evaluation, another evaluator, or none, without finishing the move
-    Then the save answers that it did not land and the saved evaluation stays
-    And of two passes saving different evaluations at once, exactly one lands
-    And once the move finished, no later save changes the row
+  Scenario: Every write to the move's row lands only on the version its pass last read
+    Given a pass read the move's row
+    When another write lands first
+    Then this pass's write answers that it did not land and the row keeps the other write
+    And of two writes on the same version at once, exactly one lands
+
+  @integration
+  Scenario: Two passes moving one project at once leave one schedule, one window and the full history
+    Given two passes run the step for the same project, interleaved at every write to its row
+    When both have stopped
+    Then the project has one online evaluation, and the row names it and is finished
+    And every page was read over one window
+    And every assigned trace has a backfill result on that evaluation
 
   @integration
   Scenario: The most the daily clustering spent in a day is read from its cost rows

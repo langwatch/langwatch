@@ -213,7 +213,6 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
           evaluations: dependencies.evaluations,
           now: () => nowInstant().epochMilliseconds,
         }),
-        now: () => nowInstant().epochMilliseconds,
       }),
       pipeline: createTopicClusteringProcessingPipeline({
         retention: {

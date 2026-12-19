@@ -1,24 +1,34 @@
 /**
  * A project's default topic evaluation and the move from the daily topic clustering that made
- * it: the evaluator, the online evaluation once created, the last backfilled trace and when the
- * move finished.
+ * it: the evaluator, the online evaluation once created, the last backfilled trace, when the
+ * move finished, and the version every write compares and bumps (ADR-266).
  */
 export type TopicDefaultEvaluationRow = Readonly<{
   projectId: string;
   evaluatorId: string;
   monitorId: string | null;
-  /** `<occurredAtMs>:<traceId>` of the last backfilled trace; null before the first page. */
+  /** The backfill's window and last sent trace (`backfillCheckpointOf`); null before it starts. */
   backfillAfter: string | null;
   movedAtMs: number | null;
+  version: number;
 }>;
+
+/** The fields a new row starts with; its version starts at 0. */
+export type TopicDefaultEvaluationDraft = Omit<TopicDefaultEvaluationRow, "version">;
+
+/** A write that landed, with the row as now saved, or one another pass's write got ahead of. */
+export type TopicDefaultEvaluationSave =
+  | Readonly<{ saved: true; row: TopicDefaultEvaluationRow }>
+  | Readonly<{ saved: false }>;
 
 /** The `TopicDefaultEvaluation` rows, one per project. */
 export interface TopicDefaultEvaluationRepository {
   find(input: { projectId: string }): Promise<TopicDefaultEvaluationRow | null>;
+  /** Creates the project's row at version 0; false when a row already exists. */
+  create(row: TopicDefaultEvaluationDraft): Promise<boolean>;
   /**
-   * Writes the project's row whole, creating it on the first save, and answers whether it
-   * landed. A write that `isMoveRowWriteAllowed` refuses is dropped, so a stale pass cannot
-   * overwrite the pass that took over.
+   * Writes `monitorId`, `backfillAfter` and `movedAtMs` only while the saved version is still
+   * `row.version`, the one this pass last read, and bumps it. Every write to the row goes here.
    */
-  save(row: TopicDefaultEvaluationRow): Promise<boolean>;
+  save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave>;
 }

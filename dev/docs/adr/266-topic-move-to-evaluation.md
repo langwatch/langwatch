@@ -48,12 +48,12 @@ daily clustering and langevals can be removed later (row 9.3).
 5. **The default mark and progress.** A topic-owned Postgres table `TopicDefaultEvaluation` keeps
    one row per project: the evaluator, the evaluation, the backfill cursor and when the move
    finished. A tenant step has no checkpoint inside a tenant, so the row is that checkpoint.
-   The framework's tenant claim is checked only between steps, so a pass that lost it may still
-   write: a save never lands on a finished row or another evaluator, and never replaces or clears
-   a saved evaluation id except to finish the move. A save answers whether it landed. A pass whose
-   new evaluation is not accepted deletes it through `MonitorApi`, so two passes after a lease
-   expiry leave one schedule, and goes on with the saved one. A pass whose backfill position is
-   not accepted stops sending.
+   The framework's tenant claim is checked only between steps, so after a lease expiry two passes
+   can move one project at once. One rule covers it. Every write to the row (its evaluation, the
+   backfill window and position, finishing the move) lands only on the `version` this pass last
+   read, and bumps it. A refused pass reloads the row and adopts what is saved: the evaluation,
+   the window and the position. It deletes an evaluation only when it created it and the saved
+   row does not name it.
    `TopicApi.findDefaultEvaluations` answers it for the readers, and answers nothing once a member
    deleted the evaluation or changed it in place into another kind (check type, level or
    evaluator), checked again before seeding and before each backfill page. Such a move finishes

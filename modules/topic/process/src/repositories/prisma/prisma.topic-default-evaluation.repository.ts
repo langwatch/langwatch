@@ -1,8 +1,10 @@
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type {
+  TopicDefaultEvaluationDraft,
   TopicDefaultEvaluationRepository,
   TopicDefaultEvaluationRow,
+  TopicDefaultEvaluationSave,
 } from "../topic-default-evaluation.repository.ts";
 
 export type TopicDefaultEvaluationDatabase = Pick<
@@ -31,38 +33,39 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
       monitorId: row.monitorId,
       backfillAfter: row.backfillAfter,
       movedAtMs: row.movedAt?.getTime() ?? null,
+      version: row.version,
     };
   }
 
-  async save(row: TopicDefaultEvaluationRow): Promise<boolean> {
-    const data = {
-      evaluatorId: row.evaluatorId,
-      monitorId: row.monitorId,
-      backfillAfter: row.backfillAfter,
-      movedAt: row.movedAtMs === null ? null : new Date(row.movedAtMs),
-    };
-    // `isMoveRowWriteAllowed` in raw SQL, since Prisma's updateMany may read the ids first and
-    // drop the condition. Postgres re-checks this WHERE on the locked row.
-    const keepsMonitor = row.monitorId !== null;
-    const finishes = row.movedAtMs !== null;
-    const updated = await this.prisma.$executeRaw`
-      UPDATE "TopicDefaultEvaluation"
-      SET "monitorId" = ${data.monitorId}, "backfillAfter" = ${data.backfillAfter},
-        "movedAt" = ${data.movedAt}, "updatedAt" = NOW()
-      WHERE "projectId" = ${row.projectId}
-        AND "evaluatorId" = ${row.evaluatorId}
-        AND "movedAt" IS NULL
-        AND CASE
-          WHEN ${keepsMonitor} THEN ("monitorId" IS NULL OR "monitorId" = ${row.monitorId})
-          WHEN ${finishes} THEN TRUE
-          ELSE "monitorId" IS NULL
-        END
-    `;
-    if (updated > 0) return true;
+  async create(row: TopicDefaultEvaluationDraft): Promise<boolean> {
     const created = await this.prisma.topicDefaultEvaluation.createMany({
-      data: [{ projectId: row.projectId, ...data }],
+      data: [
+        {
+          projectId: row.projectId,
+          evaluatorId: row.evaluatorId,
+          monitorId: row.monitorId,
+          backfillAfter: row.backfillAfter,
+          movedAt: row.movedAtMs === null ? null : new Date(row.movedAtMs),
+          version: 0,
+        },
+      ],
       skipDuplicates: true,
     });
     return created.count > 0;
+  }
+
+  async save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave> {
+    const movedAt = row.movedAtMs === null ? null : new Date(row.movedAtMs);
+    // Raw SQL, since Prisma's updateMany may read the ids first and drop the version condition.
+    // Postgres re-checks this WHERE on the locked row, so of two writes on one version one lands.
+    const updated = await this.prisma.$executeRaw`
+      UPDATE "TopicDefaultEvaluation"
+      SET "monitorId" = ${row.monitorId}, "backfillAfter" = ${row.backfillAfter},
+        "movedAt" = ${movedAt}, "version" = "version" + 1, "updatedAt" = NOW()
+      WHERE "projectId" = ${row.projectId}
+        AND "version" = ${row.version}
+    `;
+    if (updated === 0) return { saved: false };
+    return { saved: true, row: { ...row, version: row.version + 1 } };
   }
 }
