@@ -89,16 +89,22 @@ func TestModelsOrgLimit_CountsTheOrganisation_NotTheKey(t *testing.T) {
 }
 
 // @scenario "the limit applies only to LangWatch models calls"
-func TestModelsOrgLimit_AtTheLimit_UsageIsStillServed(t *testing.T) {
+func TestModelsOrgLimit_AtTheLimit_OtherHostedCallsAreServed(t *testing.T) {
 	hosted := &recordingHostedServices{}
 	a := appWithModelsOrgLimit(t, hosted, 1)
 	b := modelsKeyBundle("org_a", "proj_1")
 	require.NoError(t, piiDetect(context.Background(), a, b))
 	require.ErrorIs(t, piiDetect(context.Background(), a, b), domain.ErrRateLimited)
+	virtualKey := testBundle()
+	virtualKey.OrganizationID = "org_a"
 
-	_, err := a.CallHostedService(context.Background(), b, HostedCall{Operation: domain.HostedUsage})
+	_, err := a.CallHostedService(context.Background(), virtualKey, HostedCall{
+		Operation: domain.HostedInstantEvalsClassify,
+		Body:      []byte(`{"text":"hello"}`),
+	})
 
 	require.NoError(t, err)
+	assert.Len(t, hosted.calls, 2)
 }
 
 // @scenario "a limit of 0 turns the safety limit off"

@@ -36,8 +36,8 @@ Feature: A safety limit per organisation on LangWatch models calls
   @unit
   Scenario: the limit applies only to LangWatch models calls
     Given the organisation is at its LangWatch models limit
-    When it reads its usage through the gateway
-    Then the read is served
+    When a virtual key of the same organisation asks for an Instant Evals judgement
+    Then the call is served
 
   @unit
   Scenario: a limit of 0 turns the safety limit off
