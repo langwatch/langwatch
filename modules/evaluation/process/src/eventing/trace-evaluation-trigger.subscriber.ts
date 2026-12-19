@@ -282,6 +282,37 @@ async function dispatchEvaluations({
         threadIdleTimeout: monitor.threadIdleTimeout ?? undefined,
         ...traceFields,
       });
+      // An end on arrival is checked per trace, beside the delayed quiet end (ADR-260).
+      if (monitor.endsOnArrival && monitor.threadIdleTimeout && traceFields.threadId) {
+        await deps.queueTraceEvaluation({
+          tenantId,
+          traceId,
+          evaluationId: generate(EVALUATION_KSUID_RESOURCE).toString(),
+          evaluatorId: monitor.id,
+          evaluatorType: monitor.checkType,
+          evaluatorName: monitor.evaluator?.name ?? monitor.name,
+          isGuardrail: false,
+          occurredAt,
+          conversation: { stage: "arrival" },
+          ...traceFields,
+        });
+      }
+      // A quiet end per trace: only the conversation's latest trace still matches when it runs.
+      if (monitor.runsConversationQuery && monitor.threadIdleTimeout && traceFields.threadId) {
+        await deps.queueTraceEvaluation({
+          tenantId,
+          traceId,
+          evaluationId: generate(EVALUATION_KSUID_RESOURCE).toString(),
+          evaluatorId: monitor.id,
+          evaluatorType: monitor.checkType,
+          evaluatorName: monitor.evaluator?.name ?? monitor.name,
+          isGuardrail: false,
+          occurredAt,
+          threadIdleTimeout: monitor.threadIdleTimeout,
+          conversation: { stage: "ended" },
+          ...traceFields,
+        });
+      }
     } catch (error) {
       logger.error(
         {

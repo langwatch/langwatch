@@ -27,6 +27,44 @@ import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
 
 type SaveDraft = Extract<FollowUpActionDraft, { kind: "save" }>;
 
+/** The live actions a set leaves unnamed, among those its writer read (all when unsaid). */
+function removedBySet({
+  live,
+  named,
+  seen,
+}: {
+  live: readonly Trigger[];
+  named: readonly string[];
+  seen: readonly string[] | undefined;
+}): Trigger[] {
+  return live.filter(
+    (trigger) => !named.includes(trigger.id) && (seen === undefined || seen.includes(trigger.id)),
+  );
+}
+
+/**
+ * A save takes kept secrets only from a live action of this evaluation that the set removes, so
+ * never from one the set keeps or one the writer never read.
+ */
+function assertReplacesRemoved({
+  actions,
+  liveIds,
+  named,
+  seen,
+}: {
+  actions: AutomationApiSaveFollowUpActionsInput["actions"];
+  liveIds: ReadonlySet<string>;
+  named: readonly string[];
+  seen: readonly string[] | undefined;
+}): void {
+  const replaced = actions.flatMap((action) =>
+    action.kind === "save" && action.replaces ? [action.replaces] : [],
+  );
+  const wasSeen = (id: string) => seen === undefined || seen.includes(id);
+  const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id) && wasSeen(id);
+  if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
+}
+
 interface AutomationFollowUpActionsCollaborators {
   triggers: Pick<TriggerRepository, "findByMonitorId">;
   upserts: Pick<AutomationUpsertService, "planQuerySave" | "writeQuerySave">;
@@ -68,14 +106,9 @@ export class AutomationFollowUpActionsService {
     const liveIds = new Set(live.map((trigger) => trigger.id));
     const named = input.actions.flatMap((action) => (action.triggerId ? [action.triggerId] : []));
     if (named.some((id) => !liveIds.has(id))) throw new TriggerNotFoundError();
-    // A save takes kept secrets only from a live action of this evaluation that the set removes.
-    const replaced = input.actions.flatMap((action) =>
-      action.kind === "save" && action.replaces ? [action.replaces] : [],
-    );
-    const isReplaceable = (id: string) => liveIds.has(id) && !named.includes(id);
-    if (!replaced.every(isReplaceable)) throw new TriggerNotFoundError();
+    assertReplacesRemoved({ actions: input.actions, liveIds, named, seen: input.seen });
 
-    const removed = live.filter((trigger) => !named.includes(trigger.id));
+    const removed = removedBySet({ live, named, seen: input.seen });
     const saves = input.actions.filter((action): action is SaveDraft => action.kind === "save");
     // A kept action stays as stored and still counts toward the caps; only rewrites step aside.
     const rewritten = saves.flatMap((save) => (save.triggerId ? [save.triggerId] : []));

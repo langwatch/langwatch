@@ -107,6 +107,14 @@ function queryConditionWords(trigger: TriggerWordsInput & { query: string }): st
   return withCadence(`${noun}${whereWords(plan)}`, trigger.notificationCadence);
 }
 
+/** A value alert's own rule, grouped or not; undefined for any other trigger or no rule. */
+export function describeValueAlertRule(trigger: TriggerWordsInput): string | undefined {
+  const plan = trigger.matchPlan;
+  if (!trigger.query || plan?.shape !== "value") return undefined;
+  const grouped = (plan.value?.groupBy.length ?? 0) > 0;
+  return ruleWords({ noun: grouped ? "any group's value" : "value", params: trigger.actionParams });
+}
+
 /** When a trigger fires, in plain words. */
 export function describeTriggerCondition(trigger: TriggerWordsInput): string {
   if (trigger.query) return queryConditionWords({ ...trigger, query: trigger.query });

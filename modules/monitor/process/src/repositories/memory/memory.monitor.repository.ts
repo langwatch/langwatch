@@ -8,6 +8,8 @@ import {
   enabledGuardrailMonitorSchema,
   monitorMappingsInputSchema,
   monitorSchema,
+  monitorEndsOnArrival,
+  monitorRunsConversationQuery,
   MonitorNotFoundError,
   monitorSummarySchema,
   monitorWithEvaluatorSchema,
@@ -99,6 +101,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
           name: row.name,
           threadIdleTimeout: row.threadIdleTimeout,
           evaluator: row.evaluator ? { name: row.evaluator.name } : null,
+          endsOnArrival: monitorEndsOnArrival(row),
+          runsConversationQuery: monitorRunsConversationQuery(row),
         }),
       );
   }
