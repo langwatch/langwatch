@@ -13,6 +13,7 @@ import type {
   LLMSpan,
   RAGSpan,
   Span,
+  Trace,
 } from "@langwatch/trace-contract";
 
 export type { PreconditionTraceData } from "@langwatch/analytics-contract";
@@ -94,6 +95,8 @@ export function buildPreconditionTraceDataFromTrace({
     expected_output?: { value: string } | null;
     origin?: string | null;
     error?: ErrorCapture | null;
+    /** A sample trace's own events, read when no `events` are passed. */
+    events?: Trace["events"];
   };
   spans: Span[];
   events?: ElasticSearchTrace["events"];
@@ -132,7 +135,13 @@ export function buildPreconditionTraceDataFromTrace({
         event_type: e.event_type,
         metrics: e.metrics ?? [],
         event_details: e.event_details ?? [],
-      })) ?? null,
+      })) ??
+      trace.events?.map((event) => ({
+        event_type: event.event_type,
+        metrics: Object.entries(event.metrics).map(([key, value]) => ({ key, value })),
+        event_details: Object.entries(event.event_details).map(([key, value]) => ({ key, value })),
+      })) ??
+      null,
   };
 }
 
