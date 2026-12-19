@@ -83,6 +83,14 @@ export async function isAddressConfirmed(email: string): Promise<boolean> {
   return result.rows[0]?.emailVerified === true;
 }
 
+/** Makes the account under `email` a day and a bit old, as if it had been made yesterday. */
+export async function ageAccountOf(email: string): Promise<void> {
+  await getPool().query(
+    `UPDATE "User" SET "createdAt" = now() - interval '25 hours' WHERE email = $1`,
+    [email],
+  );
+}
+
 /** Closes the pool. Call once, from a suite-level `afterAll`. */
 export async function closeDb(): Promise<void> {
   await pool?.end();

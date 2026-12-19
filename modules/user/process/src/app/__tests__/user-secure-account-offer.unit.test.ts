@@ -24,6 +24,7 @@ async function offerFor({
   dismissedDaysAgo = null,
   signedInWith = "password",
   startedBySignUp = false,
+  accountAgeDays = 10,
 }: {
   passkeys?: boolean;
   twoStep?: boolean;
@@ -32,6 +33,7 @@ async function offerFor({
   dismissedDaysAgo?: number | null;
   signedInWith?: "password" | "passkey" | "federated" | "unknown";
   startedBySignUp?: boolean;
+  accountAgeDays?: number;
 } = {}) {
   const database = MemoryUserDatabase.create({
     processStore: InMemoryProcessStore.createForTesting(),
@@ -49,6 +51,7 @@ async function offerFor({
   database.writeUser({
     ...row,
     twoFactorEnabled: twoStepEnabled,
+    createdAt: fromDate(new Date(NOW.getTime() - accountAgeDays * DAY_MS)),
     passkeyNudgeDismissedAt:
       dismissedDaysAgo === null
         ? null
@@ -150,6 +153,24 @@ describe("the account-security offer", () => {
 
     it("offers it on a sign-in seconds later, which the sign-up did not start", async () => {
       await expect(offerFor({ startedBySignUp: false })).resolves.toMatchObject({
+        offer: { offer: true },
+      });
+    });
+  });
+
+  describe("given an account made today, however the person got in", () => {
+    /** @scenario "The offer waits a day after the account was made" */
+    it("offers nothing on a later sign-in the same day, for a joined member as for a sign-up", async () => {
+      await expect(offerFor({ accountAgeDays: 0 })).resolves.toMatchObject({
+        offer: { offer: false, passkey: true, twoStep: true },
+      });
+      await expect(offerFor({ accountAgeDays: 0.5 })).resolves.toMatchObject({
+        offer: { offer: false },
+      });
+    });
+
+    it("offers it once the account is a day old", async () => {
+      await expect(offerFor({ accountAgeDays: 1 })).resolves.toMatchObject({
         offer: { offer: true },
       });
     });
