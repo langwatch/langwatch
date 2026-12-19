@@ -1100,6 +1100,11 @@ const presentations = {
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.

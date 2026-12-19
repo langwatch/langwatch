@@ -765,6 +765,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     origin: WorkflowRunOrigin;
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    timeoutMs?: number;
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.studioSync.execute(input);
   }

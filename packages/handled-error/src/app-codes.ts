@@ -1151,6 +1151,7 @@ export const APP_ERROR_CODES = [
   "webhook_test_rate_limited",
   "workflow_dataset_too_large_to_run",
   "workflow_execution_failed",
+  "workflow_execution_timed_out",
   "workflow_has_no_copies",
   "workflow_has_no_latest_version",
   "workflow_model_provider_unavailable",

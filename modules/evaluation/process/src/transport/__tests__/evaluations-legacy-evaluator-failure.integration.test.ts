@@ -157,6 +157,32 @@ describe("given an evaluator whose judge provider rejects its key", () => {
       expect(loggerSpies.error).toHaveBeenCalled();
       expect(loggerSpies.warn).not.toHaveBeenCalled();
     });
+
+    /** @scenario "An evaluate API run whose evaluator fails logs the evaluator and the upstream status" */
+    it("logs the evaluator, its engine, the upstream status and the error type", async () => {
+      const send = mountWith({
+        runEvaluator: () =>
+          Promise.reject(
+            new EvaluatorExecutionError("500 Internal Server Error", {
+              meta: { evaluatorType: "langevals/valid_format", httpStatus: 500 },
+            }),
+          ),
+      });
+
+      await send("/api/evaluations/langevals/valid_format/evaluate", EVALUATE_BODY);
+
+      const line = loggerSpies.error.mock.calls.find(
+        (call) => call[1] === "error running evaluation",
+      );
+      expect(line?.[0]).toMatchObject({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/valid_format",
+        engine: "langevals",
+        code: "evaluator_execution_error",
+        errorType: "EvaluatorExecutionError",
+        upstreamStatus: 500,
+      });
+    });
   });
 });
 

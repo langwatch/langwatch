@@ -295,9 +295,6 @@ export class EvaluationProcessingPipelineAdapter {
                     createdAt: context.createdAt,
                     spanAttributes: data.span.attributes,
                   },
-                  ...(context.deliveryAttempt !== undefined && {
-                    deliveryAttempt: context.deliveryAttempt,
-                  }),
                 }),
             })
             .withPeerSubscriber("traceOriginEvaluationTrigger", {
@@ -314,9 +311,6 @@ export class EvaluationProcessingPipelineAdapter {
                     createdAt: context.createdAt,
                     origin: data.origin,
                   },
-                  ...(context.deliveryAttempt !== undefined && {
-                    deliveryAttempt: context.deliveryAttempt,
-                  }),
                 }),
             })
             .withPeerSubscriber("traceCustomEvaluationSync", {
