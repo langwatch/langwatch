@@ -18,12 +18,15 @@ function traceRecord(traceId: string): TraceRecord {
   };
 }
 
-function deliverLarge(send: (payload: SlackPayload) => Promise<void>): Promise<void> {
+function deliverLarge(
+  send: (payload: SlackPayload) => Promise<void>,
+  input: string = LARGE,
+): Promise<void> {
   return SlackWebhookDeliveryChannel.create(() => ({ send })).deliver({
     triggerWebhook: WEBHOOK,
     triggerData: Array.from({ length: 10 }, (_, index) => ({
       traceId: `trace-${index}`,
-      input: LARGE,
+      input,
       output: LARGE,
       fullTrace: traceRecord(`trace-${index}`),
     })),
@@ -47,6 +50,20 @@ describe("Slack default message for large traces", () => {
       expect(text.length).toBeLessThan(40_000);
       expect(text).toContain(`*Input:* ${"x".repeat(200)}…`);
       expect(text).not.toContain("x".repeat(201));
+    });
+
+    /** @scenario "A Slack default message about a large trace fits what Slack accepts" */
+    it("never cuts an emoji in half at the 200-character mark", async () => {
+      const sent: SlackPayload[] = [];
+
+      await deliverLarge(
+        async (payload) => void sent.push(payload),
+        `${"x".repeat(199)}😀${LARGE}`,
+      );
+
+      const text = sent[0] && "text" in sent[0] ? (sent[0].text ?? "") : "";
+      expect(text).toContain(`*Input:* ${"x".repeat(199)}…`);
+      expect(text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
     });
   });
 

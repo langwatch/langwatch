@@ -26,3 +26,10 @@ Feature: An alert that cannot be delivered says why, and a busy database never r
     When the heartbeat sweeps
     Then a warning is logged for that project and no error
     And the other projects are still swept
+
+  @unit
+  Scenario: A long configured message on a default digest stays under Slack's limit
+    Given a Slack automation with no custom template and a 100,000-character message
+    When its digest renders the default message
+    Then the message is cut to 3,000 characters
+    And a cut never splits an emoji in half

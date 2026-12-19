@@ -328,7 +328,7 @@ describe("decideGraphTriggerHeartbeat", () => {
       }
     }
 
-    class RefusingTriggers extends HeartbeatTriggerRepository {
+    class OverloadedProjectTriggers extends HeartbeatTriggerRepository {
       override findActiveForProject(projectId: string): Promise<TriggerSummary[]> {
         if (projectId === PROJECT_A) return Promise.reject(new Overloaded());
         return super.findActiveForProject(projectId);
@@ -351,7 +351,7 @@ describe("decideGraphTriggerHeartbeat", () => {
       const noData = { threshold: 1, operator: "lt", timePeriod: 5 };
       const logger = new RecordingLogger();
       deps = {
-        triggers: new RefusingTriggers({
+        triggers: new OverloadedProjectTriggers({
           [PROJECT_B]: [makeTrigger(TRIGGER_NO_DATA, PROJECT_B, noData)],
         }),
         triggerSent: triggerSentStub,

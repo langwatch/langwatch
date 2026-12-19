@@ -136,8 +136,13 @@ const MAX_EVENTS_PER_TRACE = 5;
 /** Under Slack's 40,000-character limit on a message's text, which refuses a longer one. */
 const MAX_TEXT_CHARS = 39_000;
 
-const truncate = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max)}…` : text;
+/** Cuts at a code point, never between the two halves of a surrogate pair (an emoji). */
+const truncate = (text: string, max: number): string => {
+  if (text.length <= max) return text;
+  const lead = text.charCodeAt(max - 1);
+  const end = lead >= 0xd800 && lead <= 0xdbff ? max - 1 : max;
+  return `${text.slice(0, end)}…`;
+};
 
 const filterText = (value: unknown): string => {
   if (value === null || value === undefined) return "";
