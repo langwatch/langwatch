@@ -25,6 +25,7 @@ import {
   type ExperimentDspyStepSummary,
   type ExperimentDspyStepsLookup,
   type ExperimentLookup,
+  type ExperimentListKind,
   type ExperimentPage,
   type ExperimentPageInput,
   type ExperimentSlugLookup,
@@ -212,6 +213,19 @@ export class ExperimentService {
   /** One page of the evaluations list, narrowed in storage before the page is cut. */
   listEvaluationsPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
     return this.options.repository.findEvaluationsListPage(input);
+  }
+
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so the run-history scan follows the
+   * page's own name/kind filters instead of the whole project.
+   */
+  listEvaluationsCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    return this.options.repository.findEvaluationsListCandidateIds(input);
   }
 
   async findLatest(input: { projectId: string }): Promise<Experiment | null> {

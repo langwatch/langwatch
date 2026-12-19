@@ -20,13 +20,19 @@ import {
   experimentListRunStatusOf,
   extractDatasetId,
   leadingEvaluationsOf,
+  pickLatestRun,
 } from "../rules/experiment-evaluations-list.rules.ts";
 import type { ExperimentService } from "./experiment.service.ts";
 
 export type ExperimentListingServiceOptions = {
   experiments: Pick<
     ExperimentService,
-    "getById" | "getBySlug" | "listEvaluationsPage" | "listRunSummaries" | "listRuns"
+    | "getById"
+    | "getBySlug"
+    | "listEvaluationsPage"
+    | "listEvaluationsCandidateIds"
+    | "listRunSummaries"
+    | "listRuns"
   >;
   links: Pick<ExperimentWorkflowLinkService, "findWorkflow">;
   dataset: Pick<DatasetApi, "getByIds">;
@@ -71,8 +77,17 @@ export class ExperimentListingService {
     let summariesByExperimentId: Record<string, ExperimentRunListingSummary> | undefined;
     let statusExperimentIds: string[] | undefined;
     if (statuses) {
+      // Read run summaries for the name/kind filter set only, so a one-row page does not make
+      // ClickHouse group the project's retained run history before the page's own filters apply.
+      const candidateIds = await this.options.experiments.listEvaluationsCandidateIds({
+        projectId: query.projectId,
+        ...(search === undefined ? {} : { search }),
+        ...(kinds === undefined ? {} : { kinds }),
+      });
+      if (candidateIds.length === 0) return { experiments: [], totalHits: 0 };
       summariesByExperimentId = await this.options.experiments.listRunSummaries({
         projectId: query.projectId,
+        experimentIds: candidateIds,
       });
       const nowMs = this.nowMs();
       statusExperimentIds = Object.entries(summariesByExperimentId)
@@ -137,7 +152,11 @@ export class ExperimentListingService {
       .map((experiment) => {
         const runs = runsByExperimentId[experiment.id] ?? [];
         const summary = summariesByExperimentId?.[experiment.id];
-        const latestRun = summary?.latestRun ?? undefined;
+        // The summary and the detailed-run read observe the store at different times; keep the
+        // latest-run evidence the summary carries, and fall back to the listed runs' newest one.
+        const latestRunOf = pickLatestRun(runs);
+        const latestRun =
+          summary?.latestRun ?? (latestRunOf ? { timestamps: latestRunOf.timestamps } : undefined);
         const primaryMetric = leadingEvaluationsOf(runs)[0];
         const datasetId = datasetIdByExperimentId.get(experiment.id);
 
@@ -145,6 +164,12 @@ export class ExperimentListingService {
           ...evaluationsListRowOf(experiment),
           runsSummary: {
             count: summary?.runsCount ?? runs.length,
+            /**
+             * The total run history, distinct from the `latestRun` evidence that verifies the
+             * newest run: the detail endpoint caps its rows, so the count is not a lower bound
+             * the detail read must satisfy.
+             */
+            totalRuns: summary?.runsCount ?? runs.length,
             primaryMetric,
             latestRun: { timestamps: latestRun?.timestamps },
           },

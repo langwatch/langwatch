@@ -7,6 +7,7 @@ import {
   ExperimentVersionNotFoundError,
   type Experiment,
   type ExperimentKind,
+  type ExperimentListKind,
   type ExperimentPage,
   type ExperimentType,
   type ExperimentUsageCount,
@@ -103,7 +104,9 @@ export class MemoryExperimentRepository extends ExperimentRepository {
         (experiment) =>
           !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
           (input.experimentIds === undefined || input.experimentIds.includes(experiment.id)) &&
-          (input.kinds === undefined || input.kinds.includes(experimentListKindOf(experiment))) &&
+          (input.kinds === undefined ||
+            input.kinds.length === 0 ||
+            input.kinds.includes(experimentListKindOf(experiment))) &&
           (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
       )
       .toSorted(newestFirst);
@@ -113,6 +116,24 @@ export class MemoryExperimentRepository extends ExperimentRepository {
       experiments: experiments.slice(skip, skip + take).map(mapExperiment),
       totalHits: experiments.length,
     };
+  }
+
+  async findEvaluationsListCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    return this.active(input.projectId)
+      .filter(
+        (experiment) =>
+          !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
+          (input.kinds === undefined ||
+            input.kinds.length === 0 ||
+            input.kinds.includes(experimentListKindOf(experiment))) &&
+          (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
+      )
+      .toSorted(newestFirst)
+      .map((experiment) => experiment.id);
   }
 
   count(input: { projectId: string }): Promise<number> {

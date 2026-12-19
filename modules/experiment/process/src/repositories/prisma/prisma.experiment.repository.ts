@@ -41,8 +41,8 @@ export type ExperimentDatabase = Pick<
 const mapExperiment = (row: unknown): Experiment =>
   experimentSchema.parse(experimentRowWithoutHttpCredentials(row));
 
-const isLegacyTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND "workbenchState" ->> 'task' = 'real_time')`;
-const hasKnownTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND "workbenchState" ->> 'task' IN ('real_time', 'llm_app', 'prompt_creation', 'custom_evaluator', 'scan'))`;
+const isLegacyTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND COALESCE("workbenchState" ->> 'task' = 'real_time', false))`;
+const hasKnownTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND COALESCE("workbenchState" ->> 'task' IN ('real_time', 'llm_app', 'prompt_creation', 'custom_evaluator', 'scan'), false))`;
 const taskKindSql = (task: string): Prisma.Sql =>
   Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND "workbenchState" ->> 'task' = ${task})`;
 const typeKindSql = (type: ExperimentType): Prisma.Sql =>
@@ -80,7 +80,12 @@ const taskOnlyWorkbenchStateSql = Prisma.sql`
     ELSE '{}'::jsonb
   END`;
 
-const evaluationsListWhere = (input: EvaluationsListPageQuery): Prisma.Sql => {
+const evaluationsListFilters = Pick<
+  EvaluationsListPageQuery,
+  "projectId" | "search" | "kinds" | "experimentIds"
+>;
+
+const evaluationsListWhere = (input: evaluationsListFilters): Prisma.Sql => {
   const conditions: Prisma.Sql[] = [
     Prisma.sql`"projectId" = ${input.projectId}`,
     Prisma.sql`"archivedAt" IS NULL`,
@@ -163,26 +168,49 @@ export class PrismaExperimentRepository extends ExperimentRepository {
     const where = evaluationsListWhere(input);
     const skip = Math.max(0, Math.trunc(input.skip));
     const take = Math.max(0, Math.trunc(input.take));
-    const [countRows, rows] = await Promise.all([
-      this.database.$queryRaw<Array<{ totalHits: number }>>(Prisma.sql`
-        SELECT COUNT(*)::int AS "totalHits"
-          FROM "Experiment"
-         WHERE ${where}
-      `),
-      this.database.$queryRaw<unknown[]>(Prisma.sql`
-        SELECT "id", "name", "type", "slug", "projectId", "workflowId",
-               "createdAt", "updatedAt", "archivedAt", "workbenchVersion",
+    const [countRows, rows] = await this.database.$transaction(async (transaction) => {
+      const [countRows, rows] = await Promise.all([
+        transaction.$queryRaw<Array<{ totalHits: number }>>(Prisma.sql`
+          SELECT COUNT(*)::int AS "totalHits"
+            FROM "Experiment"
+           WHERE ${where}
+        `),
+        transaction.$queryRaw<unknown[]>(Prisma.sql`
+          SELECT "id", "name", "type", "slug", "projectId", "workflowId",
+                 "createdAt", "updatedAt", "archivedAt", "workbenchVersion",
                ${taskOnlyWorkbenchStateSql} AS "workbenchState"
           FROM "Experiment"
-         WHERE ${where}
-         ORDER BY "updatedAt" DESC, "id" DESC
-         LIMIT ${take} OFFSET ${skip}
-      `),
-    ]);
+           WHERE ${where}
+           ORDER BY "updatedAt" DESC, "id" DESC
+           LIMIT ${take} OFFSET ${skip}
+        `),
+      ]);
+      return [countRows, rows] as const;
+    });
     return {
       experiments: rows.map(mapExperiment),
       totalHits: Number(countRows[0]?.totalHits ?? 0),
     };
+  }
+
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so a page or name/kind filter narrows the
+   * run-history scan instead of reading the whole project.
+   */
+  async findEvaluationsListCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    const where = evaluationsListWhere(input);
+    const rows = await this.database.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
+        FROM "Experiment"
+       WHERE ${where}
+       ORDER BY "updatedAt" DESC, "id" DESC
+    `);
+    return rows.map((row) => row.id);
   }
 
   async count(input: { projectId: string }): Promise<number> {

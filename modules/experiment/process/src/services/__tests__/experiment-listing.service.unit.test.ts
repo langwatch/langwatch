@@ -23,6 +23,7 @@ type WorkflowLinks = Options["links"];
 type DatasetReads = Options["dataset"];
 type PageQuery = Parameters<ExperimentReads["listEvaluationsPage"]>[0];
 type SummaryQuery = Parameters<ExperimentReads["listRunSummaries"]>[0];
+type CandidateQuery = Parameters<ExperimentReads["listEvaluationsCandidateIds"]>[0];
 
 class NoExperiments implements ExperimentReads {
   getById(): Promise<Experiment> {
@@ -35,6 +36,9 @@ class NoExperiments implements ExperimentReads {
     _input: PageQuery,
   ): Promise<{ experiments: Experiment[]; totalHits: number }> {
     return Promise.resolve({ experiments: [], totalHits: 0 });
+  }
+  listEvaluationsCandidateIds(_input: CandidateQuery): Promise<string[]> {
+    return Promise.resolve([]);
   }
   listRunSummaries(_input: SummaryQuery): Promise<Record<string, ExperimentRunListingSummary>> {
     return Promise.resolve({});
@@ -118,6 +122,7 @@ const summaryOfRuns = (runs: ExperimentRun[]): ExperimentRunListingSummary => {
 class StoredExperiments extends NoExperiments {
   readonly pageQueries: PageQuery[] = [];
   readonly summaryQueries: SummaryQuery[] = [];
+  readonly candidateQueries: CandidateQuery[] = [];
   readonly runQueries: SummaryQuery[] = [];
 
   constructor(
@@ -152,6 +157,26 @@ class StoredExperiments extends NoExperiments {
       experiments: matched.slice(skip, skip + take),
       totalHits: matched.length,
     });
+  }
+
+  override listEvaluationsCandidateIds(input: CandidateQuery): Promise<string[]> {
+    this.candidateQueries.push(input);
+    return Promise.resolve(
+      this.experiments
+        .filter(
+          (experiment) =>
+            experiment.projectId === input.projectId &&
+            !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
+            (input.kinds === undefined ||
+              input.kinds.length === 0 ||
+              input.kinds.includes(experimentListKindOf(experiment))) &&
+            (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
+        )
+        .toSorted(
+          (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id),
+        )
+        .map((experiment) => experiment.id),
+    );
   }
 
   override listRunSummaries(
@@ -469,7 +494,13 @@ describe("ExperimentListingService.listForEvaluations", () => {
         statuses: ["running", "completed"],
       });
 
-      expect(stored.summaryQueries).toEqual([{ projectId: "project-1" }]);
+      expect(stored.candidateQueries).toEqual([{ projectId: "project-1" }]);
+      expect(stored.summaryQueries).toEqual([
+        {
+          projectId: "project-1",
+          experimentIds: ["experiment-2", "experiment-1", "experiment-0"],
+        },
+      ]);
       expect(stored.pageQueries).toEqual([
         {
           projectId: "project-1",

@@ -429,7 +429,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
                 tuple(CreatedAt, RunId)
               ) AS latestCreatedAt,
               argMax(
-                toUnixTimestamp64Milli(UpdatedAt),
+                toUnixTimestamp64Milli(LatestUpdatedAt),
                 tuple(CreatedAt, RunId)
               ) AS latestUpdatedAt,
               argMax(
@@ -445,7 +445,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
                 ExperimentId,
                 RunId,
                 argMax(CreatedAt, UpdatedAt) AS CreatedAt,
-                max(UpdatedAt) AS UpdatedAt,
+                max(UpdatedAt) AS LatestUpdatedAt,
                 argMax(FinishedAt, UpdatedAt) AS FinishedAt,
                 argMax(StoppedAt, UpdatedAt) AS StoppedAt
               FROM experiment_runs

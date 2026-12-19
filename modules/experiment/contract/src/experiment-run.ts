@@ -127,7 +127,11 @@ export const experimentRunAggregateSchema: ExperimentRunAggregateSchema =
   experimentRunAggregateSchemaDefinition;
 export type ExperimentRunAggregate = z.infer<typeof experimentRunAggregateSchema>;
 
-/** One experiment's run count and latest run, for the evaluations list. */
+/**
+ * One experiment's total run history and its latest run, for the evaluations list. `runsCount` is
+ * the total history; `latestRun` is the evidence that verifies the newest run, which is what a
+ * capped detail read is compared against.
+ */
 const experimentRunListingSummarySchemaDefinition = z
   .object({
     runsCount: z.number().int().nonnegative(),

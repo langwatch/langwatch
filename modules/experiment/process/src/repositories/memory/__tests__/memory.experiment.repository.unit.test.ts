@@ -280,4 +280,53 @@ describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
     expect(named.totalHits).toBe(1);
     expect(none).toEqual({ experiments: [], totalHits: 0 });
   });
+
+  /** @scenario "An empty kind list filters nothing, matching Prisma's list page" */
+  it("treats an empty kind list as no filter, as Prisma's does", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "a" });
+    await seed(repository, {
+      id: "b",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+    await seed(repository, {
+      id: "c",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "real_time" },
+    });
+
+    const page = await repository.findEvaluationsListPage({
+      projectId,
+      kinds: [],
+      skip: 0,
+      take: 25,
+    });
+
+    expect(page.totalHits).toBe(2);
+    expect(page.experiments.map((row) => row.id).toSorted()).toEqual(["a", "b"]);
+  });
+
+  /** @scenario "The status path names the list's filter set as ids before status or paging" */
+  it("names the list's filter set as ids before status filtering or paging", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "support-1", name: "Support triage" });
+    await seed(repository, { id: "batch-2", name: "Batch scoring" });
+    await seed(repository, {
+      id: "eval-3",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+
+    const all = await repository.findEvaluationsListCandidateIds({ projectId });
+    const sdk = await repository.findEvaluationsListCandidateIds({ projectId, kinds: ["SDK"] });
+    const byName = await repository.findEvaluationsListCandidateIds({
+      projectId,
+      search: "support",
+    });
+
+    expect(all.toSorted()).toEqual(["batch-2", "eval-3", "support-1"]);
+    expect(sdk.toSorted()).toEqual(["batch-2", "support-1"]);
+    expect(byName).toEqual(["support-1"]);
+  });
 });
