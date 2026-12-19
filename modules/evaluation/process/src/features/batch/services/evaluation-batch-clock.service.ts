@@ -13,6 +13,7 @@ import {
   BATCH_SCHEDULES_PER_PAGE,
   BATCH_STALE_REASON,
   BATCH_STALE_RUNNING_MS,
+  batchFirstWindowOf,
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
@@ -92,12 +93,16 @@ export class EvaluationBatchClockService {
         monitorIds,
       });
       const latestOf = new Map(latest.map((entry) => [entry.monitorId, entry.periodEndMs]));
+      const firstOf = new Map(
+        latest.map((entry) => [entry.monitorId, batchFirstWindowOf(entry.earliest)]),
+      );
       for (const monitor of page) {
         const due = dueBatchWindows({
           schedule: monitor.schedule,
           nowMs,
           lastEndMs: latestOf.get(monitor.id) ?? null,
           firstStartMs: monitor.batchStartsAtMs ?? null,
+          first: firstOf.get(monitor.id),
         });
         const last = due.at(-1);
         if (!last || !(await isOn(monitor.projectId))) continue;

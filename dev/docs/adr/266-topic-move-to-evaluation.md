@@ -107,11 +107,16 @@ daily clustering and langevals can be removed later (row 9.3).
    A trace whose topic is gone gets none. The first live window's start is one value, chosen once:
    one day before the last daily slot at or before the evaluation's creation. The move stores it
    on the online evaluation (`Monitor.batchStartsAt`) when it creates it, and the backfill window
-   saved with the created mark is the 30 days before that same value. The batch clock reads it
-   until the evaluation's first window has run: it catches up from that start within its normal
-   limit, and stretches the oldest window it keeps back to it, so a late first run, a worker that
-   was down, or a schedule a member changed before the first run leaves no gap. Once a window has
-   run, the clock goes on from the last one and ignores it. Waiting to save the backfill window
+   saved with the created mark is the 30 days before that same value. The batch clock owes the
+   time from that start no window covers: all of it before any window ran, the time before the
+   earliest recorded window when that starts later, and the earliest window again when stale
+   cleanup failed it as taking longer than an hour (a crash after the claim). It catches up owed
+   time within its normal limit and stretches the oldest window it keeps back to the start, so a
+   late first run, a worker that was down, a crash or a schedule a member changed before the first
+   run leaves no gap. An owed window a crash left failed is claimed again in place, only when its
+   recorded error is the stale reason; a window that failed for any other reason stays failed.
+   After the owed time, the clock goes on from the last window, and no window starts before the
+   first window start, rolling windows included. Waiting to save the backfill window
    until the first live window ran was weighed and not taken: it needs a new read of evaluation's
    windows from topic and holds the history on that run; one stored value closes the gap with
    neither. Windows and the backfill are half-open on trace time, so a trace on the boundary is
@@ -143,7 +148,10 @@ lists. The report command's new `conversationId` is dropped by an older worker's
 event already carried `conversationId`. The previous release ignores `Monitor.systemCreated` and
 drops `systemCreated` from batch items and reported results, so after a rollback the move's live
 results are billed like any online result. It ignores `Monitor.batchStartsAt`, so an evaluation
-whose first window has not run when it rolls back starts at the latest closed window instead. The previous release does not know `origin: backfill` is
+whose first window has not run when it rolls back starts at the latest closed window instead. When
+this release is upgraded to again, the clock sees the earliest recorded window starting after
+`batchStartsAt` and catches up that gap from it, within its normal limit (rule 7). The previous
+release does not know `origin: backfill` is
 history, so it must never meet one: backfill results are written only once
 `release_topic_move_backfill` is on, which happens after a release with the guards is serving
 everywhere. A rollback from then on lands on a release that has the guards.

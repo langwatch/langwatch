@@ -99,6 +99,14 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "A monitor can be created paused in one write" */
+    it("refuses a second monitor with an id already taken", async () => {
+      const written = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create(creation({ id: written.id, name: "Second" })),
+      ).rejects.toBeInstanceOf(Error);
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());

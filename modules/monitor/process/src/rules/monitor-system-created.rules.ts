@@ -8,6 +8,7 @@ import type { Monitor, MonitorSchedule } from "@langwatch/monitor-contract";
 type Repurposing = Readonly<{
   checkType: string;
   evaluatorId?: string | null;
+  evaluatorLabel?: string | null;
   level?: string;
   query?: string | null;
   preconditions: unknown;
@@ -15,8 +16,8 @@ type Repurposing = Readonly<{
 }>;
 
 /**
- * Whether a write changes what the evaluation runs: its check, evaluator, query or filters,
- * level or schedule. Renaming, pausing, enabling or a new daily cap does not.
+ * Whether a write changes what the evaluation runs: its check, evaluator or its deploy label,
+ * query or filters, level or schedule. Renaming, pausing, enabling or a new daily cap does not.
  */
 export function repurposesMonitor({
   existing,
@@ -24,13 +25,21 @@ export function repurposesMonitor({
 }: {
   existing: Pick<
     Monitor,
-    "checkType" | "evaluatorId" | "level" | "query" | "preconditions" | "schedule"
+    | "checkType"
+    | "evaluatorId"
+    | "evaluatorLabel"
+    | "level"
+    | "query"
+    | "preconditions"
+    | "schedule"
   >;
   write: Repurposing;
 }): boolean {
   return (
     write.checkType !== existing.checkType ||
     (write.evaluatorId !== undefined && write.evaluatorId !== existing.evaluatorId) ||
+    (write.evaluatorLabel !== undefined &&
+      (write.evaluatorLabel ?? null) !== (existing.evaluatorLabel ?? null)) ||
     (write.level !== undefined && write.level !== existing.level) ||
     (write.query !== undefined && (write.query ?? null) !== (existing.query ?? null)) ||
     canonical(write.preconditions) !== canonical(existing.preconditions) ||

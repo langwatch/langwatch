@@ -209,6 +209,22 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And every trace of the 30 days and after is read by the backfill or one window, never both
 
   @unit
+  Scenario: A first window a crash left failed is read again
+    Given the worker claimed the evaluation's first window and crashed before it read any trace
+    And the clock recorded that window as failed for taking longer than an hour
+    When the batch clock runs the evaluation again
+    Then it claims that window again from the first window start and reads it
+    And a window that failed for any other reason is not read again
+
+  @unit
+  Scenario: After a rollback and re-upgrade the time before the earliest window is caught up
+    Given the evaluation's first window start is saved on it
+    And an older release recorded its windows starting later than that
+    When the batch clock runs the evaluation again
+    Then the windows from the first window start up to the earliest recorded window run
+    And they keep within the catch-up limit, the oldest reaching back to the first window start
+
+  @unit
   Scenario: A row without a saved backfill window sends no history
     Given the move's row has no saved backfill window
     When the backfill runs

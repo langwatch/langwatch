@@ -464,6 +464,44 @@ describe("a batch window's run", () => {
     });
   });
 
+  /** @scenario "A first window a crash left failed is read again" */
+  it("claims again a first window a crash left running, and reads it", async () => {
+    const firstStart = WINDOW_END - 2 * DAY_MS;
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+    const crashed = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
+    await windows.claim({ ...crashed, periodStartMs: firstStart, nowMs: NOW - 2 * HOUR_MS });
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
+      expect.objectContaining({
+        periodStartMs: firstStart,
+        periodEndMs: crashed.periodEndMs,
+        status: "judged",
+        error: null,
+      }),
+    ]);
+    expect(sent.filter((item) => item.batch?.periodEndMs === crashed.periodEndMs)).toHaveLength(3);
+  });
+
+  /** @scenario "After a rollback and re-upgrade the time before the earliest window is caught up" */
+  it("catches up from the first window start to a window an older release recorded", async () => {
+    const firstStart = WINDOW_END - 3 * DAY_MS;
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+    const older = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END };
+    await windows.claim({ ...older, periodStartMs: WINDOW_END - DAY_MS, nowMs: NOW });
+
+    await run();
+
+    const ran = (await recorded()).toSorted((a, b) => a.periodStartMs - b.periodStartMs);
+    expect(ran.map((window) => [window.periodStartMs, window.periodEndMs])).toEqual([
+      [firstStart, firstStart + DAY_MS],
+      [firstStart + DAY_MS, WINDOW_END - DAY_MS],
+      [WINDOW_END - DAY_MS, WINDOW_END],
+    ]);
+  });
+
   /** @scenario "A system-created evaluation a member repurposes is billed" */
   it("leaves the mark off the items once the evaluator runs something else", async () => {
     monitor = monitorOf({ systemCreated: true });

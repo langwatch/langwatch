@@ -1314,6 +1314,10 @@ const presentations = {
     describe: () => "Online evaluation templates aren't turned on for this project yet.",
   },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
   evaluator_template_not_found: {
     title: "That evaluator template doesn't exist",
     describe: () => "Pick a template from the gallery, then try again.",

@@ -117,6 +117,7 @@ describe("repurposesMonitor", () => {
   const existing = {
     checkType: "langevals/llm_category",
     evaluatorId: "evaluator-1",
+    evaluatorLabel: "production",
     level: "trace",
     query: "trace.input contains 'a'",
     preconditions: { b: 1, a: 2 },
@@ -126,6 +127,8 @@ describe("repurposesMonitor", () => {
 
   it.each<[string, Parameters<typeof repurposesMonitor>[0]["write"]]>([
     ["level", { ...same, level: "conversation" }],
+    ["evaluator label", { ...same, evaluatorLabel: "staging" }],
+    ["evaluator label removed", { ...same, evaluatorLabel: null }],
     ["query", { ...same, query: "trace.input contains 'b'" }],
     ["schedule cron", { ...same, schedule: { ...schedule, cron: "0 7 * * *" } }],
     ["schedule time zone", { ...same, schedule: { ...schedule, timezone: "Europe/Amsterdam" } }],

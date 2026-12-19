@@ -19,8 +19,12 @@ export type BatchWindowRecord = BatchWindowKey &
     finishedAtMs: number | null;
   }>;
 
-/** The end of an evaluation's latest window. */
-export type BatchLatestEnd = Readonly<{ monitorId: string; periodEndMs: number }>;
+/** The end of an evaluation's latest window, and its earliest window by start. */
+export type BatchLatestEnd = Readonly<{
+  monitorId: string;
+  periodEndMs: number;
+  earliest: Pick<BatchWindowRecord, "periodStartMs" | "periodEndMs" | "status" | "error">;
+}>;
 
 /**
  * The windows of batch-level online evaluations, one row per evaluation and window end (ADR-261).
@@ -41,6 +45,13 @@ export interface EvaluationBatchWindowRepository {
       nowMs: number;
     },
   ): Promise<void>;
+  /**
+   * Claims again a window a crash left failed with `error`, as the clock owes it (ADR-266); true
+   * when this call claimed it.
+   */
+  reclaimCrashed(
+    input: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string },
+  ): Promise<boolean>;
   /** Drops a claimed window that did not start reading, so the next tick runs it again. */
   release(input: BatchWindowKey): Promise<void>;
   /** Marks the listed evaluations' windows running since before `beforeMs` as failed. */

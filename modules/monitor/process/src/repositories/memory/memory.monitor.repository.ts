@@ -425,6 +425,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings:
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
+    // Postgres refuses a second row with the same primary key; so does the twin.
+    if (this.#rows.some((row) => row.id === monitor.id)) {
+      throw new Error(`Monitor ${monitor.id} already exists`);
+    }
 
     this.#rows.push({ ...monitor, evaluator: this.#evaluatorFor(monitor.evaluatorId) });
 

@@ -53,9 +53,9 @@ describe("a batch evaluation's first windows", () => {
       });
 
       expect(windows).toEqual([
-        { startMs: FIRST_START, endMs: SLOT },
-        { startMs: SLOT, endMs: SLOT + DAY_MS },
-        { startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS },
+        { startMs: FIRST_START, endMs: SLOT, owed: true },
+        { startMs: SLOT, endMs: SLOT + DAY_MS, owed: true },
+        { startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS, owed: true },
       ]);
       expect(new Set(readCounts({ windows, untilMs: SLOT + 2 * DAY_MS }))).toEqual(new Set([1]));
     });
@@ -90,7 +90,7 @@ describe("a batch evaluation's first windows", () => {
         firstStartMs: FIRST_START,
       });
 
-      expect(windows).toEqual([{ startMs: FIRST_START, endMs: SLOT }]);
+      expect(windows).toEqual([{ startMs: FIRST_START, endMs: SLOT, owed: true }]);
       expect(new Set(readCounts({ windows, untilMs: SLOT }))).toEqual(new Set([1]));
     });
   });
@@ -102,6 +102,7 @@ describe("a batch evaluation's first windows", () => {
         nowMs: SLOT + DAY_MS + HOUR_MS,
         lastEndMs: SLOT,
         firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: false },
       });
 
       expect(windows).toEqual([{ startMs: SLOT, endMs: SLOT + DAY_MS }]);
@@ -116,6 +117,7 @@ describe("a batch evaluation's first windows", () => {
         nowMs: SLOT + 2 * DAY_MS + HOUR_MS,
         lastEndMs: SLOT,
         firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: false },
       });
 
       expect(windows).toEqual([
@@ -126,6 +128,97 @@ describe("a batch evaluation's first windows", () => {
       expect(new Set(readCounts({ windows: all, untilMs: SLOT + 2 * DAY_MS }))).toEqual(
         new Set([1]),
       );
+    });
+  });
+
+  describe("when a crash left the first window failed", () => {
+    /** @scenario "A first window a crash left failed is read again" */
+    it("owes the first window again, and goes on after the later ones", () => {
+      const ran = [{ startMs: SLOT, endMs: SLOT + DAY_MS }];
+
+      const windows = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: SLOT + DAY_MS + HOUR_MS,
+        lastEndMs: SLOT + DAY_MS,
+        firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: true },
+      });
+
+      expect(windows).toEqual([{ startMs: FIRST_START, endMs: SLOT, owed: true }]);
+      expect(
+        new Set(readCounts({ windows: [...ran, ...windows], untilMs: SLOT + DAY_MS })),
+      ).toEqual(new Set([1]));
+    });
+
+    it("owes nothing again once the first window failed for another reason", () => {
+      const windows = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: SLOT + HOUR_MS,
+        lastEndMs: SLOT,
+        firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: false },
+      });
+
+      expect(windows).toEqual([]);
+    });
+  });
+
+  describe("when an older release recorded later windows after a rollback", () => {
+    /** @scenario "After a rollback and re-upgrade the time before the earliest window is caught up" */
+    it("catches up from the first window start to the earliest window, each trace read once", () => {
+      const ran = [
+        { startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS },
+        { startMs: SLOT + 2 * DAY_MS, endMs: SLOT + 3 * DAY_MS },
+      ];
+
+      const windows = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: SLOT + 3 * DAY_MS + HOUR_MS,
+        lastEndMs: SLOT + 3 * DAY_MS,
+        firstStartMs: FIRST_START,
+        first: { startMs: SLOT + DAY_MS, endMs: SLOT + 2 * DAY_MS, crashed: false },
+      });
+
+      expect(windows).toEqual([
+        { startMs: FIRST_START, endMs: SLOT, owed: true },
+        { startMs: SLOT, endMs: SLOT + DAY_MS, owed: true },
+      ]);
+      expect(
+        new Set(readCounts({ windows: [...ran, ...windows], untilMs: SLOT + 3 * DAY_MS })),
+      ).toEqual(new Set([1]));
+    });
+
+    it("keeps the catch-up inside its limit, the oldest window reaching back to the start", () => {
+      const earliest = SLOT + 20 * DAY_MS;
+
+      const windows = dueBatchWindows({
+        schedule: SCHEDULE,
+        nowMs: earliest + HOUR_MS,
+        lastEndMs: earliest + DAY_MS,
+        firstStartMs: FIRST_START,
+        first: { startMs: earliest, endMs: earliest + DAY_MS, crashed: false },
+      });
+
+      expect(windows).toHaveLength(BATCH_CATCH_UP_WINDOWS);
+      expect(windows[0]?.startMs).toBe(FIRST_START);
+      expect(windows.at(-1)?.endMs).toBe(earliest);
+    });
+  });
+
+  describe("when the schedule reads a rolling window of days", () => {
+    /** @scenario "The backfill and the live windows meet whenever the evaluation was created" */
+    it("never reads before the first window start", () => {
+      const rolling = { ...SCHEDULE, windowDays: 3 };
+
+      const windows = dueBatchWindows({
+        schedule: rolling,
+        nowMs: SLOT + DAY_MS + HOUR_MS,
+        lastEndMs: SLOT,
+        firstStartMs: FIRST_START,
+        first: { startMs: FIRST_START, endMs: SLOT, crashed: false },
+      });
+
+      expect(windows.every((window) => window.startMs >= FIRST_START)).toBe(true);
     });
   });
 

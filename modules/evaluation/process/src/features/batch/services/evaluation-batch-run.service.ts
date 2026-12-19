@@ -16,12 +16,16 @@ import { createLogger } from "@langwatch/observability";
 import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
-import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
+import type {
+  BatchWindowKey,
+  EvaluationBatchWindowRepository,
+} from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
   batchFailureReasonOf,
+  batchFirstWindowOf,
   batchItemIsSystemCreated,
   batchRunsQueryEngine,
   batchRunsTopicClustering,
@@ -143,17 +147,13 @@ export class EvaluationBatchRunService {
       nowMs,
       lastEndMs: latest?.periodEndMs ?? null,
       firstStartMs: batch.monitor.batchStartsAt?.getTime() ?? null,
+      first: latest ? batchFirstWindowOf(latest.earliest) : null,
     });
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     const callerOf = () => (caller ??= this.callerOf(projectId));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
-      const claimed = await this.deps.windows.claim({
-        ...key,
-        periodStartMs: window.startMs,
-        nowMs: this.now(),
-      });
-      if (!claimed) continue;
+      if (!(await this.claimWindow({ key, window }))) continue;
       const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
         const outcome = await this.runWindow({ batch, window, callerOf, progress });
@@ -186,6 +186,20 @@ export class EvaluationBatchRunService {
         });
       }
     }
+  }
+
+  /** Claims the window; owed time a crash left failed is claimed again, so it is read once. */
+  private async claimWindow({
+    key,
+    window,
+  }: {
+    key: BatchWindowKey;
+    window: BatchWindow;
+  }): Promise<boolean> {
+    const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now() };
+    if (await this.deps.windows.claim(claim)) return true;
+    if (window.owed !== true) return false;
+    return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
   }
 
   /** The monitor, when it still runs at batch level with a query and a readable schedule. */
