@@ -4,7 +4,7 @@ import {
   type SlackPayload,
 } from "@langwatch/automation-contract";
 import { ALERT_LINK_MARKER } from "@langwatch/automation-contract/alert-link";
-import { DispatchError, toDispatchError } from "@langwatch/eventing";
+import { DispatchError, extractHttpStatus, toDispatchError } from "@langwatch/eventing";
 import { withLinkMarker } from "@langwatch/mail";
 import type { TraceRecord } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -101,6 +101,13 @@ export function findSlackWebhookErrorExplanation(error: unknown): string[] {
   return [];
 }
 
+/** Names the HTTP status Slack answered, when it answered, so the log says why it failed. */
+function slackDispatchFailure({ triggerName, error }: { triggerName: string; error: unknown }) {
+  const status = extractHttpStatus(error);
+  const answered = status === undefined ? "" : ` (HTTP ${status})`;
+  return `Slack webhook dispatch failed for trigger "${triggerName}"${answered}`;
+}
+
 interface SlackWebhookTransport {
   send(payload: SlackPayload & { username?: string; icon_emoji?: string }): Promise<void>;
 }
@@ -122,16 +129,26 @@ interface RenderedSlackMessageRequest {
   payload: SlackPayload;
 }
 
+/** Each trace value a default message shows, as the default Slack template cuts it. */
+const MAX_FIELD_CHARS = 200;
+/** Events listed per trace in a default message. */
+const MAX_EVENTS_PER_TRACE = 5;
+/** Under Slack's 40,000-character limit on a message's text, which refuses a longer one. */
+const MAX_TEXT_CHARS = 39_000;
+
+const truncate = (text: string, max: number): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text;
+
+const filterText = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  return truncate(typeof value === "string" ? value : JSON.stringify(value), MAX_FIELD_CHARS);
+};
+
 /**
  * Minimal Slack mrkdwn escaping: only three HTML-ish control characters
  * need escaping, stopping trace content from forging links/formatting.
  * https://api.slack.com/reference/surfaces/formatting#escaping
  */
-const filterText = (value: unknown): string => {
-  if (value === null || value === undefined) return "";
-  return typeof value === "string" ? value : JSON.stringify(value);
-};
-
 const escapeMrkdwn = (value: unknown): string =>
   filterText(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -178,6 +195,7 @@ function formatTraceLinks({
       ${
         !isCustomGraph &&
         (trace.events ?? [])
+          .slice(0, MAX_EVENTS_PER_TRACE)
           .map((event) => {
             return `\n*Event Type:* ${escapeMrkdwn(event.event_type)}
           ${Object.entries(event.metrics || {})
@@ -230,15 +248,18 @@ async function deliverSlackWebhook(
 
   try {
     await transport.send({
-      text: `${alertIcon(triggerType)} LangWatch Trigger - *${triggerName}*
+      text: truncate(
+        `${alertIcon(triggerType)} LangWatch Trigger - *${triggerName}*
        ${triggerMessage ? `\n\n*Msg:* ${triggerMessage}` : ""}
       \n${traceLinks.join("")}`,
+        MAX_TEXT_CHARS,
+      ),
       username: "LangWatch",
       icon_emoji: ":robot_face:",
     });
   } catch (err) {
     throw toDispatchError(err, {
-      message: `Slack webhook dispatch failed for trigger "${triggerName}"`,
+      message: slackDispatchFailure({ triggerName, error: err }),
       customerMessage: findSlackWebhookErrorExplanation(err)[0],
     });
   }
@@ -259,7 +280,7 @@ async function deliverRenderedSlackMessage(
     await transport.send(payload);
   } catch (err) {
     throw toDispatchError(err, {
-      message: `Slack webhook dispatch failed for trigger "${triggerName}"`,
+      message: slackDispatchFailure({ triggerName, error: err }),
       customerMessage: findSlackWebhookErrorExplanation(err)[0],
     });
   }
