@@ -99,7 +99,9 @@ function guidedForm(providerKey: string, guided = true) {
       modelProviderId="new"
       providerKey={providerKey}
       guided={guided}
-      onSaved={() => savedAfterWrites.push(updateProvider.mock.calls.length)}
+      onSaved={() => {
+        savedAfterWrites.push(updateProvider.mock.calls.length);
+      }}
       onFailed={vi.fn()}
     />
   );

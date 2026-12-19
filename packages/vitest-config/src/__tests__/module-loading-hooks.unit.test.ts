@@ -222,6 +222,27 @@ describe("createModuleLoadingHooks", () => {
       expect(sources.size).toBe(0);
     });
 
+    /** @scenario "An imported CommonJS file Node reads again with its own loader is not kept" */
+    it("keeps nothing when Node marks the file to be read again by its CommonJS loader", () => {
+      const { packageUrl } = workspace();
+      const { load, sources } = hooksOver();
+      const nextLoad = vi.fn(
+        (url: string): LoadFnOutput =>
+          ({
+            format: "commonjs",
+            source: readFileSync(new URL(url), "utf8"),
+            shouldBeReloadedByCJSLoader: true,
+          }) as LoadFnOutput,
+      );
+
+      load(packageUrl, loadContext, nextLoad);
+      const second = load(packageUrl, loadContext, nextLoad);
+
+      expect(sources.size).toBe(0);
+      expect(second).toHaveProperty("shouldBeReloadedByCJSLoader", true);
+      expect(nextLoad).toHaveBeenCalledTimes(2);
+    });
+
     /** @scenario "A source larger than the cap is not kept" */
     it("keeps nothing for a source over 8 MB, and asks Node again next time", () => {
       const { packageUrl } = workspace();

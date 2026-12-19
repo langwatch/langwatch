@@ -6,12 +6,12 @@ import { join } from "node:path";
 
 import { CacheFile } from "./cache-file.ts";
 import { cacheSalt, workspaceRoot } from "./install-salt.ts";
-import { createModuleLoadingHooks } from "./module-loading-hooks.ts";
+import { createModuleLoadingHooks, SOURCE_RULES } from "./module-loading-hooks.ts";
 
 const root = workspaceRoot(import.meta.dirname);
 if (root !== undefined) {
   const dir = join(root, "node_modules", ".cache", "vitest-module-loading");
-  const salt = cacheSalt({ root });
+  const salt = `${cacheSalt({ root })}\n${SOURCE_RULES}`;
   const resolutions = new CacheFile({ dir, name: "resolutions", salt });
   const sources = new CacheFile({ dir, name: "sources", salt });
   const { resolve, load } = createModuleLoadingHooks({ resolutions, sources });

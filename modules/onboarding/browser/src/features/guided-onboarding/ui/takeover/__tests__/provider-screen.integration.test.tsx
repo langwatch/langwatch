@@ -22,14 +22,17 @@ vi.mock("../../../behavior/use-guided-provider-connect.ts", () => ({
 vi.mock("../../../../../behavior/lent-edit-model-provider-form.tsx", () => ({
   LentEditModelProviderForm: ({
     providerKey,
-    onSaved,
+    onFailed,
   }: {
     providerKey: string;
-    onSaved: (saved: { chatModel?: string }) => Promise<void>;
+    onFailed: (failure: { provider: string; code: string }) => void;
   }) => (
     <div data-testid="stub-form">
       {providerKey}
-      <button type="button" onClick={() => void onSaved({ chatModel: "m" })}>
+      <button
+        type="button"
+        onClick={() => onFailed({ provider: providerKey, code: "save_failed" })}
+      >
         stub-save
       </button>
     </div>
@@ -83,9 +86,9 @@ describe("ProviderScreen", () => {
   }, 10000);
 
   it("reports a failed save as a failed provider event", async () => {
-    onSavedMock.mockRejectedValueOnce(new Error("nope"));
     renderScreen();
     screen.getByText("stub-save").click();
+    expect(emitMock.mock.calls.filter(([event]) => event === "failed")).toHaveLength(1);
     await waitFor(() =>
       expect(emitMock).toHaveBeenCalledWith("failed", "provider", {
         provider: "openai_codex",
