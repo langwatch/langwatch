@@ -94,7 +94,8 @@ export interface ModelProviderWriteRequest {
   readonly customKeys?: Record<string, unknown> | null;
   readonly customModels?: Model[] | null;
   readonly customEmbeddingsModels?: Model[] | null;
-  readonly extraHeaders?: { key: string; value: string }[] | null;
+  readonly clearedSecrets?: string[];
+  readonly extraHeaders?: { key: string; value?: string; storedKey?: string }[] | null;
   readonly routingHandle?: string | null;
   readonly langySkipPermissionsModels?: string[] | null;
   readonly scopes?: ModelDefaultScope[];

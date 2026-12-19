@@ -29,6 +29,7 @@ import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repos
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStoredErrorRepository } from "./memory.evaluation-stored-error.repository.ts";
+import { MemoryEvaluationStuckRunRepository } from "./memory.evaluation-stuck-run.repository.ts";
 import { MemoryMonitorErrorRateRepository } from "./memory.monitor-error-rate.repository.ts";
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "./memory.online-evaluation-estimate-cache.repository.ts";
 import { MemoryOnlineEvaluationResultsRepository } from "./memory.online-evaluation-results.repository.ts";
@@ -247,6 +248,7 @@ export class MemoryEvaluationRepositories {
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       storedErrors: MemoryEvaluationStoredErrorRepository.create(),
+      stuckRuns: MemoryEvaluationStuckRunRepository.create({ runs }),
       inputs: MemoryEvaluationInputRepository.create(),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({
         objectStorage: memoryObjectStorage(),
