@@ -299,5 +299,27 @@ export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   return stored === "batch" ? "batch" : "trace";
 }
 
+/** Whether a stored monitor runs a conversation-level query, so it judges conversation ends. */
+export function monitorRunsConversationQuery(input: {
+  level: string;
+  query?: string | null;
+}): boolean {
+  return monitorQueryLevelOf(input.level) === "conversation" && !!input.query;
+}
+
+/**
+ * Whether a conversation-level query checks its end on each arriving trace: on the reserved
+ * attribute or an "Also ends when" condition, rather than only after quiet minutes. ADR-260.
+ */
+export function monitorEndsOnArrival(input: {
+  level: string;
+  query?: string | null;
+  endRule?: unknown;
+}): boolean {
+  if (!monitorRunsConversationQuery(input)) return false;
+  const parsed = monitorEndRuleSchema.safeParse(input.endRule);
+  return parsed.success && (parsed.data.onEndedAttribute || parsed.data.alsoEndsWhen !== null);
+}
+
 /** A stored JSON query setting a later release may have written in a shape this one cannot read. */
 export type MonitorStoredQuerySetting = "endRule" | "schedule";
