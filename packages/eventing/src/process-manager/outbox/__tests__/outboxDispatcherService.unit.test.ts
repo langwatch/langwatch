@@ -326,6 +326,29 @@ describe("OutboxDispatcherService", () => {
         });
         expect(delay).toBe(7_875);
       });
+
+      /** @scenario "Retries are spread out" */
+      it("counts a Retry-After from when the handler failed, not from the drain", async () => {
+        let elapsed = 0;
+        const handler = vi
+          .fn()
+          .mockImplementationOnce(async () => {
+            elapsed += 4_000;
+            throw Object.assign(new Error("slow down"), { retryAfterMs: 7_000 });
+          })
+          .mockResolvedValue(undefined);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          random: () => 0,
+          clock: () => elapsed,
+        });
+        await dispatcher.runOnce({ now: T0 });
+        await dispatcher.runOnce({ now: T0 + 10_999 });
+        expect(handler).toHaveBeenCalledTimes(1);
+        await dispatcher.runOnce({ now: T0 + 11_000 });
+        expect(handler).toHaveBeenCalledTimes(2);
+      });
     });
 
     describe("when the handler keeps failing past maxAttempts", () => {
