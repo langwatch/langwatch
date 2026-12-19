@@ -44,7 +44,11 @@ Docker Compose starts the following services:
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
 
-Only the app listens on every interface. Postgres and ClickHouse listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `clickhouse-client`, backup scripts) connect on `localhost` and other machines cannot connect at all. Services with no host port bind no port on the host, so they do not answer on `localhost` either: the app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point. A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+Only the app listens on every interface. Postgres and ClickHouse listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `clickhouse-client`, backup scripts) connect on `localhost` and other machines cannot connect at all.
+
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+
+A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
 
 <Warning>
 Docker writes its own iptables rules for published ports, ahead of host firewalls such as ufw or firewalld. A port published as `"5432:5432"` is reachable from the network even when the firewall denies it. Keep the `127.0.0.1:` prefix on any datastore port you publish, and put a reverse proxy with TLS in front of port 5560.
