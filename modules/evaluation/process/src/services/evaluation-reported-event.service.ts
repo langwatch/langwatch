@@ -9,6 +9,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 
+import type { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import type { EvaluationInputsOffload } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationErasedTraceService } from "./evaluation-erased-trace.service.ts";
 
@@ -32,16 +33,20 @@ export class EvaluationReportedEventService {
   static create({
     inputsOffload,
     erasedTraces,
+    dependents,
   }: {
     inputsOffload: EvaluationInputsOffload;
     erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+    /** Marks whether anything runs after the result; absent, the event leaves it unsaid. */
+    dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
   }): EvaluationReportedEventService {
-    return new EvaluationReportedEventService(inputsOffload, erasedTraces);
+    return new EvaluationReportedEventService(inputsOffload, erasedTraces, dependents);
   }
 
   private constructor(
     private readonly inputsOffload: EvaluationInputsOffload,
     private readonly erasedTraces: Pick<EvaluationErasedTraceService, "isErased">,
+    private readonly dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">,
   ) {}
 
   async emit(
@@ -57,6 +62,10 @@ export class EvaluationReportedEventService {
           inputs: result.inputs,
         })
       : null;
+    const presence = await this.dependents?.dependentsOf({
+      tenantId: data.tenantId,
+      evaluatorId: data.evaluatorId,
+    });
     const eventData = evaluationReportedEventDataSchema.parse({
       evaluationId: data.evaluationId,
       evaluatorId: data.evaluatorId,
@@ -74,6 +83,9 @@ export class EvaluationReportedEventService {
       errorDetails: result.errorDetails ?? null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
+      ...(presence === undefined || presence === "unread"
+        ? {}
+        : { hasDependents: presence === "some" }),
       ...result.columns,
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({

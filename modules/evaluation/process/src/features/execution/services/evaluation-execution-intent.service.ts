@@ -11,6 +11,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
@@ -36,6 +37,7 @@ export class EvaluationExecutionIntentService {
     const reportedEvents = EvaluationReportedEventService.create({
       inputsOffload: deps.inputsOffload,
       erasedTraces,
+      ...(deps.dependents ? { dependents: deps.dependents } : {}),
     });
 
     return new EvaluationExecutionIntentService({
@@ -158,4 +160,6 @@ export interface ExecuteEvaluationCommandDeps {
   >;
   /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+  /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
+  dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

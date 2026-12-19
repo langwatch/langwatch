@@ -422,6 +422,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "nurturing:replay-evaluation-reported-days",
+    "kind": "data",
+    "mode": "background",
+    "owner": "nurturing",
+    "description": "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "nurturing:replay-organization-plans",
     "kind": "data",
     "mode": "background",

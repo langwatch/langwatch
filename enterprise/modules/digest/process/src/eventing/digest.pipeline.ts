@@ -11,10 +11,6 @@ import {
   spanFactsContributionSchema,
 } from "@langwatch/coding-agent-contract";
 import {
-  EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
-  evaluationLifecycleCompletedEventDataSchema,
-} from "@langwatch/evaluation-contract";
-import {
   defineAggregate,
   defineEventingModule,
   definePipeline,
@@ -43,6 +39,8 @@ import {
   projectActivityRecordedEventSchema,
   userActivityRecordedEventSchema,
 } from "./digest-activity.events.ts";
+import { evaluationReportedLane } from "./digest-evaluation-batch.subscriber.ts";
+import { evaluationLifecycleCompletedLane } from "./digest-evaluation-lifecycle-drain.subscriber.ts";
 import { projectWeekProjection, userWeekProjection } from "./digest-week.projection.ts";
 
 /** A redelivered owner fact carries the same source key; its second send is dropped. */
@@ -50,7 +48,7 @@ const REDELIVERY_WINDOW_MS = 60 * 60 * 1000;
 
 type Source = Pick<
   DigestSourceService,
-  "evaluationCompleted" | "scenarioFinished" | "codingAgentSpan" | "codingAgentMetric"
+  "evaluationsCompleted" | "scenarioFinished" | "codingAgentSpan" | "codingAgentMetric"
 >;
 
 function digestActivity(deps: {
@@ -77,11 +75,16 @@ function digestActivity(deps: {
       .withEvents([projectActivityRecordedEventSchema, userActivityRecordedEventSchema])
       .withPostgresProjection(projectWeekProjection({ store: deps.projectWeeks }))
       .withPostgresProjection(userWeekProjection({ store: deps.userWeeks }))
-      .withPeerSubscriber("evaluationCompleted", {
-        eventType: EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
-        data: evaluationLifecycleCompletedEventDataSchema,
-        handle: (data) => deps.source.evaluationCompleted(data),
-      })
+      .withPeerSubscriber(
+        "evaluationReported",
+        evaluationReportedLane((evaluations) => deps.source.evaluationsCompleted(evaluations)),
+      )
+      .withPeerSubscriber(
+        "evaluationCompleted",
+        evaluationLifecycleCompletedLane((evaluations) =>
+          deps.source.evaluationsCompleted(evaluations),
+        ),
+      )
       .withPeerSubscriber("scenarioRunFinished", {
         eventType: SIMULATION_RUN_EVENT_TYPES.FINISHED,
         data: simulationRunFinishedEventDataSchema,
