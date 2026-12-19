@@ -1,5 +1,5 @@
 /**
- * The sign-up screening's decision model (ADR-223 decision 6): the hosted Jev classifier, asked
+ * The sign-up screening's decision model (ADR-223 decision 6): an OpenAI decision model, asked
  * in the tagged prompt's words, answers allow, unsure or refuse with a probability, or gives no
  * answer; it never throws or overruns its limit. Spec: specs/auth/sign-up-screening.feature
  */

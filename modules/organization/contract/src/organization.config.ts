@@ -49,7 +49,7 @@ export const organizationServerConfig = Config.define((c) => ({
       ),
     ),
     /**
-     * The decision model's switch (ADR-223): Jev through our own AI gateway on the screening key;
+     * The decision model's switch (ADR-223): the Decisions API through our AI gateway on the key;
      * `watch` asks it and records its answer, `enforce` lets the answer decide.
      */
     screeningModel: c.env(

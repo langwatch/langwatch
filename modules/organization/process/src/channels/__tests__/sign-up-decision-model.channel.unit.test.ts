@@ -2,12 +2,11 @@
  * @vitest-environment node
  * @see specs/auth/sign-up-screening.feature
  * One suite over both decision-model channels: the memory twin the service tests use, and the
- * HTTP channel bound to `InstantEvalJudgeApi`, which sends Jev through our own AI gateway.
+ * HTTP channel bound to `InstantEvalJudgeApi`, which asks the Decisions API through our gateway.
  */
 import {
   classifierResponseSchema,
   readClassifierVerdicts,
-  toClassifierQuestions,
   type InstantEvalClassification,
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
@@ -108,7 +107,7 @@ describe.each([
   ["memory", memoryLane],
   ["http", () => httpLane()],
 ] as const)("the %s sign-up decision model channel", (_name, lane) => {
-  /** @scenario "The decision model asks Jev through the AI gateway on the sign-up screening key" */
+  /** @scenario "The decision model asks the Decisions API through the AI gateway on the sign-up screening key" */
   it("answers with the classifier's judgement and passes the text and stop signal through", async () => {
     const { channel, received } = lane();
     const sent = request();
@@ -121,9 +120,9 @@ describe.each([
 
 describe("the http sign-up decision model channel", () => {
   describe("when both gateway keys are set", () => {
-    /** @scenario "The decision model asks Jev through the AI gateway on the sign-up screening key" */
+    /** @scenario "The decision model asks the Decisions API through the AI gateway on the sign-up screening key" */
     /** @scenario "The gateway call joins the screening's own trace and names only the door and the prompt version" */
-    it("sends the one question to the gateway's System One route on the sign-up key, metered by the gateway", async () => {
+    it("sends the one question to the gateway's Decisions route on the sign-up key, metered by the gateway", async () => {
       const { channel, asked } = httpLane();
 
       await channel.ask(request());
@@ -132,9 +131,9 @@ describe("the http sign-up decision model channel", () => {
       expect(asked[0]).toMatchObject({ questions: [QUESTION] });
       expect(asked[0]?.decisionModel).toEqual({
         model: SIGN_UP_DECISION_GATEWAY_MODEL,
-        wire: "jev",
+        wire: "openai_decisions",
         providerModel: "sign-up-screening",
-        endpoint: "http://gateway.internal:5563/v1/systemone",
+        endpoint: "http://gateway.internal:5563/v1/decisions",
         apiKey: "vk-lw-signups-test",
         meteredBy: "gateway",
         gatewayTrace: GATEWAY_TRACE,
@@ -143,7 +142,7 @@ describe("the http sign-up decision model channel", () => {
       expect(asked[0]).not.toHaveProperty("route");
     });
 
-    /** @scenario "The decision model asks Jev through the AI gateway on the sign-up screening key" */
+    /** @scenario "The decision model asks the Decisions API through the AI gateway on the sign-up screening key" */
     it("asks about a company on the company key, so renames cannot spend the sign-ups' limits", async () => {
       const { channel, asked } = httpLane();
 
@@ -166,13 +165,13 @@ describe("the http sign-up decision model channel", () => {
   });
 
   describe("when the gateway's base URL ends in a slash or /v1", () => {
-    it("still sends to one /v1/systemone", async () => {
+    it("still sends to one /v1/decisions", async () => {
       for (const baseUrl of ["http://gateway.internal:5563/", "http://gateway.internal:5563/v1"]) {
         const { channel, asked } = httpLane({ ...GATEWAY, baseUrl });
 
         await channel.ask(request());
 
-        expect(asked[0]?.decisionModel?.endpoint).toBe("http://gateway.internal:5563/v1/systemone");
+        expect(asked[0]?.decisionModel?.endpoint).toBe("http://gateway.internal:5563/v1/decisions");
       }
     });
   });
@@ -283,26 +282,11 @@ describe("checking a screening gateway key", () => {
   });
 });
 
-describe("the sign-up question on the System One wire", () => {
-  /** @scenario "The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back" */
-  it("is one choice question with allow and refuse as its criteria", () => {
-    const wire = toClassifierQuestions([QUESTION]);
-
-    expect(Object.keys(wire)).toEqual(["sign_up_identity"]);
-    expect(wire.sign_up_identity).toEqual({
-      type: "choice",
-      instructions: QUESTION.instructions,
-      criteria: {
-        allow: "An ordinary person or company.",
-        refuse: "Opened in bulk.",
-      },
-    });
-  });
-
-  /** @scenario "The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back" */
+describe("the sign-up answer read back from the judge", () => {
+  /** @scenario "The sign-up question goes to the Decisions API in its own wire shape and its answer is read back" */
   it("reads the classifier's answer back as a label and both probabilities", () => {
     const response = classifierResponseSchema.parse({
-      model: "jev-1.14.0",
+      model: "gpt-6-luna",
       answers: {
         sign_up_identity: {
           type: "choice",

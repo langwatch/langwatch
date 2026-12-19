@@ -1,8 +1,8 @@
 import type { Verdict } from "./decision.ts";
 /**
- * The production candidate's route (ADR-223 v19): Jev asked through our own AI gateway's System One
- * route, on the eval's own virtual key, in the body production sends. The answer's probability of
- * refuse is read at full precision, as production reads it.
+ * The production candidate's route (ADR-223 v22): OpenAI's Decisions API asked through our own AI
+ * gateway, on the eval's own virtual key, in the body production sends. The answer's probability
+ * of refuse is read at full precision, as production reads it.
  */
 import {
   SIGN_UP_DECISION_QUESTION_ID,
@@ -18,7 +18,7 @@ export type GatewayFetch = (url: string, init?: RequestInit) => Promise<Response
 /** How long one row waits on the gateway; production waits 2 s, the eval measures the model. */
 const GATEWAY_TIMEOUT_MS = 30_000;
 
-/** The gateway's System One route and the eval key, or null when no candidate asks through it. */
+/** The gateway's Decisions route and the eval key, or null when no candidate asks through it. */
 export function gatewayConfigOf({
   env,
   needed,
@@ -37,10 +37,10 @@ export function gatewayConfigOf({
     .map(([name]) => name);
   if (missing.length > 0) throw new Error(`${missing.join(", ")} must be set`);
   const origin = url.replace(/\/+$/, "").replace(/\/v1$/, "");
-  return { endpoint: `${origin}/v1/systemone`, apiKey };
+  return { endpoint: `${origin}/v1/decisions`, apiKey };
 }
 
-/** Jev's body: the model, the row's text as production builds it, the prompt's one question. */
+/** The Decisions body: the model, the row's text as production builds it, one named choice. */
 export function gatewayRequestBodyOf({
   model,
   row,
@@ -53,16 +53,18 @@ export function gatewayRequestBodyOf({
   const { door, email, name, companyName } = row;
   return {
     model,
-    state: signUpDecisionTextOf({ door, email, name, companyName }),
-    questions: {
-      [SIGN_UP_DECISION_QUESTION_ID]: {
+    input: signUpDecisionTextOf({ door, email, name, companyName }),
+    questions: [
+      {
         type: "choice",
+        name: SIGN_UP_DECISION_QUESTION_ID,
         instructions: prompt.instructions,
-        criteria: Object.fromEntries(
-          prompt.options.map(({ name: option, description }) => [option, description]),
-        ),
+        choices: prompt.options.map(({ name: option, description }) => ({
+          value: option,
+          description,
+        })),
       },
-    },
+    ],
   };
 }
 
@@ -74,6 +76,44 @@ function recordOf(value: unknown): Record<string, unknown> | undefined {
 
 function isProbability(value: unknown): value is number {
   return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+/** The named answer to the sign-up question; as in production, one ill-typed entry spoils all. */
+function answerOf(body: unknown): Record<string, unknown> | undefined {
+  const answers = recordOf(body)?.answers;
+  if (!Array.isArray(answers)) return undefined;
+  const entries = answers.map(recordOf);
+  if (!entries.every(isWellTypedAnswer)) return undefined;
+  return entries.find(
+    (answer) => answer?.name === SIGN_UP_DECISION_QUESTION_ID && answer.type !== "refusal",
+  );
+}
+
+/** Production's answer schema: a string type, and each optional field of its declared type. */
+function isWellTypedAnswer(answer: Record<string, unknown> | undefined): boolean {
+  if (!answer || typeof answer.type !== "string") return false;
+  const optional = (value: unknown, ...types: string[]) =>
+    value === undefined || types.includes(typeof value);
+  return (
+    optional(answer.name, "string") &&
+    optional(answer.probability, "number") &&
+    optional(answer.score, "number") &&
+    optional(answer.confidence, "number") &&
+    optional(answer.choice, "string", "number", "boolean")
+  );
+}
+
+/** The list of `{ value, probability }` as a map by value; a malformed entry spoils the answer. */
+function probabilitiesOf(value: unknown): Record<string, unknown> | undefined | "invalid" {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return "invalid";
+  const entries: [string, unknown][] = [];
+  for (const entry of value) {
+    const record = recordOf(entry);
+    if (!record || typeof record.value !== "string") return "invalid";
+    entries.push([record.value, record.probability]);
+  }
+  return Object.fromEntries(entries);
 }
 
 const NO_ANSWER: Verdict = {
@@ -91,9 +131,10 @@ export function gatewayVerdictOf({ status, body }: { status: number; body: unkno
   if (status < 200 || status >= 300) {
     return { kind: "no_answer", reason: "error", details: `gateway answered ${status}` };
   }
-  const answer = recordOf(recordOf(recordOf(body)?.answers)?.[SIGN_UP_DECISION_QUESTION_ID]);
+  const answer = answerOf(body);
   if (!answer) return NO_ANSWER;
-  const probabilities = recordOf(answer.probabilities);
+  const probabilities = probabilitiesOf(answer.probabilities);
+  if (probabilities === "invalid") return NO_ANSWER;
   if (probabilities && !Object.values(probabilities).every(isProbability)) return NO_ANSWER;
   const { refuse, allow } = probabilities ?? {};
   let refuseProbability: number | undefined;

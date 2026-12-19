@@ -13,9 +13,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # verdict as a SignUpScreened fact and the address and name in the attempt store, and refuses
   # nobody; enforce refuses what the score or the model refuses (see the refusals below).
   # Unset, LangWatch Cloud watches and a self-hosted installation is off. The decision
-  # model is Jev, asked one category question ("allow" or "refuse") through instant-eval-judge's
-  # classify, sent through our own AI gateway on a LangWatch-owned virtual key (ADR-223, the
-  # gateway revision), never on JEV_API_KEY, within 2 seconds, in the words
+  # model is an OpenAI decision model, asked one choice question ("allow" or "refuse") through
+  # instant-eval-judge's classify, sent through our own AI gateway's Decisions route on a
+  # LangWatch-owned virtual key (ADR-223, the gateway revision), within 2 seconds, in the words
   # of the versioned prompt "screening/account-question" tagged "production" in the project
   # SIGN_UP_SCREENING_PROMPT_PROJECT names. Its probability of refuse reads through two bands:
   # below 0.40 allow, 0.75 or more refuse, unsure between. SIGN_UP_SCREENING_MODEL switches it:
@@ -304,20 +304,20 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then a span records the door, the outcome, the answer and the refuse probability
     And the span holds neither the address nor the name
 
-  # The decision model goes through our own AI gateway (ADR-223, the gateway revision). The Jev
+  # The decision model goes through our own AI gateway (ADR-223, the gateway revision). The OpenAI
   # provider key lives once, as a model provider in the screening prompt's project; organization
   # holds two virtual keys minted there by an operator: SIGN_UP_SCREENING_GATEWAY_KEY for
   # sign-ups and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY for companies, each with its own rate
-  # limit, budget and pinned Jev version behind the alias "sign-up-screening". There is no
-  # fallback to JEV_API_KEY. A call the gateway refuses or cannot answer is no answer, and the
-  # score's bands decide, as on every no-answer (ADR-223 v18).
+  # limit, budget and pinned OpenAI model behind the alias "sign-up-screening". There is no
+  # fallback to LangWatch's own classifier key. A call the gateway refuses or cannot answer is no
+  # answer, and the score's bands decide, as on every no-answer (ADR-223 v18).
 
   @unit
-  Scenario: The decision model asks Jev through the AI gateway on the sign-up screening key
+  Scenario: The decision model asks the Decisions API through the AI gateway on the sign-up screening key
     Given SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY are set
     When the sign-up screening asks the decision model
     Then instant-eval-judge's classify is called with the one category question, in the prompt's words, with options "allow" and "refuse", and a 2-second stop signal
-    And with a decision model on the gateway's "/v1/systemone", on the System One wire, naming the model "sign-up-screening" and carrying the sign-up screening key
+    And with a decision model on the gateway's "/v1/decisions", on the OpenAI Decisions wire, naming the model "sign-up-screening" and carrying the sign-up screening key
     And marked as metered by the gateway, so the judge writes no spend row of its own
     And a company created or renamed is asked on the company screening key, so renames cannot spend the sign-ups' rate limit or budget
 
@@ -361,7 +361,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
       | is down or unreachable                                 | classifier_provider_unavailable | model_failed  | reported     |
       | answers 429, the key past its rate limit               | classifier_rate_limited         | model_capped  | not reported |
       | answers 402 "budget_exceeded", the key over its budget | classifier_rate_limited         | model_capped  | not reported |
-      | relays a 402 from TypeSafe, our account out of credit  | classifier_key_invalid          | model_failed  | reported     |
+      | relays a 402, the provider account out of credit      | classifier_key_invalid          | model_failed  | reported     |
       | answers 401, the key unknown or revoked                | classifier_key_invalid          | model_failed  | reported     |
       | answers 404, a route or alias it does not serve        | classifier_failed               | model_failed  | reported     |
 
@@ -421,10 +421,10 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And neither key's value appears in the answer
 
   @unit
-  Scenario: The sign-up question goes to the hosted classifier in its own wire shape and its answer is read back
-    When the sign-up question is put on the hosted classifier's wire
-    Then it is one "choice" question whose criteria are "allow" and "refuse"
-    And the classifier's probabilities for "allow" and "refuse" read back as the refuse probability
+  Scenario: The sign-up question goes to the Decisions API in its own wire shape and its answer is read back
+    When the sign-up question is put on the OpenAI Decisions wire
+    Then it is one named "choice" question whose choices are "allow" and "refuse", each with its description
+    And the answer's probabilities for "allow" and "refuse" read back as the refuse probability
 
   @unit
   Scenario: An established GitHub account weighs against a random-looking address

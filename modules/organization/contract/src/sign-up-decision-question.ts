@@ -21,7 +21,7 @@ export const SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT = "project_000000DSIVAmxwH8cI
 
 /**
  * The model the screening names on the AI gateway: an alias each screening key maps to its
- * pinned Jev version, so moving the pin is a key edit, not a deploy (ADR-223).
+ * pinned OpenAI model, so moving the pin is a key edit, not a deploy (ADR-223).
  */
 export const SIGN_UP_DECISION_GATEWAY_MODEL = "sign-up-screening";
 

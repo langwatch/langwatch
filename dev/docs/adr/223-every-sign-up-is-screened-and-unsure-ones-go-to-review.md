@@ -5,7 +5,7 @@
 **Status:** Proposed
 
 > One line: **one screening step** inside the sign-up policy runs on every door, cheap **rules first**, then
-> LangWatch's hosted **decision model** (Jev, through instant-eval-judge's `classify`) answers allow,
+> a **decision model** (OpenAI's Decisions API, through instant-eval-judge's `classify`) answers allow,
 > unsure or refuse; every company created or renamed is checked for a **numbered series**; a refusal
 > always reads **"Sign-ups are closed for now."**, an **unsure** verdict lets the person in and posts an
 > alert that an **established agent** settles with accept or switch-off, and every outcome is a **fact
@@ -99,7 +99,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    event never fires on the email door and carries no join key). Process managers: a 15-minute digest when refusals flood; a daily sweep that deletes attempt
    rows older than 90 days. Rejected: plain tables written by the service (the record wants events), personal
    data in events (§9).
-6. **The decision model is Jev, through instant-eval-judge and our own AI gateway (v7, v19).**
+6. **The decision model is OpenAI's Decisions API, through instant-eval-judge and our own AI gateway (v7, v19, v22).**
    organization's decision-model channel is **bound** to `InstantEvalJudgeApi` (not a peer: no edge on a hub
    module) and calls `classify` with one category question, `allow` or `refuse`, about a text holding the
    door, the address, the name and, at company creation, the company name, each capped at 200 characters
@@ -116,7 +116,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    the version on each run. The answer is the probability of `refuse`, read through **two bands (v11)**:
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
    person in, holds them and posts to Slack for staff to decide. The call goes to the gateway's
-   `/v1/systemone` on a LangWatch-owned virtual key, never on `JEV_API_KEY` (v19); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
+   `/v1/decisions` on a LangWatch-owned virtual key (v19, v22); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
    error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
    and the missing answer is recorded on the fact. Sign-ups
    and company names each ask on their own gateway key, with its own per-minute limit and budget (v19), so
@@ -175,14 +175,14 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 | ----------------------- | -------------------------------------------------------------------- | ------------------------------------ |
 | refusal copy            | "Sign-ups are closed for now."                                       | every door, every refusal            |
 | refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
-| decision model          | Jev, `InstantEvalJudgeApi.classify` through the AI gateway (v19)     | one category question, two options   |
+| decision model          | Decisions API, `InstantEvalJudgeApi.classify` via the gateway (v22)  | one category question, two options   |
 | model answers           | `allow` · `unsure` · `refuse`, with the probability of refuse        | nothing else is accepted             |
 | model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
 | question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
 | question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
 | prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, score decides  |
 | gateway keys            | two virtual keys, sign-ups and company names, held as secrets (v19)  | a flood spends only its own key      |
-| gateway model           | alias `sign-up-screening`, each key allows one Jev version (v19)     | a Jev release never changes answers  |
+| gateway model           | alias `sign-up-screening`, each key allows one OpenAI model (v22)    | a new model never changes answers    |
 | gateway trace           | each check's outcome on its gateway trace, ids and enums only (v19)  | staff see why, never who             |
 | input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
 | digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
@@ -530,3 +530,14 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   standing again before every step and stops at the first that finds a shared organization, run
   or rerun, leaving it in `needsHuman`. A join landing during one step's owner calls is seen at the
   next step: what that step changed stays, named in `needsHuman` for staff to lift. Amends v20.
+- v22 (2026-12-18): the decision model leaves TypeSafe's Jev. organization asks the gateway's
+  `POST /v1/decisions` on the OpenAI Decisions wire, one `choice` question named `sign_up_identity`
+  with `allow` and `refuse`, and reads the refuse probability from the answer's probabilities. Each
+  screening key is bound to an OpenAI model provider in the screening project, its alias
+  `sign-up-screening` pointing at one OpenAI model. Decision 9 holds for the new model: the 0.40/0.75
+  bands were tuned on Jev, so `SIGN_UP_SCREENING_MODEL` goes to `watch` before the cutover, the eval
+  key is bound to OpenAI first and `dev/dogfood/signup-screening` re-tunes the bands, and the model
+  returns to `enforce` only after the passing bands are deployed. The old code asks `/v1/systemone`
+  and the new code `/v1/decisions`, so a key rebound in place gives no model answer to whichever
+  pods do not match it during the rollout; the score decides for them (v18). Minting new OpenAI keys
+  and swapping the secrets in the same rollout avoids that window. Amends decision 6 and v19.

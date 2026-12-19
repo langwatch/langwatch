@@ -36,7 +36,17 @@ const row = parseRow({
 });
 
 const answerOf = (probabilities: Record<string, number>) => ({
-  answers: { [SIGN_UP_DECISION_QUESTION_ID]: { type: "choice", choice: "refuse", probabilities } },
+  answers: [
+    {
+      type: "choice",
+      name: SIGN_UP_DECISION_QUESTION_ID,
+      choice: "refuse",
+      probabilities: Object.entries(probabilities).map(([value, probability]) => ({
+        value,
+        probability,
+      })),
+    },
+  ],
   usage: { input_tokens: 90, output_tokens: 1 },
 });
 
@@ -51,14 +61,14 @@ describe("the gateway's settings", () => {
     );
   });
 
-  it("join the gateway's address to the System One route, written with /v1 or not", () => {
+  it("join the gateway's address to the Decisions route, written with /v1 or not", () => {
     for (const url of ["https://gateway.example.test/", "https://gateway.example.test/v1"]) {
       const config = gatewayConfigOf({
         env: { SIGNUP_SCREENING_GATEWAY_URL: url, SIGNUP_SCREENING_GATEWAY_KEY: "vk-eval" },
         needed: true,
       });
       expect(config).toEqual({
-        endpoint: "https://gateway.example.test/v1/systemone",
+        endpoint: "https://gateway.example.test/v1/decisions",
         apiKey: "vk-eval",
       });
     }
@@ -66,25 +76,26 @@ describe("the gateway's settings", () => {
 });
 
 describe("what the gateway is asked", () => {
-  it("is production's Jev body: the model, the row's text as the state, the prompt's question", () => {
+  it("is production's Decisions body: the model, the row's text as the input, one named choice", () => {
     expect(gatewayRequestBodyOf({ model: "sign-up-screening", row, prompt: words })).toEqual({
       model: "sign-up-screening",
-      state: signUpDecisionTextOf({
+      input: signUpDecisionTextOf({
         door: "email",
         email: "person1@example.com",
         name: "Person One",
         companyName: undefined,
       }),
-      questions: {
-        [SIGN_UP_DECISION_QUESTION_ID]: {
+      questions: [
+        {
           type: "choice",
+          name: SIGN_UP_DECISION_QUESTION_ID,
           instructions: words.instructions,
-          criteria: {
-            allow: "Placeholder: a real person.",
-            refuse: "Placeholder: not a real person.",
-          },
+          choices: [
+            { value: "allow", description: "Placeholder: a real person." },
+            { value: "refuse", description: "Placeholder: not a real person." },
+          ],
         },
-      },
+      ],
     });
   });
 });
@@ -112,7 +123,7 @@ describe("what the gateway's answer says", () => {
 
   it("reads a choice with no probabilities as production does: refuse at 1, allow at 0", () => {
     const choiceOnly = (choice: string) => ({
-      answers: { [SIGN_UP_DECISION_QUESTION_ID]: { type: "choice", choice } },
+      answers: [{ type: "choice", name: SIGN_UP_DECISION_QUESTION_ID, choice }],
     });
     expect(gatewayVerdictOf({ status: 200, body: choiceOnly("refuse") })).toEqual({
       kind: "answered",
@@ -135,7 +146,29 @@ describe("what the gateway's answer says", () => {
   });
 
   it("is no answer when the answer is not the question's shape", () => {
-    expect(gatewayVerdictOf({ status: 200, body: { answers: {} } })).toEqual({
+    expect(gatewayVerdictOf({ status: 200, body: { answers: [] } })).toEqual({
+      kind: "no_answer",
+      reason: "unknown_label",
+      details: "no answer to the sign-up question",
+    });
+  });
+
+  it("is no answer when an entry's field has the wrong type, as production refuses it", () => {
+    const answer = { type: "choice", name: SIGN_UP_DECISION_QUESTION_ID, choice: "refuse" };
+    for (const field of [{ probability: "0.9" }, { score: "1" }, { confidence: "0.8" }]) {
+      expect(
+        gatewayVerdictOf({ status: 200, body: { answers: [{ ...answer, ...field }] } }),
+      ).toEqual({
+        kind: "no_answer",
+        reason: "unknown_label",
+        details: "no answer to the sign-up question",
+      });
+    }
+  });
+
+  it("is no answer when an entry has no type, as production refuses the whole answer", () => {
+    const untyped = { answers: [{ name: SIGN_UP_DECISION_QUESTION_ID, choice: "allow" }] };
+    expect(gatewayVerdictOf({ status: 200, body: untyped })).toEqual({
       kind: "no_answer",
       reason: "unknown_label",
       details: "no answer to the sign-up question",
@@ -144,7 +177,7 @@ describe("what the gateway's answer says", () => {
 });
 
 describe("asking through the gateway", () => {
-  const config = { endpoint: "https://gateway.example.test/v1/systemone", apiKey: "vk-eval" };
+  const config = { endpoint: "https://gateway.example.test/v1/decisions", apiKey: "vk-eval" };
 
   it("posts the body on the eval key and reads the answer", async () => {
     const sent: { url: string; init: RequestInit | undefined }[] = [];
