@@ -95,7 +95,7 @@ export function buildEvaluationBatchPipeline(
         .schedule({ everyMs: STUCK_RUN_SWEEP_EVERY_MS })
         .onWake(stuckRunSweepWake)
         // One sweep at a time; a rerun resends completions their keys absorb.
-        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 5 * 60 * 1000 }),
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 15 * 60 * 1000 }),
     )
     .build();
 }

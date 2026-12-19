@@ -732,7 +732,7 @@ export class EventSourcingService<
             sends: sends.length,
             error: error instanceof Error ? error.message : String(error),
           },
-          "Command sends refused after the queue drain could not be recorded for re-send; they are lost",
+          "Command sends refused after the queue drain could not be recorded for re-send; the send fails",
         );
         throw error;
       }
