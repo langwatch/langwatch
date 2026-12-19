@@ -20,6 +20,11 @@ Feature: Evaluation runs that stop making progress end as a visible error
   where its last sweep stopped reading past them and its next sweep reads on
   from there; after a restart, or on another worker, a sweep starts over.
 
+  Recovery is bounded by the three-day lookback. A run that stays out of every
+  successful read for longer, because the sweep did not run or its ClickHouse
+  placement did not answer for that long, keeps its unfinished status; there
+  is no backfill past the lookback.
+
   @unit
   Scenario: A run unfinished past the bound ends as an error with its reason
     Given a run scheduled seven hours ago that has not changed since
