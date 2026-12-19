@@ -234,21 +234,17 @@ export class DataPrivacyService {
     const level = await this.getPiiRedactionLevel(input);
     if (level !== "DISABLED") return level;
     const { organizationId } = await this.scopes.getScopeFacts(input);
-    let kept: DataPrivacyPiiRedactionLevel | undefined;
-    await this.repository.mergeConfigForScope({
+    const written = await this.repository.mergeConfigForScope({
       organizationId,
       scope: { scopeType: "PROJECT", scopeId: input.projectId },
       personalOnly: false,
-      merge: (config) => {
-        if (config?.pii && config.pii.level !== "disabled") {
-          kept = publicPiiRedactionLevel(config.pii.level);
-          return config;
-        }
-        return this.validated(withPiiRedactionLevel({ config, level: "ESSENTIAL" }));
-      },
+      merge: (config) =>
+        config?.pii && config.pii.level !== "disabled"
+          ? config
+          : this.validated(withPiiRedactionLevel({ config, level: "ESSENTIAL" })),
     });
     this.cache.clear();
-    return kept ?? "ESSENTIAL";
+    return publicPiiRedactionLevel(written.config.pii?.level ?? "essential");
   }
 
   /** @throws {ProjectNotFoundError} for a project of another organization, as for none */

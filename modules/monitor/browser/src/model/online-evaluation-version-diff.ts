@@ -176,6 +176,25 @@ function fieldsOfVersion({
   return isRaw || !judge ? rawFieldsOf(version) : fieldsOf(judge);
 }
 
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : {};
+}
+
+/** The PII settings the body keeps but does not show, such as its language, as one field. */
+function withKeptPiiSettings(
+  fields: Map<string, Field>,
+  version: EvaluatorVersionSnapshot,
+): Map<string, Field> {
+  if (!fields.has("piiKinds")) return fields;
+  const settings = recordOf(recordOf(version.config).settings);
+  const { entities: _entities, min_threshold: _threshold, ...kept } = settings;
+  if (Object.keys(kept).length === 0) return fields;
+  const text = JSON.stringify(kept, null, 2);
+  return new Map([...fields, ["piiKept", { label: "Other settings", kind: "text", text }]]);
+}
+
 /** Whether two versions store different settings, the parts the editor does not show included. */
 function storesDifferently(before: EvaluatorVersionSnapshot, after: EvaluatorVersionSnapshot) {
   return rawFieldsOf(before).get("settings")?.text !== rawFieldsOf(after).get("settings")?.text;
@@ -210,9 +229,9 @@ function changesOf({
   const beforeJudge = before ? judgeOf(before) : undefined;
   // A judge the editor cannot read is compared by its stored settings, so a change still shows.
   const isRaw = raw || !afterJudge || (before !== undefined && !beforeJudge);
-  const afterFields = isRaw ? rawFieldsOf(after) : fieldsOf(afterJudge);
+  const afterFields = isRaw ? rawFieldsOf(after) : withKeptPiiSettings(fieldsOf(afterJudge), after);
   const beforeFields = before
-    ? fieldsOfVersion({ version: before, judge: beforeJudge, isRaw })
+    ? withKeptPiiSettings(fieldsOfVersion({ version: before, judge: beforeJudge, isRaw }), before)
     : new Map<string, Field>();
   const keys = [...new Set([...afterFields.keys(), ...beforeFields.keys()])];
   return keys.flatMap((key) => {
