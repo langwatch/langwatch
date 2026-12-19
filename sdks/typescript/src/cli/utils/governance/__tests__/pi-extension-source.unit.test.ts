@@ -155,6 +155,7 @@ describe("the generated pi extension", () => {
     });
   });
 
+  /** @scenario "Each prompt starts a distinct trace within the same pi session" */
   it("starts a distinct trace for each prompt in the same pi session", async () => {
     for (const name of ["read", "write"]) {
       await runSession({ sessionId: "s-1", turns: [[{ name }]] });
