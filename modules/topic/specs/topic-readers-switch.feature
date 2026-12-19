@@ -90,6 +90,7 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
   Scenario: The topic settings show where a moved project's topics come from
     Given the project's clustering status names its topic clustering evaluation
     Then the settings page links to that evaluation instead of offering a manual run
+    And it shows no next scheduled run of the daily clustering
 
   @unit
   Scenario: A manual clustering run skips a project whose topics come from its evaluation

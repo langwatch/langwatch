@@ -113,11 +113,13 @@ function TopicClusteringCard({ project }: { project: TopicHostProject }) {
 
   return (
     <VStack gap={6} width="full" align="stretch" paddingBottom={12}>
-      <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />
       {monitorId ? (
         <TopicsFromEvaluationCard project={project} monitorId={monitorId} />
       ) : (
-        <ManualClusteringCard project={project} />
+        <>
+          <ClusteringStatusBody isLoading={status.isLoading} data={status.data} />
+          <ManualClusteringCard project={project} />
+        </>
       )}
       <RunHistoryCard projectId={project.id} />
     </VStack>

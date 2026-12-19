@@ -169,6 +169,7 @@ describe("given the project's topics come from its topic clustering evaluation",
     );
 
     expect(screen.queryByRole("button", { name: /run topic clustering/i })).toBeNull();
+    expect(screen.queryByText("Next scheduled run")).toBeNull();
     expect(
       screen.getByRole("link", { name: "Open the Topics evaluation" }).getAttribute("href"),
     ).toBe("/acme/online-evaluations/monitor_topics");
