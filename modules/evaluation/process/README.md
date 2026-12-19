@@ -562,12 +562,13 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `evaluation_batch` (aggregate `global`)
 
-Declared at `src/eventing/evaluation-batch.pipeline.ts:45`.
+Declared at `src/eventing/evaluation-batch.pipeline.ts:55`.
 
-| Kind            | Name                    | Handles                                                                                | Declared at                                    |
-| --------------- | ----------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| command         | –                       | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:51` |
-| process manager | `onlineEvaluationBatch` | every 1 min (`BATCH_CLOCK_EVERY_MS = BATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-batch.pipeline.ts:64` |
+| Kind            | Name                      | Handles                                                                                | Declared at                                    |
+| --------------- | ------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| command         | –                         | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:61` |
+| process manager | `onlineEvaluationBatch`   | every 1 min (`BATCH_CLOCK_EVERY_MS = BATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-batch.pipeline.ts:74` |
+| process manager | `evaluationStuckRunSweep` | every 15 min (`STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000`); intents `sweep` (outbox)   | `src/eventing/evaluation-batch.pipeline.ts:89` |
 
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
@@ -618,8 +619,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:203`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:347`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:348`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:348`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:349`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

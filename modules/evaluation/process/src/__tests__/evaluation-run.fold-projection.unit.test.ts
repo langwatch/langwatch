@@ -503,5 +503,44 @@ describe("evaluationRun foldProjection", () => {
         });
       });
     });
+
+    describe("when the stuck-run sweep's error completion is accepted after a reported result", () => {
+      /** @scenario "A result recorded just before the sweep's error is kept" */
+      it("keeps the reported result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const reported = projection.apply(createInitState(), createReportedEvent());
+
+        const swept = projection.apply(
+          reported,
+          createCompletedEvent({
+            data: {
+              status: "error",
+              score: null,
+              passed: null,
+              error: "The evaluation stopped making progress",
+            },
+          }),
+        );
+
+        expect(swept).toMatchObject({ status: "processed", score: 0.9, passed: true, error: null });
+      });
+    });
+
+    describe("when a reported result is accepted after the sweep's error completion", () => {
+      /** @scenario "A result recorded just after the sweep's error replaces it" */
+      it("replaces the error with the result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const swept = projection.apply(
+          projection.apply(createInitState(), createStartedEvent()),
+          createCompletedEvent({
+            data: { status: "error", score: null, passed: null, error: "stopped" },
+          }),
+        );
+
+        const reported = projection.apply(swept, createReportedEvent());
+
+        expect(reported).toMatchObject({ status: "processed", score: 0.9, error: null });
+      });
+    });
   });
 });

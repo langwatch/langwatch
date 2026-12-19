@@ -43,6 +43,7 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
         settled.push({ monitorIds, nowMs });
       },
     },
+    stuckRuns: { sweep: async () => 0 },
   });
   return { clock, flagReads, windows, settled };
 }

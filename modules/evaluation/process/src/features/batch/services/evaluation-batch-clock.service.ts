@@ -16,6 +16,7 @@ import {
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationStuckRunSweepService } from "../../execution/services/evaluation-stuck-run-sweep.service.ts";
 import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
 import type { EvaluationBatchSettleService } from "./evaluation-batch-settle.service.ts";
 
@@ -26,6 +27,8 @@ type EvaluationBatchClockDeps = Readonly<{
   flag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Records the finished windows whose results settled (ADR-263). */
   settle: Pick<EvaluationBatchSettleService, "reportSettled">;
+  /** Ends the runs that stopped making progress, on this pipeline's own clock. */
+  stuckRuns: Pick<EvaluationStuckRunSweepService, "sweep">;
 }>;
 
 /**
@@ -53,6 +56,7 @@ export class EvaluationBatchClockService {
         sendRun: (data) => this.sendRun(data),
       },
       deleteDispatchedBefore,
+      sweepStuckRuns: (input) => this.deps.stuckRuns.sweep(input),
     });
   }
 
