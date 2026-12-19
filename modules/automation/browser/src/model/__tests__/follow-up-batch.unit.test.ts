@@ -17,6 +17,7 @@ import {
 import {
   classifyTriggerSubject,
   describeTriggerCondition,
+  subjectKey,
   subjectLabel,
 } from "../trigger-condition-words.ts";
 
@@ -117,5 +118,10 @@ describe("a batch alert on the Automations list", () => {
         monitorNames: new Map([[MONITOR, "Refund check"]]),
       }),
     ).toBe("Refund check batches");
+    const batchSubject = classifyTriggerSubject(
+      storedBatch({ metric: "pass_rate", threshold: 90 }),
+    );
+    expect(subjectKey(batchSubject)).toBe(`${MONITOR}:batches`);
+    expect(subjectKey({ kind: "evaluation", monitorId: MONITOR })).toBe(MONITOR);
   });
 });

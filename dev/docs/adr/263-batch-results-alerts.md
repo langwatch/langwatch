@@ -73,7 +73,9 @@ holding the alert forever.
 - One event per window on `evaluation_lifecycle`, and one optional `batch` field on the value
   alert rule, which the REST schema documents.
 - A window whose items land after the 15 minute bound is alerted on with the counts it had.
-- A rollback leaves batch alerts stored but unfired; the value sweep never picks them up.
+- Before a rollback, turn `release_online_evaluations_editor` off. The previous release's value
+  sweep would read a stored batch alert as a rolling value alert. With the flag off, nothing
+  fires.
 
 ## References
 

@@ -60,6 +60,7 @@ Feature: The Automations page lists every trigger as one statement
       And an average score alert reads "a batch's average score under 0.5"
       And a judged count alert reads "a batch judges fewer than 100"
       And an early stop alert reads "a batch stops early (capped, limited or failed)"
+      And the subject filter keeps "Refund check batches" apart from "Refund check"
 
     @integration
     Scenario: The list shows name, subject, condition, action, status and last fired

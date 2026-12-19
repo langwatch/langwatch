@@ -3,18 +3,10 @@
  * Alerts on the batch results of an online evaluation over the memory store: one settled window
  * fires once through the value alert delivery and incidents.
  */
-import {
-  TRIGGER_MATCH_PLAN_VERSION,
-  type BatchAlertMetric,
-  type Trigger,
-} from "@langwatch/automation-contract";
-import {
-  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
-  type EvaluationBatchWindowSettledEventData,
-} from "@langwatch/evaluation-contract";
+import { EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE } from "@langwatch/evaluation-contract";
 import { createTenantId } from "@langwatch/eventing";
 import type { Monitor } from "@langwatch/monitor-contract";
-import { Temporal, type Instant } from "@langwatch/time";
+import type { Instant } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -33,122 +25,25 @@ import {
   followUpMonitor,
   monitorGateOver,
 } from "../../../../__tests__/testing.ts";
-import {
-  AutomationGraphNotifier,
-  type GraphAlertDispatchInput,
-  type GraphAlertDispatchResult,
-} from "../../../../channels/automation-graph-alert.channel.ts";
 import { MemoryAutomationStore } from "../../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerLatestEvaluationRepository } from "../../../../repositories/memory/memory.trigger-latest-evaluation.repository.ts";
 import { MemoryTriggerRepository } from "../../../../repositories/memory/memory.trigger.repository.ts";
 import { MemoryValueAlertIncidentRepository } from "../../../../repositories/memory/memory.value-alert-incident.repository.ts";
-import { readBatchAlertValue } from "../../../../rules/batch-alert.rules.ts";
 import { TriggerLatestEvaluationService } from "../../../../services/trigger-latest-evaluation.service.ts";
 import { ValueAlertDeliveryService } from "../../../value-alert/services/value-alert-delivery.service.ts";
 import { ValueAlertSweepService } from "../../../value-alert/services/value-alert-sweep.service.ts";
 import { BatchAlertService } from "../batch-alert.service.ts";
-
-const PROJECT = "project-1";
-const MONITOR = "monitor-1";
-const NOW = Temporal.Instant.from("2026-12-19T00:20:00Z");
-const DAY_MS = 86_400_000;
-const END = Date.parse("2026-12-19T00:00:00Z");
-const QUERY =
-  "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
-  `WHERE EvaluatorId = '${MONITOR}' AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}`;
-
-type Window = Omit<EvaluationBatchWindowSettledEventData, "tenantId" | "occurredAt">;
-
-function windowOf(overrides: Partial<Window> = {}): Window {
-  return {
-    projectId: PROJECT,
-    monitorId: MONITOR,
-    periodStartMs: END - DAY_MS,
-    periodEndMs: END,
-    status: "judged",
-    error: null,
-    matched: 10,
-    sent: 10,
-    judged: 10,
-    capped: 0,
-    skipped: 0,
-    failed: 0,
-    passed: 7,
-    withVerdict: 10,
-    scored: 10,
-    averageScore: 0.7,
-    ...overrides,
-  };
-}
-
-function batchTrigger({
-  metric = "pass_rate",
-  threshold = 0.9,
-  operator = "lt",
-}: { metric?: BatchAlertMetric; threshold?: number; operator?: string } = {}): Trigger {
-  return {
-    id: "trigger-1",
-    projectId: PROJECT,
-    name: "Faithfulness: batch alert",
-    action: "SEND_EMAIL",
-    triggerKind: "ALERT",
-    actionParams: {
-      members: ["a@example.com"],
-      operator,
-      threshold,
-      timePeriod: 1440,
-      minResults: 0,
-      cooldownMinutes: 0,
-      batch: { metric },
-    },
-    filters: {},
-    filterQuery: null,
-    query: QUERY,
-    matchPlan: {
-      version: TRIGGER_MATCH_PLAN_VERSION,
-      subject: "evaluations",
-      shape: "value",
-      conditions: [],
-      traceFilter: null,
-      evaluationRow: [],
-      needsClickHouse: false,
-      usesPeriod: true,
-      value: { groupBy: [], counts: true },
-    },
-    monitorId: MONITOR,
-    active: true,
-    deleted: false,
-    pausedReason: null,
-    pausedAt: null,
-    message: null,
-    alertType: null,
-    customGraphId: null,
-    notificationCadence: "immediate",
-    traceDebounceMs: 0,
-    templates: {
-      slackTemplateType: null,
-      slackTemplate: null,
-      emailSubjectTemplate: null,
-      emailBodyTemplate: null,
-    },
-    createdAt: new Date("2026-12-01T00:00:00Z"),
-    updatedAt: new Date("2026-12-01T00:00:00Z"),
-    lastRunAt: null,
-  };
-}
-
-class RecordingNotifier extends AutomationGraphNotifier {
-  readonly sent: GraphAlertDispatchInput[] = [];
-  failures = 0;
-  async dispatch(input: GraphAlertDispatchInput): Promise<GraphAlertDispatchResult> {
-    if (this.failures > 0) {
-      this.failures -= 1;
-      throw new Error("the mail server is down");
-    }
-    this.sent.push(input);
-    return { channel: "email", didSend: true, missingVariables: [], renderErrors: [] };
-  }
-}
+import {
+  DAY_MS,
+  END,
+  MONITOR,
+  NOW,
+  PROJECT,
+  RecordingNotifier,
+  batchTrigger,
+  windowOf,
+  type Window,
+} from "./batch-alert.fixture.ts";
 
 describe("BatchAlertService", () => {
   let store: MemoryAutomationStore;
@@ -227,24 +122,6 @@ describe("BatchAlertService", () => {
     await service().handleWindowSettled(windowOf());
 
     expect(notifier.sent).toHaveLength(1);
-  });
-
-  /** @scenario "Each metric reads its value from the settled window" */
-  it("reads each metric's value from the window", () => {
-    const window = windowOf({ judged: 12, passed: 3, withVerdict: 4, averageScore: 0.25 });
-
-    const value = (metric: BatchAlertMetric, read: typeof window) =>
-      readBatchAlertValue({ metric, window: read });
-    expect(value("pass_rate", window)).toEqual({ kind: "value", value: 0.75 });
-    expect(value("average_score", window)).toEqual({ kind: "value", value: 0.25 });
-    expect(value("judged", window)).toEqual({ kind: "value", value: 12 });
-    expect(value("stopped", window)).toEqual({ kind: "value", value: 0 });
-    for (const status of ["capped", "limited", "failed"] as const) {
-      expect(value("stopped", { ...window, status })).toEqual({ kind: "value", value: 1 });
-    }
-    const empty = windowOf({ withVerdict: 0, passed: 0, averageScore: null });
-    expect(value("pass_rate", empty)).toEqual({ kind: "no_value" });
-    expect(value("average_score", empty)).toEqual({ kind: "no_value" });
   });
 
   /** @scenario "Each metric reads its value from the settled window" */

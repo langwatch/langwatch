@@ -172,7 +172,8 @@ export function subjectLabel({
   return subject.isBatch ? `${name} batches` : name;
 }
 
-/** The key one subject filters by: "traces", "custom" or the monitor id. */
+/** The key one subject filters by: "traces", "custom", the monitor id, or its batches. */
 export function subjectKey(subject: TriggerSubject): string {
-  return subject.kind === "evaluation" ? subject.monitorId : subject.kind;
+  if (subject.kind !== "evaluation") return subject.kind;
+  return subject.isBatch ? `${subject.monitorId}:batches` : subject.monitorId;
 }

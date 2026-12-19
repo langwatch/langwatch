@@ -471,9 +471,11 @@ export function FollowUpActionsBlock({
   if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
-  const state = stateAsSet && fitFollowUpLevel({ state: stateAsSet, isBatch });
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  // Without edit rights the row shows what is stored, never a level-fitted replacement.
+  const state =
+    stateAsSet && (canEdit ? fitFollowUpLevel({ state: stateAsSet, isBatch }) : stateAsSet);
   const issues: FollowUpIssues =
     state && canEdit
       ? deriveFollowUpIssues({

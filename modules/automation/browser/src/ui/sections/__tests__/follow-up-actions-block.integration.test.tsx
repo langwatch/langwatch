@@ -550,6 +550,16 @@ describe("FollowUpActionsBlock", () => {
       expect(registered.save).toBeUndefined();
     });
 
+    /** @scenario "A member who cannot edit automations sees the follow-up actions read-only" */
+    it("shows the stored alert, not a batch replacement, when the draft moves to batch level", async () => {
+      reads.followUps = [slackOnFail];
+      renderBlock({ monitorId: MONITOR, permissions: ["triggers:view"], isBatch: true });
+
+      expect(await screen.findByTestId("follow-up-Send alert")).toHaveTextContent(
+        "#refunds · every fail, grouped every 15 min",
+      );
+    });
+
     /** @scenario "Saving the evaluation keeps an action's stored name" */
     it("re-saves a changed action under the name it was stored with", async () => {
       reads.followUps = [{ ...slackOnFail, name: "Page the refunds team" }];

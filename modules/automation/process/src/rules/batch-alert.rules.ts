@@ -81,6 +81,18 @@ export function batchAlertGroupKey({ periodEndMs }: { periodEndMs: number }): st
   return `window:${periodEndMs}`;
 }
 
+/** Whether an incident's group is a window that ended before this one; a later one stays open. */
+export function isEarlierBatchWindow({
+  groupKey,
+  periodEndMs,
+}: {
+  groupKey: string;
+  periodEndMs: number;
+}): boolean {
+  const ended = groupKey.startsWith("window:") ? Number(groupKey.slice("window:".length)) : NaN;
+  return Number.isFinite(ended) && ended < periodEndMs;
+}
+
 const METRIC_LABELS: Record<BatchAlertMetric, string> = {
   pass_rate: "batch pass rate (%)",
   average_score: "batch average score",

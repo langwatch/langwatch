@@ -17,6 +17,7 @@ import {
   batchAlertPeriodLabel,
   batchAlertShownValues,
   decideBatchAlert,
+  isEarlierBatchWindow,
 } from "../../../rules/batch-alert.rules.ts";
 import type { AutomationLogger } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
@@ -70,10 +71,33 @@ export class BatchAlertService {
     for (const summary of following) {
       const state = states.get(summary.id);
       if (state === "missing" || state === "paused") continue;
-      const status = await this.check({ summary, window });
+      const status = await this.checkContained({ summary, window });
       if (status === "not_delivered") undelivered ??= summary.id;
     }
     if (undelivered !== undefined) throw new BatchAlertNotDeliveredError(undelivered);
+  }
+
+  /** One alert's failure never stops the others: it reads as not delivered, so the fact returns. */
+  private async checkContained({
+    summary,
+    window,
+  }: {
+    summary: TriggerSummary;
+    window: Window;
+  }): Promise<GraphTriggerEvaluationStatus | undefined> {
+    try {
+      return await this.check({ summary, window });
+    } catch (error) {
+      this.deps.logger.warn(
+        {
+          projectId: window.projectId,
+          triggerId: summary.id,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "a batch alert could not be checked; the settled window is delivered again",
+      );
+      return "not_delivered";
+    }
   }
 
   private async check({
@@ -85,23 +109,28 @@ export class BatchAlertService {
   }): Promise<GraphTriggerEvaluationStatus | undefined> {
     const request = { projectId: window.projectId, triggerId: summary.id };
     const trigger = await this.deps.triggers.findById(request);
-    if (!trigger) return undefined;
+    if (!trigger?.active || trigger.deleted || trigger.monitorId !== window.monitorId) {
+      return undefined;
+    }
     const read = readBatchRule(trigger);
     if (!read.isBatch) return undefined;
     const { rule } = read;
     const groupKey = batchAlertGroupKey(window);
     const open = await this.deps.incidents.findOpen(request);
+    if (open.some((incident) => incident.groupKey === groupKey)) return "already_firing";
+    if ((await this.deps.incidents.findLastResolvedId({ ...request, groupKey })) !== null) {
+      return "already_firing";
+    }
     const now = this.deps.clock.now();
     for (const incident of open) {
-      if (incident.groupKey === groupKey) return "already_firing";
+      if (!isEarlierBatchWindow({ groupKey: incident.groupKey, periodEndMs: window.periodEndMs })) {
+        continue;
+      }
       await this.deps.incidents.markResolved({
         id: incident.id,
         projectId: request.projectId,
         now,
       });
-    }
-    if ((await this.deps.incidents.findLastResolvedId({ ...request, groupKey })) !== null) {
-      return "already_firing";
     }
     const { decision, value } = decideBatchAlert({ rule, window });
     let status: GraphTriggerEvaluationStatus = "not_breached";

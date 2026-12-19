@@ -42,6 +42,26 @@ Feature: An alert on the batch results of an online evaluation
     And a window under the line after it fires again
 
   @unit
+  Scenario: A late or redelivered window never resolves a later window's incident
+    Given the alert fired for today's window, after yesterday's window fired
+    When yesterday's window, or an older one, is delivered again
+    Then today's incident stays open
+    And only a window never seen before sends its own email
+
+  @unit
+  Scenario: A trigger changed while a window settles is checked as it now stands
+    Given the alert was paused, or moved to another evaluation, after the window's followers were read
+    When the window is checked against the alert
+    Then nothing is sent
+
+  @unit
+  Scenario: One batch alert that cannot be sent never stops the others
+    Given two batch alerts follow the evaluation and one of them cannot be read
+    When a window settles under both lines
+    Then the other alert sends its email
+    And the fact is handed back to be delivered again for the one that failed
+
+  @unit
   Scenario: A batch alert of a paused or deleted evaluation, or without the flag, fires nothing
     Given the evaluation is paused, or deleted, or release_online_evaluations_editor is off
     When a window settles under the line
