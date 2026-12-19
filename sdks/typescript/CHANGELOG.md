@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.2.0...typescript-sdk@v3.3.0) (2026-12-19)
+
+
+### Features
+
+* **data-privacy:** redact national ID and tax numbers of 40 countries by check digit ([#10748](https://github.com/langwatch/langwatch/issues/10748)) ([5b7ee7b](https://github.com/langwatch/langwatch/commit/5b7ee7ba28f2275a45c1a363f5c036dddae89e31))
+
 ## [3.2.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.1.0...typescript-sdk@v3.2.0) (2026-12-19)
 
 
