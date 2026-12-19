@@ -476,7 +476,12 @@ export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
     super(
       "model_provider_key_required_for_new_endpoint",
       "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint.",
-      { meta: { provider }, httpStatus: 400, fault: "customer" },
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_key_required_for_new_endpoint"),
+      },
     );
     this.name = "ModelProviderKeyRequiredForNewEndpointError";
   }

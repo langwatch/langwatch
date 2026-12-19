@@ -1143,6 +1143,15 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  model_provider_key_required_for_new_endpoint: {
+    tips: [
+      "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "Send each extra header with its value again; a masked header value is not carried to a new endpoint",
+      "Leave the endpoint as it was to keep the stored key without retyping it",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_call_incomplete: {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
