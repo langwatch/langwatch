@@ -1,14 +1,12 @@
 import {
-  normalizePreconditionTraceData,
-  PRECONDITION_FIELD_MATCHERS,
+  matchesPreconditions,
+  preconditionsReadEvents,
   type PreconditionTraceData,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
-import { createLogger } from "@langwatch/observability/browser";
 import { extractRAGTextualContext } from "@langwatch/trace-contract";
 import type {
-  CheckPreconditionRule,
   CheckPreconditions,
   ElasticSearchTrace,
   ErrorCapture,
@@ -16,165 +14,8 @@ import type {
   RAGSpan,
   Span,
 } from "@langwatch/trace-contract";
-import safe from "safe-regex2";
 
 export type { PreconditionTraceData } from "@langwatch/analytics-contract";
-
-const logger = createLogger("langwatch:evaluations:preconditions");
-
-// ---------------------------------------------------------------------------
-// Field value resolution via matcher registry
-// ---------------------------------------------------------------------------
-
-/**
- * Resolves the value for a given precondition field from trace data
- * using the matcher registry.
- */
-function resolveFieldValue({
-  field,
-  data,
-  key,
-  subkey,
-  value,
-}: {
-  field: string;
-  data: PreconditionTraceData;
-  key?: string;
-  subkey?: string;
-  value: string;
-}): string | string[] | null | undefined {
-  const matcher = PRECONDITION_FIELD_MATCHERS[field as keyof typeof PRECONDITION_FIELD_MATCHERS];
-
-  if (matcher == null) {
-    // Key-selector or unavailable field — not matchable
-    return null;
-  }
-
-  return matcher({ data, value, key, subkey });
-}
-
-// ---------------------------------------------------------------------------
-// Rule evaluation
-// ---------------------------------------------------------------------------
-
-/**
- * Evaluates a single precondition rule against a resolved value.
- */
-function evaluateRule({
-  rule,
-  fieldValue,
-  conditionValue,
-}: {
-  rule: CheckPreconditionRule;
-  fieldValue: string | string[] | null | undefined;
-  conditionValue: string;
-}): boolean {
-  switch (rule) {
-    case "is":
-      return evaluateIsRule({ fieldValue, conditionValue });
-    case "contains":
-      return evaluateContainsRule({ fieldValue, conditionValue });
-    case "not_contains":
-      return evaluateNotContainsRule({ fieldValue, conditionValue });
-    case "matches_regex":
-      return evaluateRegexRule({ fieldValue, conditionValue });
-    default: {
-      const _exhaustive: never = rule;
-      return false;
-    }
-  }
-}
-
-/**
- * "is" rule: case-insensitive exact match for strings,
- * membership check for arrays (value is in array).
- */
-function evaluateIsRule({
-  fieldValue,
-  conditionValue,
-}: {
-  fieldValue: string | string[] | null | undefined;
-  conditionValue: string;
-}): boolean {
-  if (fieldValue == null) return false;
-
-  if (Array.isArray(fieldValue)) {
-    return fieldValue.some((item) => item.toLowerCase() === conditionValue.toLowerCase());
-  }
-
-  return fieldValue.toLowerCase() === conditionValue.toLowerCase();
-}
-
-/**
- * "contains" rule: substring match for strings,
- * checks if any element contains substring for arrays.
- */
-function evaluateContainsRule({
-  fieldValue,
-  conditionValue,
-}: {
-  fieldValue: string | string[] | null | undefined;
-  conditionValue: string;
-}): boolean {
-  if (fieldValue == null) return false;
-
-  if (Array.isArray(fieldValue)) {
-    return fieldValue.some((item) => item.toLowerCase().includes(conditionValue.toLowerCase()));
-  }
-
-  return fieldValue.toLowerCase().includes(conditionValue.toLowerCase());
-}
-
-/**
- * "not_contains" rule: inverse of contains.
- * Missing/null values pass (nothing to contain the substring).
- */
-function evaluateNotContainsRule({
-  fieldValue,
-  conditionValue,
-}: {
-  fieldValue: string | string[] | null | undefined;
-  conditionValue: string;
-}): boolean {
-  if (fieldValue == null) return true;
-
-  if (Array.isArray(fieldValue)) {
-    return !fieldValue.some((item) => item.toLowerCase().includes(conditionValue.toLowerCase()));
-  }
-
-  return !fieldValue.toLowerCase().includes(conditionValue.toLowerCase());
-}
-
-/**
- * "matches_regex": arrays pass if any element matches, like `is`/`contains`. The serialized array
- * is still tested so old JSON-form patterns keep matching; the rule only gains matches.
- */
-function evaluateRegexRule({
-  fieldValue,
-  conditionValue,
-}: {
-  fieldValue: string | string[] | null | undefined;
-  conditionValue: string;
-}): boolean {
-  if (fieldValue == null) return false;
-
-  try {
-    if (!safe(conditionValue)) {
-      throw new Error("Invalid regex");
-    }
-
-    const valuesToTest = Array.isArray(fieldValue)
-      ? [...fieldValue, JSON.stringify(fieldValue)]
-      : [fieldValue];
-
-    // A `g`-flagged regex carries lastIndex across .test() calls, so build a
-    // fresh one per candidate rather than reusing a single instance.
-    return valuesToTest.some((value) => new RegExp(conditionValue, "gi").test(value));
-  } catch (error) {
-    logger.error({ error, precondition: conditionValue }, "Invalid regex in preconditions");
-    return false;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Evaluator required-field checks
@@ -218,10 +59,7 @@ export function checkEvaluatorRequiredFields({
 // Main evaluation function
 // ---------------------------------------------------------------------------
 
-/**
- * Evaluates all preconditions against trace data.
- * All preconditions must pass (AND logic) for the evaluation to proceed.
- */
+/** Every precondition must pass (AND), by the matcher the run on the worker uses too. */
 export function evaluatePreconditions({
   traceData,
   preconditions,
@@ -229,36 +67,12 @@ export function evaluatePreconditions({
   traceData: PreconditionTraceData;
   preconditions: CheckPreconditions;
 }): boolean {
-  const normalizedData = normalizePreconditionTraceData(traceData);
-  for (const precondition of preconditions) {
-    const fieldValue = resolveFieldValue({
-      field: precondition.field,
-      data: normalizedData,
-      key: precondition.key,
-      subkey: precondition.subkey,
-      value: precondition.value,
-    });
-
-    const passed = evaluateRule({
-      rule: precondition.rule,
-      fieldValue,
-      conditionValue: precondition.value,
-    });
-
-    if (!passed) {
-      return false;
-    }
-  }
-
-  return true;
+  return matchesPreconditions({ traceData, preconditions });
 }
 
-/**
- * Check if any preconditions reference event fields, requiring an
- * additional trace fetch to get event data.
- */
+/** Whether a precondition reads event fields, which need an additional trace fetch. */
 export function preconditionsNeedEvents(preconditions: CheckPreconditions): boolean {
-  return preconditions.some((p) => p.field.startsWith("events."));
+  return preconditionsReadEvents(preconditions);
 }
 
 // ---------------------------------------------------------------------------

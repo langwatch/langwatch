@@ -71,6 +71,21 @@ Feature: Online Evaluation Preconditions Renewal
     And array fields (metadata.labels, metadata.prompt_ids) support: is, contains, not_contains
     And keyed filters (metadata.value) require a key and support: is, contains, not_contains, matches_regex
 
+  @unit
+  Scenario: The editor offers exactly the fields the shared matchers resolve
+    Given the precondition field registry in the analytics contract
+    Then the editor offers a field only when the shared matchers can resolve it
+    And the sample preview and the run on the worker read the same matchers and rules
+
+  @unit
+  Scenario: Every field the editor offers decides the run the way the preview shows it
+    Given a precondition on any field the editor offers, with any rule it allows for that field
+    When a trace the preview shows as matching arrives
+    Then the online evaluation runs on it
+    When a trace the preview shows as not matching arrives
+    Then the online evaluation does not run on it
+    And a field added to the editor without a case in the agreement test fails that test
+
   # ────────────────────────────────────────────
   # In-Memory Trace Matching
   # ────────────────────────────────────────────
