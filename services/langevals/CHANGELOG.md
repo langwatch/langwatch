@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.3.0](https://github.com/langwatch/langwatch/compare/langevals@v3.2.0...langevals@v3.3.0) (2026-12-19)
+
+
+### Features
+
+* **data-privacy:** redact national ID and tax numbers of 40 countries by check digit ([#10748](https://github.com/langwatch/langwatch/issues/10748)) ([5b7ee7b](https://github.com/langwatch/langwatch/commit/5b7ee7ba28f2275a45c1a363f5c036dddae89e31))
+* **evaluation:** topic clustering as a batch-level online evaluation ([#10722](https://github.com/langwatch/langwatch/issues/10722)) ([b06338d](https://github.com/langwatch/langwatch/commit/b06338d8e35ce2ded9012c56a1a2678f2c45ea85))
+* **security:** private model endpoints over PrivateLink, staff own the addresses, customers own the names ([#9740](https://github.com/langwatch/langwatch/issues/9740)) ([f82a785](https://github.com/langwatch/langwatch/commit/f82a785345228c8e27196e8f8f666fd50f5c4ab9))
+
+
+### Bug Fixes
+
+* **model-provider:** price long prompts at long-context tiers ([#10300](https://github.com/langwatch/langwatch/issues/10300)) ([88a3c99](https://github.com/langwatch/langwatch/commit/88a3c995651ab3a399446fa2481c3799464ced12))
+* **pii:** redact an all-caps surname written before a comma ([#10729](https://github.com/langwatch/langwatch/issues/10729)) ([9b5e6eb](https://github.com/langwatch/langwatch/commit/9b5e6eb89efd13952b5b64df06f5bdc79f32f684))
+* **pii:** redact checksum-valid Aadhaar and CPF numbers ([#10730](https://github.com/langwatch/langwatch/issues/10730)) ([22c8c87](https://github.com/langwatch/langwatch/commit/22c8c8774d98290898cc504dc31ace844a3b25a7))
+* **security:** fix 4 urllib3 advisories (urllib3 2.8.1) ([#10649](https://github.com/langwatch/langwatch/issues/10649)) ([7c3f14b](https://github.com/langwatch/langwatch/commit/7c3f14b3e1c63d38f9e3cf2ba0fbc30f3c7ad06d))
+* **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
+* **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
+
+
+### Miscellaneous
+
+* **langevals:** read the engine proxy from the service's own settings ([#10489](https://github.com/langwatch/langwatch/issues/10489)) ([9a5f150](https://github.com/langwatch/langwatch/commit/9a5f150144dc0474bd1fbf188509c6dd8de79542))
+
 ## [3.2.0](https://github.com/langwatch/langwatch/compare/langevals@v3.1.1...langevals@v3.2.0) (2026-12-07)
 
 
