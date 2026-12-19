@@ -66,7 +66,7 @@ export function boardAccess({
     scopeLock: dashboardScopeLock({
       board,
       viewer: reader.userId === void 0 ? void 0 : { userId: reader.userId },
-      place: { projectId: reader.projectId, organizationId: reader.organizationId },
+      place: { projectId: reader.projectId },
       mayEdit: reader.mayEdit,
     }),
   };

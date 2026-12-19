@@ -18,10 +18,28 @@ export function isPersonalProject({
   graph: AnalyticsScopeGraph;
   projectId: string | undefined;
 }): boolean {
-  if (projectId === undefined) return false;
-  return graph
+  return projectWorkspace({ graph, projectId }) === "personal";
+}
+
+/** Whose workspace a project sits in, as far as the scope graph has said. */
+export type ProjectWorkspace = "personal" | "team" | "unknown";
+
+/**
+ * The project's workspace; "unknown" until the graph arrives. The graph holds every team the
+ * reader may open, so a personal project they reach is always in it: one it omits is a team's.
+ */
+export function projectWorkspace({
+  graph,
+  projectId,
+}: {
+  graph: AnalyticsScopeGraph | undefined;
+  projectId: string | undefined;
+}): ProjectWorkspace {
+  if (graph === undefined || projectId === undefined) return "unknown";
+  const team = graph
     .flatMap((organization) => organization.teams)
-    .some((team) => team.isPersonal && team.projects.some((project) => project.id === projectId));
+    .find((candidate) => candidate.projects.some((project) => project.id === projectId));
+  return team?.isPersonal ? "personal" : "team";
 }
 
 /**

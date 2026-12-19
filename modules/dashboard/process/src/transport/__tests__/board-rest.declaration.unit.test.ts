@@ -42,6 +42,11 @@ describe("given the /api/v1/dashboards family", () => {
       });
     });
 
+    /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+    it("hands every route the key, so a key that names nobody reads as itself", () => {
+      expect(declaration.routes.every((route) => route.key === true)).toBe(true);
+    });
+
     /** @scenario "AC199q Split: /api/v1/dashboards is not there while Dashboards is off" */
     it("asks every route whether Dashboards is released for the key's project", () => {
       expect(
@@ -92,6 +97,11 @@ describe("given the Analytics Reports boards family", () => {
 
 describe("given the project-path dashboards family", () => {
   const declaration = boardProjectRest.router();
+
+  /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
+  it("hands every route the key, so a key that names nobody reads as itself", () => {
+    expect(declaration.routes.every((route) => route.key === true)).toBe(true);
+  });
 
   /** @scenario "AC199y Names: the project-path dashboards read answers at /analytics/dashboards" */
   it("serves /analytics/dashboards, and /analytics/boards deprecated in its favour", () => {

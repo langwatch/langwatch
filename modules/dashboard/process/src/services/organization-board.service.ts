@@ -57,12 +57,16 @@ export class OrganizationBoardService {
    */
   async findBoards({ organizationId, viewer }: Reading): Promise<OrganizationBoard[]> {
     const liveIds = await this.#liveIds({ organizationId });
-    const [readable, boards] = await Promise.all([
+    const [readable, stored] = await Promise.all([
       this.#access.findProjects({ organizationId, projectIds: liveIds, viewer }),
       this.#repository.findBoardsInProjects({ projectIds: liveIds }),
     ]);
     // With no project to open in, even an Organization board is nowhere the member can read it.
     if (readable.length === 0) return [];
+    const [boards, viewersKeyBoardProjects] = await Promise.all([
+      this.#access.homed(stored),
+      this.#access.findViewersKeyBoardProjects({ boards: stored, viewer }),
+    ]);
     const sharedOwnerIds = boards
       .filter((board) => board.scope === "ORGANIZATION" && board.organizationId === organizationId)
       .map((board) => board.projectId);
@@ -76,7 +80,10 @@ export class OrganizationBoardService {
     const listed = boards.flatMap((board) => {
       if (!enabled.includes(board.projectId)) return [];
       const project = opensInById.get(board.projectId) ?? null;
-      if (!isListed({ board, viewer, organizationId, isReadable: project !== null })) return [];
+      const isReadable = project !== null;
+      const ownsKeyBoardsHere = viewersKeyBoardProjects.has(board.projectId);
+      const shown = { board, viewer, organizationId, isReadable, ownsKeyBoardsHere };
+      if (!isListed(shown)) return [];
       return [{ board, project }];
     });
     // Only a readable project's author is named; an unreadable owner names nobody.
@@ -181,14 +188,17 @@ function isListed({
   viewer,
   organizationId,
   isReadable,
+  ownsKeyBoardsHere,
 }: {
   board: BoardRecord;
   viewer: DashboardViewer;
   organizationId: string;
   isReadable: boolean;
+  /** Whether the viewer owns its personal project and it holds an authorless board a key made. */
+  ownsKeyBoardsHere: boolean;
 }): boolean {
   if (isReadable) {
-    const place = { projectId: board.projectId, organizationId: void 0 };
+    const place = { projectId: board.projectId, organizationId: void 0, ownsKeyBoardsHere };
     return dashboardStanding({ board, viewer, place }) === "home";
   }
   return board.scope === "ORGANIZATION" && board.organizationId === organizationId;

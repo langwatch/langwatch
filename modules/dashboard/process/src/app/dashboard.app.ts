@@ -67,6 +67,7 @@ import {
 import { UserApi } from "@langwatch/user-contract";
 
 import type { DashboardRepositories } from "../repositories/dashboard.repositories.ts";
+import { answeredBoard } from "../rules/answered-board.rules.ts";
 import { dashboardPlatformUrl } from "../rules/dashboard-platform-url.rules.ts";
 import { BoardService } from "../services/board.service.ts";
 import {
@@ -500,12 +501,13 @@ export class DashboardModule implements DashboardApi {
   // -- the Dashboards area (`release_dashboards`) -----------------------------
 
   /** The boards the viewer may see here, each with its widget count and their star. */
-  findBoards(input: {
+  async findBoards(input: {
     projectId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     includeOrganization?: boolean;
   }): Promise<BoardSummary[]> {
-    return this.#boards.findBoards(input);
+    return (await this.#boards.findBoards(input)).map((board) => answeredBoard(board));
   }
 
   /** Every board the member may see across the organization: the `/dashboards` library. */
@@ -534,12 +536,13 @@ export class DashboardModule implements DashboardApi {
   }
 
   /** One board the viewer may open here. */
-  getBoard(input: {
+  async getBoard(input: {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board> {
-    return this.#boards.getBoard(input);
+    return answeredBoard(await this.#boards.getBoard(input));
   }
 
   /** A new board; a member's own My dashboard starts starred for them, at Only me. */
@@ -547,13 +550,14 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     name: string;
     createdById?: string;
+    createdByApiKeyId?: string;
     /** Made at this scope in the same write; the door asked what setting it later would. */
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
     starred?: boolean;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
-    return this.#boards.createBoard(input);
+    return answeredBoard(await this.#boards.createBoard(input));
   }
 
   /** A board's inline name and description. */
@@ -561,11 +565,12 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
     name?: string;
     description?: string | null;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
-    return this.#boards.updateBoard(input);
+    return answeredBoard(await this.#boards.updateBoard(input));
   }
 
   /** Removes a board with its widgets and every member's star of it. */
@@ -573,9 +578,10 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
-    return this.#boards.deleteBoard(input);
+    return answeredBoard(await this.#boards.deleteBoard(input));
   }
 
   /** Rehomes a board in the project that owns it; answers it as the library now lists it. */
@@ -603,7 +609,7 @@ export class DashboardModule implements DashboardApi {
     viewer: DashboardViewer;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
-    return this.#scopes.setScope(input);
+    return answeredBoard(await this.#scopes.setScope(input));
   }
 
   /** What the member may pick in a board's Data from, in this organization. */
@@ -622,7 +628,7 @@ export class DashboardModule implements DashboardApi {
     viewer: DashboardViewer;
   }): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
-    return this.#dataFrom.setDataFrom(input);
+    return answeredBoard(await this.#dataFrom.setDataFrom(input));
   }
 
   /** How many other members starred the author's board, for the confirmation that asks first. */
@@ -751,6 +757,7 @@ export class DashboardModule implements DashboardApi {
     projectId: string;
     dashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget[]> {
     return this.#widgets.getAll(input);
   }
@@ -761,6 +768,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.getById(input);
   }
@@ -771,6 +779,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.getDeletable(input);
   }
@@ -782,6 +791,7 @@ export class DashboardModule implements DashboardApi {
       dashboardId?: string;
       name: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       keyReach?: LangWatchQLKeyReach;
     } & DashboardWidgetDefinitionInput,
   ): Promise<DashboardWidget> {
@@ -797,6 +807,7 @@ export class DashboardModule implements DashboardApi {
         ...(input.source === undefined ? {} : { source: input.source }),
       },
       viewer: input.viewer,
+      apiKeyId: input.apiKeyId,
       keyReach: input.keyReach,
     });
   }
@@ -809,6 +820,7 @@ export class DashboardModule implements DashboardApi {
       onDashboardId?: string;
       name?: string;
       viewer?: DashboardViewer;
+      apiKeyId?: string;
       keyReach?: LangWatchQLKeyReach;
     } & Partial<DashboardWidgetDefinitionInput>,
   ): Promise<DashboardWidget> {
@@ -816,6 +828,7 @@ export class DashboardModule implements DashboardApi {
       projectId: input.projectId,
       id: input.id,
       viewer: input.viewer,
+      apiKeyId: input.apiKeyId,
       keyReach: input.keyReach,
       ...(input.onDashboardId === undefined ? {} : { onDashboardId: input.onDashboardId }),
       input: {
@@ -835,6 +848,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     dashboardId: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<DashboardWidget> {
     return this.#widgets.assignToDashboard(input);
   }
@@ -845,6 +859,7 @@ export class DashboardModule implements DashboardApi {
     id: string;
     onDashboardId?: string;
     viewer?: DashboardViewer;
+    apiKeyId?: string;
   }): Promise<void> {
     return this.#widgets.deleteWidget(input);
   }

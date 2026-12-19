@@ -32,6 +32,7 @@ import {
   dashboardWidgetUrl,
 } from "../dashboard-widget.rest.ts";
 import { dashboardRest } from "../dashboard.rest.ts";
+import { projectKeyCredential } from "./project-key.fixture.ts";
 
 const PROJECT = "project-1";
 const BASE = "https://app.langwatch.test";
@@ -76,7 +77,10 @@ async function projectWithBothBoards({
   // the real gate shows no card for (RestConfirmation.name). It holds a click for every one.
   const asked: { resource: string; names: (string | null | undefined)[] }[] = [];
   const admit = ({ request }: { request: Request }) => {
-    if (langy) recordProjectCredential(request, LANGY_KEY);
+    recordProjectCredential(
+      request,
+      langy ? LANGY_KEY : projectKeyCredential({ projectId: PROJECT, actor }),
+    );
     return caller;
   };
   const app = createDashboardTestApp({

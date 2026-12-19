@@ -1011,6 +1011,44 @@ describe("the product-switcher top bar", () => {
     });
   });
 
+  describe("when an admin opens a colleague's personal project", () => {
+    const colleagueTeam = {
+      id: "team_jane",
+      name: "Jane's Workspace",
+      isPersonal: true,
+      ownerUserId: "user_2",
+      members: [{ userId: "user_2" }],
+      projects: [
+        {
+          id: "project_jane",
+          slug: "personal-jane-abc123",
+          name: "Jane's Agents",
+          isPersonal: true,
+        },
+      ],
+    };
+
+    /** @scenario A colleague's personal project shows the colleague's project, not my name */
+    it("draws Coding agents beside the colleague's project chip, never the admin's Personal badge", () => {
+      renderShell({
+        readings: {
+          organizationRole: "ADMIN",
+          pathname: "/personal-jane-abc123/messages",
+          project: colleagueTeam.projects[0],
+          team: colleagueTeam,
+        },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
+      expect(screen.getByRole("button", { name: "Switch project" })).toHaveTextContent(
+        "Jane's Agents",
+      );
+      expect(screen.queryByText("Personal")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when Dashboards is released to a member who holds analytics:view", () => {
     const dashboardsReadings: Partial<StubNavigationReadings> = {
       permissions: [...(BASE_READINGS.permissions ?? []), "analytics:view"],
@@ -1691,6 +1729,32 @@ describe("a board with the organization's library released", () => {
       expect(screen.getByTestId("page-body")).toBeInTheDocument();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(rememberScopeMock).not.toHaveBeenCalled();
+    });
+
+    // Guards "chrome follows the address": stored in LLM Ops, it still draws Coding agents. The
+    // server's stored-home conversion is in board-personal-project-home.trpc.integration.test.ts.
+    /** @scenario "The product switcher reads Coding agents for every board in my personal project" */
+    it("draws Coding agents for a board in my personal project stored in LLM Ops", () => {
+      releaseLibrary();
+      resolvedBoards = {
+        board_1: {
+          homeProduct: "llm-ops",
+          scope: "PRIVATE",
+          project: { id: "project_personal", slug: "personal-ada-abc123" },
+        },
+      };
+      renderShell({
+        readings: {
+          ...releasedReadings,
+          pathname: "/personal-ada-abc123/dashboards/board_1",
+          project: personalTeam.projects[0],
+          team: personalTeam,
+        },
+      });
+
+      expect(screen.getByRole("button", { name: "Switch product" })).toHaveTextContent(
+        "Coding agents",
+      );
     });
 
     /** @scenario "A board in my personal project opens at my personal project's address" */

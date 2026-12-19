@@ -9,11 +9,7 @@ import type { DashboardSidebar } from "@langwatch/dashboard-contract";
 import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { type AnalyticsHostProject, useAnalyticsHost } from "../../../model/analytics-host.ts";
-import {
-  type AnalyticsScopeGraph,
-  isPersonalProject,
-} from "../../../model/analytics-personal-project.ts";
+import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import type { LibraryBoard } from "../model/organization-library.ts";
 import {
   dashboardProjectOf,
@@ -25,6 +21,7 @@ import {
   starredOnProjects,
 } from "../model/sidebar-placements.ts";
 import { useLibraryStars } from "./use-library-stars.ts";
+import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 import { useSidebarPlacements } from "./use-sidebar-placements.ts";
 
 /** One entry of "Star on…": where, whether the board is there for me, and the tick. */
@@ -40,20 +37,6 @@ export type StarOnTarget = {
  * (the navigation registry's gates); the host names no product reach of its own.
  */
 const AREA_PERMISSIONS = { gateway: "virtualKeys:view", governance: "governance:view" } as const;
-
-/** A personal project, the one in view or any the scope graph names; "Star on…" offers none. */
-function isPersonalIn({
-  inView,
-  graph,
-  projectId,
-}: {
-  inView: AnalyticsHostProject | undefined;
-  graph: AnalyticsScopeGraph;
-  projectId: string;
-}): boolean {
-  if (inView?.isPersonal === true && inView.id === projectId) return true;
-  return isPersonalProject({ graph, projectId });
-}
 
 /**
  * Every id seen since mount, so an unticked project keeps its row and can be ticked back. It is
@@ -75,6 +58,7 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const star = useLibraryStars().starOf(board);
   // The host reads the same graph for the project in view, so this asks nothing new.
   const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data;
+  const { workspaceOf } = useProjectWorkspaces({ enabled });
   const inView = host.project();
   const userId = host.userId();
   const listedIds = useKeptUntilUnmount(
@@ -86,7 +70,7 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
     inView: inView && dashboardProjectOf(inView),
     starredOn,
     // Until the graph answers, any project may be another member's personal one: offer none.
-    isPersonal: (projectId) => !graph || isPersonalIn({ inView, graph, projectId }),
+    isPersonal: (projectId) => workspaceOf(projectId) !== "team",
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
 

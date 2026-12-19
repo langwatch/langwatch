@@ -4,7 +4,7 @@
  * this reader may do with it; a From LangWatch board offers Pin and Duplicate to edit.
  */
 
-import type { DashboardScope } from "@langwatch/dashboard-contract";
+import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
 import { Menu } from "@langwatch/design-system/menu";
 import {
   Box,
@@ -48,8 +48,14 @@ export type StarActions = {
  */
 export type SavedDashboardRowActions = StarActions & {
   isRenaming: boolean;
-  /** The three scope choices, for the author in the project that owns the board. */
-  scope?: { value: DashboardScope; names: ScopeNames; onPick: (scope: DashboardScope) => void };
+  /** The scope choices its home allows, for the author in the project that owns the board. */
+  scope?: {
+    value: DashboardScope;
+    /** Absent on a star's own row; Project is then not offered. */
+    homeProduct: DashboardHomeProduct | undefined;
+    names: ScopeNames;
+    onPick: (scope: DashboardScope) => void;
+  };
   /** `onStart` is absent for My dashboard, whose name marks it as the member's own. */
   rename?: { onStart?: () => void };
   onRenameCommit: (name: string) => void;
@@ -85,7 +91,12 @@ export function SavedDashboardRow({
       {scope && (
         <>
           <Menu.Separator />
-          <ScopeChoices scope={scope.value} names={scope.names} onPick={scope.onPick} />
+          <ScopeChoices
+            scope={scope.value}
+            homeProduct={scope.homeProduct}
+            names={scope.names}
+            onPick={scope.onPick}
+          />
         </>
       )}
       {(rename || duplicate) && <Menu.Separator />}

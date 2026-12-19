@@ -24,6 +24,7 @@ const board = (id: string, name: string, createdById = "user-1"): SidebarBoard =
   description: null,
   createdById,
   scope: "PROJECT",
+  homeProduct: "llm-ops",
   organizationId: null,
   ownerProject: null,
 });

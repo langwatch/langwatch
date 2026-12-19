@@ -945,6 +945,7 @@ export interface LwqlPrismaRows {
     readonly myDashboardOfUserId: "String?";
     readonly excludedOrigins: "Json?";
     readonly dataFrom: "Json?";
+    readonly createdByApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

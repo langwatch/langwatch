@@ -158,6 +158,23 @@ Feature: Product switcher navigation
     # that is about the whole organization. Settings was already exempt for
     # the same reason.
 
+  @unit
+  Scenario: A colleague's personal project opened by an admin draws Coding agents
+    Given I am an admin who opens a colleague's personal project by link
+    When its page renders
+    Then the product switcher reads Coding agents, never LLM Ops
+    And the page is not treated as my own personal workspace
+    # The "Viewing as" banner and the rule that a personal workspace never
+    # becomes the remembered project read the team, not the chrome, so both hold.
+
+  @integration
+  Scenario: A colleague's personal project shows the colleague's project, not my name
+    Given I am an admin who opens a colleague's personal project by link
+    When its page renders
+    Then the product switcher reads Coding agents
+    And the scope shows my colleague's project as the project chip
+    And it never shows my own name with a Personal badge
+
   @integration
   Scenario: The sidebar ignores the page's auto-hide request in the new modes
     Given a page that collapses the sidebar in the current chrome

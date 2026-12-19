@@ -4,12 +4,16 @@ import {
   dashboardStanding,
   DashboardNotFoundError,
   DashboardReadOnlyHereError,
-  DashboardScopeAuthorOnlyError,
+  homeProductIn,
+  isAuthorlessKeyBoard,
+  PERSONAL_PROJECT_HOME_PRODUCT,
+  type DashboardHomeProduct,
   type DashboardPlace,
   type DashboardProject,
   type DashboardScope,
   type DashboardStanding,
   type DashboardViewer,
+  type ScopedDashboard,
 } from "@langwatch/dashboard-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -25,8 +29,15 @@ export interface DashboardsRollout {
   isDashboardsEnabled(input: { projectId: string }): Promise<boolean>;
 }
 
-/** Who is reading, from which project; no viewer is a project credential. */
-type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer }>;
+/**
+ * Who is reading, from which project; no viewer is a project credential. `apiKeyId` names a key
+ * that names no person: it reads the Only me boards it made, and no other. A legacy key, naming
+ * neither, reads no Only me board.
+ */
+type BoardReading = Readonly<{ projectId: string; viewer?: DashboardViewer; apiKeyId?: string }>;
+
+/** What homing reads of a board: where it is stored and the home it was stored with. */
+type HomedBoard = Readonly<{ projectId: string; homeProduct: DashboardHomeProduct }>;
 
 /** A board the reader may open here, and how they stand to it. */
 type ReadableBoard = Readonly<{
@@ -87,9 +98,11 @@ export class DashboardAccessService {
   async listBoards(
     input: BoardReading,
   ): Promise<{ home: BoardSummaryRecord[]; guests: BoardSummaryRecord[] }> {
+    const { viewer, apiKeyId } = input;
     const place = await this.placeOf(input);
     const boards = await this.#repository.findBoards(await this.#reachOf(place));
-    return dashboardsListedFor({ boards, viewer: input.viewer, place });
+    const viewersPlace = await this.#withOwnedKeyBoards({ place, boards, viewer });
+    return dashboardsListedFor({ boards, viewer, apiKeyId, place: viewersPlace });
   }
 
   /** The board when the reader may open it here: at home, or as the organization's guest. */
@@ -106,8 +119,43 @@ export class DashboardAccessService {
     });
     if (!board) return undefined;
 
-    const standing = dashboardStanding({ board, viewer: input.viewer, place });
+    const { viewer, apiKeyId } = input;
+    const standing = dashboardStanding({ board, viewer, apiKeyId, place });
     return standing === "none" ? undefined : { board, standing };
+  }
+
+  /**
+   * Each board with the home it lives in: a personal project's in Coding agents, whatever home
+   * it was stored with, so boards stored before that rule need no rewrite. Others keep theirs.
+   */
+  async homed<Board extends HomedBoard>(boards: readonly Board[]): Promise<Board[]> {
+    const elsewhere = boards.filter((board) => board.homeProduct !== PERSONAL_PROJECT_HOME_PRODUCT);
+    if (elsewhere.length === 0) return [...boards];
+    const projectIds = [...new Set(elsewhere.map((board) => board.projectId))];
+    const personal = await this.#personalOwners(projectIds);
+    return boards.map((board) => ({
+      ...board,
+      homeProduct: homeProductIn({
+        homeProduct: board.homeProduct,
+        isPersonalProject: personal.has(board.projectId),
+      }),
+    }));
+  }
+
+  /** One board with the home it lives in, as `homed` reads a list. */
+  async homedOne<Board extends HomedBoard>(board: Board): Promise<Board> {
+    const [homed] = await this.homed([board]);
+    return homed ?? board;
+  }
+
+  /** The member whose personal project this is; undefined for a project that is not one. */
+  async findPersonalOwner({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<{ ownerUserId: string | null } | undefined> {
+    const personal = await this.#personalOwners([projectId]);
+    return personal.has(projectId) ? { ownerUserId: personal.get(projectId) ?? null } : undefined;
   }
 
   /**
@@ -126,12 +174,17 @@ export class DashboardAccessService {
     return (await this.#findAtHome(input)) === undefined;
   }
 
-  /** The project's own boards the reader may not see: another member's Only me boards. */
+  /** The project's own boards the reader may not see: Only me boards that are not theirs. */
   async findHiddenBoardIds(input: BoardReading): Promise<ReadonlySet<string>> {
+    const { viewer, apiKeyId } = input;
     const boards = await this.#repository.findBoards({ projectId: input.projectId });
-    const place = { projectId: input.projectId, organizationId: void 0 };
+    const place = await this.#withOwnedKeyBoards({
+      place: { projectId: input.projectId, organizationId: void 0 },
+      boards,
+      viewer,
+    });
     const hidden = boards.filter(
-      (board) => dashboardStanding({ board, viewer: input.viewer, place }) === "none",
+      (board) => dashboardStanding({ board, viewer, apiKeyId, place }) === "none",
     );
     return new Set(hidden.map((board) => board.id));
   }
@@ -173,23 +226,62 @@ export class DashboardAccessService {
   }
 
   /**
-   * What `setScope` holds a board to, before one is made at a scope other than its default:
-   * an author (the door asked for `analytics:update`). Answers the stamp: the organization an
-   * Organization board carries, else none; refuses by name otherwise, before anything is written.
+   * The stamp a board made by its author at a scope other than its default carries, as `setScope`
+   * stamps it: the organization an Organization board carries, else none.
    */
   async getScopeStamp({
     projectId,
-    createdById,
     scope,
   }: {
     projectId: string;
-    createdById: string | undefined;
     scope: DashboardScope;
   }): Promise<{ organizationId: string | null }> {
-    if (createdById === undefined) throw new DashboardScopeAuthorOnlyError();
     // Stamped as setScope stamps it: what lists the board in the organization's other projects.
     if (scope !== "ORGANIZATION") return { organizationId: null };
     return { organizationId: await this.#projects.getOrganizationId(projectId) };
+  }
+
+  /**
+   * The projects of these boards that are the viewer's own personal project and hold a board a
+   * key naming nobody made: there the viewer reaches those boards as the owner. Asks the project
+   * peer only when there are some.
+   */
+  async findViewersKeyBoardProjects({
+    boards,
+    viewer,
+  }: {
+    boards: readonly ScopedDashboard[];
+    viewer: DashboardViewer | undefined;
+  }): Promise<ReadonlySet<string>> {
+    if (viewer === undefined) return new Set();
+    const keyBoards = boards.filter(isAuthorlessKeyBoard);
+    const projectIds = [...new Set(keyBoards.map((board) => board.projectId))];
+    const personal = await this.#personalOwners(projectIds);
+    const owned = [...personal].filter(([, ownerUserId]) => ownerUserId === viewer.userId);
+    return new Set(owned.map(([projectId]) => projectId));
+  }
+
+  /** The place; `ownsKeyBoardsHere` if the viewer owns it and it holds an authorless key board. */
+  async #withOwnedKeyBoards({
+    place,
+    boards,
+    viewer,
+  }: {
+    place: DashboardPlace;
+    boards: readonly ScopedDashboard[];
+    viewer: DashboardViewer | undefined;
+  }): Promise<DashboardPlace> {
+    const atHome = boards.filter((board) => board.projectId === place.projectId);
+    const own = await this.findViewersKeyBoardProjects({ boards: atHome, viewer });
+    return { ...place, ownsKeyBoardsHere: own.has(place.projectId) };
+  }
+
+  /** The personal projects among these, each by the member who owns it. */
+  async #personalOwners(projectIds: readonly string[]): Promise<Map<string, string | null>> {
+    if (projectIds.length === 0) return new Map();
+    const named = await this.#projects.listNamesByIds({ projectIds: [...projectIds] });
+    const personal = named.filter(({ isPersonal }) => isPersonal);
+    return new Map(personal.map(({ id, ownerUserId }) => [id, ownerUserId] as const));
   }
 
   /** The repository reach of a place: its organization's live projects' shared boards (AC188). */
@@ -214,8 +306,13 @@ export class DashboardAccessService {
     });
     if (!board) return "elsewhere";
 
-    const place = { projectId: input.projectId, organizationId: void 0 };
-    const visible = dashboardStanding({ board, viewer: input.viewer, place }) === "home";
+    const { viewer, apiKeyId } = input;
+    const place = await this.#withOwnedKeyBoards({
+      place: { projectId: input.projectId, organizationId: void 0 },
+      boards: [board],
+      viewer,
+    });
+    const visible = dashboardStanding({ board, viewer, apiKeyId, place }) === "home";
     return visible ? { board, standing: "home" } : undefined;
   }
 }

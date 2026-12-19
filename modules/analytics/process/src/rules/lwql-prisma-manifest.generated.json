@@ -10114,6 +10114,15 @@
           "documentation": "Where every widget reads (ADR-003, decision 5): a project, a member's coding agents,\nGateway or Governance, as JSON; null on a board whose Data from was never picked."
         },
         {
+          "name": "createdByApiKeyId",
+          "columnName": "createdByApiKeyId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The API key naming no person that made the board; only that key, and the owner of the\npersonal project it is in, see it while Only me. Null on boards a member or a person's key\nmade, and on rows written before it."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

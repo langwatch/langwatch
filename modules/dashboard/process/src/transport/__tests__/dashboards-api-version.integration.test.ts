@@ -6,7 +6,7 @@
  * @vitest-environment node
  */
 import type { RestIdentity } from "@langwatch/api/hosting";
-import { bindMiddlewareContext, RestHost } from "@langwatch/api/rest";
+import { bindMiddlewareContext, recordProjectCredential, RestHost } from "@langwatch/api/rest";
 import type { Actor } from "@langwatch/authorization";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import { createDashboardTestApp } from "../../app/__tests__/dashboard.fixture.ts
 import { boardRest, boardsReleased, releasedOrRefused } from "../board.rest.ts";
 import { dashboardWidgetCaller, dashboardWidgetUrl } from "../dashboard-widget.rest.ts";
 import { dashboardRest } from "../dashboard.rest.ts";
+import { projectKeyCredential } from "./project-key.fixture.ts";
 
 const PROJECT = "project-1";
 const API_KEY: Actor = { type: "api_key", id: "key-of-project-1" };
@@ -24,7 +25,10 @@ async function hostWithBothBoards({ released = true }: { released?: boolean } = 
   const app = createDashboardTestApp({ publicBaseUrl: "https://app.langwatch.test" });
   const reports = await app.create({ projectId: PROJECT, name: "Reports" });
   const board = await app.createBoard({ projectId: PROJECT, name: "Usage" });
-  const admit = () => ({ actor: API_KEY, scope: { tier: "project" as const, id: PROJECT } });
+  const admit = ({ request }: { request: Request }) => {
+    recordProjectCredential(request, projectKeyCredential({ projectId: PROJECT, actor: API_KEY }));
+    return { actor: API_KEY, scope: { tier: "project" as const, id: PROJECT } };
+  };
   const door: RestIdentity = { authenticate: admit, identify: admit };
   const host = RestHost.create({
     identities: {

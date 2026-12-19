@@ -3,11 +3,13 @@ import {
   dashboardHomeProductSchema,
   DashboardHomeNeedsOrgScopeError,
   DashboardNotFoundError,
+  DashboardPersonalProjectHomeError,
   dashboardScopeAfterMove,
   dashboardScopeSchema,
   DashboardScopeAuthorOnlyError,
   homeAllowsScope,
   isDashboardAuthor,
+  PERSONAL_PROJECT_HOME_PRODUCT,
   type Board,
   type DashboardHomeProduct,
   type DashboardProject,
@@ -61,28 +63,40 @@ export class DashboardScopeService {
     return new DashboardScopeService(options);
   }
 
+  /**
+   * A personal project's board is a Coding agents one, so it is never set to Project, not even
+   * the Project it was stored at before that rule. A scope it already has is kept with no write.
+   */
   async setScope(input: BoardAsk & { scope: DashboardScope }): Promise<Board> {
     const scope = dashboardScopeSchema.parse(input.scope);
-    const board = await this.#authored(input);
-    if (board.scope === scope) return board;
+    const board = await this.#access.homedOne(await this.#authored(input));
     if (!homeAllowsScope({ homeProduct: board.homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(board.homeProduct);
     }
+    if (board.scope === scope) return board;
 
-    return this.#repository.updateBoard({
+    const updated = await this.#repository.updateBoard({
       projectId: board.projectId,
       dashboardId: board.id,
       data: { scope, ...(await this.#organizationStamp({ board, scope })) },
     });
+    return { ...updated, homeProduct: board.homeProduct };
   }
 
   /**
    * Rehomes a board the member may write here; its owning project never changes. A Project board
    * leaving LLM Ops becomes Only me in the same write, its author's call alone, as setScope is.
+   * A personal project's board stays in Coding agents.
    */
   async move(input: BoardAsk & { homeProduct: DashboardHomeProduct }): Promise<Board> {
     const homeProduct = dashboardHomeProductSchema.parse(input.homeProduct);
     const board = await this.#access.getWritable(input);
+    if (await this.#access.findPersonalOwner({ projectId: board.projectId })) {
+      if (homeProduct !== PERSONAL_PROJECT_HOME_PRODUCT) {
+        throw new DashboardPersonalProjectHomeError(homeProduct);
+      }
+      return { ...board, homeProduct };
+    }
     if (board.homeProduct === homeProduct) return board;
 
     const scope = dashboardScopeAfterMove({ board, viewer: input.viewer, homeProduct });

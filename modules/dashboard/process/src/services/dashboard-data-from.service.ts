@@ -88,12 +88,20 @@ export class DashboardDataFromService {
     const dashboardId = dashboardIdSchema.parse(input.dashboardId);
     const dataFrom = dashboardDataFromSchema.parse(input.dataFrom);
     const { viewer } = input;
-    await this.#access.getWritable({ projectId, dashboardId, viewer });
+    // Homed before the write, so a committed write is never reported as failed.
+    const { homeProduct } = await this.#access.homedOne(
+      await this.#access.getWritable({ projectId, dashboardId, viewer }),
+    );
     const organizationId = await this.#projects.getOrganizationId(projectId);
     if (!(await this.#mayPick({ dataFrom, organizationId, viewer }))) {
       throw new DashboardDataFromRefusedError(dataFrom.kind);
     }
-    return this.#repository.updateBoard({ projectId, dashboardId, data: { dataFrom } });
+    const updated = await this.#repository.updateBoard({
+      projectId,
+      dashboardId,
+      data: { dataFrom },
+    });
+    return { ...updated, homeProduct };
   }
 
   /**

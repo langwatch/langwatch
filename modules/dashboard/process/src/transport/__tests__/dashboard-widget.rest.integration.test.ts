@@ -9,6 +9,7 @@ import {
   bindMiddlewareContext,
   canonicalErrorResponse,
   createRestRuntime,
+  recordProjectCredential,
 } from "@langwatch/api/rest";
 import { PermissionDeniedError, type Actor } from "@langwatch/authorization";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -23,6 +24,7 @@ import {
   dashboardWidgetRest,
   dashboardWidgetUrl,
 } from "../dashboard-widget.rest.ts";
+import { projectKeyCredential } from "./project-key.fixture.ts";
 
 const CODE = "export default function Widget() { return null; }";
 const SQL = "SELECT count() AS value FROM analytics.traces";
@@ -52,14 +54,18 @@ function mountKey({
     audit: { record: () => {} },
     authorization: restTestAuthorization(),
     identity: {
-      authenticate: ({ permission }) => {
+      authenticate: ({ permission, request }) => {
         if (!permits(permission)) {
           const scope = { type: "project" as const, id: "project-1" };
           throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });
         }
+        recordProjectCredential(request, projectKeyCredential({ projectId: "project-1", actor }));
         return caller;
       },
-      identify: () => caller,
+      identify: ({ request }) => {
+        recordProjectCredential(request, projectKeyCredential({ projectId: "project-1", actor }));
+        return caller;
+      },
     },
   });
   const hono = runtime.mount(dashboardWidgetRest.router(), {

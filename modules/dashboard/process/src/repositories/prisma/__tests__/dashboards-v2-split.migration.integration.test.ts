@@ -314,6 +314,8 @@ describe.skipIf(!databaseUrl)("the Dashboards v2 split migration", () => {
           myDashboardOfUserId: null,
           // Added after the split; a copied board reads as before until Data from is picked.
           dataFrom: null,
+          // Added after the split; only a key that names no person records itself on a board.
+          createdByApiKeyId: null,
           createdAt: source?.createdAt,
           updatedAt: source?.updatedAt,
         });

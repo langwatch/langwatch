@@ -716,6 +716,27 @@ describe("a board's scope in the browser", () => {
     });
   });
 
+  describe("given an Only me board a key that names nobody made, in my personal project", () => {
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("shows me Only me, locked as not my call, never as another project's board", async () => {
+      // The server sends it only because I own this personal project; it names no author.
+      const byKey = own({
+        id: "board-1",
+        name: "Agent costs",
+        scope: "PRIVATE",
+        createdById: null,
+      });
+      open({ server: scopeServer({ boards: [byKey] }) });
+      await screen.findByRole("heading", { name: "Agent costs" });
+
+      expect({
+        badge: scopeBadge()?.textContent,
+        lock: scopeBadge()?.getAttribute("data-scope-locked"),
+        guest: screen.queryByText("Acme · owned by Test Project"),
+      }).toEqual({ badge: "Only me", lock: "not-author", guest: null });
+    });
+  });
+
   describe("given the address of a board the server does not list for this member", () => {
     /** @scenario "AC183 A board the reader may not open is not available" */
     it("says the dashboard is not available, and why it may be", async () => {

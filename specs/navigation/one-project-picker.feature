@@ -46,6 +46,13 @@ Feature: Every project switch is the top bar's searchable picker
     Then my own personal workspace is listed
     And my colleague's personal workspace is not
 
+  @integration
+  Scenario: The LLM Ops project picker never lists a personal workspace
+    Given I am an admin with my own personal workspace and a colleague's I may open by link
+    When I open the project picker in LLM Ops's top bar
+    Then it lists the team projects only
+    And neither personal workspace is listed, as both live in Coding agents
+
   @regression
   Scenario: A page with no project in scope draws no picker
     Given a borrowing page with no project in scope

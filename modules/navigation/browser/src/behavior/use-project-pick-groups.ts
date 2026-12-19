@@ -5,7 +5,6 @@ import { isAggregateProjectKind } from "@langwatch/project-contract";
 
 import { useNavigationHost, useOptionalNavigationHost } from "../model/navigation-host.ts";
 import type { OpenBoard } from "../model/open-board.ts";
-import { isListedInSwitcher } from "../model/personal-team.ts";
 import { isOrganizationDashboardsPath } from "../model/products.ts";
 
 /** Project pick destination: swap project segment, drop trailing dynamic segments */
@@ -96,7 +95,10 @@ export function useProjectInViewPick({
   };
 }
 
-/** Teams reader may open with projects; host is optional since switcher handed across seam */
+/**
+ * The teams the LLM Ops picker lists, with their projects. No personal workspace, the reader's own
+ * included: it lives in Coding agents. Host is optional since the switcher is handed across a seam.
+ */
 export function useProjectPickGroups({
   openBoard = null,
 }: { openBoard?: OpenBoard | null } = {}): ProjectPickerGroup[] {
@@ -105,22 +107,20 @@ export function useProjectPickGroups({
   const project = host?.project();
   const pathname = host?.pathname() ?? "/";
   const routePattern = host?.routePattern();
-  const userId = host?.currentUser()?.id;
 
   const canCreateProject = host?.hasPermission("project:create") ?? false;
 
   if (!host || !organization) return [];
   return host
     .openableTeams()
-    .filter((team) => isListedInSwitcher(team, userId))
+    .filter((team) => !team.isPersonal)
     .filter((team) => team.projects.length > 0 || canCreateProject)
     .map((team) => ({
       team: {
         teamId: team.id,
         orgId: organization.id,
         label: team.name,
-        // A personal workspace holds its owner's one project; main offered no create there.
-        canCreateProject: canCreateProject && !team.isPersonal,
+        canCreateProject,
       },
       projects: team.projects.map((candidate) => ({
         projectId: candidate.id,
