@@ -8800,6 +8800,9 @@ importers:
       '@langwatch/gateway-contract':
         specifier: workspace:*
         version: link:../../gateway/contract
+      '@langwatch/group-queue':
+        specifier: workspace:*
+        version: link:../../../packages/group-queue
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error

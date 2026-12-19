@@ -31,8 +31,10 @@ import {
   detectCausalityLoop,
   detectFoldedCausalityLoop,
   isDispatchableTraceSpan,
-  TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS,
 } from "../trace-evaluation-trigger.subscriber.ts";
+
+/** The summary wait and its bounds, pinned as literals so a silent change fails here. */
+const SUMMARY_WAIT_MS = 30 * 60_000;
 
 const logged = await vi.hoisted(async () => {
   const { createTestLogger } = await import("@langwatch/test-harness");
@@ -203,6 +205,7 @@ function subscriber(options: {
   monitors?: MonitorSummary[];
   guardDisabled?: boolean;
   dispatch?: Dispatch;
+  now?: () => number;
 }) {
   const dispatch = options.dispatch ?? new Dispatch();
   const metrics = new LoopMetrics();
@@ -223,6 +226,7 @@ function subscriber(options: {
     },
     queueTraceEvaluation: (data) => dispatch.send(data),
     metrics,
+    ...(options.now && { now: options.now }),
   });
   return { built: { trigger, folded }, dispatch, metrics, isEnabled, listMonitors, lookups };
 }
@@ -276,7 +280,6 @@ describe("createTraceEvaluationTrigger", () => {
           tenantId: "tenant-1",
           traceId,
           event: { type, occurredAt: spanEvent().occurredAt },
-          deliveryAttempt: 1,
         });
 
         expect(lookups).toEqual([]);
@@ -327,56 +330,68 @@ describe("createTraceEvaluationTrigger", () => {
   });
 
   describe("given a trace whose summary has not folded", () => {
+    const APPENDED_AT = 1_760_000_000_000;
+
     describe.each([
       ["a span event", SPAN_RECEIVED_EVENT_TYPE],
       ["an origin resolution", ORIGIN_RESOLVED_EVENT_TYPE],
     ])("when the trigger handles %s", (_label, type) => {
-      const deliver = (built: ReturnType<typeof subscriber>["built"], deliveryAttempt?: number) =>
-        built.trigger({
-          tenantId: "tenant-1",
-          traceId: "trace-1",
-          event: { type, occurredAt: 1 },
-          ...(deliveryAttempt !== undefined && { deliveryAttempt }),
-        });
-
-      /** @scenario "A trace whose summary has not folded retries the trigger a bounded number of times" */
-      it("throws to be retried on every attempt below the bound", async () => {
-        const { built, dispatch } = subscriber({});
+      const deliverAfter = async (waitedMs: number) => {
+        const { built, dispatch, listMonitors } = subscriber({ now: () => APPENDED_AT + waitedMs });
         built.folded.state = null;
+        const outcome = await built
+          .trigger({
+            tenantId: "tenant-1",
+            traceId: "trace-1",
+            // Back-dated, as a late origin or an imported span is: the wait counts from createdAt.
+            event: { type, occurredAt: APPENDED_AT - 7 * 24 * 60 * 60_000, createdAt: APPENDED_AT },
+          })
+          .then(
+            () => "completed" as const,
+            (error: unknown) => error,
+          );
+        return { outcome, dispatch, listMonitors };
+      };
 
-        for (let attempt = 1; attempt < TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS; attempt++) {
-          await expect(deliver(built, attempt)).rejects.toBeInstanceOf(Error);
-        }
+      /** @scenario "A trace whose summary has not folded makes the trigger wait without failing" */
+      it("throws a planned wait, not a failure, while within the wait", async () => {
+        const { outcome, dispatch } = await deliverAfter(30_000);
+
+        expect(outcome).toMatchObject({
+          name: "TraceSummaryNotFoldedError",
+          retryable: true,
+          waiting: true,
+        });
         expect(dispatch.sent).toEqual([]);
       });
 
-      /** @scenario "A trace whose summary never folds completes at the retry bound" */
-      it("completes without throwing at the bound and dispatches nothing", async () => {
-        const { built, dispatch, listMonitors } = subscriber({});
-        built.folded.state = null;
+      /** @scenario "The trigger looks for a lagging summary less often the longer it waits" */
+      it.each([
+        [1_000, 5_000],
+        [30_000, 15_000],
+        [4 * 60_000, 2 * 60_000],
+        [20 * 60_000, 5 * 60_000],
+        [SUMMARY_WAIT_MS, 5 * 60_000],
+      ])("after %i ms of waiting names a delay of %i ms", async (waitedMs, retryAfterMs) => {
+        const { outcome } = await deliverAfter(waitedMs);
 
-        await expect(
-          deliver(built, TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS),
-        ).resolves.toBeUndefined();
+        expect(outcome).toMatchObject({ waiting: true, retryAfterMs });
+      });
 
+      /** @scenario "A trace whose summary never folds completes once the wait is over" */
+      it("completes without throwing past the wait and dispatches nothing", async () => {
+        const { outcome, dispatch, listMonitors } = await deliverAfter(SUMMARY_WAIT_MS + 1);
+
+        expect(outcome).toBe("completed");
         expect(dispatch.sent).toEqual([]);
         expect(listMonitors).not.toHaveBeenCalled();
-      });
-
-      /** @scenario "A trace whose summary has not folded retries the trigger a bounded number of times" */
-      it("throws to be retried when the delivery carries no attempt", async () => {
-        const { built, dispatch } = subscriber({});
-        built.folded.state = null;
-
-        await expect(deliver(built)).rejects.toBeInstanceOf(Error);
-        expect(dispatch.sent).toEqual([]);
       });
     });
   });
 
   describe("given a trace whose summary folded", () => {
     describe("when the trigger handles its span", () => {
-      /** @scenario "A trace whose summary has folded is evaluated on any attempt" */
+      /** @scenario "A trace whose summary has folded is evaluated, however long it waited" */
       it("dispatches the evaluation", async () => {
         const { built, dispatch } = subscriber({});
 
@@ -385,10 +400,12 @@ describe("createTraceEvaluationTrigger", () => {
         expect(dispatch.sent).toHaveLength(1);
       });
 
-      /** @scenario "A trace whose summary has folded is evaluated on any attempt" */
-      it("dispatches the evaluation on the bounding attempt", async () => {
-        const { built, dispatch } = subscriber({});
+      /** @scenario "A trace whose summary has folded is evaluated, however long it waited" */
+      it("dispatches the evaluation once the wait is over", async () => {
         const event = spanEvent();
+        const { built, dispatch } = subscriber({
+          now: () => event.createdAt + 2 * SUMMARY_WAIT_MS,
+        });
         built.folded.state = foldState();
 
         await built.trigger({
@@ -397,9 +414,9 @@ describe("createTraceEvaluationTrigger", () => {
           event: {
             type: event.type,
             occurredAt: event.occurredAt,
+            createdAt: event.createdAt,
             spanAttributes: isSpanReceivedEvent(event) ? event.data.span.attributes : undefined,
           },
-          deliveryAttempt: TRACE_EVALUATION_TRIGGER_SUMMARY_ATTEMPTS,
         });
 
         expect(dispatch.sent).toHaveLength(1);
