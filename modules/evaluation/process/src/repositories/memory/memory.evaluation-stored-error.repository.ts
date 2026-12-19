@@ -7,6 +7,12 @@ import {
 
 const SECRET_SHAPED = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 
+/** Orders keys the way the cursor compares them, by code unit, never by locale. */
+function byKey(left: { key: string }, right: { key: string }): number {
+  if (left.key < right.key) return -1;
+  return left.key > right.key ? 1 : 0;
+}
+
 const isCandidate = (row: EvaluationStoredErrorRow): boolean =>
   [row.error, row.errorDetails, row.lastAttemptError].some(
     (text) => text !== null && SECRET_SHAPED.test(text),
@@ -40,7 +46,7 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
         latest.set(entry.row.key, entry.row);
       }
     }
-    return [...latest.values()].toSorted((a, b) => a.key.localeCompare(b.key));
+    return [...latest.values()].toSorted(byKey);
   }
 
   async findTenantsWithSecretShapedErrors({
@@ -84,9 +90,10 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
   }: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
-    if (current?.version !== row.version) return;
+    if (current?.version !== row.version) return false;
     this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
+    return true;
   }
 }

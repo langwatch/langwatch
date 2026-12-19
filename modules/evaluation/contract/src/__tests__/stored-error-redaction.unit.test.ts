@@ -41,6 +41,7 @@ function rowsOf(seed: Record<string, Row[]>): StoredErrorRows<Row> & {
     async rewriteErrorTexts({ tenantId, row }: { tenantId: string; row: Row }) {
       store.rewrites += 1;
       tables[tenantId] = tables[tenantId]!.map((stored) => (stored.key === row.key ? row : stored));
+      return true;
     },
   };
   return store;
@@ -116,6 +117,17 @@ describe("redactStoredErrorTexts", () => {
     expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
     expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
     expect(report.rowsRewritten).toBe(1);
+    expect(report.tenants).toBe(2);
+  });
+
+  it("counts only the rows a rewrite wrote, not the ones a newer version replaced", async () => {
+    const rows = rowsOf(seed);
+    const stale: StoredErrorRows<Row> = { ...rows, rewriteErrorTexts: async () => false };
+
+    const report = await sweep(stale);
+
+    expect(report.rowsRewritten).toBe(0);
+    expect(report.rowsSeen).toBe(3);
   });
 });
 

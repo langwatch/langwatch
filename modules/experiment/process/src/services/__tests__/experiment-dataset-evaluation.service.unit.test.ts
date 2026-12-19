@@ -69,7 +69,7 @@ describe("given a dataset evaluation whose judge provider rejects its key", () =
         status: "error" as const,
         error_type: "AuthError",
         details: KEY_REJECTED,
-        traceback: [] as string[],
+        traceback: [`openai.AuthenticationError: ${KEY_REJECTED}`],
       }),
     ],
     [
@@ -85,6 +85,8 @@ describe("given a dataset evaluation whose judge provider rejects its key", () =
 
     expect(JSON.stringify(outcome)).not.toMatch(/sk-proj|abcd\*/);
     expect(JSON.stringify(calls)).not.toMatch(/sk-proj|abcd\*/);
+    const [, row] = calls.find(([name]) => name === "recordDatasetEvaluationRow")!;
+    expect((row as { details: string }).details).toMatch(/Settings > Model Providers/);
   });
 });
 

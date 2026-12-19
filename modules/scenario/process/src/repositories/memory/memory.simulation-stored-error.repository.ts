@@ -1,9 +1,11 @@
 import { SECRET_SHAPED_TEXT_RE2 } from "@langwatch/evaluation-contract";
 
+import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
   SimulationStoredErrorRepository,
   type SimulationStoredErrorRow,
 } from "../simulation-stored-error.repository.ts";
+import type { MemorySimulationRunStateRepository } from "./memory.simulation-run-state.repository.ts";
 
 const SECRET_SHAPED = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 
@@ -13,34 +15,38 @@ const isCandidate = (row: SimulationStoredErrorRow): boolean =>
     (details, index) => row.evaluationStatuses[index] === "error" && SECRET_SHAPED.test(details),
   );
 
-/** Stored simulation run versions in memory; the latest version of a key is the highest. */
+/** Orders keys the way the cursor compares them, by code unit, never by locale. */
+function byKey(left: SimulationStoredErrorRow, right: SimulationStoredErrorRow): number {
+  if (left.key < right.key) return -1;
+  return left.key > right.key ? 1 : 0;
+}
+
+const rowOf = (run: SimulationRunState): SimulationStoredErrorRow => ({
+  key: run.aggregateId,
+  version: String(run.data.UpdatedAt),
+  error: run.data.Error,
+  evaluationStatuses: run.data.Evaluations.map((evaluation) => evaluation.status),
+  evaluationDetails: run.data.Evaluations.map((evaluation) => evaluation.details ?? ""),
+});
+
+/** The stored-error view of the memory run fold, which the run processing writes into. */
 export class MemorySimulationStoredErrorRepository extends SimulationStoredErrorRepository {
-  static create(): MemorySimulationStoredErrorRepository {
-    return new MemorySimulationStoredErrorRepository();
+  static create({
+    runs,
+  }: {
+    runs: MemorySimulationRunStateRepository<SimulationRunState>;
+  }): MemorySimulationStoredErrorRepository {
+    return new MemorySimulationStoredErrorRepository(runs);
   }
 
-  private readonly versions: { tenantId: string; row: SimulationStoredErrorRow }[] = [];
-
-  private constructor() {
+  private constructor(
+    private readonly runs: MemorySimulationRunStateRepository<SimulationRunState>,
+  ) {
     super();
   }
 
-  /** Stores one version of a run, as the run fold would. */
-  store({ tenantId, row }: { tenantId: string; row: SimulationStoredErrorRow }): void {
-    this.versions.push({ tenantId, row });
-  }
-
-  /** The latest version of every run of a tenant, by key. */
-  findLatest({ tenantId }: { tenantId: string }): SimulationStoredErrorRow[] {
-    const latest = new Map<string, SimulationStoredErrorRow>();
-    for (const entry of this.versions) {
-      if (entry.tenantId !== tenantId) continue;
-      const known = latest.get(entry.row.key);
-      if (known === undefined || Number(entry.row.version) >= Number(known.version)) {
-        latest.set(entry.row.key, entry.row);
-      }
-    }
-    return [...latest.values()].toSorted((a, b) => a.key.localeCompare(b.key));
+  private findRuns({ tenantId }: { tenantId: string }): SimulationRunState[] {
+    return this.runs.findForTenants({ tenantIds: [tenantId] });
   }
 
   async findTenantsWithSecretShapedErrors({
@@ -51,9 +57,10 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     limit: number;
   }): Promise<string[]> {
     const tenants = new Set(
-      this.versions
-        .filter((entry) => entry.tenantId > afterTenantId && isCandidate(entry.row))
-        .map((entry) => entry.tenantId),
+      this.runs
+        .findAll()
+        .filter((run) => String(run.tenantId) > afterTenantId && isCandidate(rowOf(run)))
+        .map((run) => String(run.tenantId)),
     );
     return [...tenants].toSorted().slice(0, limit);
   }
@@ -67,14 +74,10 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     afterKey: string;
     limit: number;
   }): Promise<SimulationStoredErrorRow[]> {
-    const keys = new Set(
-      this.versions
-        .filter((entry) => entry.tenantId === tenantId && entry.row.key > afterKey)
-        .filter((entry) => isCandidate(entry.row))
-        .map((entry) => entry.row.key),
-    );
-    return this.findLatest({ tenantId })
-      .filter((row) => keys.has(row.key))
+    return this.findRuns({ tenantId })
+      .map(rowOf)
+      .filter((row) => row.key > afterKey && isCandidate(row))
+      .toSorted(byKey)
       .slice(0, limit);
   }
 
@@ -84,9 +87,20 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
   }: {
     tenantId: string;
     row: SimulationStoredErrorRow;
-  }): Promise<void> {
-    const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
-    if (current?.version !== row.version) return;
-    this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
+  }): Promise<boolean> {
+    const run = this.findRuns({ tenantId }).find((stored) => stored.aggregateId === row.key);
+    if (run === undefined || String(run.data.UpdatedAt) !== row.version) return false;
+    const data = {
+      ...run.data,
+      Error: row.error,
+      Evaluations: run.data.Evaluations.map((evaluation, index) =>
+        evaluation.status === "error" && evaluation.details !== undefined
+          ? { ...evaluation, details: row.evaluationDetails[index] }
+          : evaluation,
+      ),
+      UpdatedAt: run.data.UpdatedAt + 1,
+    };
+    await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
+    return true;
   }
 }

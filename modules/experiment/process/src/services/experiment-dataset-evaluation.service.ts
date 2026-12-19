@@ -5,7 +5,9 @@
  */
 import {
   EvaluationRestExperimentNotFoundError,
+  evaluatorErrorTextOf,
   evaluatorFailureOf,
+  redactSecretFragments,
   getEvaluatorDataForParams,
   getEvaluatorIncludingCustom,
   type EvaluationApi,
@@ -119,6 +121,7 @@ export class ExperimentDatasetEvaluationService {
       });
     }
 
+    const errored = result.status === "error";
     const { score, passed, details, cost, status, label } = result as EvaluationResult;
 
     await evaluations.recordDatasetEvaluationRow({
@@ -130,7 +133,7 @@ export class ExperimentDatasetEvaluationService {
       score: score ?? 0,
       passed: passed ?? false,
       label: label ?? null,
-      details: details ?? "",
+      details: errored ? evaluatorErrorTextOf(details) : (details ?? ""),
       cost: cost?.amount ?? 0,
       evaluation,
       datasetSlug,
@@ -180,7 +183,11 @@ async function runOrReportInternalError(
   // A provider error can quote the key it refused; the row and the answer keep none of it.
   if (result.status !== "error") return result;
 
-  return { ...result, details: evaluatorFailureOf(result.details).message };
+  return {
+    ...result,
+    details: evaluatorFailureOf(result.details).message,
+    traceback: (result.traceback ?? []).map(redactSecretFragments),
+  };
 }
 
 /** A refusal's sentence, whichever kind of failure produced it. */

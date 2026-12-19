@@ -56,15 +56,7 @@ async function latest(projectionId: string) {
   return rows[0];
 }
 
-async function versionCount(): Promise<number> {
-  const result = await ch.query({
-    query: "SELECT count() AS n FROM experiment_run_items WHERE TenantId = {tenantId:String}",
-    query_params: { tenantId: TENANT },
-    format: "JSONEachRow",
-  });
-  const [row] = (await result.json()) as { n: string }[];
-  return Number(row!.n);
-}
+const latestRows = () => Promise.all(["target_leaked", "judge_leaked", "judge_passed"].map(latest));
 
 function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
   return ExperimentStoredErrorRedactionService.create({
@@ -114,15 +106,46 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(dryRunSaves).toEqual([]);
     expect((await latest("target_leaked"))!.TargetError).toBe(LEAKED);
 
-    await sweep(false, []);
+    const first = await sweep(false, []);
+    expect(first.rowsRewritten).toBeGreaterThan(0);
 
     expect((await latest("target_leaked"))!.TargetError).toBe(REDACTED);
     expect((await latest("judge_leaked"))!.EvaluationDetails).toBe(REDACTED);
     expect((await latest("judge_leaked"))!.retention).toBe(90);
     expect((await latest("judge_passed"))!.EvaluationDetails).toBe("token count: 1234, all fine");
 
-    const versions = await versionCount();
-    await sweep(false, []);
-    expect(await versionCount()).toBe(versions);
+    const stored = await latestRows();
+    const second = await sweep(false, []);
+    expect(second.rowsRewritten).toBe(0);
+    expect(await latestRows()).toEqual(stored);
+  });
+
+  /** @scenario "Batch evaluation errors stored before the fix are redacted by a background step" */
+  it("leaves a result on its week's last millisecond as one row, since no copy could replace it", async () => {
+    const boundary = await ch.query({
+      query:
+        "SELECT toString(toDateTime64(toStartOfWeek(now()), 3) - toIntervalMillisecond(1)) AS t",
+      format: "JSONEachRow",
+    });
+    const [{ t }] = (await boundary.json()) as [{ t: string }];
+    await ch.insert({
+      table: "experiment_run_items",
+      format: "JSONEachRow",
+      values: [item("judge_boundary", { EvaluationDetails: LEAKED, OccurredAt: t })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    const report = await sweep(false, []);
+
+    const rows = await ch.query({
+      query: `
+        SELECT EvaluationDetails FROM experiment_run_items
+        WHERE TenantId = {tenantId:String} AND ProjectionId = 'judge_boundary'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(report.rowsRewritten).toBe(0);
+    expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
   });
 });

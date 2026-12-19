@@ -30,7 +30,8 @@ export interface StoredErrorRows<Row extends { key: string }> {
     afterKey: string;
     limit: number;
   }): Promise<Row[]>;
-  rewriteErrorTexts(params: { tenantId: string; row: Row }): Promise<void>;
+  /** Writes the row's texts as a new version; false when a newer version replaced the one read. */
+  rewriteErrorTexts(params: { tenantId: string; row: Row }): Promise<boolean>;
 }
 
 const TENANT_PAGE = 100;
@@ -56,6 +57,23 @@ interface Sweep<Row extends { key: string }> {
 const isSameRow = <Row>(left: Row, right: Row): boolean =>
   JSON.stringify(left) === JSON.stringify(right);
 
+/** Writes each changed row; counts only those no newer version had replaced. */
+async function rewriteAll<Row extends { key: string }>({
+  rows,
+  tenantId,
+  changed,
+}: {
+  rows: StoredErrorRows<Row>;
+  tenantId: string;
+  changed: Row[];
+}): Promise<number> {
+  let written = 0;
+  for (const row of changed) {
+    if (await rows.rewriteErrorTexts({ tenantId, row })) written += 1;
+  }
+  return written;
+}
+
 /** One tenant's rows from `afterKey` on, a page at a time, saving after each page. */
 async function sweepTenant<Row extends { key: string }>({
   sweep: { rows, redact, dryRun, signal, save },
@@ -79,15 +97,13 @@ async function sweepTenant<Row extends { key: string }>({
     });
     if (page.length === 0) return current;
     const changed = page.map(redact).filter((row, index) => !isSameRow(row, page[index]!));
-    if (!dryRun) {
-      for (const row of changed) await rows.rewriteErrorTexts({ tenantId, row });
-    }
+    const rewritten = dryRun ? changed.length : await rewriteAll({ rows, tenantId, changed });
     cursor = page.at(-1)!.key;
     current = {
       ...current,
       inTenant: { tenantId, afterKey: cursor },
       rowsSeen: current.rowsSeen + page.length,
-      rowsRewritten: current.rowsRewritten + changed.length,
+      rowsRewritten: current.rowsRewritten + rewritten,
     };
     if (!dryRun) await save(current);
   }
@@ -95,7 +111,8 @@ async function sweepTenant<Row extends { key: string }>({
 
 /**
  * Rewrites every stored row whose error text `redact` changes, tenant by tenant, saving after each
- * page. A dry run counts what it would rewrite and saves nothing. Run twice, it rewrites nothing.
+ * page. Counts only rows written; a dry run counts what it would rewrite and saves nothing.
+ * Run twice, it rewrites nothing.
  */
 export async function redactStoredErrorTexts<Row extends { key: string }>({
   resumeFrom,
@@ -107,7 +124,8 @@ export async function redactStoredErrorTexts<Row extends { key: string }>({
   if (report.inTenant !== null) {
     const { tenantId, afterKey } = report.inTenant;
     report = await sweepTenant({ sweep, tenantId, afterKey, report });
-    report = { ...report, afterTenantId: tenantId, inTenant: null };
+    report = { ...report, afterTenantId: tenantId, inTenant: null, tenants: report.tenants + 1 };
+    if (!sweep.dryRun) await sweep.save(report);
   }
   for (;;) {
     const tenants = await sweep.rows.findTenantsWithSecretShapedErrors({

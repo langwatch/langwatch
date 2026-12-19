@@ -57,15 +57,7 @@ async function latest(evaluationId: string) {
   return rows[0];
 }
 
-async function versionCount(): Promise<number> {
-  const result = await ch.query({
-    query: "SELECT count() AS n FROM evaluation_runs WHERE TenantId = {tenantId:String}",
-    query_params: { tenantId: TENANT },
-    format: "JSONEachRow",
-  });
-  const [row] = (await result.json()) as { n: string }[];
-  return Number(row!.n);
-}
+const latestRows = () => Promise.all(["eval_leaked", "eval_timeout", "eval_judged"].map(latest));
 
 function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
   return EvaluationStoredErrorRedactionService.create({
@@ -107,7 +99,8 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
     expect(dryRunSaves).toEqual([]);
     expect((await latest("eval_leaked"))!.Error).toBe(LEAKED);
 
-    await sweep(false, []);
+    const first = await sweep(false, []);
+    expect(first.rowsRewritten).toBeGreaterThan(0);
 
     const leaked = await latest("eval_leaked");
     expect(leaked!.Error).toBe("Error code: 401 - Incorrect API key provided: [redacted]");
@@ -117,8 +110,9 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
     expect((await latest("eval_timeout"))!.Error).toBe("The judge timed out");
     expect((await latest("eval_judged"))!.Details).toBe("token count: 1234, all fine");
 
-    const versions = await versionCount();
-    await sweep(false, []);
-    expect(await versionCount()).toBe(versions);
+    const stored = await latestRows();
+    const second = await sweep(false, []);
+    expect(second.rowsRewritten).toBe(0);
+    expect(await latestRows()).toEqual(stored);
   });
 });

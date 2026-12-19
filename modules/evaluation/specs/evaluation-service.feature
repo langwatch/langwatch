@@ -155,8 +155,9 @@ Feature: Evaluation service boundary
     Given an online evaluation whose judge provider rejects its API key
     When the run's result is reported, a failed attempt is recorded, or a stored run is folded
     Then the stored error, details and traceback hold no part of the key
-    And the error starts with the hint pointing at the model provider settings
-    And so does every reader of the run: the trace drawer, monitor auto-pause and triggers
+    And the error our judge reports starts with the hint pointing at the model provider settings
+    And an error folded from a stored or SDK-reported event keeps its own words, with no key text
+    And every reader of the run shows that same text: the trace drawer, monitor auto-pause and triggers
 
   @integration
   Scenario: Stored evaluator errors written before the fix are redacted by a background step

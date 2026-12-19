@@ -105,7 +105,20 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
   }: {
     tenantId: string;
     row: EvaluationStoredErrorRow;
-  }): Promise<void> {
+  }): Promise<boolean> {
+    const { rows: latest } = await this.client.query<{ version: string }>({
+      tenantId,
+      sql: `
+        SELECT toString(toUnixTimestamp64Milli(max(UpdatedAt))) AS version
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluationId = {key:String}
+      `,
+      params: { tenantId, key: row.key },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    if (latest[0]?.version !== row.version) return false;
     await this.client.command({
       tenantId,
       sql: `
@@ -138,5 +151,6 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
+    return true;
   }
 }

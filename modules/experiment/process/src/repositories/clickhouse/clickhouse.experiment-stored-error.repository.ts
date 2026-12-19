@@ -99,14 +99,34 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     return rows;
   }
 
-  /** The new version is 1 ms later unless that crosses the row's weekly partition. */
+  /**
+   * The new version is 1 ms later. A row on its week's last millisecond is left as it is: a copy
+   * in its weekly partition could not outrank it, and one in the next would never replace it.
+   */
   async rewriteErrorTexts({
     tenantId,
     row,
   }: {
     tenantId: string;
     row: ExperimentStoredErrorRow;
-  }): Promise<void> {
+  }): Promise<boolean> {
+    const { rows: latest } = await this.client.query<{ version: string; inWeek: number }>({
+      tenantId,
+      sql: `
+        SELECT toString(toUnixTimestamp64Milli(max(OccurredAt))) AS version,
+          toYearWeek(max(OccurredAt) + toIntervalMillisecond(1)) = toYearWeek(max(OccurredAt))
+            AS inWeek
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND RunId = {runId:String}
+          AND ProjectionId = {projectionId:String}
+      `,
+      params: { tenantId, runId: row.runId, projectionId: row.projectionId },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    if (latest[0]?.version !== row.version) return false;
+    if (latest[0]?.inWeek !== 1) return false;
     await this.client.command({
       tenantId,
       sql: `
@@ -114,11 +134,7 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
         SELECT * REPLACE (
           {targetError:Nullable(String)} AS TargetError,
           {evaluationDetails:Nullable(String)} AS EvaluationDetails,
-          if(
-            toYearWeek(OccurredAt + toIntervalMillisecond(1)) = toYearWeek(OccurredAt),
-            OccurredAt + toIntervalMillisecond(1),
-            OccurredAt
-          ) AS OccurredAt
+          OccurredAt + toIntervalMillisecond(1) AS OccurredAt
         )
         FROM (
           SELECT *
@@ -141,5 +157,6 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
+    return true;
   }
 }

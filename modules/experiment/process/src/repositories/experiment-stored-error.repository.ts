@@ -29,5 +29,5 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: ExperimentStoredErrorRow;
-  }): Promise<void>;
+  }): Promise<boolean>;
 }

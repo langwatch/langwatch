@@ -28,5 +28,5 @@ export abstract class SimulationStoredErrorRepository implements StoredErrorRows
   abstract rewriteErrorTexts(params: {
     tenantId: string;
     row: SimulationStoredErrorRow;
-  }): Promise<void>;
+  }): Promise<boolean>;
 }

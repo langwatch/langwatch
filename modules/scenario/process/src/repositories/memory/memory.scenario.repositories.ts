@@ -24,7 +24,7 @@ export class MemoryScenarioRepositories {
       scenarios: MemoryScenarioRepository.create(),
       simulationRunProcessing,
       stalledRuns: MemoryStalledSimulationRunRepository.create({ runs }),
-      storedErrors: MemorySimulationStoredErrorRepository.create(),
+      storedErrors: MemorySimulationStoredErrorRepository.create({ runs }),
       tabs: MemoryScenarioTabStoreRepository.create(),
       resultAtoms: MemoryResultAtomsRepository.create({ runs }),
       runConfigurations: MemoryRunConfigurationsRepository.create({ runs }),
