@@ -55,13 +55,13 @@ describe("given a code evaluator run", () => {
   });
 });
 
-/** Evaluator version 1 recorded workflow version 1; the workflow has since published version 2. */
+/** evaluator-1's version 1 recorded workflow version 1; the workflow has since published 2. */
 function serviceRecordingWorkflowRuns() {
   const ran: Parameters<WorkflowEvaluationService["run"]>[0][] = [];
   const service = EvaluationCustomEvaluationService.create({
     evaluators: createApiFixture<EvaluatorApi>({
-      resolveWorkflowVersion: async ({ version }): Promise<EvaluatorWorkflowRun> =>
-        version === 1
+      resolveWorkflowVersion: async ({ evaluatorId, version }): Promise<EvaluatorWorkflowRun> =>
+        version === 1 && evaluatorId === "evaluator-1"
           ? { kind: "pinned", workflowVersionId: "workflow_1_v1" }
           : { kind: "published" },
     }),
@@ -85,6 +85,7 @@ describe("given a workflow evaluator run", () => {
         projectId: "project-1",
         evaluatorType: "custom/workflow_1",
         data: { question: "hi" },
+        evaluatorId: "evaluator-1",
         evaluatorVersion: 1,
       });
 

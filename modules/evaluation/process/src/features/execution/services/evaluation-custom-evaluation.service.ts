@@ -24,6 +24,8 @@ type CustomEvaluationParams = {
   data: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
+  /** The evaluator a workflow run belongs to; its version names the workflow version. */
+  evaluatorId?: string | null;
   /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
@@ -94,6 +96,7 @@ export class EvaluationCustomEvaluationService {
     data,
     trace,
     workflowId,
+    evaluatorId,
     evaluatorVersion,
     parentCausalityDepth,
     signal,
@@ -119,6 +122,7 @@ export class EvaluationCustomEvaluationService {
     const pinned = await this.deps.evaluators.resolveWorkflowVersion({
       projectId,
       workflowId: resolvedWorkflowId,
+      ...(evaluatorId ? { evaluatorId } : {}),
       ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
     });
 

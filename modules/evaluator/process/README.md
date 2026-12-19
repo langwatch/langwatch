@@ -216,10 +216,10 @@ useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?
 
 #### `resolveWorkflowVersion`
 
-The workflow version a run of `workflowId` as an evaluator uses: the one its evaluator recorded at `version` (the latest when absent). `published` when no evaluator wraps the workflow or its evaluator recorded none.
+The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else the evaluator found by its workflow) recorded at `version` (the latest when absent), read only when that version ran `workflowId`. `published` when none is recorded.
 
 ```typescript
-resolveWorkflowVersion(input: { projectId: string; workflowId: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
+resolveWorkflowVersion(input: { projectId: string; workflowId: string; evaluatorId?: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
 ```
 
 #### `archive`

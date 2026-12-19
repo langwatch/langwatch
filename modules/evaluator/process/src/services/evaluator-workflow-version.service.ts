@@ -15,10 +15,7 @@ import {
   type WorkflowEvaluatorFields,
 } from "@langwatch/workflow-contract";
 
-import type {
-  EvaluatorRepository,
-  EvaluatorVersionRecord,
-} from "../repositories/evaluator.repository.ts";
+import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 
 const BACKFILL_PAGE = 200;
 
@@ -81,17 +78,18 @@ export class EvaluatorWorkflowVersionService {
     data: { type?: string; workflowId?: string | null };
   }): Promise<WorkflowPinOnUpdate> {
     const { data, existing } = input;
+    // A named workflow is looked up in the project first, whatever type the update writes.
+    const publication = data.workflowId
+      ? await this.getWorkflowPublication({
+          workflowId: data.workflowId,
+          projectId: input.projectId,
+        })
+      : undefined;
     if (data.workflowId === null || (data.type !== undefined && data.type !== "workflow")) {
       return { kind: "write", workflowVersionId: null };
     }
-    if (!data.workflowId) return { kind: "keep" };
-    const { publishedId } = await this.getWorkflowPublication({
-      workflowId: data.workflowId,
-      projectId: input.projectId,
-    });
-    return data.workflowId === existing.workflowId
-      ? { kind: "keep" }
-      : { kind: "write", workflowVersionId: publishedId };
+    if (!publication || data.workflowId === existing.workflowId) return { kind: "keep" };
+    return { kind: "write", workflowVersionId: publication.publishedId };
   }
 
   /**
@@ -164,36 +162,42 @@ export class EvaluatorWorkflowVersionService {
   }
 
   /**
-   * The workflow version a run of the workflow as an evaluator uses, at an evaluator version: the
-   * pin of the version row that ran this workflow (the wrapping evaluator's first, else the only
-   * one at that number). Published when none, or when two evaluators' rows could be meant.
+   * The workflow version a run of the workflow as an evaluator uses: the pin the running
+   * evaluator (named, else the one wrapping the workflow, else the only one with that number)
+   * recorded at that version, read only from a row that ran this workflow. Else published.
    */
   async resolveWorkflowVersion(input: {
     projectId: string;
     workflowId: string;
+    evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun> {
-    const evaluator = await this.#deps.repository.findByWorkflow({
-      workflowId: input.workflowId,
-      projectId: input.projectId,
-    });
-    const pinned =
-      typeof input.version === "number"
-        ? this.#pinAt({
-            rows: await this.#deps.repository.findVersionsRunning({
-              projectId: input.projectId,
-              workflowId: input.workflowId,
-              version: input.version,
-            }),
-            owner: evaluator,
-          })
-        : (evaluator?.workflowVersionId ?? null);
+    const pinned = await this.#pinOf(input);
     return pinned ? { kind: "pinned", workflowVersionId: pinned } : { kind: "published" };
   }
 
-  #pinAt(input: { rows: EvaluatorVersionRecord[]; owner: Evaluator | undefined }): string | null {
-    const owned = input.rows.find((row) => row.evaluatorId === input.owner?.id);
-    const row = owned ?? (input.rows.length === 1 ? input.rows[0] : undefined);
+  async #pinOf(input: {
+    projectId: string;
+    workflowId: string;
+    evaluatorId?: string;
+    version?: number | null;
+  }): Promise<string | null> {
+    const { projectId, workflowId } = input;
+    const named = input.evaluatorId
+      ? await this.#deps.repository.findById({ id: input.evaluatorId, projectId })
+      : undefined;
+    const evaluator =
+      named ?? (await this.#deps.repository.findByWorkflow({ workflowId, projectId }));
+    if (typeof input.version !== "number") {
+      return evaluator?.workflowId === workflowId ? (evaluator.workflowVersionId ?? null) : null;
+    }
+    const rows = await this.#deps.repository.findVersionsRunning({
+      projectId,
+      workflowId,
+      version: input.version,
+    });
+    const owned = rows.find((row) => row.evaluatorId === evaluator?.id);
+    const row = owned ?? (named || rows.length !== 1 ? undefined : rows[0]);
     return row?.workflowVersionId ?? null;
   }
 

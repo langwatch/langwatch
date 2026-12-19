@@ -315,6 +315,21 @@ describe("EvaluatorService", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it("refuses a workflow from another project when the update also moves to code", async () => {
+    const update = vi.fn();
+    const evaluators = service({
+      repository: repository({ update }),
+      workflows: workflows({
+        getById: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
+      }),
+    });
+
+    await expect(
+      evaluators.update({ id: "e1", projectId: "p1", data: { type: "code", workflowId: "w2" } }),
+    ).rejects.toThrow("workflow is not in project");
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("validates a code evaluator config even when its type is unchanged", async () => {
     const evaluators = service({
       repository: repository({

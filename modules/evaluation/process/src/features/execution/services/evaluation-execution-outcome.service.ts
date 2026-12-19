@@ -285,6 +285,10 @@ export class EvaluationExecutionOutcomeService {
           prepared.monitor.evaluator?.type === "workflow"
             ? prepared.monitor.evaluator.workflowId
             : undefined,
+        evaluatorId:
+          prepared.monitor.evaluator?.type === "workflow"
+            ? prepared.monitor.evaluator.id
+            : undefined,
         evaluatorVersion:
           prepared.monitor.evaluator?.type === "code" ||
           prepared.monitor.evaluator?.type === "workflow"

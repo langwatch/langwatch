@@ -168,13 +168,14 @@ export interface EvaluatorApi {
     input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller },
   ): Promise<Evaluator>;
   /**
-   * The workflow version a run of `workflowId` as an evaluator uses: the one its evaluator
-   * recorded at `version` (the latest when absent). `published` when no evaluator wraps the
-   * workflow or its evaluator recorded none.
+   * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
+   * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only
+   * when that version ran `workflowId`. `published` when none is recorded.
    */
   resolveWorkflowVersion(input: {
     projectId: string;
     workflowId: string;
+    evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */

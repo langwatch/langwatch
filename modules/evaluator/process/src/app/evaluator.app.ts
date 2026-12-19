@@ -637,6 +637,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   resolveWorkflowVersion(input: {
     projectId: string;
     workflowId: string;
+    evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun> {
     return this.#dependencies.workflowVersions.resolveWorkflowVersion(input);

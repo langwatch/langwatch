@@ -60,6 +60,14 @@ Feature: A workflow evaluator runs the workflow version it was saved with
     And a run of workflow B at evaluator version 1 runs B's published version
 
   @unit
+  Scenario: A run that names its evaluator reads that evaluator's pin, not another's
+    Given a workflow evaluator whose version 1 ran workflow A and records A's version 1
+    And the evaluator was moved to workflow B
+    And a second evaluator on workflow A records A's version 2 at its version 1
+    When workflow A runs for the first evaluator at version 1
+    Then the workflow runs at A's version 1
+
+  @unit
   Scenario: Moving an evaluator from a workflow to code clears its workflow version
     Given a workflow evaluator that records workflow version 1
     When the evaluator is changed to a code evaluator with no workflow
