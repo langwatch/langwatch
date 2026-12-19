@@ -4518,6 +4518,11 @@ export interface operations {
                              * @default 60
                              */
                             cooldownMinutes: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
                         } | null;
                         filters: {
                             [key: string]: unknown;
@@ -4653,6 +4658,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4769,6 +4779,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4887,6 +4902,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4999,6 +5019,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5105,6 +5130,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5210,6 +5240,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5301,6 +5336,11 @@ export interface operations {
                              * @default 60
                              */
                             cooldownMinutes: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
                         } | null;
                         filters: {
                             [key: string]: unknown;
@@ -5422,6 +5462,11 @@ export interface operations {
                              * @default 60
                              */
                             cooldownMinutes: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
                         } | null;
                         filters: {
                             [key: string]: unknown;
@@ -5673,6 +5718,11 @@ export interface operations {
                          * @default 60
                          */
                         cooldownMinutes?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -5764,6 +5814,11 @@ export interface operations {
                              * @default 60
                              */
                             cooldownMinutes: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod. */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
                         } | null;
                         filters: {
                             [key: string]: unknown;

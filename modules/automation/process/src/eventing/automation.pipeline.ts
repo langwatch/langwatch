@@ -9,8 +9,10 @@ import {
   triggerMatchRecordedEventDataSchema,
 } from "@langwatch/automation-contract";
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_TYPE,
+  evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
 } from "@langwatch/evaluation-contract";
@@ -38,6 +40,7 @@ import {
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import type { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
 import type { AutomationIntentRetentionRepository } from "../repositories/automation-intent-retention.repository.ts";
 import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import {
@@ -210,6 +213,8 @@ export interface AutomationsPipelineDeps {
   >;
   /** Removes or copies an online evaluation's follow-up actions from monitor's facts. */
   followUps: Pick<TriggerFollowUpLifecycleService, "deleteForMonitor" | "copyForReplica">;
+  /** Alerts on a settled window of a batch-level online evaluation (ADR-263). */
+  batchAlerts: Pick<BatchAlertService, "handleWindowSettled">;
 }
 
 /** Main's trigger-match settle windows: trace 30s, evaluation 10s with a 30s dedup. */
@@ -608,6 +613,13 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           actorId,
         });
       },
+    })
+    // A window opens its own incident, so a redelivered fact finds it and sends nothing twice.
+    .withPeerSubscriber("evaluationBatchWindowSettledAlerts", {
+      eventType: EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+      data: evaluationBatchWindowSettledEventDataSchema,
+      handle: ({ tenantId: _tenantId, occurredAt: _occurredAt, ...window }) =>
+        deps.batchAlerts.handleWindowSettled(window),
     })
     .withLaneAliases(MAIN_TRIGGER_LANE_ALIASES);
   return (deps.tenantRetention ? pipeline.withRetention(deps.tenantRetention) : pipeline).build();

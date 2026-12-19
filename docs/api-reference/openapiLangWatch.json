@@ -24271,6 +24271,25 @@
                                 "type": "integer",
                                 "minimum": 0,
                                 "maximum": 10080
+                              },
+                              "batch": {
+                                "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                                "type": "object",
+                                "properties": {
+                                  "metric": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pass_rate",
+                                      "average_score",
+                                      "judged",
+                                      "stopped"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "metric"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -24725,6 +24744,25 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "batch": {
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -25229,6 +25267,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -25616,6 +25672,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -26019,6 +26093,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -26413,6 +26505,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -26795,6 +26905,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -27167,6 +27295,24 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 10080
+                          },
+                          "batch": {
+                            "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                            "type": "object",
+                            "properties": {
+                              "metric": {
+                                "type": "string",
+                                "enum": [
+                                  "pass_rate",
+                                  "average_score",
+                                  "judged",
+                                  "stopped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "metric"
+                            ]
                           }
                         },
                         "required": [
@@ -27499,6 +27645,25 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "batch": {
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -27985,6 +28150,25 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "batch": {
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -28715,6 +28899,24 @@
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 10080
+                      },
+                      "batch": {
+                        "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                        "type": "object",
+                        "properties": {
+                          "metric": {
+                            "type": "string",
+                            "enum": [
+                              "pass_rate",
+                              "average_score",
+                              "judged",
+                              "stopped"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "metric"
+                        ]
                       }
                     },
                     "required": [
@@ -29282,6 +29484,25 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "batch": {
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [
@@ -29770,6 +29991,25 @@
                               "type": "integer",
                               "minimum": 0,
                               "maximum": 10080
+                            },
+                            "batch": {
+                              "description": "Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.",
+                              "type": "object",
+                              "properties": {
+                                "metric": {
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_rate",
+                                    "average_score",
+                                    "judged",
+                                    "stopped"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "metric"
+                              ],
+                              "additionalProperties": false
                             }
                           },
                           "required": [

@@ -48,6 +48,8 @@ type Seed = {
   evaluationId?: string;
   /** How long after its window ended the run was written. */
   afterMs?: number;
+  passed?: boolean;
+  score?: number;
 };
 
 function row(seed: Seed) {
@@ -67,6 +69,8 @@ function row(seed: Seed) {
     LastProcessedEventId: `event-${generate("test").toString()}`,
     Origin: "online",
     Reason: seed.reason ?? null,
+    Passed: seed.passed === undefined ? null : Number(seed.passed),
+    Score: seed.score ?? null,
     BatchPeriodEnd: new Date(seed.periodEndMs),
   };
 }
@@ -74,11 +78,19 @@ function row(seed: Seed) {
 const SEEDS: Seed[] = [
   // First window: a trace failed, then sent again under a new evaluation id and judged.
   { traceId: "trace-a", periodEndMs: FIRST_END, status: "error", evaluationId: `first-${suffix}` },
-  { traceId: "trace-a", periodEndMs: FIRST_END, status: "processed", afterMs: HOUR_MS },
+  {
+    traceId: "trace-a",
+    periodEndMs: FIRST_END,
+    status: "processed",
+    afterMs: HOUR_MS,
+    passed: true,
+    score: 0.75,
+  },
   { traceId: "trace-b", periodEndMs: FIRST_END, status: "skipped" },
   { traceId: "trace-c", periodEndMs: FIRST_END, status: "error" },
   // Second window: capped by the daily cap.
-  { traceId: "trace-d", periodEndMs: SECOND_END, status: "processed" },
+  { traceId: "trace-d", periodEndMs: SECOND_END, status: "processed", passed: false, score: 0.25 },
+  { traceId: "trace-h", periodEndMs: SECOND_END, status: "processed", passed: true },
   {
     traceId: "trace-e",
     periodEndMs: SECOND_END,
@@ -152,11 +164,25 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
     });
 
     expect(counts).toEqual([
-      { judged: 1, capped: 1, skipped: 0, failed: 0 },
+      expect.objectContaining({ judged: 2, capped: 1, skipped: 0, failed: 0 }),
       null,
-      { judged: 1, capped: 0, skipped: 1, failed: 1 },
+      expect.objectContaining({ judged: 1, capped: 0, skipped: 1, failed: 1 }),
     ]);
     expect(statements).toBe(1);
+  });
+
+  /** @scenario "A window's verdicts are read from evaluation_runs with its counts" */
+  it("reads the passes among judged items with a verdict, and their scores", async () => {
+    const counts = await repositoryOver().findBatchCounts({
+      tenantId,
+      monitorId: MONITOR,
+      periodEndsMs: [SECOND_END, FIRST_END],
+    });
+
+    expect(counts).toEqual([
+      expect.objectContaining({ passed: 1, withVerdict: 2, scored: 1, scoreSum: 0.25 }),
+      expect.objectContaining({ passed: 1, withVerdict: 1, scored: 1, scoreSum: 0.75 }),
+    ]);
   });
 
   it("reads no counts while the tenant's target lacks the window column", async () => {

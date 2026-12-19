@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 
 from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0_operator import (
     PatchApiTriggersByIdResponse200ValueAlertType0Operator,
 )
+from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0_batch import (
+        PatchApiTriggersByIdResponse200ValueAlertType0Batch,
+    )
+
 
 T = TypeVar("T", bound="PatchApiTriggersByIdResponse200ValueAlertType0")
 
@@ -23,6 +30,9 @@ class PatchApiTriggersByIdResponse200ValueAlertType0:
         min_results (int): When the statement selects a count AS n, a value made of fewer results never fires and leaves
             an open incident as it is. Default: 20.
         cooldown_minutes (int): Minutes after an incident resolves before the same group can fire again. Default: 60.
+        batch (PatchApiTriggersByIdResponse200ValueAlertType0Batch | Unset): Set on an alert that follows a batch-level
+            online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count,
+            or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
     """
 
     operator: PatchApiTriggersByIdResponse200ValueAlertType0Operator
@@ -30,6 +40,7 @@ class PatchApiTriggersByIdResponse200ValueAlertType0:
     time_period: int
     min_results: int = 20
     cooldown_minutes: int = 60
+    batch: PatchApiTriggersByIdResponse200ValueAlertType0Batch | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         operator = self.operator.value
@@ -42,6 +53,10 @@ class PatchApiTriggersByIdResponse200ValueAlertType0:
 
         cooldown_minutes = self.cooldown_minutes
 
+        batch: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.batch, Unset):
+            batch = self.batch.to_dict()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -53,11 +68,17 @@ class PatchApiTriggersByIdResponse200ValueAlertType0:
                 "cooldownMinutes": cooldown_minutes,
             }
         )
+        if batch is not UNSET:
+            field_dict["batch"] = batch
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.patch_api_triggers_by_id_response_200_value_alert_type_0_batch import (
+            PatchApiTriggersByIdResponse200ValueAlertType0Batch,
+        )
+
         d = dict(src_dict)
         operator = PatchApiTriggersByIdResponse200ValueAlertType0Operator(d.pop("operator"))
 
@@ -69,12 +90,20 @@ class PatchApiTriggersByIdResponse200ValueAlertType0:
 
         cooldown_minutes = d.pop("cooldownMinutes")
 
+        _batch = d.pop("batch", UNSET)
+        batch: PatchApiTriggersByIdResponse200ValueAlertType0Batch | Unset
+        if isinstance(_batch, Unset):
+            batch = UNSET
+        else:
+            batch = PatchApiTriggersByIdResponse200ValueAlertType0Batch.from_dict(_batch)
+
         patch_api_triggers_by_id_response_200_value_alert_type_0 = cls(
             operator=operator,
             threshold=threshold,
             time_period=time_period,
             min_results=min_results,
             cooldown_minutes=cooldown_minutes,
+            batch=batch,
         )
 
         return patch_api_triggers_by_id_response_200_value_alert_type_0

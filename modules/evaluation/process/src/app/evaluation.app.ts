@@ -76,6 +76,7 @@ import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigg
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
+import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
 import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
@@ -573,6 +574,11 @@ export class EvaluationModule implements EvaluationApiContract {
         monitors: dependencies.monitors,
         windows: repositories.batchWindows,
         flag: editorFlag,
+        settle: EvaluationBatchSettleService.create({
+          windows: repositories.batchWindows,
+          results: repositories.onlineResults,
+          lifecycle,
+        }),
       }),
     };
     const monitorErrorRates = MonitorErrorRateService.create({

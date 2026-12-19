@@ -17,6 +17,16 @@ import {
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
+import type { EvaluationBatchSettleService } from "./evaluation-batch-settle.service.ts";
+
+type EvaluationBatchClockDeps = Readonly<{
+  runner: Pick<EvaluationBatchRunService, "runMonitor">;
+  monitors: Pick<MonitorApi, "listBatchSchedules">;
+  windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
+  flag: Pick<EvaluationEditorFlagService, "isOn">;
+  /** Records the finished windows whose results settled (ADR-263). */
+  settle: Pick<EvaluationBatchSettleService, "reportSettled">;
+}>;
 
 /**
  * The batch level's pipeline and its own sender: each tick reads the batch evaluations as saved
@@ -25,23 +35,11 @@ import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.t
 export class EvaluationBatchClockService {
   #commands: EventingCommands<EvaluationBatchPipeline> | undefined;
 
-  static create(deps: {
-    runner: Pick<EvaluationBatchRunService, "runMonitor">;
-    monitors: Pick<MonitorApi, "listBatchSchedules">;
-    windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
-    flag: Pick<EvaluationEditorFlagService, "isOn">;
-  }): EvaluationBatchClockService {
+  static create(deps: EvaluationBatchClockDeps): EvaluationBatchClockService {
     return new EvaluationBatchClockService(deps);
   }
 
-  private constructor(
-    private readonly deps: {
-      runner: Pick<EvaluationBatchRunService, "runMonitor">;
-      monitors: Pick<MonitorApi, "listBatchSchedules">;
-      windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
-      flag: Pick<EvaluationEditorFlagService, "isOn">;
-    },
-  ) {}
+  private constructor(private readonly deps: EvaluationBatchClockDeps) {}
 
   pipeline({
     deleteDispatchedBefore,
@@ -65,7 +63,7 @@ export class EvaluationBatchClockService {
 
   /**
    * One run per batch evaluation whose schedule closed a window after its latest one. Each page's
-   * windows stuck for over an hour are recorded as failed first, whether or not a window is due.
+   * windows stuck for over an hour are recorded as failed first, then its settled windows recorded.
    */
   async findDueRuns({ nowMs }: { nowMs: number }): Promise<RunOnlineEvaluationBatchCommandData[]> {
     const runs: RunOnlineEvaluationBatchCommandData[] = [];
@@ -89,6 +87,7 @@ export class EvaluationBatchClockService {
         error: BATCH_STALE_REASON,
         nowMs,
       });
+      await this.deps.settle.reportSettled({ monitorIds, isOn, nowMs });
       const latest = await this.deps.windows.findLatestEnds({
         monitorIds,
       });

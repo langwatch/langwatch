@@ -29,6 +29,7 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFollowUpLevel,
   buildFollowUpActions,
   deriveFollowUpIssues,
   seenFollowUpIds,
@@ -463,13 +464,14 @@ export function FollowUpActionsBlock({
   // Set after a failed save whose live set could not be read again; the next save reads it first.
   const unread = useRef(false);
   // A new evaluation whose actions failed to save opens as saved with what the member ticked.
-  const [state, setState] = useState<FollowUpBlockState | undefined>(
+  const [stateAsSet, setState] = useState<FollowUpBlockState | undefined>(
     heldFollowUpDraft(monitorId) ??
       (monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined })),
   );
-  if (!state && stored.data) {
+  if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
+  const state = stateAsSet && fitFollowUpLevel({ state: stateAsSet, isBatch });
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   const issues: FollowUpIssues =

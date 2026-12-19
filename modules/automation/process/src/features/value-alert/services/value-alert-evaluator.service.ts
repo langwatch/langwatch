@@ -1,10 +1,6 @@
-import { createHash } from "node:crypto";
-
 import type { AnalyticsApi, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
 import {
-  buildGraphAlertTemplateContext,
   parseValueAlertRule,
-  TRIGGER_VALUE_COLUMN,
   type EvaluationSkipCode,
   type GraphTriggerEvaluationResult,
   type GraphTriggerEvaluationStatus,
@@ -38,6 +34,7 @@ import type { TriggerLatestEvaluationService } from "../../../services/trigger-l
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
 import type { AutomationDispatchError } from "../../graph-alert/services/automation-graph-activity.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
+import { ValueAlertDeliveryService } from "./value-alert-delivery.service.ts";
 
 export type ValueAlertEvaluatorDeps = Readonly<{
   triggers: Pick<TriggerRepository, "findById" | "updateLastRunAt">;
@@ -91,7 +88,11 @@ export class ValueAlertEvaluatorService {
     return new ValueAlertEvaluatorService(deps);
   }
 
-  private constructor(private readonly deps: ValueAlertEvaluatorDeps) {}
+  private readonly delivery: ValueAlertDeliveryService;
+
+  private constructor(private readonly deps: ValueAlertEvaluatorDeps) {
+    this.delivery = ValueAlertDeliveryService.create(deps);
+  }
 
   async evaluate(request: Request): Promise<GraphTriggerEvaluationResult> {
     const ready = await this.prepare(request);
@@ -113,7 +114,9 @@ export class ValueAlertEvaluatorService {
     if (subject) return subject;
     const plan = trigger.matchPlan;
     const output = plan?.shape === "value" ? plan.value : undefined;
-    const rule = parseValueAlertRule(trigger.actionParams);
+    const parsed = parseValueAlertRule(trigger.actionParams);
+    // A batch alert fires on its evaluation's settled windows, never on a timed check.
+    const rule = parsed?.batch ? undefined : parsed;
     if (!trigger.query || !plan || !output || !rule) {
       return this.skip({ request, skipCode: "incomplete_configuration" });
     }
@@ -245,141 +248,15 @@ export class ValueAlertEvaluatorService {
       });
     }
     if (decision !== "fire") return decision;
-    return this.fire({ check, group });
-  }
-
-  private async fire({
-    check,
-    group,
-  }: {
-    check: Check;
-    group: ValueAlertGroup;
-  }): Promise<ValueAlertGroupDecision> {
-    const { request, trigger } = check;
-    const project = await this.deps.projects.findById(request.projectId);
-    if (!project) return "not_breached";
-    const destination = await this.slackDestination(trigger);
-    // The fire follows the group's last resolved incident, so a retry of it keeps its digest.
-    const previous = await this.deps.incidents.findLastResolvedId({
-      ...request,
+    return this.delivery.fire({
+      trigger: check.trigger,
       groupKey: group.key,
-    });
-    const claim = await this.deps.incidents.claimOpen({ ...request, groupKey: group.key });
-    if (claim === "already-claimed") return "already_firing";
-    try {
-      const sent = await this.deps.notifier.dispatch({
-        trigger,
-        project,
-        context: this.context({ check, group, project }),
-        recipients: readRecipients(trigger.actionParams),
-        slackWebhook: destination.slackWebhook,
-        botDestination: destination.botDestination,
-        fireDigest: createHash("sha256")
-          .update(`${trigger.id}:value:${group.key}:${previous ?? "genesis"}`)
-          .digest("hex")
-          .slice(0, 16),
-      });
-      if (sent.didSend) return "fire";
-      await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
-      return "not_breached";
-    } catch (error) {
-      return this.notDelivered({ check, claimId: claim.id, error });
-    }
-  }
-
-  /**
-   * A failed notification is recorded as this check's outcome instead of failing the sweep, so it
-   * is tried again at the alert's next due check rather than on every sweep tick. A retryable
-   * failure frees the claim for that retry; a terminal one keeps the incident open.
-   */
-  private async notDelivered({
-    check,
-    claimId,
-    error,
-  }: {
-    check: Check;
-    claimId: string;
-    error: unknown;
-  }): Promise<ValueAlertGroupDecision> {
-    const { projectId, triggerId } = check.request;
-    if (!this.deps.dispatchErrors.isTerminal(error)) {
-      await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
-    }
-    this.deps.logger.warn(
-      { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
-      "value alert notification failed; the next due check tries again",
-    );
-    return "not_delivered";
-  }
-
-  /** Where a Slack alert posts; one with nowhere to post dead-letters, as a graph alert does. */
-  private async slackDestination(trigger: Trigger): Promise<{
-    botDestination: { token: string; channel: string } | null;
-    slackWebhook: string | null;
-  }> {
-    if (trigger.action !== "SEND_SLACK_MESSAGE") {
-      const webhook = trigger.actionParams.slackWebhook;
-      return { botDestination: null, slackWebhook: typeof webhook === "string" ? webhook : null };
-    }
-    const [destination] = await this.deps.slackDestinations.findSlackDestination({
-      projectId: trigger.projectId,
-      actionParams: trigger.actionParams,
-    });
-    if (destination?.kind === "webhook") {
-      return { botDestination: null, slackWebhook: destination.url };
-    }
-    if (destination?.kind === "bot" && destination.channel) {
-      return {
-        botDestination: { token: destination.token, channel: destination.channel },
-        slackWebhook: null,
-      };
-    }
-    throw this.deps.dispatchErrors.createTerminal(
-      `Slack delivery for alert "${trigger.name}" has no usable connection: it is missing its token or channel, so the alert cannot be delivered.`,
-    );
-  }
-
-  private context({
-    check,
-    group,
-    project,
-  }: {
-    check: Check;
-    group: ValueAlertGroup;
-    project: { id: string; name: string; slug: string };
-  }) {
-    return buildGraphAlertTemplateContext({
-      trigger: {
-        id: check.trigger.id,
-        name: check.trigger.name,
-        alertType: check.trigger.alertType,
-      },
-      graph: { id: "", name: check.trigger.name, url: this.watchedUrl({ check, project }) },
-      metric: {
-        label: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
-        seriesName: TRIGGER_VALUE_COLUMN,
-      },
-      condition: {
-        operator: check.rule.operator,
-        threshold: check.rule.threshold,
-        timePeriodMinutes: check.rule.timePeriod,
-      },
-      currentValue: group.value ?? 0,
+      metricLabel: valueAlertMetricLabel({ statement: check.query, groupLabel: group.label }),
+      rule: check.rule,
+      value: group.value ?? 0,
       window: check.window,
-      occurredAt: check.now,
-      reason: "scheduled-check",
-      project,
-      baseHost: this.deps.baseHost,
+      now: check.now,
     });
-  }
-
-  /** The page the alert watches: its online evaluation, or the project's automations. */
-  private watchedUrl({ check, project }: { check: Check; project: { slug: string } }): string {
-    const projectUrl = `${this.deps.baseHost}/${project.slug}`;
-    const { monitorId } = check.trigger;
-    return monitorId
-      ? `${projectUrl}/online-evaluations/${monitorId}`
-      : `${projectUrl}/automations`;
   }
 
   private summarise({
@@ -458,11 +335,6 @@ export class ValueAlertEvaluatorService {
 
 function conditionOf(rule: ValueAlertRule) {
   return { threshold: rule.threshold, operator: rule.operator, timePeriodMinutes: rule.timePeriod };
-}
-
-function readRecipients(actionParams: Record<string, unknown>): string[] {
-  const members = actionParams.members;
-  return Array.isArray(members) ? members.filter((m): m is string => typeof m === "string") : [];
 }
 
 /** The alert sweep's own LangWatchQL window refused the run: skipped, never retried at once. */

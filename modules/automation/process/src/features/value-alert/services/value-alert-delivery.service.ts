@@ -1,0 +1,184 @@
+import { createHash } from "node:crypto";
+
+import {
+  buildGraphAlertTemplateContext,
+  TRIGGER_VALUE_COLUMN,
+  type Trigger,
+  type ValueAlertRule,
+} from "@langwatch/automation-contract";
+import type { Instant } from "@langwatch/time";
+
+import type { AutomationGraphNotifier } from "../../../channels/automation-graph-alert.channel.ts";
+import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
+import type {
+  AutomationLogger,
+  AutomationProjectDirectory,
+} from "../../../services/automation.service.ts";
+import type { AutomationDispatchError } from "../../graph-alert/services/automation-graph-activity.service.ts";
+import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
+
+export type ValueAlertDeliveryDeps = Readonly<{
+  incidents: Pick<
+    ValueAlertIncidentRepository,
+    "findLastResolvedId" | "claimOpen" | "deleteOpenClaim"
+  >;
+  projects: AutomationProjectDirectory;
+  notifier: AutomationGraphNotifier;
+  slackDestinations: Pick<SlackDestinationService, "findSlackDestination">;
+  dispatchErrors: AutomationDispatchError;
+  logger: AutomationLogger;
+  baseHost: string;
+}>;
+
+/** What one fire of a value or batch alert came to. */
+export type ValueAlertFireOutcome = "fire" | "already_firing" | "not_breached" | "not_delivered";
+
+export type ValueAlertFire = Readonly<{
+  trigger: Trigger;
+  groupKey: string;
+  metricLabel: string;
+  rule: Pick<ValueAlertRule, "operator" | "threshold" | "timePeriod">;
+  value: number;
+  window: { start: Instant; end: Instant };
+  now: Instant;
+}>;
+
+/**
+ * Opens one group's incident and sends its alert, for a value alert's check and for a batch
+ * alert's settled window alike (spec: trigger-query-value-alerts.feature, ADR-263).
+ */
+export class ValueAlertDeliveryService {
+  static create(deps: ValueAlertDeliveryDeps): ValueAlertDeliveryService {
+    return new ValueAlertDeliveryService(deps);
+  }
+
+  private constructor(private readonly deps: ValueAlertDeliveryDeps) {}
+
+  async fire(fire: ValueAlertFire): Promise<ValueAlertFireOutcome> {
+    const { trigger, groupKey } = fire;
+    const request = { projectId: trigger.projectId, triggerId: trigger.id };
+    const project = await this.deps.projects.findById(request.projectId);
+    if (!project) return "not_breached";
+    const destination = await this.slackDestination(trigger);
+    // The fire follows the group's last resolved incident, so a retry of it keeps its digest.
+    const previous = await this.deps.incidents.findLastResolvedId({ ...request, groupKey });
+    const claim = await this.deps.incidents.claimOpen({ ...request, groupKey });
+    if (claim === "already-claimed") return "already_firing";
+    try {
+      const sent = await this.deps.notifier.dispatch({
+        trigger,
+        project,
+        context: this.context({ fire, project }),
+        recipients: readRecipients(trigger.actionParams),
+        slackWebhook: destination.slackWebhook,
+        botDestination: destination.botDestination,
+        fireDigest: createHash("sha256")
+          .update(`${trigger.id}:value:${groupKey}:${previous ?? "genesis"}`)
+          .digest("hex")
+          .slice(0, 16),
+      });
+      if (sent.didSend) return "fire";
+      await this.deps.incidents.deleteOpenClaim({ id: claim.id, projectId: request.projectId });
+      return "not_breached";
+    } catch (error) {
+      return this.notDelivered({ request, claimId: claim.id, error });
+    }
+  }
+
+  /**
+   * A failed notification is recorded as the fire's outcome instead of failing the caller, so it
+   * is tried again later rather than on every tick. A retryable failure frees the claim for that
+   * retry; a terminal one keeps the incident open.
+   */
+  private async notDelivered({
+    request,
+    claimId,
+    error,
+  }: {
+    request: { projectId: string; triggerId: string };
+    claimId: string;
+    error: unknown;
+  }): Promise<ValueAlertFireOutcome> {
+    const { projectId, triggerId } = request;
+    if (!this.deps.dispatchErrors.isTerminal(error)) {
+      await this.deps.incidents.deleteOpenClaim({ id: claimId, projectId });
+    }
+    this.deps.logger.warn(
+      { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+      "value alert notification failed; the next due check tries again",
+    );
+    return "not_delivered";
+  }
+
+  /** Where a Slack alert posts; one with nowhere to post dead-letters, as a graph alert does. */
+  private async slackDestination(trigger: Trigger): Promise<{
+    botDestination: { token: string; channel: string } | null;
+    slackWebhook: string | null;
+  }> {
+    if (trigger.action !== "SEND_SLACK_MESSAGE") {
+      const webhook = trigger.actionParams.slackWebhook;
+      return { botDestination: null, slackWebhook: typeof webhook === "string" ? webhook : null };
+    }
+    const [destination] = await this.deps.slackDestinations.findSlackDestination({
+      projectId: trigger.projectId,
+      actionParams: trigger.actionParams,
+    });
+    if (destination?.kind === "webhook") {
+      return { botDestination: null, slackWebhook: destination.url };
+    }
+    if (destination?.kind === "bot" && destination.channel) {
+      return {
+        botDestination: { token: destination.token, channel: destination.channel },
+        slackWebhook: null,
+      };
+    }
+    throw this.deps.dispatchErrors.createTerminal(
+      `Slack delivery for alert "${trigger.name}" has no usable connection: it is missing its token or channel, so the alert cannot be delivered.`,
+    );
+  }
+
+  private context({
+    fire,
+    project,
+  }: {
+    fire: ValueAlertFire;
+    project: { id: string; name: string; slug: string };
+  }) {
+    const { trigger } = fire;
+    return buildGraphAlertTemplateContext({
+      trigger: { id: trigger.id, name: trigger.name, alertType: trigger.alertType },
+      graph: { id: "", name: trigger.name, url: this.watchedUrl({ trigger, project }) },
+      metric: { label: fire.metricLabel, seriesName: TRIGGER_VALUE_COLUMN },
+      condition: {
+        operator: fire.rule.operator,
+        threshold: fire.rule.threshold,
+        timePeriodMinutes: fire.rule.timePeriod,
+      },
+      currentValue: fire.value,
+      window: fire.window,
+      occurredAt: fire.now,
+      reason: "scheduled-check",
+      project,
+      baseHost: this.deps.baseHost,
+    });
+  }
+
+  /** The page the alert watches: its online evaluation, or the project's automations. */
+  private watchedUrl({
+    trigger,
+    project,
+  }: {
+    trigger: Trigger;
+    project: { slug: string };
+  }): string {
+    const projectUrl = `${this.deps.baseHost}/${project.slug}`;
+    return trigger.monitorId
+      ? `${projectUrl}/online-evaluations/${trigger.monitorId}`
+      : `${projectUrl}/automations`;
+  }
+}
+
+function readRecipients(actionParams: Record<string, unknown>): string[] {
+  const members = actionParams.members;
+  return Array.isArray(members) ? members.filter((m): m is string => typeof m === "string") : [];
+}

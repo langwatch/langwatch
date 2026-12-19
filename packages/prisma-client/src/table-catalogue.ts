@@ -1192,7 +1192,8 @@ export const prismaModelFieldCatalogue = {
     "sent",
     "error",
     "startedAt",
-    "finishedAt"
+    "finishedAt",
+    "reportedAt"
   ],
   "Cost": [
     "id",

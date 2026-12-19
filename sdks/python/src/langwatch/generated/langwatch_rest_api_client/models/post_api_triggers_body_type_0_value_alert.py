@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.post_api_triggers_body_type_0_value_alert_operator import PostApiTriggersBodyType0ValueAlertOperator
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.post_api_triggers_body_type_0_value_alert_batch import PostApiTriggersBodyType0ValueAlertBatch
+
 
 T = TypeVar("T", bound="PostApiTriggersBodyType0ValueAlert")
 
@@ -26,6 +30,9 @@ class PostApiTriggersBodyType0ValueAlert:
                 and leaves an open incident as it is. Default: 20.
             cooldown_minutes (int | Unset): Minutes after an incident resolves before the same group can fire again.
                 Default: 60.
+            batch (PostApiTriggersBodyType0ValueAlertBatch | Unset): Set on an alert that follows a batch-level online
+                evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when
+                the window stopped early (capped, limited or failed). The window replaces timePeriod.
     """
 
     operator: PostApiTriggersBodyType0ValueAlertOperator
@@ -33,6 +40,7 @@ class PostApiTriggersBodyType0ValueAlert:
     time_period: int
     min_results: int | Unset = 20
     cooldown_minutes: int | Unset = 60
+    batch: PostApiTriggersBodyType0ValueAlertBatch | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -45,6 +53,10 @@ class PostApiTriggersBodyType0ValueAlert:
         min_results = self.min_results
 
         cooldown_minutes = self.cooldown_minutes
+
+        batch: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.batch, Unset):
+            batch = self.batch.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -59,11 +71,15 @@ class PostApiTriggersBodyType0ValueAlert:
             field_dict["minResults"] = min_results
         if cooldown_minutes is not UNSET:
             field_dict["cooldownMinutes"] = cooldown_minutes
+        if batch is not UNSET:
+            field_dict["batch"] = batch
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_triggers_body_type_0_value_alert_batch import PostApiTriggersBodyType0ValueAlertBatch
+
         d = dict(src_dict)
         operator = PostApiTriggersBodyType0ValueAlertOperator(d.pop("operator"))
 
@@ -75,12 +91,20 @@ class PostApiTriggersBodyType0ValueAlert:
 
         cooldown_minutes = d.pop("cooldownMinutes", UNSET)
 
+        _batch = d.pop("batch", UNSET)
+        batch: PostApiTriggersBodyType0ValueAlertBatch | Unset
+        if isinstance(_batch, Unset):
+            batch = UNSET
+        else:
+            batch = PostApiTriggersBodyType0ValueAlertBatch.from_dict(_batch)
+
         post_api_triggers_body_type_0_value_alert = cls(
             operator=operator,
             threshold=threshold,
             time_period=time_period,
             min_results=min_results,
             cooldown_minutes=cooldown_minutes,
+            batch=batch,
         )
 
         post_api_triggers_body_type_0_value_alert.additional_properties = d

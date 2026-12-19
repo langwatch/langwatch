@@ -19,6 +19,11 @@ export const VALUE_ALERT_PROJECT_LIMIT = 25;
 /** The longest window a value alert reads, in minutes: seven days. */
 export const VALUE_ALERT_MAX_WINDOW_MINUTES = 10_080;
 
+/** What a batch alert reads from a settled window of a batch-level online evaluation. */
+export const BATCH_ALERT_METRICS = ["pass_rate", "average_score", "judged", "stopped"] as const;
+export const batchAlertMetricSchema = z.enum(BATCH_ALERT_METRICS);
+export type BatchAlertMetric = z.infer<typeof batchAlertMetricSchema>;
+
 const valueAlertRuleSchemaDefinition = z.object({
   operator: graphAlertOperatorSchema.describe("How the value compares to the threshold."),
   threshold: z.number().finite().describe("The line the value is compared to."),
@@ -47,6 +52,14 @@ const valueAlertRuleSchemaDefinition = z.object({
     .max(VALUE_ALERT_MAX_WINDOW_MINUTES)
     .default(VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES)
     .describe("Minutes after an incident resolves before the same group can fire again."),
+  batch: z
+    .object({ metric: batchAlertMetricSchema })
+    .optional()
+    .describe(
+      "Set on an alert that follows a batch-level online evaluation: it fires once per settled " +
+        "window, on the window's pass rate, average score or judged count, or when the window " +
+        "stopped early (capped, limited or failed). The window replaces timePeriod.",
+    ),
 });
 export interface ValueAlertRuleSchema extends Named<typeof valueAlertRuleSchemaDefinition> {}
 export const valueAlertRuleSchema: ValueAlertRuleSchema = valueAlertRuleSchemaDefinition;

@@ -43086,6 +43086,30 @@ func (e GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType) Valid() boo
 	}
 }
 
+// Defines values for GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiTriggers200JSONResponseBodyValueAlert0Operator.
 const (
 	GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "eq"
@@ -43347,6 +43371,30 @@ func (e PostApiTriggersJSONBody0TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody0ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody0ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricJudged       PostApiTriggersJSONBody0ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody0ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricStopped      PostApiTriggersJSONBody0ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody0ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -43632,6 +43680,30 @@ func (e PostApiTriggersJSONBody1TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody1ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody1ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricJudged       PostApiTriggersJSONBody1ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody1ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricStopped      PostApiTriggersJSONBody1ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody1ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -43926,6 +43998,30 @@ func (e PostApiTriggersJSONBody2TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody2ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody2ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricJudged       PostApiTriggersJSONBody2ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody2ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricStopped      PostApiTriggersJSONBody2ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody2ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody2ValueAlertOperator.
 const (
 	PostApiTriggersJSONBody2ValueAlertOperatorEq  PostApiTriggersJSONBody2ValueAlertOperator = "eq"
@@ -44187,6 +44283,30 @@ func (e PostApiTriggersJSONBody3TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody3TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody3TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody3ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody3ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricJudged       PostApiTriggersJSONBody3ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody3ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricStopped      PostApiTriggersJSONBody3ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody3ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -44460,6 +44580,30 @@ func (e PostApiTriggersJSONBody4TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody4ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody4ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricJudged       PostApiTriggersJSONBody4ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody4ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricStopped      PostApiTriggersJSONBody4ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody4ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody4ValueAlertOperator.
 const (
 	PostApiTriggersJSONBody4ValueAlertOperatorEq  PostApiTriggersJSONBody4ValueAlertOperator = "eq"
@@ -44721,6 +44865,30 @@ func (e PostApiTriggersJSONBody5TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody5ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricJudged       PostApiTriggersJSONBody5ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody5ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricStopped      PostApiTriggersJSONBody5ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody5ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -45006,6 +45174,30 @@ func (e PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType) Valid() bo
 	}
 }
 
+// Defines values for PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggers201JSONResponseBodyValueAlert0Operator.
 const (
 	PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "eq"
@@ -45279,6 +45471,30 @@ func (e GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid()
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
@@ -45606,6 +45822,30 @@ func (e PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PatchApiTriggersByIdJSONBodyValueAlertBatchMetric.
+const (
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "average_score"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged       PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "judged"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate     PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "pass_rate"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped      PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlertBatchMetric enum.
+func (e PatchApiTriggersByIdJSONBodyValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatchApiTriggersByIdJSONBodyValueAlertOperator.
 const (
 	PatchApiTriggersByIdJSONBodyValueAlertOperatorEq  PatchApiTriggersByIdJSONBodyValueAlertOperator = "eq"
@@ -45879,6 +46119,30 @@ func (e PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
@@ -46164,6 +46428,30 @@ func (e PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType)
 	}
 }
 
+// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator.
 const (
 	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "eq"
@@ -46437,6 +46725,30 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) 
 	case BlockKit:
 		return true
 	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	AverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	Judged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	Stopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case AverageScore:
+		return true
+	case Judged:
+		return true
+	case PassRate:
+		return true
+	case Stopped:
 		return true
 	default:
 		return false
@@ -70004,6 +70316,11 @@ type GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggers200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -70019,6 +70336,9 @@ type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric string
 
 // GetApiTriggers200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyValueAlert0Operator string
@@ -70090,6 +70410,11 @@ type PostApiTriggersJSONBody0 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody0ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -70200,6 +70525,9 @@ type PostApiTriggersJSONBody_0_Report_Source struct {
 // PostApiTriggersJSONBody0TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody0ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody0ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody0ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0ValueAlertOperator string
 
@@ -70260,6 +70588,11 @@ type PostApiTriggersJSONBody1 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody1ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -70388,6 +70721,9 @@ type PostApiTriggersJSONBody_1_Report_Source struct {
 // PostApiTriggersJSONBody1TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody1ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody1ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody1ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1ValueAlertOperator string
 
@@ -70448,6 +70784,11 @@ type PostApiTriggersJSONBody2 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody2ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -70576,6 +70917,9 @@ type PostApiTriggersJSONBody_2_Report_Source struct {
 // PostApiTriggersJSONBody2TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody2ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody2ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody2ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2ValueAlertOperator string
 
@@ -70636,6 +70980,11 @@ type PostApiTriggersJSONBody3 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody3ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -70755,6 +71104,9 @@ type PostApiTriggersJSONBody_3_Report_Source struct {
 // PostApiTriggersJSONBody3TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody3ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody3ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody3ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3ValueAlertOperator string
 
@@ -70815,6 +71167,11 @@ type PostApiTriggersJSONBody4 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody4ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -70928,6 +71285,9 @@ type PostApiTriggersJSONBody_4_Report_Source struct {
 // PostApiTriggersJSONBody4TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody4ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody4ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody4ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4ValueAlertOperator string
 
@@ -70988,6 +71348,11 @@ type PostApiTriggersJSONBody5 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PostApiTriggersJSONBody5ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -71101,6 +71466,9 @@ type PostApiTriggersJSONBody_5_Report_Source struct {
 // PostApiTriggersJSONBody5TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody5ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody5ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5ValueAlertOperator string
 
@@ -71206,6 +71574,11 @@ type PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType string
 
 // PostApiTriggers201JSONResponseBodyValueAlert0 defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -71221,6 +71594,9 @@ type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggers201JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyValueAlert0Operator string
@@ -71332,6 +71708,11 @@ type GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -71347,6 +71728,9 @@ type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
 
 // GetApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyValueAlert0Operator string
@@ -71414,6 +71798,11 @@ type PatchApiTriggersByIdJSONBody struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+		Batch *struct {
+			Metric PatchApiTriggersByIdJSONBodyValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
 		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
@@ -71615,6 +72004,9 @@ type PatchApiTriggersByIdJSONBody_Report_Source struct {
 // PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType string
 
+// PatchApiTriggersByIdJSONBodyValueAlertBatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyValueAlertBatchMetric string
+
 // PatchApiTriggersByIdJSONBodyValueAlertOperator defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyValueAlertOperator string
 
@@ -71720,6 +72112,11 @@ type PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // PatchApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -71735,6 +72132,9 @@ type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
 
 // PatchApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyValueAlert0Operator string
@@ -71846,6 +72246,11 @@ type PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType str
 
 // PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -71861,6 +72266,9 @@ type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator string
@@ -71972,6 +72380,11 @@ type PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType stri
 
 // PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). The window replaces timePeriod.
+	Batch *struct {
+		Metric PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
 	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
@@ -71987,6 +72400,9 @@ type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
 	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
 	TimePeriod int `json:"timePeriod"`
 }
+
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator string
