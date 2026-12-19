@@ -10,6 +10,14 @@ import {
 } from "@langwatch/clickhouse-client/testing";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaQueryGuard,
+  type PrismaQueryContext,
+  type PrismaQueryExecutor,
+} from "@langwatch/prisma-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -23,6 +31,31 @@ const TENANT = `${randomUUID()}-stored-error-redaction`;
 const LEAKED = `AuthenticationError: invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}wxyz`;
 const REDACTED = "AuthenticationError: invalid x-api-key [redacted]";
 const T0 = Date.now() - 60 * 60 * 1000;
+
+class AllowTestQueries extends PrismaQueryGuard {
+  execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
+    return next(context.args);
+  }
+}
+
+/** Passes a checkpoint through Postgres jsonb, as the upgrade ledger stores a step's report. */
+async function throughLedgerJsonb(
+  report: StoredErrorRedactionReport,
+): Promise<StoredErrorRedactionReport> {
+  const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error("DATABASE_URL is required for the checkpoint round trip");
+  const connection = PrismaConnectionService.create({
+    guard: new AllowTestQueries(),
+    logger: createLogger("experiment-stored-error-redaction-integration"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }));
+  try {
+    const [row] = await connection.client.$queryRaw<{ report: StoredErrorRedactionReport }[]>`
+      SELECT ${JSON.stringify(report)}::jsonb AS report`;
+    return row!.report;
+  } finally {
+    await connection.client.$disconnect();
+  }
+}
 
 const time = (offsetMs: number): string =>
   new Date(T0 + offsetMs).toISOString().replace("T", " ").replace("Z", "");
@@ -144,7 +177,9 @@ describe("given stored experiment results whose errors quote a provider key", ()
       clickhouse_settings: { async_insert: 0 },
     });
 
-    const report = await sweep(false, []);
+    const checkpoints: StoredErrorRedactionReport[] = [];
+    const report = await sweep(false, checkpoints);
+    const stored = await Promise.all(checkpoints.map(throughLedgerJsonb));
 
     const rows = await ch.query({
       query: `
@@ -157,6 +192,11 @@ describe("given stored experiment results whose errors quote a provider key", ()
     expect(report.rowsRewritten).toBe(0);
     expect(report.rowsKept).toBe(1);
     expect(await rows.json()).toEqual([{ EvaluationDetails: LEAKED }]);
+    expect(stored).toEqual(checkpoints);
+    expect(stored.some(({ inTenant }) => inTenant?.afterKey.includes("\n"))).toBe(true);
+    expect(stored.at(-1)!.keptRows.map(({ key }) => key)).toEqual([
+      expect.stringMatching(/\njudge_boundary$/),
+    ]);
   });
 
   /** @scenario "A result erased while the cleanup rewrites it stays erased" */
