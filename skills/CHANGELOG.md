@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.8.0](https://github.com/langwatch/langwatch/compare/skills@v1.7.0...skills@v1.8.0) (2026-12-19)
+
+
+### Features
+
+* **lwql:** the traces keyed floor is always on, and spans floor before FINAL merges ([#10580](https://github.com/langwatch/langwatch/issues/10580)) ([8c93993](https://github.com/langwatch/langwatch/commit/8c93993310a769f1c2afc8e430f9120e1d14e51f))
+* **scenario:** drop fixtures, parameters take plain or JSON values ([#10483](https://github.com/langwatch/langwatch/issues/10483)) ([d27ae3f](https://github.com/langwatch/langwatch/commit/d27ae3fb9e2de97c36fba56c131a47e480c9ee24))
+* walkthrough feedback for navigation, experiments, results, datasets, annotations and Langy entry points ([#10654](https://github.com/langwatch/langwatch/issues/10654)) ([12083da](https://github.com/langwatch/langwatch/commit/12083da2f82c066f92a66fb766a789253d34975e))
+
+
+### Bug Fixes
+
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+* **tests:** move test models from retired gpt-5-mini/nano to gpt-6-luna ([#10527](https://github.com/langwatch/langwatch/issues/10527)) ([de81fdd](https://github.com/langwatch/langwatch/commit/de81fddc8bebc59af87e156036bad2924ecc9af9))
+
+
+### Documentation
+
+* **scenarios:** choose-your-path, parallel runs and privacy for the judge ([#10528](https://github.com/langwatch/langwatch/issues/10528)) ([9272409](https://github.com/langwatch/langwatch/commit/927240976d4cb8f654fde22587b0daced512522f))
+
 ## [1.7.0](https://github.com/langwatch/langwatch/compare/skills@v1.6.0...skills@v1.7.0) (2026-12-07)
 
 
