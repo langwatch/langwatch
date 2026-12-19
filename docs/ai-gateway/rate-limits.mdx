@@ -53,7 +53,7 @@ A 429 that comes from the provider is forwarded as the provider sent it, with th
 
 ## LangWatch models
 
-Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. A virtual key's rate limits do not apply to them.
+Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. Like a virtual key's limit it is a token bucket: an organization can send a burst of up to 600 calls at once, and the bucket then refills at 10 calls a second. A virtual key's rate limits do not apply to them.
 
 A call over the limit is refused before the model runs, so it is not charged. It answers HTTP 429 with the code `rate_limited` and a message that names the limit:
 

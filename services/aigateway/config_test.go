@@ -778,9 +778,7 @@ func TestLoadConfig_ModelsOrgRPM(t *testing.T) {
 			clearGatewayEnv(t)
 			t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
 			t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
-			if tc.env != "" {
-				t.Setenv("LW_GATEWAY_MODELS_ORG_RPM", tc.env)
-			}
+			t.Setenv("LW_GATEWAY_MODELS_ORG_RPM", tc.env)
 			cfg, err := LoadConfig(context.Background())
 			if tc.wantErr {
 				if err == nil || !strings.Contains(err.Error(), "LW_GATEWAY_MODELS_ORG_RPM") {
