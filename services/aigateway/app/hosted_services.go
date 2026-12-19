@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"go.uber.org/zap"
@@ -47,6 +48,9 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 	}
 	if call.Operation.LangWatchModels() {
 		if err := refuseHostedModelsCall(ctx, bundle, call); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
+		if err := a.refuseOverModelsOrgLimit(ctx, bundle); err != nil {
 			return domain.HostedServiceResponse{}, err
 		}
 	}
@@ -138,4 +142,30 @@ func (a *App) refuseOverBudget(ctx context.Context, bundle *domain.Bundle) error
 		blocked = *decision.BlockedBy
 	}
 	return pipeline.BudgetBreachError(ctx, blocked)
+}
+
+// WithModelsOrgLimit caps each organisation's LangWatch models calls at rpm
+// requests per minute on this replica; 0 turns the cap off.
+// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+func WithModelsOrgLimit(limiter RateLimiter, rpm int) Option {
+	return func(app *App) {
+		app.modelsOrgLimiter = limiter
+		app.modelsOrgLimits = domain.RateLimits{RPM: rpm}
+	}
+}
+
+// refuseOverModelsOrgLimit answers 429 rate_limited once the caller's
+// organization is over the LangWatch models safety limit.
+func (a *App) refuseOverModelsOrgLimit(ctx context.Context, bundle *domain.Bundle) error {
+	if a.modelsOrgLimiter == nil {
+		return nil
+	}
+	if err := a.modelsOrgLimiter.Allow(ctx, bundle.OrganizationID, a.modelsOrgLimits); err != nil {
+		return herr.New(ctx, domain.ErrRateLimited, herr.M{
+			"message": fmt.Sprintf("your organization is over its LangWatch models limit of %d requests per minute; "+
+				"retry after a short wait", a.modelsOrgLimits.RPM),
+			"fault": "customer",
+		}, err)
+	}
+	return nil
 }

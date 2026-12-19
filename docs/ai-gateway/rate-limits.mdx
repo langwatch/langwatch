@@ -1,6 +1,6 @@
 ---
 title: Rate limits
-description: Requests per minute and requests per day on a virtual key, enforced by each LangWatch AI Gateway replica.
+description: Requests per minute and requests per day on a virtual key, and the LangWatch models limit per organization, enforced by each LangWatch AI Gateway replica.
 sidebarTitle: Rate limits
 ---
 
@@ -50,6 +50,25 @@ A rejected request gets HTTP 429 with the code `rate_limited`:
 The response also carries `X-LangWatch-Handled-Error: rate_limited`. It carries no `Retry-After` header and does not say whether the minute or the day limit fired.
 
 A 429 that comes from the provider is forwarded as the provider sent it, with the provider's `Retry-After` header and `X-LangWatch-Provider` naming the provider.
+
+## LangWatch models
+
+Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. A virtual key's rate limits do not apply to them.
+
+A call over the limit is refused before the model runs, so it is not charged. It answers HTTP 429 with the code `rate_limited` and a message that names the limit:
+
+```json
+{
+  "error": {
+    "type": "rate_limited",
+    "code": "rate_limited",
+    "message": "your organization is over its LangWatch models limit of 600 requests per minute; retry after a short wait",
+    "fault": "customer"
+  }
+}
+```
+
+Back off and retry. A self-hosted gateway sets the limit with `LW_GATEWAY_MODELS_ORG_RPM` (see [Configuration](/ai-gateway/self-hosting/config)).
 
 ## Permissions
 

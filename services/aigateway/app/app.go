@@ -30,9 +30,12 @@ type App struct {
 	realtime   RealtimeSessionRegistry
 	voice      VoiceSupervisor
 	hosted     HostedServices
-	metrics    MetricsRecorder
-	breaker    CircuitBreaker
-	logger     *zap.Logger
+
+	modelsOrgLimiter RateLimiter
+	modelsOrgLimits  domain.RateLimits
+	metrics          MetricsRecorder
+	breaker          CircuitBreaker
+	logger           *zap.Logger
 
 	pipeline pipeline.Pipeline
 }

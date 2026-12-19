@@ -61,6 +61,10 @@ type Config struct {
 	// non-streaming HTTP surface — services/langyagent and services/nlpgo
 	// both embed config.Server too but have no use for this field.
 	NonStreamingHeartbeatIntervalSeconds int64 `env:"NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS"`
+	// ModelsOrgRPM caps each organization's LangWatch models calls per minute,
+	// in memory on each replica (LW_GATEWAY_MODELS_ORG_RPM; 0 turns it off).
+	// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+	ModelsOrgRPM int `env:"LW_GATEWAY_MODELS_ORG_RPM"`
 }
 
 // SpendEmitterConfig governs the async spend-command emission (the billing
@@ -213,6 +217,10 @@ type LangyMirrorConfig struct {
 	ProjectID     string `env:"PROJECT_ID"`
 }
 
+// DefaultModelsOrgRPM is the LangWatch models safety limit per organization
+// and replica when LW_GATEWAY_MODELS_ORG_RPM is unset.
+const DefaultModelsOrgRPM = 600
+
 func defaultConfig() Config {
 	return Config{
 		Environment: "local",
@@ -240,6 +248,7 @@ func defaultConfig() Config {
 			MaxRequestBodyBytes: config.DefaultMaxRequestBodyBytes,
 		},
 		NonStreamingHeartbeatIntervalSeconds: int64(config.DefaultNonStreamingHeartbeatInterval / time.Second),
+		ModelsOrgRPM:                         DefaultModelsOrgRPM,
 		Circuit: CircuitConfig{
 			WindowS:   30,
 			Threshold: 10,
