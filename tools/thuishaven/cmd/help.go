@@ -115,17 +115,19 @@ var envHelpText = `Environment variables.
     These describe ONE run rather than one machine, so they are read from the
     process environment only: LANGWATCH_SLUG, HAVEN_BASELINE, LANGWATCH_SEED,
     HAVEN_SEED_TRACES, HAVEN_STUB, HAVEN_AGENT, HAVEN_NO_MAIL, NO_COLOR, FORCE_COLOR,
-    HAVEN_TRUSTED_REPO_ROOT, HAVEN_UNTRUSTED_CHECKOUT, HAVEN_JOB_DIR,
-    CLAUDE_JOB_DIR. Every worktree shares one
+    HAVEN_TRUSTED_REPO_ROOT, HAVEN_UNTRUSTED_CHECKOUT, HAVEN_DETACHED,
+    HAVEN_JOB_DIR, CLAUDE_JOB_DIR. Every worktree shares one
     .env, so pinning a slug or a baseline marker there would apply it to all of
     them, and a seed flag would re-seed on every up.
 
-    The last two are set by haven for its own children and are deliberately NOT
-    read from .env: they carry a trust decision into a process whose cwd is an
+    HAVEN_TRUSTED_REPO_ROOT, HAVEN_UNTRUSTED_CHECKOUT and HAVEN_DETACHED are
+    set by haven for its own children and are deliberately NOT read from .env:
+    the first two carry a trust decision into a process whose cwd is an
     unreviewed PR checkout, and that checkout has a .env of its own.
     HAVEN_TRUSTED_REPO_ROOT names the checkout haven reads its own source from
     when it re-invokes itself; HAVEN_UNTRUSTED_CHECKOUT=1 tells up to install
-    without lifecycle scripts.
+    without lifecycle scripts. HAVEN_DETACHED=1 marks the child "haven up -d"
+    backgrounds, so it hands the stack over even when "go run" leads its session.
 
   Identity and routing
     LANGWATCH_SLUG=<slug>        Pin this worktree's slug (else the normalized
@@ -168,6 +170,9 @@ var envHelpText = `Environment variables.
                                  resolving the shared queue's capacity.
     HAVEN_SLOT_HELD=1            Set by "haven machine run" inside the command it spawns:
                                  this run is already admitted, do not admit again.
+    HAVEN_STACK_LOG_MAX_BYTES=N  Rotate a stack's combined log past N bytes (default
+                                 2147483648 = 2 GB); for testing rotation. Read
+                                 when the daemon starts; invalid falls back.
     HAVEN_IDLE_TTL=4h            Reap a stack whose heartbeat is older than this.
     HAVEN_DB_TTL=96h             Background-prune databases whose worktree has not
                                  been up for this long (default 4 days; 0 disables).
