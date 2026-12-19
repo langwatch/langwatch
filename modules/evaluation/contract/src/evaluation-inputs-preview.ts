@@ -34,10 +34,10 @@ export function isOffloadedInputsMarker(value: unknown): boolean {
   return offloadedInputsMarkerSchema.validate(value);
 }
 
-/** Reads stored or answered inputs, turning a marker or a typed preview into the preview. */
-export function readEvaluationInputs(inputs: Record<string, unknown>): ReadableEvaluationInputs {
-  const typed = evaluationInputsPreviewSchema.safeParse(inputs);
-  if (typed.success) return { kind: "preview", preview: typed.data };
+/** Reads stored inputs, turning the offload marker into its preview. */
+export function readStoredEvaluationInputs(
+  inputs: Record<string, unknown>,
+): ReadableEvaluationInputs {
   const marker = offloadedInputsMarkerSchema.safeParse(inputs);
   if (!marker.success) return { kind: "inputs", inputs };
   const { preview, truncatedPreview } = marker.data[OFFLOADED_INPUTS_MARKER_KEY];

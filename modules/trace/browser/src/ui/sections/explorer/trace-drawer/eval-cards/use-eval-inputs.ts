@@ -1,7 +1,10 @@
 import {
+  type EvaluationInputs,
   type EvaluationInputsPreview,
+  evaluationInputsPreviewSchema,
   isOffloadedInputsMarker,
-  readEvaluationInputs,
+  type ReadableEvaluationInputs,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
 
 import { useIsReadOnlyTrace } from "../../../../../behavior/explorer/context/trace-viewer-context.tsx";
@@ -49,11 +52,25 @@ export function useEvalInputs({
     },
   );
 
-  const inputs = listInputs ?? query.data ?? (needLazy ? null : (eval_.inputs ?? null));
-  const readable = inputs ? readEvaluationInputs(inputs) : null;
+  const readable = listInputs
+    ? readStoredEvaluationInputs(listInputs)
+    : (readAnswer(query.data) ?? (needLazy && !query.isError ? null : readStored(eval_.inputs)));
   return {
     inputEntries: readable?.kind === "inputs" ? Object.entries(readable.inputs) : [],
     preview: readable?.kind === "preview" ? readable.preview : null,
     isLoading: needLazy && query.isLoading,
   };
+}
+
+/** Evaluation's answer: its typed preview, else inputs that may still be a raw marker. */
+function readAnswer(data: EvaluationInputs | undefined): ReadableEvaluationInputs | undefined {
+  if (!data) return undefined;
+  const preview = evaluationInputsPreviewSchema.safeParse(data);
+  return preview.success
+    ? { kind: "preview", preview: preview.data }
+    : readStoredEvaluationInputs(data);
+}
+
+function readStored(inputs: Record<string, unknown> | undefined): ReadableEvaluationInputs | null {
+  return inputs ? readStoredEvaluationInputs(inputs) : null;
 }

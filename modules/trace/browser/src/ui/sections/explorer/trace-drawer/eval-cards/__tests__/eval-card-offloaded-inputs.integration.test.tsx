@@ -117,5 +117,42 @@ describe("EvalCard given a verdict list that carries the offload marker as input
       expect(screen.getByText("the resolved prompt")).toBeInTheDocument();
       expect(screen.queryByText("__lw_stored_object")).not.toBeInTheDocument();
     });
+
+    /** @scenario "A verdict list that carries an offload marker asks for the inputs instead" */
+    it("keeps the list's preview when asking for the inputs fails", () => {
+      getEvaluationInputsUseQueryMock.mockReturnValue({
+        data: undefined,
+        isLoading: false,
+        isError: true,
+      });
+
+      renderWithDesignSystem(<EvalCard eval_={{ ...baseEval, inputs: offloadFailedMarker }} />);
+      fireEvent.click(screen.getByText("Show details"));
+
+      expect(screen.getByText("Inputs too large, preview only")).toBeInTheDocument();
+      expect(screen.queryByText("No inputs recorded")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("EvalCard given ordinary inputs whose fields look like a preview", () => {
+  describe("when the card's details are expanded", () => {
+    /** @scenario "Inputs already present are shown without an extra request" */
+    it("shows them as inputs, not as a preview", () => {
+      answerWith(undefined);
+
+      renderWithDesignSystem(
+        <EvalCard
+          eval_={{
+            ...baseEval,
+            inputs: { previewOnly: true, preview: "abc", truncated: false },
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByText("Show details"));
+
+      expect(screen.getByText("previewOnly")).toBeInTheDocument();
+      expect(screen.queryByText("Inputs too large, preview only")).not.toBeInTheDocument();
+    });
   });
 });

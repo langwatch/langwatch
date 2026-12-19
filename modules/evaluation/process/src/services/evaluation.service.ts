@@ -33,7 +33,7 @@ import {
   type EvaluationOutcomesQuery,
   type EvaluationInputs,
   OFFLOADED_INPUTS_MARKER_KEY,
-  readEvaluationInputs,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -234,7 +234,7 @@ export class EvaluationService {
       tenantId: read.tenantId,
       inputs: read.inputs,
     });
-    const readable = readEvaluationInputs(inputs);
+    const readable = readStoredEvaluationInputs(inputs);
     return readable.kind === "preview" ? readable.preview : readable.inputs;
   }
 
