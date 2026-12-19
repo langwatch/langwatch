@@ -35,6 +35,7 @@ import {
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Where Save stands. */
@@ -100,6 +101,7 @@ function issuesOf({
   sample,
   savedSample,
   queryRefusal,
+  piiUnavailableReason,
 }: {
   name: string;
   what: WhatToEvaluate;
@@ -112,6 +114,8 @@ function issuesOf({
   savedSample: number | undefined;
   /** What the server refused in this very statement on the last save. */
   queryRefusal: string | undefined;
+  /** Why the PII model cannot run for this project, when it cannot. */
+  piiUnavailableReason?: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
   const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
@@ -125,6 +129,7 @@ function issuesOf({
           judge,
           variables,
           deterministicIssues: what.deterministicIssues,
+          piiUnavailableReason,
           isBatch: what.isBatch,
           expressions: Object.fromEntries(
             what.parts.variables.map((variable) => [variable.name, variable.expression]),
@@ -297,7 +302,12 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(endRule),
     onFailed,
   });
+  const piiUnavailable = usePiiModelUnavailability({
+    projectId,
+    enabled: judge.engine === "pii",
+  });
   const formIssues = issuesOf({
+    piiUnavailableReason: piiUnavailable?.reason,
     name,
     what,
     judge,

@@ -483,9 +483,22 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model found a phone number and an email address in the evaluated input and output
       When the evaluation runs
       Then the result is processed, failed, with a score of 2
-      And its details name each finding with its likelihood
+      And its details name each finding as its typed marker, such as [PHONE_NUMBER], with its likelihood
       And its raw response carries the findings and the anonymized text
       And langevals is not called
+
+    @unit
+    Scenario: A PII evaluation's cost is what the PII model meter bills for it
+      Given a paid organization, and an evaluation whose input and output are 45 characters
+      When the evaluation runs
+      Then its result carries a cost in USD of 45 characters at the PII model's rate per character
+      And on the free list or self-hosted its cost is 0, the price the meter records
+
+    @unit
+    Scenario: A PII charge the meter could not record is not reported as a cost
+      Given the model answered, but the priced fact for the check could not be recorded
+      When the evaluation result is made
+      Then the result carries no cost
 
     @unit
     Scenario: A clean model answer passes with a score of zero

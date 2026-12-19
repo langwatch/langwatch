@@ -28,7 +28,7 @@ const PRESIDIO_RESULT: SingleEvaluationResult = {
   status: "processed",
   score: 1,
   passed: false,
-  details: "PII detected: PHONE_NUMBER (likelihood: 0.75)",
+  details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75)",
   raw_response: { results: [], anonymized: "call <PHONE_NUMBER>" },
 };
 
@@ -109,7 +109,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "processed",
         score: 2,
         passed: false,
-        details: "PII detected: PHONE_NUMBER (likelihood: 0.75), EMAIL_ADDRESS (likelihood: 1)",
+        details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75), [EMAIL_ADDRESS] (likelihood: 1)",
         raw_response: {
           results: [
             { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },
@@ -117,6 +117,7 @@ describe("given the PII evaluator on the PII model", () => {
           ],
           anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
         },
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
       });
       expect(run.langevalsCalls).toEqual([]);
       expect(await run.priced()).toHaveLength(1);
@@ -157,6 +158,41 @@ describe("given the PII evaluator on the PII model", () => {
     });
   });
 
+  describe("when the check is billed by the PII model meter", () => {
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it("carries the metered price as its cost on a paid organization", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      const [fact] = await run.priced();
+      expect(fact).toMatchObject({ characters: 45, priceNanoUsd: 45 * 500 });
+      expect(result).toMatchObject({
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
+      });
+    });
+
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it.each([
+      ["on the free list", { freeListed: true }],
+      ["self-hosted", { selfHosted: true }],
+    ])("carries a cost of 0 %s", async (_name, organization) => {
+      const run = await executionOver(organization);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      expect(result).toMatchObject({ cost: { currency: "USD", amount: 0 } });
+    });
+  });
+
   describe("when the text holds an Aadhaar number and a CPF the model does not know", () => {
     const IDS = { input: "Aadhaar 2345 6789 0124", output: "CPF 123.456.789-09" };
 
@@ -175,7 +211,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "processed",
         score: 2,
         passed: false,
-        details: "PII detected: IN_AADHAAR (likelihood: 1), BR_CPF (likelihood: 1)",
+        details: "PII detected: [IN_AADHAAR] (likelihood: 1), [BR_CPF] (likelihood: 1)",
       });
     });
 
@@ -193,7 +229,7 @@ describe("given the PII evaluator on the PII model", () => {
       expect(result).toMatchObject({
         score: 1,
         passed: false,
-        details: "PII detected: BR_CPF (likelihood: 1)",
+        details: "PII detected: [BR_CPF] (likelihood: 1)",
       });
     });
   });

@@ -620,6 +620,15 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(analytics.sizings).toEqual([]);
     });
 
+    /** @scenario "PII detection is priced at the PII model's rate per character" */
+    it("prices PII detection at the PII model's published rate for the sampled text", async () => {
+      const { service } = serviceOf();
+      const estimate = validOf(await service.estimate(inputOf({ engine: { kind: "pii" } }), BY));
+      expect(estimate.pricing.basis).toBe("model_rate");
+      expect(estimate.pricing.tokensPerCall).toBeNull();
+      expect(estimate.costPerCallUsd).toBeCloseTo(4_000 * 0.0000005);
+    });
+
     /** @scenario "An agent or specialised evaluator is not priced" */
     it("leaves a specialised evaluator unpriced", async () => {
       const { service } = serviceOf();

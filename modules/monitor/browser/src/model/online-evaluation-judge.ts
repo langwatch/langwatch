@@ -14,6 +14,7 @@ import {
   type EvaluatorJudgeResultType,
   judgeAnswersOf,
   judgeFailOnCheckOf,
+  PII_DETECTION_EVALUATOR,
   QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -27,9 +28,23 @@ import {
   queryWriteOf,
   type QueryJudge,
 } from "./online-evaluation-deterministic.ts";
+import {
+  DEFAULT_PII_JUDGE,
+  piiJudgeIssuesOf,
+  piiJudgeOfSettings,
+  piiWriteOf,
+  type PiiJudge,
+} from "./online-evaluation-pii.ts";
 
 /** The engines the editor can write today; the rest are shown and not offered yet. */
-export const WRITABLE_ENGINES = ["llm_judge", "decision", "code", "query", "topics"] as const;
+export const WRITABLE_ENGINES = [
+  "llm_judge",
+  "decision",
+  "code",
+  "query",
+  "pii",
+  "topics",
+] as const;
 export type JudgeEngineKind = (typeof WRITABLE_ENGINES)[number];
 
 /** How the plain-words sentence ends: who reads the variables, or the query column's result. */
@@ -43,6 +58,7 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
     return { kind: "query", resultType: judge.query.resultType, column: judge.query.column };
   }
   if (judge.engine === "topics") return { kind: "reads", words: "topic clustering reads" };
+  if (judge.engine === "pii") return { kind: "reads", words: "PII detection reads" };
   return { kind: "reads", words: judge.engine === "code" ? "the code reads" : "the judge reads" };
 }
 
@@ -56,6 +72,7 @@ export const ENGINE_CHOICES = [
   { kind: "decision", label: "Decision model", opensDrawer: false, needs: null },
   { kind: "code", label: "Code", opensDrawer: false, needs: null },
   { kind: "query", label: "Deterministic", opensDrawer: false, needs: "microbatch" },
+  { kind: "pii", label: "PII detection", opensDrawer: false, needs: null },
   { kind: "topics", label: "Topic clustering", opensDrawer: false, needs: "batch" },
   { kind: "specialised", label: "Specialised model", opensDrawer: true, needs: null },
 ] as const;
@@ -87,7 +104,7 @@ export function engineNoteOf({
   isBatch?: boolean;
 }): string {
   const lines = [
-    "Specialised model opens the form for ready-made evaluators, such as PII detection and RAG checks.",
+    "Specialised model opens the form for ready-made evaluators, such as RAG checks and content safety.",
   ];
   if (!isMicrobatchEnabled) {
     lines.push(
@@ -119,6 +136,8 @@ export type JudgeDraft = Readonly<{
   code: string;
   /** The deterministic engine's column and how it reads. */
   query: QueryJudge;
+  /** The kinds of personal data PII detection looks for, and the confidence it needs. */
+  pii: PiiJudge;
 }>;
 
 /** The LLM judge's model until the member picks one: the catalogue default. */
@@ -195,6 +214,7 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   reasons: [],
   code: DEFAULT_CODE,
   query: DEFAULT_QUERY_JUDGE,
+  pii: DEFAULT_PII_JUDGE,
 };
 
 const LEGACY_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
@@ -346,7 +366,8 @@ export type JudgeIssue = Readonly<{
     | "questions"
     | "reasons"
     | "code"
-    | "column";
+    | "column"
+    | "pii";
   message: string;
 }>;
 
@@ -410,6 +431,7 @@ export function judgeIssuesOf({
   variables,
   deterministicIssues = [],
   expressions,
+  piiUnavailableReason,
   isBatch = true,
 }: {
   judge: JudgeDraft;
@@ -420,8 +442,17 @@ export function judgeIssuesOf({
   deterministicIssues?: readonly string[];
   /** What each selected column reads, by name, where the query is held in words. */
   expressions?: Readonly<Record<string, string>>;
+  /** Why the PII model cannot run for this project, when it cannot. */
+  piiUnavailableReason?: string | undefined;
 }): JudgeIssue[] {
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
+  if (judge.engine === "pii") {
+    return piiJudgeIssuesOf({
+      pii: judge.pii,
+      variables,
+      unavailableReason: piiUnavailableReason,
+    }).map((message) => ({ field: "pii" as const, message }));
+  }
   if (judge.engine === "topics") {
     return isBatch
       ? []
@@ -516,7 +547,7 @@ function codeReadingOf(config: Record<string, unknown>): JudgeReading {
   };
 }
 
-/** A topic clustering or query evaluator read into the form; undefined for any other type. */
+/** A topic clustering, query or PII evaluator read into the form; undefined for any other type. */
 function specialisedReadingOf({
   legacyType,
   config,
@@ -531,6 +562,10 @@ function specialisedReadingOf({
   if (legacyType === QUERY_EVALUATOR_TYPE) {
     const query = queryJudgeOfSettings(config.settings);
     return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: "query", query }, base };
+  }
+  if (legacyType === PII_DETECTION_EVALUATOR) {
+    const pii = piiJudgeOfSettings(config.settings);
+    return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: "pii", pii }, base };
   }
   return undefined;
 }
@@ -698,6 +733,37 @@ function judgeEngineOf({
   return { kind, ...base, ...decisionAsks };
 }
 
+/** A PII draft's evaluator fields, keeping the saved PII settings it does not show. */
+function piiEvaluatorWriteOf({
+  judge,
+  baseConfig,
+}: {
+  judge: JudgeDraft;
+  baseConfig: Record<string, unknown>;
+}): JudgeWrite {
+  const { evaluatorType, settings, engine } = piiWriteOf({
+    pii: judge.pii,
+    savedSettings:
+      baseConfig.evaluatorType === PII_DETECTION_EVALUATOR ? baseConfig.settings : undefined,
+  });
+  return {
+    type: "evaluator",
+    config: { ...baseConfig, evaluatorType, settings },
+    failOn: null,
+    decisionAsks: null,
+    evaluatorType,
+    settings,
+    engine,
+  };
+}
+
+/** A decision model judge's written questions and reasons, each only when it has one. */
+function writtenAsksOf(judge: JudgeDraft): DecisionAsksWrite {
+  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  const reasons = reasonsOf(judge);
+  return { ...(questions.length ? { questions } : {}), ...(reasons ? { reasons } : {}) };
+}
+
 /** The evaluator fields a draft writes, keeping every key of `base` the form does not show. */
 export function judgeWriteOf({
   judge,
@@ -714,16 +780,12 @@ export function judgeWriteOf({
   const baseConfig = base?.type === "evaluator" ? base.config : {};
   if (judge.engine === "topics") return topicsWriteOf(baseConfig);
   if (judge.engine === "query") return queryEvaluatorWriteOf({ judge, baseConfig });
+  if (judge.engine === "pii") return piiEvaluatorWriteOf({ judge, baseConfig });
   const kind = judge.engine === "decision" ? "decision" : "llm_judge";
   const settings = judgeSettingsWriteOf({ judge, kind, baseConfig });
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
   const failOn = judge.resultType === "score" ? null : [...judge.failOn];
-  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
-  const reasons = reasonsOf(judge);
-  const decisionAsks =
-    kind === "decision"
-      ? { ...(questions.length ? { questions } : {}), ...(reasons ? { reasons } : {}) }
-      : null;
+  const decisionAsks = kind === "decision" ? writtenAsksOf(judge) : null;
   const engine = judgeEngineOf({ kind, judge, failOn, decisionAsks });
   return {
     type: "evaluator",
@@ -813,7 +875,9 @@ export function estimateEngineOf(judge: JudgeDraft):
   | undefined {
   if (!judge.engine) return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };
-  if (judge.engine === "code" || judge.engine === "query") return { kind: judge.engine };
+  if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
+    return { kind: judge.engine };
+  }
   const reasons = judge.resultType !== "score" && judge.reasons.some((name) => name.trim()) ? 1 : 0;
   return judge.engine === "decision"
     ? {

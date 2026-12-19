@@ -72,5 +72,10 @@ export type PiiEvaluationOnModel =
       findings: readonly PiiModelFinding[];
       /** The text with each finding masked, when the model sent one. */
       anonymized: string | undefined;
+      /**
+       * What the PII model meter billed for this check: 0 on the free list and self-hosted,
+       * absent when its priced fact could not be recorded.
+       */
+      priceUsd?: number | undefined;
     }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;

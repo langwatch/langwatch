@@ -27,6 +27,7 @@ describe("given an evaluator text holding national ID numbers the model does not
 
       expect(answer).toEqual({
         kind: "answered",
+        priceUsd: expect.any(Number),
         findings: [
           { entity_type: "EMAIL_ADDRESS", score: 1, start: 2, end: 17 },
           { entity_type: "IN_AADHAAR", score: 1, start: 26, end: 40 },
@@ -46,6 +47,7 @@ describe("given an evaluator text holding national ID numbers the model does not
 
       expect(answer).toEqual({
         kind: "answered",
+        priceUsd: expect.any(Number),
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 2, end: 17 }],
         anonymized: "🙂 <EMAIL_ADDRESS> Aadhaar 2345 6789 0124 CPF 123.456.789-09",
       });
@@ -62,6 +64,7 @@ describe("given an evaluator text holding national ID numbers the model does not
 
       expect(answer).toEqual({
         kind: "answered",
+        priceUsd: expect.any(Number),
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 0, end: 15 }],
         anonymized: "<EMAIL_ADDRESS> ref 2345 6789 0125 and 529.982.247-26",
       });
