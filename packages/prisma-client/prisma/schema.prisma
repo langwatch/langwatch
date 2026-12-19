@@ -2454,6 +2454,21 @@ model Topic {
   @@index([projectId])
 }
 
+/// A topic an online evaluation's topic clustering found (ADR-262): its name, and the centroid and
+/// p95 distance later windows assign by. Kept apart from `Topic`, which the daily clustering owns.
+model EvaluationTopic {
+  id              String   @id
+  projectId       String
+  monitorId       String
+  name            String
+  centroid        Json
+  p95Distance     Float
+  embeddingsModel String
+  createdAt       DateTime @default(now())
+
+  @@index([projectId, monitorId])
+}
+
 model Dataset {
   id               String            @id @default(nanoid())
   projectId        String

@@ -13,7 +13,12 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import {
+  TOPIC_WINDOW_MAX_ITEMS,
+  type TopicWindowClusteringResult,
+} from "@langwatch/topic-contract";
 
+import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
@@ -21,6 +26,7 @@ import {
   batchAdmissionStepOf,
   batchFailureReasonOf,
   batchRunsQueryEngine,
+  batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -28,6 +34,7 @@ import {
   batchTimeWindowOf,
   batchWindowStatusOf,
   dueBatchWindows,
+  topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
 import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
@@ -35,6 +42,7 @@ import {
   DRAFT_CONVERSATION_KEY,
   draftConversationsOf,
   draftTraceIdsOf,
+  draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
@@ -74,15 +82,26 @@ type EvaluationBatchRunDeps = Readonly<{
     | "executeLangWatchQLPass"
     | "hydrateLangWatchQLTextPage"
   >;
-  dailyCap: Pick<EvaluationDailyCapService, "isSpent">;
+  dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
+  /** Groups a topic clustering window's texts (ADR-262). */
+  topics: EvaluationTopics;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }>;
 
+/** Who a window's passes read as. */
+type PassCaller = Pick<LangWatchQLRunCaller, "project" | "protections"> & {
+  isInstantEvalsEnabled: false;
+};
+
+/** A topic clustering window's item, held until the whole window is grouped, and its text. */
+type TopicItem = Readonly<{ item: ExecuteEvaluationCommandData; text: string }>;
+type TopicAnswer = NonNullable<NonNullable<ExecuteEvaluationCommandData["batch"]>["topic"]>;
+
 /** How a window's paging stopped. */
-type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean }>;
+type WindowOutcome = Readonly<{ matched: number; sent: number; capped: boolean; limit?: number }>;
 
 /** A window's progress so far, kept when it fails; `read` once its first pass ran. */
 type WindowProgress = { matched: number; sent: number; read: boolean; waitedMs: number };
@@ -256,24 +275,84 @@ export class EvaluationBatchRunService {
     });
     const matched = Number(counted.rows[0]?.total ?? 0);
     progress.matched = matched;
-    const holdsCap = !batchRunsQueryEngine(monitor);
-    const calls = this.deps.analytics.validateLangWatchQL({
-      projectId,
-      protections: first.protections,
-      sql,
-      isInstantEvalsEnabled: false,
-    }).appFunctions;
+    const groupsTopics = batchRunsTopicClustering(monitor);
+    if (groupsTopics && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
+      return { matched, sent: 0, capped: true };
+    }
+    const maxItems = groupsTopics ? TOPIC_WINDOW_MAX_ITEMS : BATCH_MAX_ITEMS;
+    const grouped: TopicItem[] = [];
+    let sent = 0;
+    const paged = await this.pageWindow({
+      batch,
+      timeWindow,
+      admit,
+      passCaller,
+      calls: this.deps.analytics.validateLangWatchQL({
+        projectId,
+        protections: first.protections,
+        sql,
+        isInstantEvalsEnabled: false,
+      }).appFunctions,
+      maxItems,
+      holdsCap: !groupsTopics && !batchRunsQueryEngine(monitor),
+      onRow: async ({ row, conversations }) => {
+        const item = this.itemOf({ batch, window, row, conversations });
+        if (groupsTopics) {
+          grouped.push({ item, text: topicTextOf(draftVariablesOf({ row, plan: batch.plan })) });
+          return;
+        }
+        await this.deps.dispatch(item);
+        sent += 1;
+        progress.sent = sent;
+      },
+    });
+    if (paged.capped) return { matched, sent, capped: true };
+    if (groupsTopics) {
+      const topics = await this.sendTopics({ monitor, window, items: grouped, progress });
+      if (topics.capped) return { matched, sent: 0, capped: true };
+      sent = topics.sent;
+    }
+    return { matched: Math.max(matched, sent), sent, capped: false, limit: maxItems };
+  }
+
+  /** Keys passes bound to the window, each followed by a page pass; each row goes to `onRow`. */
+  private async pageWindow({
+    batch,
+    timeWindow,
+    admit,
+    passCaller,
+    calls,
+    maxItems,
+    holdsCap,
+    onRow,
+  }: {
+    batch: BatchMonitor;
+    timeWindow: LangWatchQLTimeWindow;
+    admit: () => Promise<LangWatchQLRunCaller>;
+    passCaller: PassCaller;
+    calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
+    maxItems: number;
+    holdsCap: boolean;
+    onRow: (input: {
+      row: Readonly<Record<string, unknown>>;
+      conversations: ReadonlyMap<string, string>;
+    }) => Promise<void>;
+  }): Promise<{ capped: boolean }> {
+    const { monitor, query: sql } = batch;
     const size = batch.byConversation
       ? BATCH_KEYS_PER_PASS.conversations
       : BATCH_KEYS_PER_PASS.traces;
-    let sent = 0;
+    let taken = 0;
     let after: string | undefined;
-    while (sent < BATCH_MAX_ITEMS) {
-      if (holdsCap && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
-        return { matched, sent, capped: true };
+    while (taken < maxItems) {
+      if (
+        holdsCap &&
+        (await this.deps.dailyCap.isSpent({ projectId: monitor.projectId, monitor }))
+      ) {
+        return { capped: true };
       }
       await admit();
-      const limit = Math.min(size, BATCH_MAX_ITEMS - sent);
+      const limit = Math.min(size, maxItems - taken);
       const keys = await this.deps.analytics.executeLangWatchQLPass({
         ...passCaller,
         sql,
@@ -298,15 +377,88 @@ export class EvaluationBatchRunService {
         byConversation: batch.byConversation,
         timeWindow,
       });
-      for (const row of rows) {
-        await this.deps.dispatch(this.itemOf({ batch, window, row, conversations }));
-        sent += 1;
-        progress.sent = sent;
-      }
+      for (const row of rows) await onRow({ row, conversations });
+      taken += rows.length;
       if (keys.rows.length < limit) break;
       after = traceIds.at(-1);
     }
-    return { matched: Math.max(matched, sent), sent, capped: false };
+    return { capped: false };
+  }
+
+  /**
+   * Groups the window's items once and sends each with its topic, the whole cost counted once
+   * against the daily cap. A first window with too few texts sends each item skipped. ADR-262.
+   */
+  private async sendTopics({
+    monitor,
+    window,
+    items,
+    progress,
+  }: {
+    monitor: MonitorWithEvaluator;
+    window: BatchWindow;
+    items: readonly TopicItem[];
+    progress: WindowProgress;
+  }): Promise<{ sent: number; capped: boolean }> {
+    const withText = items.filter(({ text }) => text.length > 0);
+    const answers =
+      withText.length > 0
+        ? await this.topicAnswersOf({ monitor, window, items: withText })
+        : { kind: "answered" as const, answers: [] };
+    if (answers.kind === "capped") return { sent: 0, capped: true };
+    const byItem = new Map(withText.map((item, index) => [item, answers.answers[index]!]));
+    let sent = 0;
+    for (const item of items) {
+      const topic: TopicAnswer = byItem.get(item) ?? { kind: "no_text" };
+      await this.deps.dispatch({ ...item.item, batch: { ...item.item.batch!, topic } });
+      sent += 1;
+      progress.sent = sent;
+    }
+    return { sent, capped: false };
+  }
+
+  /** Each item's topic from one grouping call, held against the cap; a failure releases it. */
+  private async topicAnswersOf({
+    monitor,
+    window,
+    items,
+  }: {
+    monitor: MonitorWithEvaluator;
+    window: BatchWindow;
+    items: readonly TopicItem[];
+  }): Promise<{ kind: "answered"; answers: TopicAnswer[] } | { kind: "capped" }> {
+    const hold = await this.deps.dailyCap.hold({
+      data: { ...items[0]!.item, evaluationId: `topics:${monitor.id}:${window.endMs}` },
+      monitor,
+      spendId: generate(EVALUATION_KSUID_RESOURCE).toString(),
+    });
+    if (hold.kind === "capped") return { kind: "capped" };
+    let clustered: TopicWindowClusteringResult;
+    try {
+      clustered = await this.deps.topics.clusterWindow({
+        projectId: monitor.projectId,
+        monitorId: monitor.id,
+        seed: `${monitor.id}:${window.endMs}`,
+        texts: items.map(({ text }) => text),
+      });
+    } catch (error) {
+      await this.deps.dailyCap.release(hold);
+      throw error;
+    }
+    if (clustered.kind === "too_few_texts") {
+      await this.deps.dailyCap.release(hold);
+      return { kind: "answered", answers: items.map(() => clustered) };
+    }
+    await this.deps.dailyCap.settle({ hold, costUsd: clustered.costUsd ?? 0 });
+    const costUsd = clustered.costUsd === null ? null : clustered.costUsd / items.length;
+    return {
+      kind: "answered",
+      answers: items.map((_, index) => ({
+        kind: "topic",
+        name: clustered.assignments[index] ?? null,
+        costUsd,
+      })),
+    };
   }
 
   /** The page's rows; a cut page reads the rows it left out again until none come back. */
@@ -321,9 +473,7 @@ export class EvaluationBatchRunService {
     timeWindow,
   }: {
     admit: () => Promise<LangWatchQLRunCaller>;
-    passCaller: Pick<LangWatchQLRunCaller, "project" | "protections"> & {
-      isInstantEvalsEnabled: false;
-    };
+    passCaller: PassCaller;
     sql: string;
     calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
     traceIds: readonly string[];

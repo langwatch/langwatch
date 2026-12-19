@@ -2,6 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
+import type { EmbeddingModel } from "ai";
 
 import type { MeterableModel } from "./vercel-provider-usage.rules.ts";
 
@@ -60,4 +61,28 @@ export function handleForParameters(input: {
   });
 
   return vercelProvider(input.model);
+}
+
+/** The embeddings handle for prepared parameters, through nlpgo's embeddings proxy route. */
+export function embeddingHandleForParameters(input: {
+  providerKey: string;
+  model: string;
+  parameters: Record<string, string>;
+  executionProxyBaseUrl: string;
+  internalSecret?: string | undefined;
+  privateEndpointsHeaders?: PrivateEndpointsHeaders | undefined;
+}): EmbeddingModel {
+  const provider = createOpenAICompatible({
+    name: input.providerKey,
+    apiKey: input.parameters.api_key,
+    baseURL: input.executionProxyBaseUrl,
+    headers: {
+      ...Object.fromEntries(
+        Object.entries(input.parameters).map(([key, value]) => [`x-litellm-${key}`, value]),
+      ),
+      ...nlpInternalSecretHeaders({ secret: input.internalSecret }),
+      ...input.privateEndpointsHeaders,
+    },
+  });
+  return provider.embeddingModel(input.model);
 }

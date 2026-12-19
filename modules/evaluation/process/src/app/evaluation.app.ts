@@ -568,6 +568,7 @@ export class EvaluationModule implements EvaluationApiContract {
           monitors: dependencies.monitors,
           analytics: dependencies.analytics,
           dailyCap,
+          topics: channels.topics,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
@@ -959,6 +960,8 @@ export class EvaluationModule implements EvaluationApiContract {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
   };
+  listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
+    this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

@@ -268,6 +268,7 @@ export function OnlineEvaluationResultsBody({
   timeZone,
   matches,
   level,
+  showsLabelShares = true,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
@@ -276,6 +277,8 @@ export function OnlineEvaluationResultsBody({
   matches?: MatchReading | undefined;
   /** The evaluation's level, so counts name traces or conversations. */
   level?: string | undefined;
+  /** False when another card already shows the labels, as the Topics card does. */
+  showsLabelShares?: boolean;
 }) {
   const { totals } = results;
   if (totals.runs + totals.errors === 0) {
@@ -335,7 +338,7 @@ export function OnlineEvaluationResultsBody({
         />
       </Card>
 
-      {totals.labels.length > 0 && <LabelShares results={results} />}
+      {showsLabelShares && totals.labels.length > 0 && <LabelShares results={results} />}
       {results.scoreHistogram && hasScoredVersion(results) && (
         <ScoreSpread histogram={results.scoreHistogram} />
       )}

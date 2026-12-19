@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import {
   BATCH_STALE_REASON,
@@ -137,7 +138,13 @@ describe("a batch window's run", () => {
           pagesSent += 1;
           return spent;
         },
+        hold: async () => {
+          throw new Error("only a topic clustering window holds the cap itself");
+        },
+        settle: async () => undefined,
+        release: async () => undefined,
       },
+      topics: MemoryEvaluationTopicsChannel.create(),
       dispatch: async (data) => {
         sent.push(data);
       },

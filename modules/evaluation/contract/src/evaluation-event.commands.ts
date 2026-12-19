@@ -60,7 +60,28 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
   // A conversation-level run (ADR-260): an arrival the end check reads, or the conversation's end
   conversation: z.object({ stage: z.enum(["arrival", "ended"]) }).optional(),
   // A batch-level run (ADR-261): the window its item was matched in
-  batch: z.object({ periodStartMs: z.number().int(), periodEndMs: z.number().int() }).optional(),
+  batch: z
+    .object({
+      periodStartMs: z.number().int(),
+      periodEndMs: z.number().int(),
+      // A topic clustering window's answer for this item (ADR-262): its topic, or why it has none
+      topic: z
+        .discriminatedUnion("kind", [
+          z.object({
+            kind: z.literal("topic"),
+            name: z.string().nullable(),
+            costUsd: z.number().nonnegative().nullable(),
+          }),
+          z.object({ kind: z.literal("no_text") }),
+          z.object({
+            kind: z.literal("too_few_texts"),
+            count: z.number().int().nonnegative(),
+            minimum: z.number().int().positive(),
+          }),
+        ])
+        .optional(),
+    })
+    .optional(),
   // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({

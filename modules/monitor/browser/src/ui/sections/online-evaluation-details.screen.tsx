@@ -27,6 +27,7 @@ import { LuPencil } from "react-icons/lu";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
+import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
@@ -40,9 +41,14 @@ import {
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
+import {
+  isTopicClusteringEvaluator,
+  topicTracesHrefOf,
+} from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
+import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";
 
@@ -186,6 +192,76 @@ function BatchList({
         })}
       />
     </>
+  );
+}
+
+/** A topic clustering evaluation's topics, read on their own so a failure leaves the rest shown. */
+function TopicsSection({
+  projectId,
+  projectSlug,
+  monitorId,
+  window,
+}: {
+  projectId: string;
+  projectSlug: string;
+  monitorId: string;
+  window: { start: number; end: number };
+}) {
+  const { topics, pickOutcome } = useOnlineEvaluationTopics({
+    projectId,
+    monitorId,
+    start: window.start,
+    end: window.end,
+    enabled: true,
+  });
+  if (topics.isError) {
+    return (
+      <Box data-testid="results-topics-error">
+        <HandledErrorAlert
+          error={topics.error}
+          fallbackTitle="Couldn't load the topics of this online evaluation"
+          onRetry={() => void topics.refetch()}
+        />
+      </Box>
+    );
+  }
+  if (!topics.data) return <Skeleton height="200px" data-testid="results-topics-loading" />;
+  return (
+    <OnlineEvaluationTopicsCard
+      topics={topics.data}
+      onPickOutcome={pickOutcome}
+      hrefOf={(topic) => topicTracesHrefOf({ projectSlug, monitorId, topic, ...window })}
+    />
+  );
+}
+
+/** A topic clustering evaluation's labels are its topics, which the Topics card already lists. */
+function showsLabelSharesOf(
+  monitor: { evaluator: Parameters<typeof isTopicClusteringEvaluator>[0] } | undefined,
+): boolean {
+  return !monitor || !isTopicClusteringEvaluator(monitor.evaluator);
+}
+
+/** The Topics section, shown once the results window is known and only for topic clustering. */
+function TopicsWhenClustering({
+  projectId,
+  projectSlug,
+  monitor,
+  window,
+}: {
+  projectId: string;
+  projectSlug: string;
+  monitor: { id: string; evaluator: Parameters<typeof isTopicClusteringEvaluator>[0] } | undefined;
+  window: { start: number; end: number } | undefined;
+}) {
+  if (!monitor || !window || !isTopicClusteringEvaluator(monitor.evaluator)) return null;
+  return (
+    <TopicsSection
+      projectId={projectId}
+      projectSlug={projectSlug}
+      monitorId={monitor.id}
+      window={window}
+    />
   );
 }
 
@@ -338,8 +414,15 @@ export default function OnlineEvaluationDetailsScreen() {
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
+              showsLabelShares={showsLabelSharesOf(data)}
             />
           )}
+          <TopicsWhenClustering
+            projectId={projectId}
+            projectSlug={projectSlug}
+            monitor={data}
+            window={results.data?.window}
+          />
           <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
         </VStack>
       </FullWidthListPageContent>

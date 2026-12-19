@@ -43,6 +43,10 @@ import {
   draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import {
+  isTopicClusteringEngine,
+  topicResultOf,
+} from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
@@ -455,6 +459,10 @@ export class EvaluationDraftTestService {
     // A query engine's result is the row's own column: no evaluator call, no cost (ADR-247).
     if (isQueryEngine(draft.engine))
       return deterministicResultOf({ engine: draft.engine, variables });
+    // Topics are found over a whole window, so one row alone has none to show (ADR-262).
+    if (isTopicClusteringEngine(draft.engine)) {
+      return topicResultOf({ topic: undefined, isConversation: false });
+    }
     const run = Promise.resolve()
       .then(() =>
         this.deps.runner.runDraft({

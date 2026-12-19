@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The project's conversation topics, and what the last clustering run did.
 
-Peers call these through the token, declared at `../contract/src/topic.ts:214`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/topic.ts:219`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -64,6 +64,14 @@ Each asked project's topic health for a staff investigation, in the order asked.
 findHealth(input: TopicHealthInput): Promise<TopicHealth[]>;
 ```
 
+#### `clusterWindow`
+
+Groups one online evaluation window's texts into its topics (ADR-262).
+
+```typescript
+clusterWindow(input: TopicWindowClusteringInput & { signal?: TopicWindowSignal }): Promise<TopicWindowClusteringResult>;
+```
+
 ## REST transport
 
 None: this module declares no REST family.
@@ -99,28 +107,28 @@ type Output = {
 
 // topics.getTopicCounts
 type Input = z.infer<typeof traceFilterInputSchema>; // ../../trace/contract/src/traces.trpc.ts:139
-type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:173
+type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:178
 
 // topics.getClusteringStatus
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:77
+type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:82
 
 // topics.getClusteringRunHistory
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
 // Output: topicClusteringRunHistoryEntrySchema.array() (inline, ../contract/src/topic.trpc.ts:43)
 
 // topics.getClusteringRunHistoryPage
-// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:120
+// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:125
 interface Input {
   projectId: string;
   cursor?: string;
   limit?: number;
 }
-type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:145
+type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:150
 
 // topics.triggerTopicClustering
 type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-// Output: topicClusteringTriggerResultSchema, ../contract/src/topic.ts:157
+// Output: topicClusteringTriggerResultSchema, ../contract/src/topic.ts:162
 type Output =
   | {
       started: true;

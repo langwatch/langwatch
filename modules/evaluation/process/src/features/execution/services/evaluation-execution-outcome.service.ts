@@ -32,6 +32,10 @@ import {
   evaluationRetryDelayMs,
   isWithinEvaluationRetryWindow,
 } from "../../../rules/evaluation-retry-window.rules.ts";
+import {
+  isTopicClusteringEngine,
+  topicResultOf,
+} from "../../../rules/evaluation-topic-clustering.rules.ts";
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
@@ -159,6 +163,16 @@ export class EvaluationExecutionOutcomeService {
         ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
         cost: DETERMINISTIC_COST,
       };
+      return this.report({ data, prepared, result, costId: null });
+    }
+    // A topic clustering item's topic came from its window: no call, the window held the cap.
+    if (isTopicClusteringEngine(prepared.engine)) {
+      const answer = topicResultOf({
+        topic: data.batch?.topic,
+        isConversation: Boolean(data.threadId),
+      });
+      const inputs = { ...prepared.variables };
+      const result = executionResultOf({ result: answer, evaluationThreadId: undefined, inputs });
       return this.report({ data, prepared, result, costId: null });
     }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:75`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:77`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -168,6 +168,14 @@ A batch-level online evaluation's windows, newest first, with N of M judged (ADR
 
 ```typescript
 listOnlineEvaluationBatches(input: OnlineEvaluationBatchesInput): Promise<OnlineEvaluationBatches>;
+```
+
+#### `listOnlineEvaluationTopics`
+
+A topic clustering evaluation's topics over a window, with the share resolved (ADR-262).
+
+```typescript
+listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
 ```
 
 #### `countEvaluatorOutcomes`
@@ -389,7 +397,7 @@ type Response = unknown;
 
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:38`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:40`, router `src/transport/evaluation.trpc.ts:10`.
 
 | Procedure                                     | Kind     | Gate                                             | Input                                     | Output                              |
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | ----------------------------------- |
@@ -405,6 +413,7 @@ Contract `../contract/src/evaluation.trpc.ts:38`, router `src/transport/evaluati
 | `evaluations.listOnlineEvaluationSummaries`   | query    | Permission `evaluations:view`                    | `onlineEvaluationSummariesInputSchema`    | `onlineEvaluationSummariesSchema`   |
 | `evaluations.getOnlineEvaluationResults`      | query    | Permission `evaluations:view`                    | `onlineEvaluationResultsInputSchema`      | `onlineEvaluationResultsSchema`     |
 | `evaluations.listOnlineEvaluationBatches`     | query    | Permission `evaluations:view`                    | `onlineEvaluationBatchesInputSchema`      | `onlineEvaluationBatchesSchema`     |
+| `evaluations.listOnlineEvaluationTopics`      | query    | Permission `evaluations:view`                    | `onlineEvaluationTopicsInputSchema`       | `onlineEvaluationTopicsSchema`      |
 
 ```typescript
 // evaluations.availableEvaluators
@@ -416,7 +425,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:15
-// Output: inline, ../contract/src/evaluation.trpc.ts:51
+// Output: inline, ../contract/src/evaluation.trpc.ts:53
 type Output = {
   id: string;
   name: string;
@@ -477,7 +486,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:89)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:91)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:29
@@ -532,6 +541,17 @@ interface Input {
   limit?: number;
 }
 type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:305
+
+// evaluations.listOnlineEvaluationTopics
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:338
+interface Input {
+  projectId: string;
+  monitorId: string;
+  start: number;
+  end: number;
+  outcomeMonitorId?: string;
+}
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:394
 ```
 
 ## Sockets

@@ -5,6 +5,11 @@ import {
   TOPIC_CLUSTERING_RUN_HISTORY_LIMIT,
   TOPIC_CLUSTERING_TRIGGER,
 } from "./topic-clustering.constants.ts";
+import type {
+  TopicWindowClusteringInput,
+  TopicWindowClusteringResult,
+  TopicWindowSignal,
+} from "./topic-window-clustering.ts";
 
 const topicSchemaDefinition = z
   .object({
@@ -224,6 +229,10 @@ export interface TopicApi {
   requestClustering(input: TopicClusteringRequestInput): Promise<void>;
   /** Each asked project's topic health for a staff investigation, in the order asked. */
   findHealth(input: TopicHealthInput): Promise<TopicHealth[]>;
+  /** Groups one online evaluation window's texts into its topics (ADR-262). */
+  clusterWindow(
+    input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
+  ): Promise<TopicWindowClusteringResult>;
 }
 
 export const TopicApi = moduleApi<TopicApi>()("topic");

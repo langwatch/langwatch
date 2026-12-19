@@ -70,6 +70,10 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
+        "evaluations.listOnlineEvaluationTopics": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
       });
     });
 

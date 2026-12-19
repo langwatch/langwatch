@@ -1,0 +1,115 @@
+Feature: Topic clustering groups one batch window's texts into named topics
+  Behind release_online_evaluations_editor, an online evaluation at batch level can run the topic
+  clustering engine. The topic module embeds the window's texts with the project's own embeddings
+  model, groups them with Ward linkage as scipy does, names the topics with the project's topic
+  model and keeps the topics per evaluation, so the next window reuses them. ADR-262
+  (dev/docs/adr/262-online-evaluation-topic-clustering.md).
+
+  # --- The numerics match scipy ---
+
+  @unit
+  Scenario: Ward linkage reproduces scipy's merge order, heights and cluster ids
+    Given vectors recorded with scipy's linkage(X, "ward")
+    When the same vectors are linked
+    Then every merge joins the same two clusters with the same size
+    And every merge height is within 1e-12 of scipy's
+
+  @unit
+  Scenario: Flat clusters at distance 4 and 2 match scipy's labels
+    Given a linkage recorded with scipy
+    When it is cut with fcluster at distance 4 and at distance 2
+    Then every item gets the same cluster number scipy gave it
+
+  @unit
+  Scenario: Centroids, cosine distances and the 95th percentile match numpy
+    Given vectors and their centroid and p95 recorded with numpy and scipy
+    When the centroid and the p95 cosine distance to it are computed
+    Then both are within 1e-12 of the recorded values
+
+  @unit
+  Scenario: Linking fewer than two items is refused
+    When one item is linked
+    Then it is refused as too few items, as scipy refuses it
+
+  # --- The hierarchy ---
+
+  @unit
+  Scenario: A cluster with fewer than 5 distinct texts, a p95 over the ceiling or no subtopic is dropped
+    Given clusters at distance 4 where one has 4 distinct texts, one has a p95 above the ceiling and one splits into no subtopic of 5 distinct texts
+    When the hierarchy is built
+    Then those clusters are not topics
+    And their items fit no topic
+
+  @unit
+  Scenario: A topic's items are the items of its subtopics
+    Given a cluster at distance 4 whose split at distance 2 drops a subtopic of 3 texts
+    When the hierarchy is built
+    Then the topic holds only the items of its kept subtopics
+
+  # --- One window ---
+
+  @unit
+  Scenario: A first window finds topics, names them and keeps them for the evaluation
+    Given an evaluation with no topics yet and 40 texts about 3 subjects
+    When its window is clustered
+    Then each text is embedded with the project's embeddings model
+    And the topics are named with one forced topicNames call per split of at most 150 samples
+    And each text gets its topic's name
+    And the topics are stored for the evaluation with their centroid, p95 and the embeddings model
+
+  @unit
+  Scenario: A later window assigns texts to the stored topics within 1.1 times their p95
+    Given an evaluation with stored topics made with the same embeddings model
+    When a window of texts is clustered
+    Then a text within 1.1 times the p95 distance of its nearest topic gets that topic
+    And a text farther from every topic fits no topic
+
+  @unit
+  Scenario: More than 100 texts that fit no stored topic become new topics
+    Given an evaluation with stored topics and a window where 120 texts fit none of them
+    When the window is clustered
+    Then the 120 texts are clustered with the stored topics' mean p95 as the ceiling
+    And the new topics are named away from the stored names and stored beside them
+
+  @unit
+  Scenario: A changed embeddings model starts the topics again
+    Given an evaluation whose stored topics were made with another embeddings model
+    When a window is clustered
+    Then the topics are found again from the window alone and replace the stored ones
+
+  @unit
+  Scenario: Ward runs on an even spread of at most 2,000 texts and the rest are assigned
+    Given a window of 5,000 texts
+    When it is clustered
+    Then Ward linkage runs on 2,000 texts spread evenly across the window
+    And the other 3,000 are assigned to the nearest topic within 1.1 times its p95
+
+  @unit
+  Scenario: A first window with fewer than 10 texts finds no topics
+    Given an evaluation with no topics and a window of 6 texts
+    When it is clustered
+    Then it answers too few texts, with the count, and calls no model
+
+  @unit
+  Scenario: Similar names are told apart at most three times
+    Given two topics whose names are 0.6 or less apart by cosine distance
+    When the topics are named
+    Then the closest pair is renamed with one topicNames call for topic_a and topic_b
+    And no more than three such calls are made
+
+  @unit
+  Scenario: A naming split that fails twice leaves its topics unnamed
+    Given the topic model fails twice on one split
+    When the topics are named
+    Then the topics of that split are not kept and their texts fit no topic
+
+  @unit
+  Scenario: The cost is the naming calls plus the embeddings at the model's input rate
+    When a window is clustered
+    Then its cost is the priced naming calls plus the embedded tokens at the embeddings model's input rate
+
+  @unit
+  Scenario: No embeddings model configured fails the window by name
+    Given the project has no embeddings model for topic clustering
+    When a window is clustered
+    Then it fails with the model-provider error that names the missing model
