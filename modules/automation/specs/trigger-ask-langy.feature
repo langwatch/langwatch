@@ -94,6 +94,13 @@ Feature: Ask Langy to investigate, as a follow-up action of an online evaluation
       Then one team Langy turn is started over the alert's window with no trace ids
 
     @unimplemented
+    Scenario: A batch alert's breached window asks for one investigation over that window
+      Given an ASK_LANGY trigger on an evaluation's batch pass rate under 90%
+      When a batch window settles with a pass rate of 70%
+      Then one team Langy turn is started over that window, keyed by the trigger and the window's end
+      And the same window settling again starts no second turn
+
+    @unimplemented
     Scenario: The same batch delivered twice asks once
       Given settlement already started the window's investigation
       When the digest is delivered again
@@ -120,10 +127,23 @@ Feature: Ask Langy to investigate, as a follow-up action of an online evaluation
       Then no investigation is asked
 
     @unimplemented
-    Scenario: A refusal Langy marks not retryable drops the batch without failing the digest
-      Given Langy refuses the turn with a refusal it marks not retryable
+    Scenario: The turn's recorded cost settles the hold on the evaluation's daily cap
+      Given an investigation held 0.50 USD on the evaluation's daily cap
+      When Langy records the turn's cost as 0.18 USD
+      Then the evaluation's spend for the day counts 0.18 USD for that investigation
+      And until the cost is recorded, the held 0.50 USD stands
+
+    @unimplemented
+    Scenario: A refusal other than a rate limit drops the batch without failing the digest
+      Given Langy refuses the turn with langy_unattended_team_unavailable
       When the batch is sent
       Then the digest completes and nothing is retried
+
+    @unimplemented
+    Scenario: A Langy rate limit refusal tries the batch again
+      Given Langy refuses the turn with langy_turns_rate_limited
+      When the batch is sent
+      Then the digest is tried again with the same idempotency key
 
   Rule: The stopper pauses the action when findings are ignored
 

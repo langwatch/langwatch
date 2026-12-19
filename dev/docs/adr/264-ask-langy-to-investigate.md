@@ -17,18 +17,29 @@ Both are being built elsewhere. When they land:
 - The rest (the action, its storage, batching, limits, the charge and the stopper threshold) stays
   as decided here.
 
-**The contract the switch depends on** (agreed with the Langy team; names may still shift in
-review):
+**The contract the switch depends on** (Langy's final names, on branch `feat/langy-member-post`
+at 91a931bd14e; the PR is not open yet):
 
-- **Team turn.** `LangyApi.startUnattendedTurn({ projectId, conversationId?, visibility: "team",
-actor: { kind: "team" }, text, idempotencyKey, context: { traceIds?, evaluationIds? },
-costAttribution: { kind: "evaluation", monitorId }, source: { kind, ref } })` returns
-  `{ turnId, conversationId }`. `costAttribution` replaces the fixed charge of decision 4 with the
-  turn's own cost on the evaluation's budget.
-- **Turn errors.** Typed refusals with stable codes and a retryable hint, replacing the
-  `START_REFUSALS` mapping copied from the daily run.
-- **Completion fact.** Carries `turnId`, `status`, `idempotencyKey` and `source`, so the
-  investigation no longer blocks on `awaitTurnSettlement`.
+- **Team turn.** `LangyApi.startUnattendedTurn({ projectId, actor: { kind: "team" },
+visibility: "team", text, idempotencyKey, conversationId?, title?, context?: { traceIds?,
+evaluationIds? }, costAttribution?: { kind: "evaluation", monitorId }, source?: { kind, ref } })`
+  returns `{ turnId, conversationId }`. It runs only with the flag
+  `release_langy_team_unattended_turn_enabled` on, so the action is offered and dispatched only
+  where that flag is on too (decision 8).
+- **Source lookup.** `LangyApi.findTurnSource({ projectId, conversationId, turnId })` returns
+  the turn's sources (a list).
+- **Turn errors.** Refusals with stable codes: `langy_unattended_team_unavailable`,
+  `langy_unattended_no_langy_access` and `langy_credential_resolution` drop the batch;
+  `langy_turns_rate_limited` is the only retryable one, so the digest is tried again. They replace
+  the `START_REFUSALS` mapping copied from the daily run.
+- **Completion.** The existing `agent_responded` and `agent_response_failed` events, matched on
+  `turnId`. The settle event carries `teamRun { idempotencyKey, costAttribution, source }`, so
+  the investigation never blocks on `awaitTurnSettlement`.
+- **Cost.** Langy does not count the turn against the evaluation's daily cap. The 0.50 USD hold of
+  decision 4 (`holdOnlineEvaluationSpend`) stays the up-front charge. The turn's real cost arrives
+  later as its own fact, `turn_cost_recorded { turnId, costUsd }` (a follow-up Langy PR), because
+  the gateway prices tokens only after a spool flush. Automation settles the hold on that fact;
+  until it arrives, the held amount stands.
 - **Insights.** A team audience on `lw.insight.filed`. The source is
   `{ kind: 'evaluation_investigation', ref: { monitorId, idempotencyKey } }`, stamped server-side
   from the turn. Filing again with the same source renews the same insight instead of filing a
@@ -94,6 +105,11 @@ the findings; and the findings posted as a feed item in Insights.
    and hourly are offered, `immediate` is refused) and one digest becomes one investigation. The
    digest hands at most 50 trace ids to Langy, with the count of the rest. A rate alert opening
    (a value statement) asks for one investigation over the alert's window, without trace ids.
+   A batch alert ([ADR-263](263-batch-results-alerts.md), a value alert whose rule holds
+   `batch.metric`) takes the action the same way: its rule already accepts every notify-class
+   action, and a breached window fires once through `ValueAlertDeliveryService.fire`, which then
+   asks for one investigation over that window, keyed by the trigger and the window's end. The
+   follow-up block at batch level offers Ask Langy next to Send alert.
 
 4. **Limits, checked in this order before anything is spent.**
    - The stopper (decision 6).
@@ -102,7 +118,8 @@ the findings; and the findings posted as a feed item in Insights.
      later: the next window carries the next failures.
    - A charge of 0.50 USD per investigation held on the evaluation's daily cap
      (`EvaluationApi.holdOnlineEvaluationSpend`). A capped evaluation asks for no investigation.
-     Langy's real cost is not reported per turn, so the charge is a fixed estimate.
+     Langy does not count the turn against the cap, so this hold is the evaluation's only charge
+     for it; it is settled on `turn_cost_recorded`, and stands as held until that fact arrives.
 
 5. **Langy runs the investigation, insight files it; both are their owners' work.** Automation
    starts one team turn per batch window (`LangyApi.startUnattendedTurn`, the contract above) with
@@ -110,8 +127,8 @@ the findings; and the findings posted as a feed item in Insights.
    context, `costAttribution` on the evaluation, and the source
    `{ kind: 'evaluation_investigation', ref: { monitorId, idempotencyKey } }`. Langy files one
    finding to the team feed, stamped with that source; filing again with the same source renews
-   it. An answer with no finding files nothing. A refusal the turn marks not retryable drops the
-   batch. Automation adds no code to the langy or insight modules.
+   it. An answer with no finding files nothing. A refusal other than `langy_turns_rate_limited`
+   drops the batch. Automation adds no code to the langy or insight modules.
 
 6. **The stopper.** Before each investigation, automation reads the action's findings with
    `InsightApi.findBySource` (filed after `findingsCountFrom`) and their reactions with
@@ -125,8 +142,9 @@ the findings; and the findings posted as a feed item in Insights.
    lists the latest findings for that evaluation by their source, each linking to its card. How a
    card links back to its evaluation is the insight owner's call.
 
-8. **Flags.** The action is offered and dispatched only with `release_online_evaluations_editor` on,
-   and offered only where `release_insights` is on for the project (the feed it posts to). With
+8. **Flags.** The action is offered and dispatched only with `release_online_evaluations_editor`
+   and `release_langy_team_unattended_turn_enabled` on, and offered only where `release_insights`
+   is on for the project (the feed it posts to). With
    insights turned off later, the request is refused with `insights_not_enabled` and the batch is
    dropped.
 
@@ -136,8 +154,8 @@ the findings; and the findings posted as a feed item in Insights.
   counts and pauses. Reactions, the source lookup and the team audience belong to the insight
   module and are being built there; this branch consumes them once they land and never adds its
   own reader events or insight columns. Automation gains dependencies on `LangyApi`, `InsightApi`
-  and `EvaluationApi.holdOnlineEvaluationSpend`. The turn is asynchronous (the completion fact),
-  so a slow turn holds no digest back.
+  and `EvaluationApi.holdOnlineEvaluationSpend`. The turn is asynchronous (completion arrives as
+  `agent_responded` or `agent_response_failed`), so a slow turn holds no digest back.
 - **The person who ticked it, not team Langy yet.** Team Langy is on main (ADR-232 phase 2,
   langwatch/langwatch#10515): team conversations, membership and a team key minted for a
   member's own chat turn. Two pieces this action would need are not built: an unattended turn on
@@ -145,9 +163,9 @@ the findings; and the findings posted as a feed item in Insights.
   (insight ADR-006, Proposed). Until they land, the investigation runs as the person who ticked the
   action and files into their own feed (insight ADR-003). When both land, the owner becomes the
   team without changing the trigger: `ownerUserId` is the only field that moves.
-- **A fixed charge over a measured one.** Reading the cost of the Langy trace after the turn would
-  charge the real amount, but the turn's trace lands minutes later and the cap must be held
-  before the turn starts.
+- **A hold up front, settled later.** The cap must be held before the turn starts, and the turn's
+  real cost is known only after the gateway prices its tokens, later than the settle. So a fixed
+  hold comes first, and `turn_cost_recorded` settles it against the real cost.
 - **SEND_EMAIL as the stored enum value.** Any known value would do, since the plan stops the
   previous release from matching. An email with no recipients is the one that sends nothing even
   if a future bug dispatched it. The previous release lists the row as an email automation with no
@@ -158,16 +176,27 @@ the findings; and the findings posted as a feed item in Insights.
 - New Postgres column: `Trigger.actionKind`. No new enum value, no new trace column.
 - New contract operation: `EvaluationApi.holdOnlineEvaluationSpend`. The Langy and insight
   operations are their owners' (the contract above).
-- A batch-level result trigger (langwatch/langwatch#10721) gets the action by the same notify path
-  once it lands.
+- Batch alerts (ADR-263, langwatch/langwatch#10721) get the action by the value alert path
+  (decision 3).
 
 ## What is built and what is left
 
 Built: the action in the contract, its parameters and limits, the stored shape and its rollback
-proof, `holdOnlineEvaluationSpend`, and the action's settings in the authoring registry. Left, once
-team Langy lands: the save rules, the dispatch (batch, limits, charge, stopper, team turn), resume,
-the follow-up block and Automations page copy, REST, MCP, the CLI and docs, and the batch-level
-result condition. Scenarios not yet built are tagged `@unimplemented`.
+proof, `holdOnlineEvaluationSpend`, and the action's settings in the authoring registry. This
+branch must not merge before the dispatch exists: today a stored ASK_LANGY row that fires reaches
+the notifier, which refuses any action but email, Slack and webhook with a terminal error.
+
+Left, in this order, once team Langy lands:
+
+1. The dispatch, on all three paths: the settlement digest, a value alert opening and a batch
+   alert's window (`ValueAlertDeliveryService.fire` routes ASK_LANGY to the investigation instead
+   of the notifier). Limits, the charge and the stopper run before the team turn.
+2. The save rules: statement only, no `immediate` cadence, the owner set by the server.
+3. Settling the hold on `turn_cost_recorded`, once Langy ships that fact.
+4. Resume, the follow-up block (event and batch level) and the Automations page copy.
+5. REST, MCP, the CLI, the OpenAPI document and the docs.
+
+Scenarios not yet built are tagged `@unimplemented`.
 
 ## References
 
