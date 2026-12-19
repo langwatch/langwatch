@@ -100,6 +100,11 @@ export interface GroupQueuePolicy {
   drainTimeoutMs?: number;
   tenantConcurrencyCap?: number;
   globalConcurrencyBudget?: number;
+  /**
+   * Parked groups one tenant may hold before a fresh send opening a new group is refused
+   * (default 20000); 0 is off.
+   */
+  tenantBacklogBound?: number;
   confirmedDeathThreshold?: number;
   quarantineFailureThreshold?: number;
   bisectionSplitBudget?: number;

@@ -811,6 +811,21 @@ local function gqSettledReadyScore(jobsKey, dispatchAfter, nowMs, settleWindowMs
 end
 `;
 
+/**
+ * Whether a job would open a new group for a tenant whose parked groups reached the backlog bound
+ * (specs/tenant-backlog-bound.feature). A group with jobs, a claim or a block is never new.
+ */
+const TENANT_BACKLOG_HELPER_LUA = `
+local function opensGroupOverBacklog(keyPrefix, groupId, bound)
+  if bound <= 0 then return false end
+  local groupPrefix = keyPrefix .. "group:" .. groupId
+  if redis.call("ZCARD", groupPrefix .. ":jobs") > 0 then return false end
+  if redis.call("EXISTS", groupPrefix .. ":active") == 1 then return false end
+  if redis.call("SISMEMBER", keyPrefix .. "blocked", groupId) == 1 then return false end
+  return redis.call("ZCARD", keyPrefix .. "parked:" .. parkTenantOf(groupId)) >= bound
+end
+`;
+
 // Every script's first line declares Redis 7 flags (ARCHITECTURE.md §9): `#!lua` is refused whole
 // at the memory cap, `allow-oom` marks a script that frees memory or must run to drain.
 const STAGE_LUA =
@@ -820,6 +835,7 @@ const STAGE_LUA =
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
   PARK_HELPER_LUA +
+  TENANT_BACKLOG_HELPER_LUA +
   `
 local groupJobsKey    = KEYS[1]
 local readyKey        = KEYS[2]
@@ -852,8 +868,13 @@ local claimToken     = ARGV[12] or ""
 -- A fresh send's settling window and the batch that ends it early; absent (a restage) settles nothing.
 local settleWindowMs = tonumber(ARGV[13]) or 0
 local settleMaxBatch = tonumber(ARGV[14]) or 1
+-- A fresh send that asks for it: past the tenant's backlog bound a new group is refused whole.
+local backlogBound   = tonumber(ARGV[15]) or 0
 if claimToken ~= "" and redis.call("HGET", claimedKey, "token") ~= claimToken then
   return {-1, ""}
+end
+if opensGroupOverBacklog(parkKeyPrefixOf(readyKey), groupId, backlogBound) then
+  return {-2, ""}
 end
 if globalBudget > 0 then
   redis.call("ZADD", parkKeyPrefixOf(readyKey) .. "demanding-tenants", nowMs, parkTenantOf(groupId))
@@ -969,6 +990,7 @@ const STAGE_BATCH_LUA =
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
   PARK_HELPER_LUA +
+  TENANT_BACKLOG_HELPER_LUA +
   `
 local readyKey        = KEYS[1]
 local signalKey       = KEYS[2]
@@ -980,8 +1002,11 @@ local count     = tonumber(ARGV[2])
 -- always last, nowMs just before it. globalBudget>0 enables the dynamic cap, in
 -- which case each enqueued group's tenant is recorded as a live claimant in the
 -- demanding-tenants recency ZSET (see STAGE_LUA for the enqueue-only rationale).
-local globalBudget = tonumber(ARGV[#ARGV]) or 0
-local nowMs        = tonumber(ARGV[#ARGV - 1])
+-- The backlog bound and its mode come last: 0 off, 1 refuses each such job, 2 the whole batch.
+local boundMode    = tonumber(ARGV[#ARGV]) or 0
+local backlogBound = tonumber(ARGV[#ARGV - 1]) or 0
+local globalBudget = tonumber(ARGV[#ARGV - 2]) or 0
+local nowMs        = tonumber(ARGV[#ARGV - 3])
 
 local newStagedCount = 0
 local affectedGroups = {}
@@ -1003,7 +1028,22 @@ local function isGroupBlocked(groupId)
   return blockedGroups[groupId]
 end
 
+local refusedJobs = {}
+if boundMode > 0 and backlogBound > 0 then
+  for i = 1, count do
+    local groupId = ARGV[2 + (i - 1) * 11 + 2]
+    if opensGroupOverBacklog(keyPrefix, groupId, backlogBound) then
+      if boundMode == 2 then return {-2, {}, {}} end
+      refusedJobs[i] = true
+    end
+  end
+end
+
 for i = 1, count do
+  if refusedJobs[i] then
+    outcomes[i] = 3
+    orphanedValues[i] = ""
+  else
   -- Per-job stride is 11: stagedJobId..shouldReplace (8) + shouldSurviveDispatch
   -- + settleWindowMs + settleMaxBatch. nowMs/globalBudget stay appended once after
   -- the loop and are read end-relative, so they are unaffected by the stride.
@@ -1115,6 +1155,7 @@ for i = 1, count do
     if settleBatches[groupId] == nil or settleMaxBatch < settleBatches[groupId] then
       settleBatches[groupId] = settleMaxBatch
     end
+  end
   end
 end
 
@@ -2363,6 +2404,9 @@ export const DEFAULT_BISECTION_SPLITS_PER_DISPATCH = 32;
  */
 export const DEFAULT_GLOBAL_BUDGET = 0;
 
+/** Parked groups one tenant may hold on a queue before a send opening a new group is refused. */
+export const DEFAULT_TENANT_BACKLOG_BOUND = 20_000;
+
 /**
  * Set holding every active group-queue name. Producers register on
  * construction so the ops dashboard enumerates queues with O(1) SMEMBERS;
@@ -2689,28 +2733,29 @@ export async function deleteStrandedGroup({
 }
 
 /** One batched job's staging: squashed by dedup, a new member, or an id already staged, updated. */
-export type StagedJobOutcome = "deduplicated" | "inserted" | "updated";
+export type StagedJobOutcome = "deduplicated" | "inserted" | "updated" | "refused";
 
 const STAGED_JOB_OUTCOMES: Readonly<Record<string, StagedJobOutcome>> = {
   "0": "deduplicated",
   "1": "inserted",
   "2": "updated",
+  "3": "refused",
 };
 
 /**
  * STAGE_BATCH_LUA's reply: [newStagedCount, orphanedValues[], outcomes[]]. A bare integer or a
  * shorter array comes from a stale cached script mid-deploy, and is read as far as it goes.
  */
-function stageBatchReplyOf(result: unknown): {
-  newStagedCount: number;
-  orphanedValues: string[];
-  outcomes: StagedJobOutcome[];
-} {
+function stageBatchReplyOf(result: unknown): StageBatchReply {
   if (!Array.isArray(result)) {
-    return { newStagedCount: Number(result), orphanedValues: [], outcomes: [] };
+    return { newStagedCount: Number(result), orphanedValues: [], outcomes: [], refused: false };
   }
   const [count, orphans, outcomes] = result as [number, unknown, unknown];
+  if (Number(count) === STAGE_REFUSED_OVER_BACKLOG) {
+    return { newStagedCount: 0, orphanedValues: [], outcomes: [], refused: true };
+  }
   return {
+    refused: false,
     newStagedCount: Number(count),
     orphanedValues: Array.isArray(orphans) ? orphans.map((v) => (v == null ? "" : String(v))) : [],
     outcomes: Array.isArray(outcomes)
@@ -2718,6 +2763,26 @@ function stageBatchReplyOf(result: unknown): {
       : [],
   };
 }
+
+/** The stage scripts' answer for a send refused over its tenant's backlog bound. */
+const STAGE_REFUSED_OVER_BACKLOG = -2;
+
+/** `stageBatch`'s answer; `refused` when a whole-batch bound refused it and nothing was staged. */
+export interface StageBatchReply {
+  newStagedCount: number;
+  orphanedValues: string[];
+  outcomes: StagedJobOutcome[];
+  refused: boolean;
+}
+
+/** How a batch meets the backlog bound: off, each job refused alone, or the batch refused whole. */
+export type StageBatchBound = "off" | "each" | "whole";
+
+const STAGE_BATCH_BOUND_MODES: Readonly<Record<StageBatchBound, number>> = {
+  off: 0,
+  each: 1,
+  whole: 2,
+};
 
 /** How long a freshly staged group waits for more jobs, and the batch size that ends the wait. */
 export interface StageSettling {
@@ -2744,6 +2809,7 @@ export class GroupStagingScripts {
   private readonly queueName: string;
   private readonly tenantConcurrencyCap: number;
   private readonly globalConcurrencyBudget: number;
+  private readonly tenantBacklogBound: number;
   private readonly claimMarkerOwner: string;
 
   constructor(
@@ -2752,6 +2818,8 @@ export class GroupStagingScripts {
     policy: {
       tenantConcurrencyCap?: number;
       globalConcurrencyBudget?: number;
+      /** Parked groups a tenant may hold before a send opening a new one is refused; 0 is off. */
+      tenantBacklogBound?: number;
       /** The worker whose poison-guard marker every outcome script releases; absent, none is. */
       claimMarkerOwner?: string;
     } = {},
@@ -2761,6 +2829,7 @@ export class GroupStagingScripts {
     this.keyPrefix = `${queueName}:gq:`;
     this.tenantConcurrencyCap = policy.tenantConcurrencyCap ?? DEFAULT_TENANT_CAP;
     this.globalConcurrencyBudget = policy.globalConcurrencyBudget ?? DEFAULT_GLOBAL_BUDGET;
+    this.tenantBacklogBound = policy.tenantBacklogBound ?? DEFAULT_TENANT_BACKLOG_BOUND;
     this.claimMarkerOwner = policy.claimMarkerOwner ?? "";
   }
 
@@ -2789,6 +2858,7 @@ export class GroupStagingScripts {
     shouldSurviveDispatch = false,
     claimToken = "",
     settle,
+    boundTenantBacklog = false,
   }: {
     stagedJobId: string;
     groupId: string;
@@ -2803,7 +2873,9 @@ export class GroupStagingScripts {
     claimToken?: string;
     /** A fresh send's settling window; a restage omits it and is claimable as before. */
     settle?: StageSettling;
-  }): Promise<{ isNew: boolean; orphanedValue: string; claimLost: boolean }> {
+    /** A fresh send asks for the tenant backlog bound; a restage or redrive never does. */
+    boundTenantBacklog?: boolean;
+  }): Promise<{ isNew: boolean; orphanedValue: string; claimLost: boolean; refused: boolean }> {
     const groupJobsKey = `${this.keyPrefix}group:${groupId}:jobs`;
     const readyKey = `${this.keyPrefix}ready`;
     const signalKey = `${this.keyPrefix}signal`;
@@ -2843,6 +2915,7 @@ export class GroupStagingScripts {
       claimToken,
       String(settle?.windowMs ?? 0),
       String(settle?.maxBatch ?? 1),
+      String(boundTenantBacklog ? this.tenantBacklogBound : 0),
     );
 
     // STAGE_LUA returns [code, orphanedValue]. Tolerate a bare
@@ -2854,6 +2927,7 @@ export class GroupStagingScripts {
     return {
       isNew: Number(code) === 1,
       claimLost: Number(code) === -1,
+      refused: Number(code) === STAGE_REFUSED_OVER_BACKLOG,
       orphanedValue:
         typeof orphanedValue === "string" || typeof orphanedValue === "number"
           ? String(orphanedValue)
@@ -2866,12 +2940,13 @@ export class GroupStagingScripts {
    * @returns `newStagedCount`, and index-aligned `orphanedValues` of squashed jobs (`""` where
    *   nothing displaced) and `outcomes` (empty from a script that predates them).
    */
-  async stageBatch(jobs: readonly StageBatchJob[]): Promise<{
-    newStagedCount: number;
-    orphanedValues: string[];
-    outcomes: StagedJobOutcome[];
-  }> {
-    if (jobs.length === 0) return { newStagedCount: 0, orphanedValues: [], outcomes: [] };
+  async stageBatch(
+    jobs: readonly StageBatchJob[],
+    { boundTenantBacklog = "off" }: { boundTenantBacklog?: StageBatchBound } = {},
+  ): Promise<StageBatchReply> {
+    if (jobs.length === 0) {
+      return { newStagedCount: 0, orphanedValues: [], outcomes: [], refused: false };
+    }
 
     const readyKey = `${this.keyPrefix}ready`;
     const signalKey = `${this.keyPrefix}signal`;
@@ -2901,6 +2976,8 @@ export class GroupStagingScripts {
     // job count.
     args.push(String(nowEpochMs()));
     args.push(String(this.globalConcurrencyBudget));
+    args.push(String(this.tenantBacklogBound));
+    args.push(String(STAGE_BATCH_BOUND_MODES[boundTenantBacklog]));
 
     const result = await stageBatchScript.run(
       this.redis,
