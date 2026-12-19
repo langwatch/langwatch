@@ -8,7 +8,7 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
-import type { BatchItemCounts } from "../../rules/evaluation-batch.rules.ts";
+import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
@@ -212,20 +212,27 @@ const batchCountsSql = (late: string): string => `
     countIf(Status = 'processed') AS Judged,
     countIf(Status = 'skipped' AND ifNull(Reason, '') = {capReason:String}) AS Capped,
     countIf(Status = 'skipped' AND ifNull(Reason, '') != {capReason:String}) AS Skipped,
-    countIf(Status = 'error') AS Failed
+    countIf(Status = 'error') AS Failed,
+    countIf(Status = 'processed' AND Passed = 1) AS PassedCount,
+    countIf(Status = 'processed' AND Passed IS NOT NULL) AS WithVerdict,
+    countIf(Status = 'processed' AND Score IS NOT NULL) AS Scored,
+    sumIf(ifNull(Score, 0), Status = 'processed' AND Score IS NOT NULL) AS ScoreTotal
   FROM (
     SELECT
       PeriodEndMs,
       tupleElement(Latest, 1) AS Status,
-      tupleElement(Latest, 2) AS Reason
+      tupleElement(Latest, 2) AS Reason,
+      tupleElement(Latest, 3) AS Passed,
+      tupleElement(Latest, 4) AS Score
     FROM (
       SELECT
         toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
         TraceId,
-        argMax(tuple(Status, Reason), UpdatedAt) AS Latest
+        argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
       FROM (
         SELECT
           ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+          ${RUNS}.Passed AS Passed, ${RUNS}.Score AS Score,
           ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE TenantId = {tenantId:String}
@@ -358,6 +365,10 @@ type ClickHouseBatchCountsRow = {
   Capped: number | string;
   Skipped: number | string;
   Failed: number | string;
+  PassedCount: number | string;
+  WithVerdict: number | string;
+  Scored: number | string;
+  ScoreTotal: number | string;
 };
 
 type ClickHouseBucketRow = {
@@ -506,7 +517,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
 
   async findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
-  ): Promise<(BatchItemCounts | null)[]> {
+  ): Promise<(BatchWindowRunCounts | null)[]> {
     if (input.periodEndsMs.length === 0) return [];
     EventUtils.validateTenantId(
       { tenantId: input.tenantId },
@@ -534,6 +545,10 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         capped: Number(row.Capped),
         skipped: Number(row.Skipped),
         failed: Number(row.Failed),
+        passed: Number(row.PassedCount),
+        withVerdict: Number(row.WithVerdict),
+        scored: Number(row.Scored),
+        scoreSum: Number(row.ScoreTotal),
       };
     });
   }

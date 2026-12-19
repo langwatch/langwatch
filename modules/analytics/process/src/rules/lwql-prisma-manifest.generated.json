@@ -8694,6 +8694,15 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "reportedAt",
+          "columnName": "reportedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the batch clock recorded that the window's results settled (ADR-263)"
         }
       ]
     },
@@ -15429,6 +15438,15 @@
           "name": "groupKey",
           "columnName": "groupKey",
           "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "sendPendingAt",
+          "columnName": "sendPendingAt",
+          "type": "DateTime",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,

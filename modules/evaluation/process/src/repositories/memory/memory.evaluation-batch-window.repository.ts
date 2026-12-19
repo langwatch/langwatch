@@ -13,6 +13,7 @@ function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
 /** The windows in memory, for tests. */
 export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWindowRepository {
   readonly #rows = new Map<string, BatchWindowRecord>();
+  readonly #reported = new Set<string>();
 
   static create(): MemoryEvaluationBatchWindowRepository {
     return new MemoryEvaluationBatchWindowRepository();
@@ -89,6 +90,26 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       if (row.status !== "running" || row.startedAtMs >= beforeMs) continue;
       this.#rows.set(id, { ...row, status: "failed", error, finishedAtMs: nowMs });
     }
+  }
+
+  async findUnreported({
+    monitorIds,
+    finishedSinceMs,
+  }: {
+    monitorIds: readonly string[];
+    finishedSinceMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    return [...this.#rows.entries()]
+      .filter(([id, row]) => {
+        if (!monitorIds.includes(row.monitorId) || this.#reported.has(id)) return false;
+        return row.finishedAtMs !== null && row.finishedAtMs >= finishedSinceMs;
+      })
+      .map(([, row]) => row)
+      .toSorted((left, right) => left.periodEndMs - right.periodEndMs);
+  }
+
+  async markReported(key: BatchWindowKey & { nowMs: number }): Promise<void> {
+    if (this.#rows.has(keyOf(key))) this.#reported.add(keyOf(key));
   }
 
   async findRecent({

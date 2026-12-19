@@ -571,18 +571,19 @@ Declared at `src/eventing/evaluation-batch.pipeline.ts:45`.
 
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
-Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:75`. Events: `evaluationRanEventSchema`, `evaluationLifecycleCompletedEventSchema`, `evaluationMonitorErrorRateExceededEventSchema`, `evaluationOnlineEvaluationCappedEventSchema`, `evaluationTraceRowsErasedEventSchema`, `evaluationTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:79`. Events: `evaluationRanEventSchema`, `evaluationLifecycleCompletedEventSchema`, `evaluationMonitorErrorRateExceededEventSchema`, `evaluationOnlineEvaluationCappedEventSchema`, `evaluationTraceRowsErasedEventSchema`, `evaluationTraceRowsEraseFailedEventSchema`, `evaluationBatchWindowSettledEventSchema`.
 
 | Kind            | Name                                 | Handles                                                              | Declared at                                         |
 | --------------- | ------------------------------------ | -------------------------------------------------------------------- | --------------------------------------------------- |
-| command         | `recordEvaluationRan`                | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:87`  |
-| command         | `recordEvaluationLifecycleCompleted` | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:88`  |
-| command         | `recordMonitorErrorRateExceeded`     | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:89`  |
-| command         | `recordOnlineEvaluationCapped`       | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:90`  |
-| command         | `recordTraceRowsErased`              | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:91`  |
-| command         | `recordTraceRowsEraseFailed`         | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:92`  |
-| peer subscriber | `eraseTraceRows`                     | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/evaluation-lifecycle.pipeline.ts:95`  |
-| retention       | `≈ retention`                        | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:107` |
+| command         | `recordEvaluationRan`                | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:92`  |
+| command         | `recordEvaluationLifecycleCompleted` | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:93`  |
+| command         | `recordMonitorErrorRateExceeded`     | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:94`  |
+| command         | `recordOnlineEvaluationCapped`       | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:95`  |
+| command         | `recordTraceRowsErased`              | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:96`  |
+| command         | `recordTraceRowsEraseFailed`         | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:97`  |
+| command         | `recordBatchWindowSettled`           | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:98`  |
+| peer subscriber | `eraseTraceRows`                     | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/evaluation-lifecycle.pipeline.ts:101` |
+| retention       | `≈ retention`                        | –                                                                    | `src/eventing/evaluation-lifecycle.pipeline.ts:113` |
 
 ### Pipeline `evaluation_microbatch` (aggregate `global`)
 
@@ -617,8 +618,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:203`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:346`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:347`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:347`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:348`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

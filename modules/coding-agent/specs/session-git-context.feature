@@ -131,6 +131,49 @@ Rule: Fact rows are stamped with the context declared before them
     When a session declares its working context
     Then the declaration is still contributed
 
+Rule: A subagent's declaration stamps that subagent's work alone
+
+  # Subagents run inside their parent's session and report under its session
+  # id, each call carrying the subagent's agent_id. A subagent that works in
+  # another checkout declares it from there; one session-wide stamp would then
+  # flip the main thread and every other subagent onto that branch, and back
+  # again on the next declaration, so each subagent keeps a stamp of its own.
+
+  @unit
+  Scenario: A subagent's model call carries the context that subagent declared
+    Given a session that declared one branch
+    And a subagent of it that declared another branch in another repository
+    When the subagent makes a model call
+    Then the stored fact row carries the subagent's repository and branch
+
+  @unit
+  Scenario: A subagent's declaration leaves the main thread's stamp alone
+    Given a session that declared one branch
+    And a subagent of it that declared another branch
+    When the main thread makes a model call
+    Then the stored fact row carries the session's own branch
+
+  @unit
+  Scenario: A subagent's declaration with no branch stamps that subagent's work with nothing
+    Given a session that declared one branch
+    And a subagent of it that declared a repository but no branch
+    When the subagent makes a model call
+    Then the stored fact row carries no stamped context
+
+  @unit
+  Scenario: A subagent that declared nothing takes the session's context
+    Given a session that declared one branch
+    And one subagent of it that declared another branch
+    When a different subagent makes a model call
+    Then the stored fact row carries the session's own branch
+
+  @unit
+  Scenario: A subagent's declaration joins the branch set without moving the session
+    Given a session that declared a repository and branch
+    When a subagent declares another repository and branch
+    Then the session's branch set holds the subagent's branch
+    And the session's repository, worktree and branch stay as they were
+
 Rule: The memo that carries the stamp forgets on its own
 
   # The memo holds one entry per live session. Redis expires them; the

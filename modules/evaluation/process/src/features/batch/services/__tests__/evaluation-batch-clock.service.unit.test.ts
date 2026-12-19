@@ -25,6 +25,7 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
     nowMs: LATEST_END,
   });
   const flagReads: string[] = [];
+  const settled: { monitorIds: readonly string[]; nowMs: number }[] = [];
   const clock = EvaluationBatchClockService.create({
     runner: { runMonitor: async () => undefined },
     monitors: createApiFixture<MonitorApi>({
@@ -37,8 +38,13 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
         return input.flagOn.has(projectId);
       },
     },
+    settle: {
+      reportSettled: async ({ monitorIds, nowMs }) => {
+        settled.push({ monitorIds, nowMs });
+      },
+    },
   });
-  return { clock, flagReads, windows };
+  return { clock, flagReads, windows, settled };
 }
 
 describe("the batch clock", () => {
@@ -91,5 +97,19 @@ describe("the batch clock", () => {
 
     expect(runs).toEqual([]);
     expect(flagReads).toEqual(["project-off"]);
+  });
+
+  it("records the settled windows of each page it reads, after the stuck ones failed", async () => {
+    const { clock, settled } = await clockOver({
+      schedules: [
+        scheduleOf("monitor-ran", "project-ran"),
+        scheduleOf("monitor-new", "project-new"),
+      ],
+      flagOn: new Set(["project-ran", "project-new"]),
+    });
+
+    await clock.findDueRuns({ nowMs: NOW });
+
+    expect(settled).toEqual([{ monitorIds: ["monitor-ran", "monitor-new"], nowMs: NOW }]);
   });
 });

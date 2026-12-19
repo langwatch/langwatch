@@ -248,6 +248,57 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then the write is tried again and the item counts once
     And the judge is not called again
 
+  # --- The settled fact (ADR-263) ---
+
+  @unit
+  Scenario: A finished window is recorded as settled once every sent item has a result
+    Given a window finished as judged after sending 3 traces
+    And only 2 of them have a run that carries the window
+    When the clock ticks
+    Then nothing is recorded for the window yet
+    When the third trace's run lands and the clock ticks twice
+    Then the window is recorded as settled once
+    And the fact carries its status, matched and sent, its judged, capped, skipped and failed counts
+    And how many judged traces passed of those with a pass or fail, and their average score
+
+  @unit
+  Scenario: A window whose items never all settle is recorded as settled 15 minutes after it finished
+    Given a window finished with 1 of its 3 sent traces judged
+    When the clock ticks 15 minutes after it finished
+    Then it is recorded as settled with the counts it has
+
+  @unit
+  Scenario: A failed window is recorded as settled at once with its reason
+    Given a window recorded as failed with "Took longer than an hour" after it sent nothing
+    When the clock ticks
+    Then it is recorded as settled at once, as failed with that reason
+
+  @unit
+  Scenario: Only recent windows of projects with the flag are recorded as settled
+    Given a window that finished over 2 hours ago, and one in a project with the flag off
+    When the clock ticks
+    Then neither is recorded as settled
+
+  @unit
+  Scenario: A settled fact recorded twice is one event
+    When the settled fact of a window is sent twice, as a tick after a lost mark sends it
+    Then both carry one key, the evaluation and the window's end, so one event is recorded
+    And another window of the same evaluation has a key of its own
+
+  @integration
+  Scenario: A window's verdicts are read from evaluation_runs with its counts
+    Given judged runs of two windows, some passed, some failed and some with a score
+    When the counts of the windows are read
+    Then each window reads how many judged traces passed of those with a pass or fail
+    And how many were scored and the sum of their scores, each trace at its latest run
+
+  @integration
+  Scenario: The memory and Postgres batch window stores list the finished windows not reported yet
+    Given three finished windows of an evaluation and one still running
+    When the windows finished since a time are listed
+    Then the finished ones since then come back oldest first, the running one left out
+    And a window marked reported is no longer listed
+
   # --- Reading the windows ---
 
   @unit

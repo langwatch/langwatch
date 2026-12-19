@@ -12,6 +12,7 @@ import {
   ClickHouseConnectionService,
   type ClickHouseCloseableClient,
 } from "../connection.ts";
+import { PrivateRouteUnavailableError } from "../tenancy.ts";
 
 class StubClientFactory extends ClickHouseClientFactory<ClickHouseCloseableClient> {
   create(): ClickHouseCloseableClient {
@@ -25,7 +26,13 @@ const ORGANIZATION_OF: Readonly<Record<string, string>> = {
   "project-recorded": "org-recorded",
 };
 
-function connect({ withShared = true }: { withShared?: boolean } = {}) {
+function connect({
+  withShared = true,
+  retired = [],
+}: {
+  withShared?: boolean;
+  retired?: readonly { organizationId: string; label: string }[];
+} = {}) {
   return ClickHouseConnectionService.create({
     directory: {
       organizationForTenant: async (tenantId) => ORGANIZATION_OF[tenantId] ?? null,
@@ -45,6 +52,7 @@ function connect({ withShared = true }: { withShared?: boolean } = {}) {
           cluster: "routed",
         },
       ],
+      retiredPrivateRoutes: retired,
       poolSizing: { override: 1 },
     }),
   );
@@ -78,6 +86,40 @@ describe("ClickHouseConnection.placementOf", () => {
         recordedPrivate: true,
         origin: "http://shared:8123",
       });
+    });
+  });
+
+  describe("given a recorded organisation whose retired route names the recorded label", () => {
+    /** @scenario "The flip back serves the organization from shared at once" */
+    it("places it on shared as moved back and resolves it there, refusing nothing", async () => {
+      const connection = connect({ retired: [{ organizationId: "org-recorded", label: "own" }] });
+
+      expect(await connection.placementOf("project-recorded")).toEqual({
+        target: "shared",
+        recordedPrivate: false,
+        origin: "http://shared:8123",
+      });
+      await expect(connection.resolve("project-recorded")).resolves.toBe(connection.shared());
+    });
+  });
+
+  describe("given a recorded organisation whose retired route names another label", () => {
+    /** @scenario "The flip back serves the organization from shared at once" */
+    it("still refuses it, never shared", async () => {
+      const connection = connect({ retired: [{ organizationId: "org-recorded", label: "other" }] });
+
+      expect((await connection.placementOf("project-recorded")).recordedPrivate).toBe(true);
+      await expect(connection.resolve("project-recorded")).rejects.toBeInstanceOf(
+        PrivateRouteUnavailableError,
+      );
+    });
+  });
+
+  describe("given an organisation with both a live route and a retired one", () => {
+    it("keeps routing to the live route", async () => {
+      const connection = connect({ retired: [{ organizationId: "org-routed", label: "own" }] });
+
+      expect((await connection.placementOf("project-routed")).target).toBe("org-routed");
     });
   });
 

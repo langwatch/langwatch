@@ -1,6 +1,9 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
-import { type BatchItemCounts, batchCountsOfRuns } from "../../rules/evaluation-batch.rules.ts";
+import {
+  type BatchWindowRunCounts,
+  batchCountsOfRuns,
+} from "../../rules/evaluation-batch.rules.ts";
 import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
@@ -93,7 +96,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
 
   async findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
-  ): Promise<(BatchItemCounts | null)[]> {
+  ): Promise<(BatchWindowRunCounts | null)[]> {
     const runs = this.runs
       .findTenantRuns({ tenantId: input.tenantId })
       .filter((run) => run.evaluatorId === input.monitorId && run.batchPeriodEnd != null);
@@ -106,6 +109,8 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
                 status: run.status,
                 reason: run.reason ?? null,
                 updatedAt: run.updatedAt,
+                passed: run.passed ?? null,
+                score: run.score ?? null,
               },
             ]
           : [],

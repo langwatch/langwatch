@@ -797,6 +797,7 @@ export interface LwqlPrismaRows {
     readonly error: "String?";
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
+    readonly reportedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -1493,6 +1494,7 @@ export interface LwqlPrismaRows {
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
     readonly groupKey: "String?";
+    readonly sendPendingAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
