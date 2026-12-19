@@ -3791,6 +3791,8 @@ model LangyConversationTurnProjection {
   Error             String? @map("error")
   StartedAt         Float?  @map("startedAt")
   EndedAt           Float?  @map("endedAt")
+  /// LangyTeamRunData | null: a team turn's caller key and source (ADR-232 decision 15).
+  TeamRun           Json?   @map("teamRun")
   CreatedAt         Float   @map("createdAt")
   UpdatedAt         Float   @map("updatedAt")
   OccurredAt        Float   @map("occurredAt")

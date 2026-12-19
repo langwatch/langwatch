@@ -8,6 +8,7 @@ import {
   LangyTurnInProgressError,
   type LangyCredentials,
   type LangyMessageRow,
+  type LangyTeamRunData,
   type LangyWorkerKeyRole,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -95,6 +96,8 @@ export class LangyTurnPreparationService {
     >;
     holdKey?: string;
     ciFollowUp?: Omit<NonNullable<StartConversationTurnInput["ciFollowUp"]>, "countTurn">;
+    /** A team turn no person started: recorded on its accepted event (ADR-232 decision 15). */
+    teamRun?: LangyTeamRunData;
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
     accessStore: LangyTurnServiceDependencies["accessStore"];
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
@@ -425,6 +428,7 @@ export class LangyTurnPreparationService {
         ...(prepared.pendingHandoff
           ? { consumeHandoffTurnId: prepared.pendingHandoff.turnId }
           : {}),
+        ...(args.teamRun ? { teamRun: args.teamRun } : {}),
       });
     } catch (error) {
       logger.warn(

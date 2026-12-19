@@ -168,6 +168,24 @@ const langyTurnContextSchemaDefinition = z.object({
 export interface LangyTurnContextSchema extends Named<typeof langyTurnContextSchemaDefinition> {}
 export const langyTurnContextSchema: LangyTurnContextSchema = langyTurnContextSchemaDefinition;
 
+/**
+ * A run's trace and evaluation ids as page chips, so its prompt frames them like the panel's.
+ * Past the chip limit the rest are left out: the run's text names what it is about.
+ */
+export function langyRunTurnContextOf({
+  traceIds = [],
+  evaluationIds = [],
+}: {
+  traceIds?: readonly string[];
+  evaluationIds?: readonly string[];
+}): LangyTurnContext {
+  const pageContext: LangyResourceContext[] = [
+    ...traceIds.map((ref) => ({ kind: "trace" as const, ref, label: "Trace" })),
+    ...evaluationIds.map((ref) => ({ kind: "evaluation" as const, ref, label: "Evaluation" })),
+  ].slice(0, maxResourceChips);
+  return pageContext.length > 0 ? { pageContext } : {};
+}
+
 export function sanitizeLangyPromptValue(value: string, max: number): string {
   return value
     .replace(/\p{Cc}+/gu, " ")

@@ -202,6 +202,38 @@ describe("foldLangyConversationTurn", () => {
       expect(twice).toEqual(once);
     });
   });
+
+  describe("given a team turn accepted with its caller's key and source", () => {
+    const teamRun = {
+      idempotencyKey: "insight-daily-run:schedule-1:run-1",
+      source: { kind: "insight_schedule", ref: { scheduleId: "schedule-1" } },
+    };
+    const teamAccepted: LangyConversationTurnEvent = {
+      type: LANGY_CONVERSATION_EVENT_TYPES.AGENT_TURN_ACCEPTED,
+      occurredAt: 1_000,
+      data: { ...IDS, teamRun },
+    };
+
+    /** @scenario "A team turn's settle echoes its caller's key and source" */
+    it("keeps the key and source on the turn through either settle", () => {
+      const answered = fold([teamAccepted, responded("completed")]);
+      const stalled = fold([
+        teamAccepted,
+        {
+          type: LANGY_CONVERSATION_EVENT_TYPES.AGENT_RESPONSE_FAILED,
+          occurredAt: 9_000,
+          data: { ...IDS, error: "worker went silent" },
+        },
+      ]);
+
+      expect(answered.TeamRun).toEqual(teamRun);
+      expect(stalled.TeamRun).toEqual(teamRun);
+    });
+
+    it("records none for a turn accepted without one", () => {
+      expect(fold([accepted(), responded("completed")])).not.toHaveProperty("TeamRun");
+    });
+  });
 });
 
 describe("conversation turn keys", () => {

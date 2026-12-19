@@ -6,7 +6,7 @@
 import { AuthzApi } from "@langwatch/authz-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { featureFlagProcessModule } from "@langwatch/feature-flag-process";
-import { LANGY_TEAM_KEY_PERMISSIONS } from "@langwatch/langy-contract";
+import { LANGY_TEAM_ACTOR_USER_ID, LANGY_TEAM_KEY_PERMISSIONS } from "@langwatch/langy-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import type { StoresMemberSource } from "@langwatch/process-stores";
@@ -186,5 +186,53 @@ describe("LangyTeamReadGateService.ask over the real feature flags", () => {
         await runtime.stop();
       }
     });
+  });
+});
+
+describe("LangyTeamReadGateService.askForTeam over the real feature flags", () => {
+  /** @scenario "A team turn asks team Langy's release, not a person's membership" */
+  it("answers that the team may act where team Langy is on, and no team where it is off", async () => {
+    const table = flagTable();
+    const runtime = await bootFlags(table);
+    try {
+      const gate = gateOver(runtime.service(FeatureFlagApi));
+      await expect(gate.askForTeam({ projectId: PROJECT_ID })).resolves.toBe(
+        LANGY_TEAM_READ.MEMBER,
+      );
+    } finally {
+      await runtime.stop();
+    }
+
+    const off = flagTable();
+    off.rows.set(RELEASE_LANGY_TEAM, switchedOffForTheOrganisation);
+    const offRuntime = await bootFlags(off);
+    try {
+      const gate = gateOver(offRuntime.service(FeatureFlagApi));
+      await expect(gate.askForTeam({ projectId: PROJECT_ID })).resolves.toBe(
+        LANGY_TEAM_READ.NO_TEAM,
+      );
+    } finally {
+      await offRuntime.stop();
+    }
+  });
+
+  it("never asks whether anyone holds the team key", async () => {
+    const asked: string[] = [];
+    const gate = LangyTeamReadGateService.create({
+      projects: { getOrganizationId: async () => ORGANIZATION_ID },
+      team: {
+        isTeamReleasedFor: async ({ userId }) => {
+          asked.push(`release:${userId}`);
+          return true;
+        },
+        isTeamMember: async ({ userId }) => {
+          asked.push(`member:${userId}`);
+          return false;
+        },
+      },
+    });
+
+    await expect(gate.askForTeam({ projectId: PROJECT_ID })).resolves.toBe(LANGY_TEAM_READ.MEMBER);
+    expect(asked).toEqual([`release:${LANGY_TEAM_ACTOR_USER_ID}`]);
   });
 });

@@ -4,6 +4,7 @@ import {
   LangyConversationNotFoundError,
   LangyEgressMisconfiguredError,
   LangyModelNotConfiguredError,
+  LangyUnattendedTurnRefusedError,
   type LangyConversationVisibility,
   type LangyCredentialSession,
 } from "@langwatch/langy-contract";
@@ -53,14 +54,18 @@ export class LangyTurnBaseDependenciesService {
     ciFollowUpRepository?: string;
     /** Asked for a new conversation; team only where team Langy is released. */
     visibility?: LangyConversationVisibility;
+    /** A team turn no person started: its caller's one team answer (ADR-232 decision 15). */
+    teamActor?: AskTeam;
   }): ReturnType<LangyTurnBaseDependenciesService["enrich"]> {
     const project = await this.refuseOnAggregate(input);
     // The turn's one team answer, handed to every check so no two disagree (ADR-232 decision 6).
-    const asked = LangyTeamReadGateService.askOnce({
-      gate: input.deps.teamGate,
-      projectId: input.projectId,
-      userId: input.userId,
-    });
+    const asked =
+      input.teamActor ??
+      LangyTeamReadGateService.askOnce({
+        gate: input.deps.teamGate,
+        projectId: input.projectId,
+        userId: input.userId,
+      });
     const conversation = await input.deps.conversations.ensureConversation({
       projectId: input.projectId,
       userId: input.userId,
@@ -73,8 +78,6 @@ export class LangyTurnBaseDependenciesService {
     const current = await this.readCurrent(input, conversation, team);
     // Known before any credential is asked for, so a read-only turn never mints a GitHub token.
     const readOnly = this.isReadOnly(input, { conversation, current });
-    const results = await this.read({ ...input, readOnly });
-    const resolved = this.requireResolved(input.projectId, results);
     const newConversationScope = await this.newConversationScope({
       input,
       project,
@@ -85,6 +88,12 @@ export class LangyTurnBaseDependenciesService {
     const visibility = conversation.isNew
       ? (newConversationScope?.visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE)
       : (current?.visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE);
+    // The team key is minted only for a team conversation: never for a private one nobody owns.
+    if (input.teamActor && visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM) {
+      throw new LangyUnattendedTurnRefusedError("langy_unattended_team_unavailable");
+    }
+    const results = await this.read({ ...input, readOnly });
+    const resolved = this.requireResolved(input.projectId, results);
 
     return this.enrich(input, {
       ...resolved,
@@ -252,7 +261,7 @@ export class LangyTurnBaseDependenciesService {
     if (resolved.egress) {
       credentials.egressAllowlist = resolved.egress;
     }
-    const keyRole = langyTurnKeyRoleOf(resolved);
+    const keyRole = langyTurnKeyRoleOf({ ...resolved, isTeamActor: Boolean(input.teamActor) });
     // Rides the probe and the envelope: the worker manager reuses a worker only for this role.
     credentials.langwatchKeyRole = keyRole;
 

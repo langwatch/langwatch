@@ -9,6 +9,7 @@ import {
   LangyModelNotConfiguredError,
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
+  type LangyTeamRunData,
   type LangyWorkerKeyRole,
   extractLangyTextFromParts,
 } from "@langwatch/langy-contract";
@@ -81,6 +82,7 @@ export class LangyTurnStartService {
       ...(input.unattended ? { unattended: true } : {}),
       ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
       ...(input.visibility ? { visibility: input.visibility } : {}),
+      ...(input.unattended?.teamActor ? { teamActor: input.unattended.teamActor.team } : {}),
     });
     const turnModel = this.requireTurnModel(input.modelOverride, resolvedModel);
     const admission = await this.claimAdmission({
@@ -425,6 +427,7 @@ export class LangyTurnStartService {
             }
           : {}),
         ...(input.ciFollowUp ? { ciFollowUp: ciFollowUpRecordOf(input.ciFollowUp) } : {}),
+        ...teamRunOf(input),
         ...runtime,
         credentials,
         turnModel,
@@ -459,4 +462,18 @@ function ciFollowUpRecordOf({ repositoryFullName, prNumber, headSha }: LangyCiFo
 function turnStartFailureOutcomeOf(error: unknown) {
   if (error instanceof LangyTurnInProgressError) return "busy";
   return error instanceof LangyAgentUnavailableError ? "rejected" : "failed";
+}
+
+/** What a team turn no person started records on its accepted event, so its caller links back. */
+function teamRunOf(input: StartConversationTurnInput): { teamRun?: LangyTeamRunData } {
+  const teamActor = input.unattended?.teamActor;
+  if (!teamActor) return {};
+  const { costAttribution, source } = teamActor;
+  return {
+    teamRun: {
+      idempotencyKey: input.idempotencyKey,
+      ...(costAttribution ? { costAttribution } : {}),
+      ...(source ? { source } : {}),
+    },
+  };
 }

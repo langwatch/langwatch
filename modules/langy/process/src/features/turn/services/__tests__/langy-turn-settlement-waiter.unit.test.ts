@@ -150,6 +150,30 @@ describe("awaitTurnSettlement", () => {
     });
   });
 
+  /** @scenario "A team turn's settle echoes its caller's key and source" */
+  it("echoes a team turn's caller key and source on its settle, answered or failed", async () => {
+    const TeamRun = {
+      idempotencyKey: "insight-daily-run:schedule-1:run-1",
+      source: { kind: "insight_schedule", ref: { scheduleId: "schedule-1" } },
+    };
+    const hold = () =>
+      awaitTurnSettlement({ ...args, signal: AbortSignal.timeout(5_000), pollIntervalMs: 5 });
+
+    mockFindTurn.mockResolvedValue([{ ...completedTurn, TeamRun }]);
+    await expect(hold()).resolves.toEqual({
+      kind: "settled",
+      settlement: { ...settledAnswer, teamRun: TeamRun },
+    });
+
+    mockFindTurn.mockResolvedValue([
+      turn({ Status: LANGY_CONVERSATION_TURN_STATUS.FAILED, Error: "agent unreachable", TeamRun }),
+    ]);
+    await expect(hold()).resolves.toMatchObject({
+      kind: "settled",
+      settlement: { succeeded: false, teamRun: TeamRun },
+    });
+  });
+
   it("stops on abort, and an unseen conversation never settles", async () => {
     mockFindTurn.mockRejectedValue(new LangyConversationNotFoundError("conv-1"));
     mockFollow.mockImplementation(async function* (input: { signal: AbortSignal }) {

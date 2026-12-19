@@ -1061,6 +1061,12 @@ export class LangyModule implements LangyApiContract {
     return this.dependencies.langy.turnExists(input);
   }
 
+  findTurnSource(
+    input: langyContractModule.LangyFindTurnSourceInput,
+  ): Promise<langyContractModule.LangyTurnSource[]> {
+    return this.dependencies.langy.findTurnSource(input);
+  }
+
   ingestAgentTurnResult(input: langyContractModule.LangyTurnResultInput): Promise<void> {
     return this.dependencies.langy.ingestAgentTurnResult(input);
   }

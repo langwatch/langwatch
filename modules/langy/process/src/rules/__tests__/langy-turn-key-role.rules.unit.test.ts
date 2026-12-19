@@ -13,4 +13,11 @@ describe("langyTurnKeyRoleOf", () => {
     expect(langyTurnKeyRoleOf({ readOnly: true, visibility: "team" })).toBe("read_only");
     expect(langyTurnKeyRoleOf({ readOnly: true, visibility: "private" })).toBe("read_only");
   });
+
+  /** @scenario "A project schedule's turn runs on the scope's team key" */
+  it("runs a team turn no person started on the team key, even under the unattended ceiling", () => {
+    expect(langyTurnKeyRoleOf({ readOnly: true, visibility: "team", isTeamActor: true })).toBe(
+      "team",
+    );
+  });
 });

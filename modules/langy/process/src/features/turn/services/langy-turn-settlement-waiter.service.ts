@@ -141,7 +141,9 @@ export class LangyTurnSettlementWaiterService {
 
     const settlement = this.settlementFromTurn(turn);
     if (settlement) {
-      return { kind: "settled", settlement };
+      // A team turn echoes its caller's key and source, so the caller matches it to its trigger.
+      const teamRun = turn.TeamRun ? { teamRun: turn.TeamRun } : {};
+      return { kind: "settled", settlement: { ...settlement, ...teamRun } };
     }
 
     return input.shouldSettleOnUserWait ? this.userWaitFromTurn(turn) : null;

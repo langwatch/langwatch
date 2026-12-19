@@ -12,6 +12,7 @@ import {
   type LangyConversationTurnWireEvent,
   type LangyEventCursor,
   type LangyLocalRecord,
+  type LangyTurnSource,
   langyConversationTurnEventSchema,
   LangyConversationNotFoundError,
 } from "@langwatch/langy-contract";
@@ -283,7 +284,6 @@ export class LangyConversationReadService {
     };
   }
 
-  /** One turn's projected state, authorized like `getById`; empty until its first event folds. */
   /** Who holds the conversation for this reader, archived and missing included (ADR-232). */
   findOwnership(input: {
     id: string;
@@ -293,6 +293,7 @@ export class LangyConversationReadService {
     return this.deps.repository.findOwnership(input);
   }
 
+  /** One turn's projected state, authorized like `getById`; empty until its first event folds. */
   async findTurn({
     projectId,
     conversationId,
@@ -314,6 +315,28 @@ export class LangyConversationReadService {
       aggregateId: conversationId,
     });
     return read.kind === "folded" ? [read.projection.state] : [];
+  }
+
+  /** A team turn's source off its fold, for a server-side handler of the turn (ADR-232 d15). */
+  async findTurnSource({
+    projectId,
+    conversationId,
+    turnId,
+  }: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource[]> {
+    if (!this.deps.turnStates) {
+      return [];
+    }
+
+    const read = await this.deps.turnStates.get(makeConversationTurnKey(conversationId, turnId), {
+      tenantId: createTenantId(projectId),
+      aggregateId: conversationId,
+    });
+    const source = read.kind === "folded" ? read.projection.state.TeamRun?.source : undefined;
+    return source ? [source] : [];
   }
 
   /**

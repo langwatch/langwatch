@@ -123,6 +123,28 @@ export const langyMessageImportedEventDataSchema: LangyMessageImportedEventDataS
   langyMessageImportedEventDataSchemaDefinition;
 export type LangyMessageImportedEventData = z.infer<typeof langyMessageImportedEventDataSchema>;
 
+/** What started a team turn, in its caller's words, such as the monitor whose finding it is. */
+const langyTurnSourceSchemaDefinition = z.object({
+  kind: z.string(),
+  ref: z.record(z.string(), z.string()),
+});
+export interface LangyTurnSourceSchema extends Named<typeof langyTurnSourceSchemaDefinition> {}
+export const langyTurnSourceSchema: LangyTurnSourceSchema = langyTurnSourceSchemaDefinition;
+export type LangyTurnSource = z.infer<typeof langyTurnSourceSchema>;
+
+/**
+ * Set on a team turn no person started (ADR-232 decision 15): the caller's key and source, so
+ * its settle (`agent_responded`, `agent_response_failed`) links back through the turn's fold,
+ * and whose cost cap it counts against.
+ */
+const langyTeamRunSchemaDefinition = z.object({
+  idempotencyKey: z.string(),
+  costAttribution: z.object({ kind: z.literal("evaluation"), monitorId: z.string() }).optional(),
+  source: langyTurnSourceSchema.optional(),
+});
+export interface LangyTeamRunSchema extends Named<typeof langyTeamRunSchemaDefinition> {}
+export const langyTeamRunSchema: LangyTeamRunSchema = langyTeamRunSchemaDefinition;
+
 /**
  * AgentTurnAccepted — the turn was durably admitted for dispatch.
  * `questionParts` keeps the per-turn render doc self-contained; `model`
@@ -133,6 +155,7 @@ const langyAgentTurnAcceptedEventDataSchemaDefinition = z.object({
   turnId: z.string(),
   questionParts: z.array(langyMessagePartSchema).optional(),
   model: z.string().optional(),
+  teamRun: langyTeamRunSchema.optional(),
 });
 export interface LangyAgentTurnAcceptedEventDataSchema extends Named<
   typeof langyAgentTurnAcceptedEventDataSchemaDefinition
@@ -140,6 +163,8 @@ export interface LangyAgentTurnAcceptedEventDataSchema extends Named<
 export const langyAgentTurnAcceptedEventDataSchema: LangyAgentTurnAcceptedEventDataSchema =
   langyAgentTurnAcceptedEventDataSchemaDefinition;
 export type LangyAgentTurnAcceptedEventData = z.infer<typeof langyAgentTurnAcceptedEventDataSchema>;
+/** What a team turn no person started records on its accepted event. */
+export type LangyTeamRunData = z.infer<typeof langyTeamRunSchema>;
 
 /**
  * ToolCallInitiated — the agent began a tool call; treated as liveness.

@@ -1,3 +1,4 @@
+import { LANGY_TEAM_ACTOR_USER_ID } from "@langwatch/langy-contract";
 import { AggregateProjectIsReadOnlyError, type ProjectApi } from "@langwatch/project-contract";
 
 import type { LangyTeamAccessService } from "./langy-team-access.service.ts";
@@ -49,6 +50,21 @@ export class LangyTeamReadGateService {
   }
 
   private constructor(private readonly deps: LangyTeamReadGateOptions) {}
+
+  /**
+   * A team turn no person started (ADR-232 decision 15) asks only the release: the team is its own
+   * member wherever team Langy is on. A project that holds no team conversation still starts
+   * private.
+   */
+  async askForTeam({ projectId }: { projectId: string }): Promise<LangyTeamReadAnswer> {
+    const organizationId = await this.deps.projects.getOrganizationId(projectId);
+    const released = await this.deps.team.isTeamReleasedFor({
+      userId: LANGY_TEAM_ACTOR_USER_ID,
+      projectId,
+      organizationId,
+    });
+    return released ? LANGY_TEAM_READ.MEMBER : LANGY_TEAM_READ.NO_TEAM;
+  }
 
   async ask({
     projectId,

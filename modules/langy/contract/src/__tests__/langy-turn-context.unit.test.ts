@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   disabledLangySkillIds,
   LANGY_SKILL_GATES,
+  langyRunTurnContextOf,
   langyTurnContextSchema,
   renderLangyTurnContext,
 } from "../langy-turn-context.ts";
@@ -125,5 +126,28 @@ describe("the daily-insights skill, which a scheduled run's brief names", () => 
       expect(langyTurnContextSchema.validate({ skills: [chip] })).toBe(false);
       expect(langyTurnContextSchema.validate({ skills: [{ ...chip, id: "tracing" }] })).toBe(true);
     });
+  });
+});
+
+describe("langyRunTurnContextOf", () => {
+  /** @scenario "A team turn names its traces and evaluations to Langy" */
+  it("frames a run's trace and evaluation ids in the prompt like the panel's chips", () => {
+    const context = langyRunTurnContextOf({
+      traceIds: ["trace-1"],
+      evaluationIds: ["evaluation-1"],
+    });
+
+    expect(langyTurnContextSchema.validate(context)).toBe(true);
+    const block = renderLangyTurnContext({ context, isUiActionSurfaceOpen: false });
+    expect(block).toContain("id: trace-1");
+    expect(block).toContain("ref: evaluation-1");
+  });
+
+  it("names nothing when the run names no ids, and keeps within the chip limit", () => {
+    expect(langyRunTurnContextOf({})).toEqual({});
+    const many = langyRunTurnContextOf({
+      traceIds: Array.from({ length: 20 }, (_, index) => `trace-${index}`),
+    });
+    expect(langyTurnContextSchema.validate(many)).toBe(true);
   });
 });

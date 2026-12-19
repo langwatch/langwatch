@@ -30,6 +30,7 @@ import type {
   LangyPlanItemData,
   LangyPlanUpdatedEventData,
   LangyQueuedMessageDroppedEventData,
+  LangyTeamRunData,
   LangyToolCallFailedEventData,
   LangyToolCallInitiatedEventData,
   LangyToolCallSucceededEventData,
@@ -250,6 +251,8 @@ export interface LangyConversationTurnData {
   Error: string | null;
   StartedAt: number | null;
   EndedAt: number | null;
+  /** A team turn's caller key and source, off its accepted event, so its settle links back. */
+  TeamRun?: LangyTeamRunData;
   CreatedAt: number;
   UpdatedAt: number;
   LastEventOccurredAt: number;
@@ -565,6 +568,7 @@ function foldAgentTurnAccepted<S extends LangyConversationTurnFoldState>(
     StartedAt: state.StartedAt ?? event.occurredAt,
     // The question rides the start event so the turn doc is self-contained.
     QuestionParts: question && question.length > 0 ? question : state.QuestionParts,
+    ...(event.data.teamRun ? { TeamRun: event.data.teamRun } : {}),
   };
 }
 

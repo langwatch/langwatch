@@ -293,6 +293,21 @@ Each decision carries one label, or none:
     again gets a personal schedule of their own (Decided by decision 1: the scope change is an
     edge case, so new work goes private). A project schedule whose board moves to Only me stops
     too (decision 16).
+    - **Concrete (2026-12-19): a module starts a project schedule's turn as the team.**
+      `LangyApi.startUnattendedTurn` takes `actor: { kind: "team" }` with `visibility: "team"`
+      beside the person form. The turn carries no person: its session, conversation owner and
+      message author are `system:langy-team`, and nobody's membership is asked. It needs Langy and
+      `release_langy_team_enabled` on for the project, and its own rollout flag,
+      `release_langy_team_unattended_turn_enabled`; any of them off, or a project that holds no
+      team conversation, refuses it with `langy_unattended_team_unavailable` (Langy off:
+      `langy_unattended_no_langy_access`) before anything is claimed. It always runs on the team
+      key, even under the unattended ceiling that keeps a person's run on the read-only key, and
+      never on a person's key. Until decision 18 is signed off that key may write in its project;
+      the turn still gets no GitHub token and no folder. Its accepted event records the caller's
+      idempotency key and the evaluation whose cost cap it counts against (`teamRun`); its settle
+      is the existing `agent_responded` or `agent_response_failed`. Trace and evaluation ids reach
+      its prompt as the panel's page chips do. An optional `source` rides `teamRun` into the turn's
+      fold; a tool handler reads it with `findTurnSource`, and the settlement echoes `teamRun`.
     - **Proposed: an Only me board's schedule is personal.** A board visible only to its author
       gets a personal schedule of that author, run under decision 13, and its findings go to the
       author's personal feed, never the team feed. Until it is signed off, what Daily insights

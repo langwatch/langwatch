@@ -16,6 +16,7 @@ import {
   type LangyLocalRecord,
   type LangyTurnFacts,
   type LangyTurnOutcomeCounts,
+  type LangyTurnSource,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
 
@@ -28,12 +29,14 @@ import {
 import type {
   LangyCiFollowUpTurn,
   LangyStartedTurn,
+  StartConversationTurnInput,
 } from "../features/turn/services/langy-turn-shared.service.ts";
 import type { LangyTurnService } from "../features/turn/services/langy-turn.service.ts";
 import type { LatestControlRequestReading } from "../rules/langy-local-control-request-state.rules.ts";
 import type { LangyCredentialService } from "./langy-credential.service.ts";
 import type { LangyFeedbackPromptService } from "./langy-feedback-prompt.service.ts";
 import type { LangyMessageService } from "./langy-message.service.ts";
+import type { AskTeam } from "./langy-team-read-gate.service.ts";
 
 /**
  * How this process opens a relay connection for a conversation runtime.
@@ -197,6 +200,8 @@ export class LangyService {
     id: string;
     projectId: string;
     userId: string;
+    /** The caller's one team answer, when it holds one (ADR-232); absent, asked for the person. */
+    team?: AskTeam;
   }): Promise<ContractConversationDetail | null> {
     return this.conversations.findByIdVisible(input);
   }
@@ -254,14 +259,10 @@ export class LangyService {
     return this.turns.startConversationTurn(input);
   }
 
-  /** A turn for a person who is not at the keyboard: read-only, in a run conversation. */
+  /** A turn nobody is at the keyboard for, as a person or as the team, in a run conversation. */
   startUnattendedTurn(
     input: LangyStartConversationTurnInput & {
-      unattended: {
-        title: string;
-        countTurn: () => Promise<void>;
-        heldKeyMinRemainingMs?: number;
-      };
+      unattended: NonNullable<StartConversationTurnInput["unattended"]>;
     },
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.turns.startConversationTurn(input);
@@ -335,6 +336,15 @@ export class LangyService {
     turnId: string;
   }): Promise<boolean> {
     return this.conversations.turnExists(input);
+  }
+
+  /** A team turn's source, for a server-side handler of that turn (ADR-232 decision 15). */
+  findTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource[]> {
+    return this.conversations.findTurnSource(input);
   }
 
   ingestAgentTurnResult(input: LangyTurnResultInput): Promise<void> {

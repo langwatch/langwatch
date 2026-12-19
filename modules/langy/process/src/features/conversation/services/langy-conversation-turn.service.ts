@@ -1,5 +1,6 @@
 import { HandledError } from "@langwatch/handled-error";
 import type {
+  LangyAgentTurnAcceptedEventData,
   LangyConversationStartedEventData,
   LangyMessagePart,
   LangyMessageRecordedEventData,
@@ -100,6 +101,7 @@ export class LangyConversationTurnService {
     conversationStart,
     userMessage,
     consumeHandoffTurnId,
+    teamRun,
   }: {
     projectId: string;
     conversationId: string;
@@ -114,6 +116,8 @@ export class LangyConversationTurnService {
     userMessage?: Omit<LangyMessageRecordedEventData, "conversationId">;
     /** Prior checkpoint-producing turn consumed atomically with this start. */
     consumeHandoffTurnId?: string;
+    /** A team turn no person started: its caller's key and cost cap (ADR-232 decision 15). */
+    teamRun?: LangyAgentTurnAcceptedEventData["teamRun"];
   }): Promise<{ turnId: string }> {
     const resolvedTurnId = turnId ?? this.deps.runtime.createTurnId();
     await this.deps.commands.acceptAgentTurn({
@@ -126,6 +130,7 @@ export class LangyConversationTurnService {
       ...(conversationStart ? { conversationStart } : {}),
       ...(userMessage ? { userMessage } : {}),
       ...(consumeHandoffTurnId ? { consumeHandoffTurnId } : {}),
+      ...(teamRun ? { teamRun } : {}),
     });
 
     return { turnId: resolvedTurnId };

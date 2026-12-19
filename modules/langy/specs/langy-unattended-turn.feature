@@ -334,16 +334,31 @@ Feature: Unattended Langy turns
 
   # Team Langy (modules/insight/adrs/004-daily-run.md, amendment 2026-12-11). The read-only rules
   # above describe today's per-person runs. A project schedule's turn is a team turn that may
-  # write in its own scope; building it changes the read-only rules and their comments with it.
+  # write in its own scope (ADR-232 decision 15): a module starts it as the team, with no person
+  # in it, behind release_langy_team_unattended_turn_enabled.
   Rule: A project schedule's turn is a team turn that may write in its scope
 
-    @unit @unimplemented
+    @unit
     Scenario: A project schedule's turn runs on the scope's team key
       Given a project schedule in an LLM Ops project
-      When its turn is started
-      Then the key the worker gets may read and write in that project
-      And no person owns the key
-      And it reaches no other project
+      When its turn is started as the team
+      Then the key the worker gets is the project's team key, minted on the team's answer
+      And no person's key is minted for it
+      And no person is asked whether they are on the team
+
+    @unit
+    Scenario: A team turn has no person in it
+      Given team Langy and team turns are on for the project
+      When a module starts a turn as the team
+      Then the turn's session names the team, never a person
+      And no person is looked up for it
+
+    @unit
+    Scenario: A team turn's conversation and message are recorded as the team
+      Given a project schedule that has never run
+      When its turn is started as the team
+      Then its new conversation and its message are recorded under the team, not a person
+      And the conversation is marked as a run
 
     # Proposed in ADR-232, decision 18 (security review): narrows the product owner's answer and
     # waits for the product owner's sign-off. Until then, the scenario above holds.
@@ -354,19 +369,85 @@ Feature: Unattended Langy turns
       Then the key the worker gets holds the unattended allowlist of the permissions the team key holds
       And it holds no other permission whose action is not view, beyond ingest of its own trace
 
-    @unit @unimplemented
+    @unit
     Scenario: A project schedule's turn is posted into its schedule's team conversation
       Given a project schedule with a team conversation
-      When its turn is started
+      When its turn is started as the team
       Then the turn is posted into that conversation
       And no new conversation is started
 
-    @unit @unimplemented
+    @unit
     Scenario: A project schedule's first turn starts its team conversation
       Given a project schedule that has never run
-      When its turn is started
-      Then one team conversation is started for the schedule, marked as a run
-      And team members of the project see it
+      When its turn is started as the team
+      Then a new team conversation is asked for, marked as a run
+
+    @unit
+    Scenario: A team turn names its traces and evaluations to Langy
+      Given a team turn started with trace ids and evaluation ids
+      When the turn is started
+      Then its prompt context names each trace and each evaluation by id, as the panel's chips do
+
+    @unit
+    Scenario: A team turn records its caller's key and cost cap on its accepted event
+      Given a team turn started with an idempotency key and an evaluation's cost attribution
+      When the turn is accepted
+      Then its accepted event carries the idempotency key and the evaluation monitor it counts against
+
+    @unit
+    Scenario: A team turn records its source on its accepted event
+      Given a team turn started with a source naming what triggered it
+      When the turn is accepted
+      Then its accepted event carries the source beside the idempotency key
+      And a team turn started without a source carries none
+
+    @unit
+    Scenario: A tool handler reads a team turn's source while the turn runs
+      Given a team turn accepted with a source
+      When a server-side tool handler of that turn asks for the turn's source
+      Then it gets the source from the turn's fold, without the model carrying it
+      And a turn started without a source, or not started at all, answers none
+
+    @unit
+    Scenario: A team turn's settle echoes its caller's key and source
+      Given a team turn accepted with an idempotency key and a source
+      When the turn settles, answered or failed
+      Then its settlement carries the idempotency key and the source
+
+    @unit
+    Scenario: A team turn asks team Langy's release, not a person's membership
+      Given team Langy is on for the project's organisation
+      When a team turn asks the team gate
+      Then the answer is that the team may act, and no membership is asked
+      And while team Langy is switched off for the organisation, the answer is no team
+
+    @unit
+    Scenario: A team turn is refused while team turns are not released
+      Given release_langy_team_unattended_turn_enabled is off for the project
+      When a module starts a turn as the team
+      Then it is refused with langy_unattended_team_unavailable
+      And no turn is started
+
+    @unit
+    Scenario: A team turn is refused while team Langy is off
+      Given team Langy is switched off for the project
+      When a module starts a turn as the team
+      Then it is refused with langy_unattended_team_unavailable
+      And no turn is started
+
+    @unit
+    Scenario: A team turn is refused where Langy is off for the project
+      Given Langy is not released in the project
+      When a module starts a turn as the team
+      Then it is refused with langy_unattended_no_langy_access
+      And no turn is started
+
+    @unit
+    Scenario: A team turn is refused where its conversation would be private
+      Given a personal project, which holds no team conversation
+      When a module starts a turn as the team
+      Then it is refused with langy_unattended_team_unavailable
+      And no team key is minted and no turn is claimed
 
     @unit @unimplemented
     Scenario: A team member's reply in a schedule's conversation runs on the team key
@@ -374,10 +455,10 @@ Feature: Unattended Langy turns
       When a team member replies in it
       Then the turn runs on the project's team key, as any team turn does
 
-    @unit @unimplemented
+    @unit
     Scenario: A project schedule's turn is refused in an aggregate project
       Given an aggregate project
-      When a project schedule's turn is started in it
+      When a project schedule's turn is started in it as the team
       Then it is refused with aggregate_project_is_read_only
 
   Rule: A personal schedule's turn uses its person's full permissions

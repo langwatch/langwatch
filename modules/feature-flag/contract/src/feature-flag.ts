@@ -439,6 +439,15 @@ export const FEATURE_FLAGS = [
       "Lets a post made as a member wait in a busy conversation (ADR-232 decision 9, spec: modules/langy/specs/langy-post-as-member.feature): the server queues it and writes the `queued` and `dropped` turn statuses. Off by default and turned on only after every pod reads those statuses, since an older pod refuses a status it does not know. Off = a busy conversation refuses the post as busy and nothing is queued. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
   },
   {
+    key: "release_langy_team_unattended_turn_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Langy",
+    description:
+      "Lets a module start a team Langy turn with no person in it (ADR-232 decision 15, spec: modules/langy/specs/langy-unattended-turn.feature): the turn runs on the project's team key and is recorded as the team. Narrower than release_langy_team_enabled and ANDed with it. Off by default, so no caller reaches the team key until it is turned on per project or organisation. Off = a team-actor turn is refused with langy_unattended_team_unavailable and nothing starts; person runs are unaffected. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+  },
+  {
     key: "release_langy_ui_actions",
     scope: "SYSTEM",
     defaultValue: true,

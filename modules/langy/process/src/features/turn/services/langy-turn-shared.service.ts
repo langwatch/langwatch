@@ -5,6 +5,7 @@ import {
   type LangyCredentialSession,
   type LangyCredentials,
   type LangyMessagePart,
+  type LangyTeamRunData,
   LANGY_TURN_OVERRIDE_FALLBACK,
 } from "@langwatch/langy-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -26,7 +27,10 @@ import type { LangyGuidedKickoffService } from "../../../services/langy-guided-k
 import type { LangyModel } from "../../../services/langy-model.service.ts";
 import type { LangyPrompt } from "../../../services/langy-prompt-registry.service.ts";
 import type { LangySkillGates } from "../../../services/langy-skill-gates.service.ts";
-import type { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
+import type {
+  AskTeam,
+  LangyTeamReadGateService,
+} from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationService } from "../../conversation/services/langy-conversation.service.ts";
 import type { LangySessionKey } from "../../session-key/services/langy-session-key.service.ts";
 import type { LangyUiActionSurface } from "../../ui-action/services/langy-ui-action-surface.service.ts";
@@ -101,9 +105,15 @@ export interface StartConversationTurnInput {
    * asked once the turn is claimed, so a replay counts nothing.
    */
   unattended?: {
-    title: string;
+    /** Absent, a new run conversation is named from its first message like a chat. */
+    title?: string;
     countTurn: () => Promise<void>;
     heldKeyMinRemainingMs?: number;
+    /**
+     * Set for a team turn no person started (ADR-232 decision 15): the caller's one team answer,
+     * which the team key's mint uses, whose cost cap the turn counts against, and its source.
+     */
+    teamActor?: { team: AskTeam } & Omit<LangyTeamRunData, "idempotencyKey">;
   };
   /**
    * Set for a turn CI started on a pull request Langy opened: it continues that conversation

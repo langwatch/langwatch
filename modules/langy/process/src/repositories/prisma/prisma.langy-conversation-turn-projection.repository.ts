@@ -10,6 +10,7 @@ import {
   type LangyConversationTurnStatus,
   langyMessagePartSchema,
   langyPlanItemSchema,
+  langyTeamRunSchema,
   langyTurnToolCallSchema,
   parseConversationTurnKey,
 } from "@langwatch/langy-contract";
@@ -53,6 +54,7 @@ function fromRow(row: Row): StoredProjection<LangyConversationTurnData> {
     AnswerParts,
     ToolCalls,
     Plan,
+    TeamRun,
     ...state
   } = row;
   return {
@@ -68,6 +70,7 @@ function fromRow(row: Row): StoredProjection<LangyConversationTurnData> {
       AnswerParts: messagePartsSchema.parse(AnswerParts),
       ToolCalls: toolCallsSchema.parse(ToolCalls),
       Plan: Plan === null ? null : planSchema.parse(Plan),
+      ...(TeamRun === null ? {} : { TeamRun: langyTeamRunSchema.parse(TeamRun) }),
       LastEventOccurredAt: OccurredAt,
     },
     cursor: { acceptedAt: AcceptedAt, eventId: LastEventId },

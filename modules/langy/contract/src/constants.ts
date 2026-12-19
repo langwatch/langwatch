@@ -258,6 +258,12 @@ export const LANGY_WORKER_KEY_ROLE = {
 
 export type LangyWorkerKeyRole = (typeof LANGY_WORKER_KEY_ROLE)[keyof typeof LANGY_WORKER_KEY_ROLE];
 
+/**
+ * Who a team turn no person started is recorded as (ADR-232 decision 15): the team, never a user.
+ * The `system:` prefix makes every audit read it as a machine principal, not a person.
+ */
+export const LANGY_TEAM_ACTOR_USER_ID = "system:langy-team" as const;
+
 export const LANGY_WORKER_KEY_ROLES = [
   LANGY_WORKER_KEY_ROLE.PERSON,
   LANGY_WORKER_KEY_ROLE.READ_ONLY,

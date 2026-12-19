@@ -9,7 +9,8 @@ import type {
 import { moduleApi } from "@langwatch/module";
 import type { z } from "zod";
 
-import type { LangyConversationVisibility } from "./constants.ts";
+import type { LANGY_CONVERSATION_VISIBILITY, LangyConversationVisibility } from "./constants.ts";
+import type { LangyTeamRunData, LangyTurnSource } from "./event-sourcing/contracts/langy.events.ts";
 import type { LangyLocalRecord } from "./event-sourcing/folds/turn-fold.ts";
 import type {
   ApproveControlRequestResponse,
@@ -221,42 +222,84 @@ export type LangyControlPollInput = Readonly<{
 export type LangyControlFramesInput = Readonly<{ instanceToken: string; frames: CliFrame[] }>;
 export type LangyRestCallerInput = LangyKeyCaller & Readonly<{ surface: LangyRestSurface }>;
 
-/** How one turn settled: its reply (text, message id and parts), or why it failed. */
-export type LangyTurnSettlement =
-  | {
-      succeeded: true;
-      outcome: "completed" | "stopped";
-      text: string;
-      messageId: string;
-      parts: jsonModule.LangyMessagePart[];
-      error: null;
-    }
-  | { succeeded: false; outcome: "failed"; text: null; error: string };
+/** A team turn's caller key and source, echoed so a caller matches a settle to its trigger. */
+type LangyTurnSettlementTeamRun = { teamRun?: LangyTeamRunData };
 
-/**
- * One turn a module starts for a person who is not at the keyboard. `text` is the whole user
- * message; `title` names the run conversation in the person's history.
- */
-export type LangyStartUnattendedTurnInput = Readonly<{
+/** How one turn settled: its reply (text, message id and parts), or why it failed. */
+export type LangyTurnSettlement = LangyTurnSettlementTeamRun &
+  (
+    | {
+        succeeded: true;
+        outcome: "completed" | "stopped";
+        text: string;
+        messageId: string;
+        parts: jsonModule.LangyMessagePart[];
+        error: null;
+      }
+    | { succeeded: false; outcome: "failed"; text: null; error: string }
+  );
+
+/** What every unattended turn takes, whoever it runs as. */
+type LangyUnattendedTurnShared = Readonly<{
   projectId: string;
-  userId: string;
   /** The same key and text replay the same turn; the same key with other text is refused. */
   idempotencyKey: string;
   text: string;
-  /** Names a new run conversation; a continued one keeps the title it started with. */
-  title: string;
   /**
    * The schedule's run conversation to continue (insight ADR-005 D1); absent, a new one. Refused
    * when it is not a run of this visibility, gone (archived or missing), or busy.
    */
   conversationId?: string;
-  /** `team` needs team Langy released and the person on the team; absent means private. */
-  visibility?: LangyConversationVisibility;
   /** The life the run's held key must still have when handed out, to outlast the run's lease. */
   heldKeyMinRemainingMs?: number;
   /** True: not counted against `langyUnattendedTurnsPerMinute`. Omitted, the turn is counted. */
   isExemptFromRateLimit?: boolean;
 }>;
+
+/**
+ * One turn a module starts for a person who is not at the keyboard. `text` is the whole user
+ * message; `title` names the run conversation in the person's history.
+ */
+export type LangyStartPersonUnattendedTurnInput = LangyUnattendedTurnShared &
+  Readonly<{
+    userId: string;
+    actor?: undefined;
+    /** Names a new run conversation; a continued one keeps the title it started with. */
+    title: string;
+    /** `team` needs team Langy released and the person on the team; absent means private. */
+    visibility?: LangyConversationVisibility;
+  }>;
+
+/** Ids the turn's prompt names as what the run is about, like the panel's page chips. */
+export type LangyUnattendedTurnContext = Readonly<{
+  traceIds?: readonly string[];
+  evaluationIds?: readonly string[];
+}>;
+
+/**
+ * A team turn no person started (ADR-232 decision 15): it runs on the project's team key, is
+ * recorded as the team, and needs team Langy and `release_langy_team_unattended_turn_enabled`.
+ */
+export type LangyStartTeamUnattendedTurnInput = LangyUnattendedTurnShared &
+  Readonly<{
+    userId?: undefined;
+    actor: Readonly<{ kind: "team" }>;
+    visibility: typeof LANGY_CONVERSATION_VISIBILITY.TEAM;
+    /** Names a new run conversation; absent, it is named from the text like a chat. */
+    title?: string;
+    context?: LangyUnattendedTurnContext;
+    /** Whose cost cap the turn counts against, recorded on its accepted event. */
+    costAttribution?: LangyTeamRunData["costAttribution"];
+    /**
+     * What started the turn, recorded on its accepted event: a tool handler of the turn reads it
+     * with `findTurnSource`, so the model never carries it, and its settle echoes it.
+     */
+    source?: LangyTurnSource;
+  }>;
+
+export type LangyStartUnattendedTurnInput =
+  | LangyStartPersonUnattendedTurnInput
+  | LangyStartTeamUnattendedTurnInput;
 
 /**
  * A post another module makes as the person who acted, such as an insight card's Fix it button
@@ -343,6 +386,7 @@ export type LangyTurnExistsInput = {
   turnId: string;
 };
 export type LangyFindRunTokenInput = { projectId: string; conversationId: string };
+export type LangyFindTurnSourceInput = LangyTurnExistsInput;
 export type LangyRecordToolCallStartedInput = {
   projectId: string;
   conversationId: string;
@@ -419,9 +463,9 @@ export interface LangyApi {
     turnId: string;
   }>;
   /**
-   * Starts a read-only turn as the person, in a new conversation marked as a run or the given run
-   * conversation: the view permissions a board read needs, as they hold them now, and no GitHub
-   * token. A missing or deactivated person, or one with no Langy access, is refused.
+   * Starts a turn in a new conversation marked as a run or the given run conversation. As a
+   * person: their view permissions as they hold them now, and no GitHub token. As the team: the
+   * project's team key, no person in the session. Every refusal comes before anything starts.
    */
   startUnattendedTurn(input: LangyStartUnattendedTurnInput): Promise<{
     conversationId: string;
@@ -448,6 +492,11 @@ export interface LangyApi {
   }): Promise<boolean>;
   markFeedbackShown(input: { userId: string; conversationId: string }): Promise<void>;
   turnExists(input: LangyTurnExistsInput): Promise<boolean>;
+  /**
+   * The source a team turn was started with (ADR-232 decision 15), for a server-side handler of
+   * that turn: one entry, or none for a turn started without one. No reader is asked.
+   */
+  findTurnSource(input: LangyFindTurnSourceInput): Promise<LangyTurnSource[]>;
   ingestAgentTurnResult(input: LangyTurnResultInput): Promise<void>;
   findRunToken(input: LangyFindRunTokenInput): Promise<string | null>;
   recordToolCallStarted(input: LangyRecordToolCallStartedInput): Promise<void>;

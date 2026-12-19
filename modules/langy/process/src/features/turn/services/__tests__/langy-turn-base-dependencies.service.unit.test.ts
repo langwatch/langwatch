@@ -3,6 +3,7 @@
  * credentials — from there it rides along on the worker probe, the handoff stash, and the dispatch
  * payload, unset when no harness resolver is composed.
  */
+import { LANGY_TEAM_ACTOR_USER_ID } from "@langwatch/langy-contract";
 import { AggregateProjectIsReadOnlyError } from "@langwatch/project-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -662,5 +663,147 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
         keyRole: "read_only",
       });
     });
+  });
+});
+
+describe("LangyTurnBaseDependenciesService for a team turn no person started", () => {
+  function teamActorFixture(over: LangyTurnDepsOverrides = {}) {
+    const acceptTurn = vi.fn<
+      (input: {
+        conversationStart?: Record<string, unknown>;
+        userMessage?: Record<string, unknown>;
+        teamRun?: Record<string, unknown>;
+      }) => Promise<{ turnId: string }>
+    >(async () => ({ turnId: "turn-1" }));
+    const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
+    const mint = vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" }));
+    const claim = vi.fn(async () => ({
+      kind: "claimed" as const,
+      claimToken: "claim-1",
+      conversationId: "conversation-1",
+      turnId: "turn-1",
+    }));
+    const team = teamGateOf();
+    const fixture = makeFixture({
+      teamGate: team.gate,
+      conversations: {
+        ensureConversation: vi.fn(async () => ({ id: "conversation-1", isNew: true })),
+        findByIdVisible: vi.fn(async () => null),
+        findPendingHandoff: vi.fn(async () => null),
+        findRunToken: vi.fn(async () => "run-token"),
+        acceptTurn,
+        finalizeTurn: vi.fn(async () => ({ messageId: "message-1" })),
+      },
+      credentials: {
+        getOrProvision: vi.fn(async () => workerCredentials({ organizationId: "organization-1" })),
+        findEgressAllowlist: vi.fn(async () => null),
+        resolveMirrorTier: vi.fn(async () => "content" as const),
+        findModelsAllowed: vi.fn(async () => null),
+        mintTeamTurnKey,
+      },
+      sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+      admission: {
+        claim,
+        commit: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        release: vi.fn(async () => undefined),
+      },
+      ...over,
+    });
+    const teamTurn: StartConversationTurnInput = {
+      ...input,
+      idempotencyKey: "insight-daily-run:schedule-1:run-1",
+      session: { user: { id: LANGY_TEAM_ACTOR_USER_ID, name: null, email: null } },
+      visibility: "team",
+      unattended: {
+        countTurn: async () => {},
+        teamActor: {
+          team: async () => "member",
+          costAttribution: { kind: "evaluation", monitorId: "monitor-1" },
+        },
+      },
+    };
+    return { ...fixture, acceptTurn, mintTeamTurnKey, mint, claim, team, teamTurn };
+  }
+
+  /** @scenario "A project schedule's turn runs on the scope's team key" */
+  it("runs on the team key minted on the caller's answer, asking no person anything", async () => {
+    const fixture = teamActorFixture();
+
+    await LangyTurnService.create(fixture.deps).startConversationTurn(fixture.teamTurn);
+
+    expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
+      projectId: "project-1",
+      userId: LANGY_TEAM_ACTOR_USER_ID,
+      team: "member",
+    });
+    expect(fixture.mint).not.toHaveBeenCalled();
+    expect(fixture.team.releaseAsks).toEqual([]);
+    expect(fixture.team.memberAsks).toEqual([]);
+    expect(fixture.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({
+          langwatchApiKey: "team-key",
+          langwatchKeyRole: "team",
+        }),
+      }),
+    );
+  });
+
+  /** @scenario "A team turn's conversation and message are recorded as the team" */
+  it("records the new run conversation and its message under the team", async () => {
+    const fixture = teamActorFixture();
+
+    await LangyTurnService.create(fixture.deps).startConversationTurn(fixture.teamTurn);
+
+    const accepted = fixture.acceptTurn.mock.calls[0]![0];
+    expect(accepted.conversationStart).toMatchObject({
+      userId: LANGY_TEAM_ACTOR_USER_ID,
+      origin: "run",
+      visibility: "team",
+    });
+    expect(accepted.userMessage).toMatchObject({ userId: LANGY_TEAM_ACTOR_USER_ID });
+  });
+
+  /** @scenario "A team turn records its caller's key and cost cap on its accepted event" */
+  it("records the caller's idempotency key and the evaluation it counts against", async () => {
+    const fixture = teamActorFixture();
+
+    await LangyTurnService.create(fixture.deps).startConversationTurn(fixture.teamTurn);
+
+    expect(fixture.acceptTurn.mock.calls[0]![0].teamRun).toEqual({
+      idempotencyKey: "insight-daily-run:schedule-1:run-1",
+      costAttribution: { kind: "evaluation", monitorId: "monitor-1" },
+    });
+  });
+
+  /** @scenario "A team turn records its source on its accepted event" */
+  it("records the source the caller started the turn with", async () => {
+    const fixture = teamActorFixture();
+    const source = { kind: "insight_schedule", ref: { scheduleId: "schedule-1" } };
+    const unattended = fixture.teamTurn.unattended!;
+
+    await LangyTurnService.create(fixture.deps).startConversationTurn({
+      ...fixture.teamTurn,
+      unattended: { ...unattended, teamActor: { ...unattended.teamActor!, source } },
+    });
+
+    expect(fixture.acceptTurn.mock.calls[0]![0].teamRun).toMatchObject({
+      idempotencyKey: "insight-daily-run:schedule-1:run-1",
+      source,
+    });
+  });
+
+  /** @scenario "A team turn is refused where its conversation would be private" */
+  it("refuses in a personal project before a key is minted or the turn claimed", async () => {
+    const fixture = teamActorFixture({
+      projects: projectsOfKind("application", { isPersonal: true }),
+    });
+
+    await expect(
+      LangyTurnService.create(fixture.deps).startConversationTurn(fixture.teamTurn),
+    ).rejects.toMatchObject({ code: "langy_unattended_team_unavailable" });
+    expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+    expect(fixture.claim).not.toHaveBeenCalled();
   });
 });
