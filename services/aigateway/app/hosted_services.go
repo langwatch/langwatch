@@ -160,12 +160,12 @@ func (a *App) refuseOverModelsOrgLimit(ctx context.Context, bundle *domain.Bundl
 	if a.modelsOrgLimiter == nil {
 		return nil
 	}
-	if err := a.modelsOrgLimiter.Allow(ctx, bundle.OrganizationID, a.modelsOrgLimits); err != nil {
+	if a.modelsOrgLimiter.Allow(ctx, bundle.OrganizationID, a.modelsOrgLimits) != nil {
 		return herr.New(ctx, domain.ErrRateLimited, herr.M{
 			"message": fmt.Sprintf("your organization is over its LangWatch models limit of %d requests per minute; "+
 				"retry after a short wait", a.modelsOrgLimits.RPM),
 			"fault": "customer",
-		}, err)
+		}).WithRetryable(true)
 	}
 	return nil
 }

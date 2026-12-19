@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/ratelimit"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -67,6 +68,10 @@ func TestModelsOrgLimit_CallOverTheLimit_IsRefusedBeforeTheModels(t *testing.T) 
 
 	require.ErrorIs(t, err, domain.ErrRateLimited)
 	assert.Contains(t, err.Error(), "3 requests per minute")
+	var refusal herr.E
+	require.ErrorAs(t, err, &refusal)
+	assert.True(t, refusal.Retryable, "the limit refills, so the refusal is safe to retry")
+	assert.Empty(t, refusal.Reasons, "the limiter's own error is not the caller's business")
 	assert.Len(t, hosted.calls, 3, "the refused call never reaches the models door, so it is not charged")
 }
 
