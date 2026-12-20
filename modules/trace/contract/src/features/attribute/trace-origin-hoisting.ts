@@ -4,6 +4,9 @@ import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { parseJsonStringArray } from "./trace-summary-attribute-values.ts";
 
+/** The instrumentation scope the REST collector stamps on every span it converts. */
+export const REST_COLLECTOR_INSTRUMENTATION_SCOPE = "langwatch.rest.collector";
+
 function toNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : void 0;
 }
@@ -125,9 +128,9 @@ function resolveExplicitOrigin({
 }
 
 /**
- * Which origin a span with no explicit one implies. A root's legacy
- * marker overrides an earlier child's provisional origin; the sdk.name
- * heuristic is root-only since it's identical across all spans.
+ * Which origin a span with no explicit one implies. A root's legacy marker overrides an
+ * earlier child's provisional origin. A root from an SDK or posted to the REST collector,
+ * which takes a whole trace in one body, is an application trace without the deferred wait.
  */
 function deriveInferredOrigin({
   state,
@@ -154,7 +157,8 @@ function deriveInferredOrigin({
     return existingOrigin;
   }
 
-  return isRootSpan && mergedAttributes["sdk.name"] ? "application" : undefined;
+  const fromRest = span.instrumentationScope?.name === REST_COLLECTOR_INSTRUMENTATION_SCOPE;
+  return isRootSpan && (mergedAttributes["sdk.name"] || fromRest) ? "application" : undefined;
 }
 
 export function hoistTraceOrigin({

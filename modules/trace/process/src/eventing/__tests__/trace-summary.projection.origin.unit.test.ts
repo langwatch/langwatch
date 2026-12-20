@@ -227,6 +227,49 @@ describe("applySpanToSummary() langwatch.origin hoisting", () => {
     });
   });
 
+  describe("when a trace posted to the REST collector names no origin", () => {
+    const REST_COLLECTOR = { name: "langwatch.rest.collector", version: null };
+
+    /** @scenario "A REST collector trace without an origin is an application trace on arrival" */
+    it("resolves the root span to application at once", () => {
+      const span = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const state = applySpanToSummary({ state: createInitState(), span });
+
+      expect(state.attributes["langwatch.origin"]).toBe("application");
+    });
+
+    /** @scenario "A REST collector trace without an origin is an application trace on arrival" */
+    it("leaves a child span's trace unresolved until its root arrives", () => {
+      const span = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const state = applySpanToSummary({ state: createInitState(), span });
+
+      expect(state.attributes["langwatch.origin"]).toBeUndefined();
+    });
+
+    /** @scenario "A REST collector trace keeps the origin its spans name" */
+    it("keeps the origin a legacy scenario marker names", () => {
+      const span = originSpan({
+        parentSpanId: null,
+        spanAttributes: { "langwatch.labels": JSON.stringify(["scenario-runner"]) },
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const state = applySpanToSummary({ state: createInitState(), span });
+
+      expect(state.attributes["langwatch.origin"]).toBe("simulation");
+    });
+  });
+
   describe("when black-box scenario trace propagates origin through traceparent", () => {
     /** @scenario "Black-box scenario trace propagates origin through traceparent" */
     it("preserves root span origin through child spans", () => {
