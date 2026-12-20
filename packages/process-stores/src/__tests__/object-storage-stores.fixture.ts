@@ -45,6 +45,7 @@ export async function openObjectStorage(options: {
     queueConcurrency: undefined,
     queueTenantCap: undefined,
     queueGlobalBudget: undefined,
+    queueTenantBacklogBound: undefined,
     clickhouseStatementLaneReserveShare: undefined,
     clickhousePasswordFile: undefined,
     clickhousePool: {

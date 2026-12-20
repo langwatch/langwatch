@@ -26,6 +26,9 @@ import { ModelProviderJudgeStructuredService } from "../model-provider-judge-str
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
 const UNPRICED_MODEL = "acme/in-house-judge";
+/** Catalogued with and without temperature among its supported parameters. */
+const TEMPERATURE_MODEL = "anthropic/claude-haiku-4-5";
+const NO_TEMPERATURE_MODEL = "anthropic/claude-haiku-5-5";
 
 const verdictSchema = z.object({ reasoning: z.string(), verdict: z.boolean() });
 
@@ -257,10 +260,16 @@ describe("ModelProviderJudgeStructuredService", () => {
     const invalid = harness({
       provider: answering(JSON.stringify({ reasoning: "Fine.", verdict: "yes" })),
     });
-    await expect(invalid.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(invalid.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
 
     const prose = harness({ provider: chatting() });
-    await expect(prose.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(prose.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
   });
 
   /** @scenario "The verdict schema reaches the model as a forced tool call" */
@@ -301,6 +310,42 @@ describe("ModelProviderJudgeStructuredService", () => {
       provider: answering(JSON.stringify({ reasoning: "Unsure.", label: "maybe" })),
     });
     await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
+  });
+
+  describe("when a caller asks for a deterministic verdict", () => {
+    /** @scenario "A deterministic judge call runs at temperature 0 on a model that accepts one" */
+    it("runs at temperature 0 on a model the catalogue lists with temperature", async () => {
+      const { judge, provider } = harness({ model: TEMPERATURE_MODEL });
+
+      await judge({ ...request, deterministic: true });
+
+      expect(provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
+
+    /** @scenario "A deterministic judge call on a model that refuses or may refuse a temperature sends none" */
+    it("sends no temperature to a model that refuses one or that the catalogue does not know", async () => {
+      for (const model of [NO_TEMPERATURE_MODEL, UNPRICED_MODEL]) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect(provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      }
+    });
+  });
+
+  describe("when a caller names a temperature", () => {
+    /** @scenario "A temperature the catalogue says the model refuses is left out of the call" */
+    it("leaves it out for a model that refuses one and keeps it for one the catalogue does not know", async () => {
+      const refusing = harness({ model: NO_TEMPERATURE_MODEL });
+      const unknown = harness({ model: UNPRICED_MODEL });
+
+      await refusing.judge({ ...request, temperature: 0 });
+      await unknown.judge({ ...request, temperature: 0 });
+
+      expect(refusing.provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      expect(unknown.provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
   });
 
   /** @scenario "A caller's signal stops the judge call" */

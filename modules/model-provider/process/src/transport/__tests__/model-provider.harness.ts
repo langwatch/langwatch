@@ -229,6 +229,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     generateStructured: (...args) => app.generateStructured(...args),
     generateText: (...args) => app.generateText(...args),
     judgeStructured: (input) => app.judgeStructured(input),
+    embedTexts: (input) => app.embedTexts(input),
     runPlaygroundCompletion: (...args) => app.runPlaygroundCompletion(...args),
     upsert: (...args) => app.upsert(...args),
     upsertUnattributed: (...args) => app.upsertUnattributed(...args),

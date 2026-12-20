@@ -13,12 +13,13 @@ import {
   type ModelProviderListEntry,
 } from "./model-provider-list-entry.ts";
 import {
+  modelProviderHeaderWriteSchema,
   modelProviderScopeTypeSchema,
   modelProviderTestConnectionInputSchema,
   ROUTING_HANDLE_MAX_LENGTH,
   ROUTING_HANDLE_RULE,
+  type ModelDefaultEffective,
 } from "./model-provider.ts";
-import type { ModelDefaultEffective } from "./model-provider.ts";
 
 /**
  * The scope-assignment shape the clients send — deliberately not the
@@ -89,10 +90,8 @@ const modelProviderUpdateTrpcInputSchemaDefinition = z
     customKeys: z.object({}).passthrough().optional().nullable(),
     customModels: customModelUpdateInputSchema.optional().nullable(),
     customEmbeddingsModels: customModelUpdateInputSchema.optional().nullable(),
-    extraHeaders: z
-      .array(z.object({ key: z.string(), value: z.string() }))
-      .optional()
-      .nullable(),
+    clearedSecrets: z.array(z.string()).optional(),
+    extraHeaders: z.array(modelProviderHeaderWriteSchema).optional().nullable(),
     defaultModel: z.string().optional(),
     // The slug addressing THIS instance in a gateway model string
     // ("eu/claude-sonnet-5"). Omitted leaves the stored handle alone; an

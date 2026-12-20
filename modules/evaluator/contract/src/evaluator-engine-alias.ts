@@ -14,6 +14,7 @@ import {
   type EvaluatorJudgeResultType,
   QUERY_EVALUATOR_TYPE,
   queryEngineOfSettings,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
@@ -65,10 +66,23 @@ export function judgeSettingsOfConfig({
   return { ...settings, categories: catalogue?.categories?.default ?? [] };
 }
 
-/** The judge model a config runs: nested settings win, else a saved top-level `model`. */
-function judgeModelOf(fields: Record<string, unknown>): unknown {
+/** The settings a config runs: nested settings win, else the saved top-level fields. */
+function runSettingsOf(fields: Record<string, unknown>): Record<string, unknown> {
   const nested = recordOf(fields.settings);
-  return Object.keys(nested).length > 0 ? nested.model : fields.model;
+  return Object.keys(nested).length > 0 ? nested : fields;
+}
+
+/** The setting names that name a model a built-in evaluator calls and pays for. */
+const MODEL_SETTINGS = ["model", "embeddings_model"] as const;
+
+/** The models a saved evaluator calls, as its config names them; empty for code and workflows. */
+export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): string[] {
+  if (type !== "evaluator") return [];
+  const settings = runSettingsOf(recordOf(config));
+  const models = MODEL_SETTINGS.map((name) => settings[name]).filter(
+    (model): model is string => typeof model === "string" && model.length > 0,
+  );
+  return [...new Set(models)];
 }
 
 /**
@@ -89,6 +103,9 @@ export function deriveEvaluatorEngine({
   if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
     return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
   }
+  if (type === "evaluator" && evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
+  }
   if (
     type !== "evaluator" ||
     !evaluatorType ||
@@ -100,7 +117,7 @@ export function deriveEvaluatorEngine({
     ? JUDGE_RESULT_BY_TYPE[evaluatorType]
     : undefined;
   if (!resultType) return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
-  const model = judgeModelOf(fields);
+  const model = runSettingsOf(fields).model;
   const decision = typeof model === "string" && isDecisionModel(model);
 
   return { kind: "derived", engine: { kind: decision ? "decision" : "llm_judge", resultType } };
@@ -251,6 +268,18 @@ export function evaluatorRunsQueryEngine(
 ): boolean {
   const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
   return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/** Whether an evaluator version runs topic clustering, which only a batch window runs (ADR-262). */
+export function evaluatorRunsTopicClustering(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return (
+    reading.kind === "engine" &&
+    reading.engine.kind === "specialised" &&
+    reading.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  );
 }
 
 /**

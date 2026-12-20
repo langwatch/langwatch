@@ -61,7 +61,7 @@ MAX_TOKENS_HARD_LIMIT = 1_048_576
 
 class LLMEvaluatorSettings(EvaluatorSettings):
     model: str = Field(
-        default="openai/gpt-5-mini",
+        default="openai/gpt-6-luna",
         description="The model to use for evaluation",
     )
     max_tokens: Optional[int] = Field(

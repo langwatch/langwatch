@@ -3,6 +3,7 @@ import {
   type Dataset,
   type DatasetApi,
   DatasetNotFoundError,
+  DatasetRecordIdTakenError,
   InvalidColumnError,
 } from "@langwatch/dataset-contract";
 import { refusesRetry } from "@langwatch/group-queue";
@@ -275,5 +276,42 @@ describe("PersistActionWriterService.addToDataset", () => {
       expect(refusal).toBe(outage);
       expect(refusesRetry(refusal)).toBe(false);
     });
+  });
+});
+
+describe("PersistActionWriterService.addToDataset on a redelivery", () => {
+  function recorded(batchCreateRecords: DatasetApi["batchCreateRecords"]) {
+    return writerOver({
+      findBySlugOrId: async () => datasetWith(["question"]),
+      batchCreateRecords,
+    });
+  }
+
+  it("asks the dataset to skip ids it holds only when redelivered", async () => {
+    const asked: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+    const { writer } = recorded(async (input) => {
+      asked.push(input);
+      return [];
+    });
+
+    await writer.addToDataset(write);
+    await writer.addToDataset({ ...write, redelivered: true });
+
+    expect(asked.map((input) => input.skipExistingIds)).toEqual([undefined, true]);
+  });
+
+  /** @scenario "A row id another dataset holds is not retried" */
+  it("turns a row id another dataset holds into a refusal that is not retried", async () => {
+    const taken = new DatasetRecordIdTakenError(["trigger-1-trace-1-0"]);
+    const { writer } = recorded(async () => {
+      throw taken;
+    });
+
+    const refusal = await refusalOf(writer.addToDataset({ ...write, redelivered: true }));
+
+    expect(refusal).toEqual(
+      expect.objectContaining({ code: "automation_dataset_unavailable", reasons: [taken] }),
+    );
+    expect(refusesRetry(refusal)).toBe(true);
   });
 });

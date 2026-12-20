@@ -59,6 +59,7 @@ import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
+import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 import type { EvaluationMicrobatchPipeline } from "../eventing/evaluation-microbatch.pipeline.ts";
@@ -68,11 +69,24 @@ import {
   type EvaluationPeerReactions,
 } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationProcessingStoresAdapter } from "../eventing/evaluation-processing-stores.pipeline.ts";
+import {
+  buildEvaluationProviderSpendPipeline,
+  type EvaluationProviderSpendPipeline,
+} from "../eventing/evaluation-provider-spend.pipeline.ts";
 import { createLogEvaluationResultReport } from "../eventing/log-evaluation-result.subscriber.ts";
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
+import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
+import {
+  EvaluationBatchItemInputsService,
+  type StoredInputsResolution,
+} from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
+import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
+import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
+import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
+import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
@@ -81,9 +95,11 @@ import { EvaluatorModelEnvService } from "../features/evaluators/services/evalua
 import { LangevalsClusteringService } from "../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { LangevalsPiiDetectionService } from "../features/evaluators/services/langevals-pii-detection.service.ts";
+import { LangevalsProviderSpendHandOffService } from "../features/evaluators/services/langevals-provider-spend-hand-off.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
+import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
@@ -108,6 +124,7 @@ import { EvaluationQueryMatchService } from "../features/execution/services/eval
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
+import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
@@ -119,6 +136,7 @@ import { MonitorTrendService } from "../features/monitors/services/monitor-trend
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
+import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
@@ -133,7 +151,7 @@ import { EvaluationService } from "../services/evaluation.service.ts";
 export type EvaluationInfrastructure = Readonly<{
   retention: EvaluationRetentionLookup;
   execution: Pick<EvaluationExecutionService, "execute">;
-  inputResolution: Pick<EvaluationInputsOffloadService, "resolveInputs">;
+  inputResolution: StoredInputsResolution;
   environment: Pick<EvaluatorEnvironmentService, "read">;
   customEvaluators: EvaluationCustomEvaluators;
   rescore: EvaluationRescore;
@@ -296,6 +314,18 @@ function verdictOf(
   };
 }
 
+/** The batch level: its clock and pipeline, and the windows the Results tab reads (ADR-261). */
+type EvaluationBatchLevel = Readonly<{
+  clock: EvaluationBatchClockService;
+  results: EvaluationBatchResultsService;
+}>;
+
+/** The provider spend pipeline and the hand-off its sender binds. */
+type EvaluationProviderSpendLane = {
+  pipeline: EvaluationProviderSpendPipeline;
+  handOff: Pick<LangevalsProviderSpendHandOffService, "connect">;
+};
+
 /** The one process-owned Evaluation capability. */
 export class EvaluationModule implements EvaluationApiContract {
   static readonly contract = EvaluationApi;
@@ -363,6 +393,8 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #erasedTraces: EvaluationErasedTraceService;
   readonly #lifecycle: EvaluationLifecycleService | undefined;
   readonly #microbatch: EvaluationMicrobatchClockService | undefined;
+  readonly #batch: EvaluationBatchLevel | undefined;
+  readonly #providerSpend: EvaluationProviderSpendLane | undefined;
   readonly #dependents: EvaluationDependentDispatchService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
 
@@ -379,7 +411,9 @@ export class EvaluationModule implements EvaluationApiContract {
     eventing,
     lifecycle,
     microbatch,
+    batch,
     dependents,
+    providerSpend,
   }: {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
@@ -393,11 +427,15 @@ export class EvaluationModule implements EvaluationApiContract {
     eventing: EvaluationProcessingStoresAdapter;
     lifecycle: EvaluationLifecycleService | undefined;
     microbatch: EvaluationMicrobatchClockService | undefined;
+    batch: EvaluationBatchLevel | undefined;
     dependents: EvaluationDependentDispatchService | undefined;
+    providerSpend: EvaluationProviderSpendLane | undefined;
   }) {
     this.#service = service;
     this.#microbatch = microbatch;
+    this.#batch = batch;
     this.#dependents = dependents;
+    this.#providerSpend = providerSpend;
     this.#monitorTrend = MonitorTrendService.create({
       monitors: dependencies.monitors,
       performance: service,
@@ -505,7 +543,11 @@ export class EvaluationModule implements EvaluationApiContract {
       eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
     const { langevals } = channels;
-    const providerSpend = LangevalsProviderSpendService.create({ spend: channels.spend });
+    const providerSpendHandOff = LangevalsProviderSpendHandOffService.create();
+    const providerSpend = LangevalsProviderSpendService.create({
+      spend: channels.spend,
+      handOff: providerSpendHandOff,
+    });
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
@@ -529,6 +571,53 @@ export class EvaluationModule implements EvaluationApiContract {
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
     });
+    const dailyCap = EvaluationDailyCapService.create({
+      spend: repositories.dailySpend,
+      costs: repositories.costs,
+      lifecycle,
+      editorFlag,
+    });
+    const batchResults = EvaluationBatchResultsService.create({
+      windows: repositories.batchWindows,
+      tallies: repositories.batchTallies,
+      results: repositories.onlineResults,
+      monitors: dependencies.monitors,
+      editorFlag,
+    });
+    const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
+      projects: dependencies.projects,
+      organizations: dependencies.organizations,
+      mail: dependencies.notifications,
+    });
+    const batch: EvaluationBatchLevel = {
+      results: batchResults,
+      clock: EvaluationBatchClockService.create({
+        runner: EvaluationBatchRunService.create({
+          windows: repositories.batchWindows,
+          flag: editorFlag,
+          monitors: dependencies.monitors,
+          analytics: dependencies.analytics,
+          dailyCap,
+          costs,
+          confirmedOrganization,
+          topics: channels.topics,
+          dispatch: (data) => commands.sendBatchItem(data),
+        }),
+        monitors: dependencies.monitors,
+        windows: repositories.batchWindows,
+        flag: editorFlag,
+        settle: EvaluationBatchSettleService.create({
+          windows: repositories.batchWindows,
+          results: repositories.onlineResults,
+          lifecycle,
+        }),
+        stuckRuns: EvaluationStuckRunSweepService.create({
+          stuckRuns: repositories.stuckRuns,
+          commands,
+          erasedTraces,
+        }),
+      }),
+    };
     const monitorErrorRates = MonitorErrorRateService.create({
       counts: repositories.monitorErrorRates,
       lifecycle,
@@ -619,7 +708,11 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         retention: EvaluationRetentionDaysService.create(dependencies.retention),
         execution,
-        inputResolution: inputs,
+        inputResolution: EvaluationBatchItemInputsService.create({
+          stored: inputs,
+          monitors: dependencies.monitors,
+          analytics: dependencies.analytics,
+        }),
         environment,
         analytics: { evaluationRan: (input) => void lifecycle.ran(input) },
         report: commands,
@@ -656,7 +749,12 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      batch,
       dependents,
+      providerSpend: {
+        pipeline: buildEvaluationProviderSpendPipeline({ ledger: providerSpend }),
+        handOff: providerSpendHandOff,
+      },
       clustering: LangevalsClusteringService.create({
         endpoint: config.langevalsEndpoint,
         langevals,
@@ -674,11 +772,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         azureSafetyCredentials: azureSafety,
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        confirmedOrganization: EvaluationConfirmedOrganizationService.create({
-          projects: dependencies.projects,
-          organizations: dependencies.organizations,
-          mail: dependencies.notifications,
-        }),
+        confirmedOrganization,
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
@@ -702,16 +796,27 @@ export class EvaluationModule implements EvaluationApiContract {
             flag: microbatchFlag,
             queue: microbatchQueue,
           },
-        }),
-        dailyCap: EvaluationDailyCapService.create({
-          spend: repositories.dailySpend,
-          costs: repositories.costs,
-          lifecycle,
-          editorFlag: EvaluationEditorFlagService.create({
-            flags: dependencies.featureFlags,
-            projects: dependencies.projects,
+          conversationMarks: EvaluationConversationMarkService.create({
+            marks: repositories.conversationMarks,
+            runsOnTrace: async ({ projectId, traceId }) =>
+              repositories.runs.findByTraceId({
+                authorization: await dependencies.authz.authorizeInternal({
+                  actor: internalActor("evaluation.conversation-mark"),
+                  projectId,
+                  permission: "traces:view",
+                  purpose: { kind: "operator", entry: "EvaluationConversationMarkService.claim" },
+                }),
+                traceId,
+                lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
+              }),
           }),
         }),
+        dependents: EvaluationDependentPresenceService.create({
+          monitors: dependencies.monitors,
+          flag: microbatchFlag,
+        }),
+        dailyCap,
+        batches: batchResults,
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({
@@ -750,8 +855,12 @@ export class EvaluationModule implements EvaluationApiContract {
     lifecycle?: EvaluationLifecycleService;
     /** Absent where a suite composes none; the app then holds no micro-batch pipeline. */
     microbatch?: EvaluationMicrobatchClockService;
+    /** Absent where a suite composes none; the app then holds no batch pipeline (ADR-261). */
+    batch?: EvaluationBatchLevel;
     /** Absent where a suite composes none; no evaluation then runs after another's result. */
     dependents?: EvaluationDependentDispatchService;
+    /** Absent where a suite composes none; a failed langevals usage write is then only logged. */
+    providerSpend?: EvaluationProviderSpendLane;
     clustering: LangevalsClusteringService;
     piiDetection: LangevalsPiiDetectionService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
@@ -764,7 +873,9 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      batch,
       dependents,
+      providerSpend,
       clustering,
       piiDetection,
       executionIntent,
@@ -789,7 +900,9 @@ export class EvaluationModule implements EvaluationApiContract {
       commands,
       lifecycle,
       microbatch,
+      batch,
       dependents,
+      providerSpend,
       clustering,
       piiDetection,
       executionIntent,
@@ -844,6 +957,36 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#microbatch.connect(commands);
   }
 
+  /** The pipeline `evaluation_batch` registers: the one-minute clock and its runs (ADR-261). */
+  batchPipeline(input: {
+    deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  }): EvaluationBatchPipeline {
+    if (!this.#batch) throw new Error("This evaluation app was composed without a batch pipeline");
+    return this.#batch.clock.pipeline(input);
+  }
+
+  /** Binds the batch pipeline's own sender. */
+  connectBatchCommands(commands: EventingCommands<EvaluationBatchPipeline>): void {
+    if (!this.#batch) throw new Error("This evaluation app was composed without a batch pipeline");
+    this.#batch.clock.connect(commands);
+  }
+
+  /** The pipeline `evaluation_provider_spend` registers: langevals usage the ledger threw on. */
+  providerSpendPipeline(): EvaluationProviderSpendPipeline {
+    if (!this.#providerSpend) {
+      throw new Error("This evaluation app was composed without a provider spend pipeline");
+    }
+    return this.#providerSpend.pipeline;
+  }
+
+  /** Binds the provider spend pipeline's own sender to the calls' hand-off. */
+  connectProviderSpendCommands(commands: EventingCommands<EvaluationProviderSpendPipeline>): void {
+    if (!this.#providerSpend) {
+      throw new Error("This evaluation app was composed without a provider spend pipeline");
+    }
+    this.#providerSpend.handOff.connect(commands);
+  }
+
   /** Binds evaluation_processing's own senders; `reportEvaluation` goes through them. */
   connectCommands(commands: EventingCommands<EvaluationProcessingPipeline>): void {
     if (!this.#commands) throw new Error("this evaluation app was composed with its own report");
@@ -879,6 +1022,12 @@ export class EvaluationModule implements EvaluationApiContract {
   ) => this.#onlineResults.listSummaries(input, by);
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);
+  listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (input) => {
+    if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
+    return this.#batch.results.listBatches(input);
+  };
+  listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
+    this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>

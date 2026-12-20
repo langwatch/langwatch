@@ -20,9 +20,13 @@ import {
   type SlackDestination,
 } from "./delivery-draft.ts";
 import {
+  buildBatchRule,
   buildRateRule,
+  buildScoreRule,
+  DEFAULT_BATCH_WHEN,
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
+  isDrawableWhen,
   parseFollowUpWhen,
   printDatasetStatement,
   printFailStatement,
@@ -115,7 +119,9 @@ function parseAlert({
   if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
-  if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
+  if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
+    return undefined;
+  }
   return {
     triggerId: trigger.id,
     name: trigger.name,
@@ -282,11 +288,36 @@ function alertSaveOf({
     action: alert.delivery.action,
     query: printFollowUpStatement({ monitorId, when: alert.when }),
     actionParams: actionParamsOf(alert.delivery),
-    ...(alert.when.kind === "rate"
-      ? { valueAlert: buildRateRule(alert.when) }
-      : { notificationCadence: alert.when.cadence }),
+    ...followUpRuleOf(alert.when),
     active: true,
   };
+}
+
+/** What a save sends beside the statement: the value rule, or how every fail is grouped. */
+function followUpRuleOf(when: FollowUpWhen) {
+  if (when.kind === "rate") return { valueAlert: buildRateRule(when) };
+  if (when.kind === "score") return { valueAlert: buildScoreRule(when) };
+  if (when.kind === "batch") return { valueAlert: buildBatchRule(when) };
+  return { notificationCadence: when.cadence };
+}
+
+/**
+ * The alert as the evaluation's level allows it: at batch level it fires on settled windows, at
+ * any other level never. A stored alert of the other level saves as a replacement (ADR-263).
+ */
+export function fitFollowUpLevel({
+  state,
+  isBatch,
+}: {
+  state: FollowUpBlockState;
+  isBatch: boolean;
+}): FollowUpBlockState {
+  const isBatchWhen = state.alert.when.kind === "batch";
+  if (isBatch === isBatchWhen) return state;
+  const when: FollowUpWhen = isBatch
+    ? DEFAULT_BATCH_WHEN
+    : { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
+  return { ...state, alert: { ...state.alert, when } };
 }
 
 /** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
@@ -297,6 +328,8 @@ function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSam
 
 /** The alert's name in the Automations list. */
 function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
+  if (when.kind === "batch") return `${evaluationName}: batch alert`;
+  if (when.kind === "score") return `${evaluationName}: average score alert`;
   return when.kind === "rate"
     ? `${evaluationName}: pass rate alert`
     : `${evaluationName}: alert on fail`;

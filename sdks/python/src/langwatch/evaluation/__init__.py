@@ -45,6 +45,7 @@ from langwatch.telemetry.context import get_current_span
 from langwatch.state import get_api_key, get_endpoint, get_instance
 from langwatch.attributes import AttributeKey
 from langwatch.utils.auth import build_request_headers
+from langwatch.utils.evaluate_stream import EVALUATE_ACCEPT, settled_evaluate_response
 from langwatch.utils.exceptions import better_raise_for_status
 from pydantic import BaseModel
 
@@ -81,13 +82,17 @@ if TYPE_CHECKING:
 
 
 # Gateway/edge codes that mean "the request didn't reach a healthy origin or the
-# origin took too long" — distinct from a 500 the evaluator itself returned,
-# which usually reflects a deterministic problem retrying won't fix.
-_RETRYABLE_STATUS_CODES = frozenset({502, 503, 504, 524})
+# origin took too long", plus 499 for a call a deploy cut before it finished.
+# A 500 the evaluator itself returned is a deterministic problem retrying won't fix.
+_RETRYABLE_STATUS_CODES = frozenset({499, 502, 503, 504, 524})
 
 
 def _is_transient_evaluator_error(exc: BaseException) -> bool:
-    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+    # A body cut mid-read (a deploy, a dropped proxy connection) raises before any status exists.
+    if isinstance(
+        exc,
+        (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError),
+    ):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in _RETRYABLE_STATUS_CODES
@@ -188,7 +193,7 @@ def evaluate(
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
-                response = client.post(**request_params)
+                response = settled_evaluate_response(client.post(**request_params))
                 better_raise_for_status(response)
                 return response
 
@@ -253,7 +258,9 @@ async def async_evaluate(
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
-                response = await client.post(**request_params)
+                response = settled_evaluate_response(
+                    await client.post(**request_params)
+                )
                 better_raise_for_status(response)
                 return response
 
@@ -340,7 +347,10 @@ def _prepare_data(
             "settings": settings,
             "as_guardrail": as_guardrail,
         },
-        "headers": build_request_headers(get_api_key()),
+        "headers": {
+            **build_request_headers(get_api_key()),
+            "Accept": EVALUATE_ACCEPT,
+        },
     }
 
 

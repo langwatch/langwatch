@@ -73,16 +73,35 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
   Scenario: An answer that does not satisfy the schema is refused as a failed AI call
     Given the model answers an object the schema rejects
     When the evaluation module asks for a verdict
-    Then the call is refused as ai_call_failed
+    Then the call is refused as ai_call_failed, not retryable: a retry would ask the model again for the same answer
     Given the model answers prose and never calls the verdict tool
     When the evaluation module asks for a verdict
-    Then the call is refused as ai_call_failed
+    Then the call is refused as ai_call_failed, not retryable
 
   @unit
   Scenario: The verdict schema reaches the model as a forced tool call
     When the evaluation module asks for a verdict with its schema
     Then the model is offered one verdict tool whose arguments are that schema
     And the model is required to call it
+
+  @unit
+  Scenario: A deterministic judge call runs at temperature 0 on a model that accepts one
+    Given a judge model whose catalogue entry lists temperature
+    When a caller asks for a deterministic verdict
+    Then the model call carries temperature 0, so the same input gets the same verdict
+
+  @unit
+  Scenario: A deterministic judge call on a model that refuses or may refuse a temperature sends none
+    Given a judge model whose catalogue entry does not list temperature, or a model the catalogue does not know
+    When a caller asks for a deterministic verdict
+    Then the model call carries no temperature, so the provider does not refuse the call
+
+  @unit
+  Scenario: A temperature the catalogue says the model refuses is left out of the call
+    Given a judge model whose catalogue entry does not list temperature
+    When a caller asks for a verdict at temperature 0
+    Then the model call carries no temperature
+    And a model the catalogue does not know still gets the caller's temperature
 
   @unit
   Scenario: A caller's label enum and deadline reach the model call
