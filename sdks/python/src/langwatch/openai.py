@@ -187,6 +187,20 @@ class OpenAICompletionTracer:
         span = trace.span(type="llm").__enter__()
 
         started_at = milliseconds_timestamp()
+
+        # Ends the span with the error, both when the request fails and when a
+        # stream breaks while the caller is still reading it.
+        def on_error(err: Exception) -> None:
+            OpenAICompletionTracer.handle_exception(
+                self.client,
+                span,
+                err,
+                SpanTimestamps(
+                    started_at=started_at, finished_at=milliseconds_timestamp()
+                ),
+                **kwargs,
+            )
+
         try:
             response: Union[Completion, Stream[Completion]] = cast(
                 Any, self.client.completions
@@ -206,6 +220,7 @@ class OpenAICompletionTracer:
                         ),
                         **kwargs,
                     ),
+                    on_error=on_error,
                 )
             else:
                 finished_at = milliseconds_timestamp()
@@ -218,14 +233,7 @@ class OpenAICompletionTracer:
                 )
                 return response
         except Exception as err:
-            finished_at = milliseconds_timestamp()
-            OpenAICompletionTracer.handle_exception(
-                self.client,
-                span,
-                err,
-                SpanTimestamps(started_at=started_at, finished_at=finished_at),
-                **kwargs,
-            )
+            on_error(err)
             raise err
 
     async def patched_completion_acreate(self, *args, **kwargs):
@@ -243,6 +251,19 @@ class OpenAICompletionTracer:
         span = trace.span(type="llm").__enter__()
 
         started_at = milliseconds_timestamp()
+
+        # Ends the span with the error, both when the request fails and when a
+        # stream breaks while the caller is still reading it.
+        def on_error(err: Exception) -> None:
+            OpenAICompletionTracer.handle_exception(
+                self.client,
+                span,
+                err,
+                SpanTimestamps(
+                    started_at=started_at, finished_at=milliseconds_timestamp()
+                ),
+                **kwargs,
+            )
 
         try:
             # The call itself sits inside the try so a failed request still
@@ -265,6 +286,7 @@ class OpenAICompletionTracer:
                         ),
                         **kwargs,
                     ),
+                    on_error=on_error,
                 )
             else:
                 finished_at = milliseconds_timestamp()
@@ -277,14 +299,7 @@ class OpenAICompletionTracer:
                 )
                 return response
         except Exception as err:
-            finished_at = milliseconds_timestamp()
-            OpenAICompletionTracer.handle_exception(
-                self.client,
-                span,
-                err,
-                SpanTimestamps(started_at=started_at, finished_at=finished_at),
-                **kwargs,
-            )
+            on_error(err)
             raise err
 
     @classmethod
@@ -415,7 +430,7 @@ class OpenAICompletionTracer:
         span.update(
             model=vendor + "/" + kwargs.get("model", "unknown"),
             input=TypedValueChatMessages(
-                type="chat_messages", value=kwargs.get("messages", []).copy()
+                type="chat_messages", value=list(kwargs.get("messages", []))
             ),
             output=output,
             error=error,
@@ -540,6 +555,20 @@ class OpenAIChatCompletionTracer:
         span = trace.span(type="llm").__enter__()
 
         started_at = milliseconds_timestamp()
+
+        # Ends the span with the error, both when the request fails and when a
+        # stream breaks while the caller is still reading it.
+        def on_error(err: Exception) -> None:
+            OpenAIChatCompletionTracer.handle_exception(
+                self.client,
+                span,
+                err,
+                SpanTimestamps(
+                    started_at=started_at, finished_at=milliseconds_timestamp()
+                ),
+                **kwargs,
+            )
+
         try:
             response: Union[ChatCompletion, Stream[ChatCompletionChunk]] = cast(
                 Any, self.client.chat.completions
@@ -559,6 +588,7 @@ class OpenAIChatCompletionTracer:
                         ),
                         **kwargs,
                     ),
+                    on_error=on_error,
                 )
             else:
                 finished_at = milliseconds_timestamp()
@@ -571,14 +601,7 @@ class OpenAIChatCompletionTracer:
                 )
                 return response
         except Exception as err:
-            finished_at = milliseconds_timestamp()
-            OpenAIChatCompletionTracer.handle_exception(
-                self.client,
-                span,
-                err,
-                SpanTimestamps(started_at=started_at, finished_at=finished_at),
-                **kwargs,
-            )
+            on_error(err)
             raise err
 
     async def patched_completion_acreate(self, *args, **kwargs):
@@ -596,6 +619,19 @@ class OpenAIChatCompletionTracer:
         span = trace.span(type="llm").__enter__()
 
         started_at = milliseconds_timestamp()
+
+        # Ends the span with the error, both when the request fails and when a
+        # stream breaks while the caller is still reading it.
+        def on_error(err: Exception) -> None:
+            OpenAIChatCompletionTracer.handle_exception(
+                self.client,
+                span,
+                err,
+                SpanTimestamps(
+                    started_at=started_at, finished_at=milliseconds_timestamp()
+                ),
+                **kwargs,
+            )
 
         try:
             # The call itself sits inside the try so a failed request still
@@ -620,6 +656,7 @@ class OpenAIChatCompletionTracer:
                         ),
                         **kwargs,
                     ),
+                    on_error=on_error,
                 )
             else:
                 finished_at = milliseconds_timestamp()
@@ -632,14 +669,7 @@ class OpenAIChatCompletionTracer:
                 )
                 return response
         except Exception as err:
-            finished_at = milliseconds_timestamp()
-            OpenAIChatCompletionTracer.handle_exception(
-                self.client,
-                span,
-                err,
-                SpanTimestamps(started_at=started_at, finished_at=finished_at),
-                **kwargs,
-            )
+            on_error(err)
             raise err
 
     @classmethod
@@ -862,7 +892,7 @@ class OpenAIChatCompletionTracer:
         span.update(
             model=vendor + "/" + kwargs.get("model", "unknown"),
             input=TypedValueChatMessages(
-                type="chat_messages", value=kwargs.get("messages", []).copy()
+                type="chat_messages", value=list(kwargs.get("messages", []))
             ),
             output=output,
             error=error,

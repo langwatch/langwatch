@@ -31,3 +31,19 @@ Feature: Python SDK OpenAI tracer records a failed async request
     And the endpoint answers 401
     When the caller creates a chat completion
     Then an LLM span is exported with status ERROR
+
+  @unit
+  Scenario: a stream that breaks while the caller reads it records an errored LLM span
+    Given an OpenAI or AsyncOpenAI client autotracked inside a LangWatch trace
+    And the endpoint sends one stream chunk, then drops the connection
+    When the caller iterates the stream
+    Then the caller receives the connection error
+    And an LLM span is exported with status ERROR
+
+  @unit
+  Scenario: a failed request with tuple messages keeps the request's own exception
+    Given an AsyncOpenAI client autotracked inside a LangWatch trace
+    And the endpoint answers 401
+    When the caller awaits a chat completion with messages passed as a tuple
+    Then the caller receives the openai AuthenticationError
+    And an LLM span is exported with status ERROR

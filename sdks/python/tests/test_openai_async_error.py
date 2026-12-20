@@ -107,3 +107,95 @@ def test_sync_chat_completion_error_records_llm_span(exporter):
     spans = _llm_spans(exporter)
     assert len(spans) == 1
     assert spans[0].status.status_code == StatusCode.ERROR
+
+
+# A stream that sends one chunk, then the connection drops.
+_FIRST_CHUNK = (
+    b'data: {"id":"c","object":"chat.completion.chunk","created":0,'
+    b'"model":"gpt-4o","choices":[{"index":0,"delta":{"role":"assistant",'
+    b'"content":"he"},"finish_reason":null}]}\n\n'
+)
+
+
+class _BrokenStream(httpx.SyncByteStream, httpx.AsyncByteStream):
+    def __iter__(self):
+        yield _FIRST_CHUNK
+        raise httpx.ReadError("connection dropped")
+
+    async def __aiter__(self):
+        yield _FIRST_CHUNK
+        raise httpx.ReadError("connection dropped")
+
+
+def _broken_stream(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200, headers={"content-type": "text/event-stream"}, stream=_BrokenStream()
+    )
+
+
+@pytest.mark.asyncio
+async def test_async_stream_failing_midway_records_llm_span(exporter):
+    client = AsyncOpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(_broken_stream)),
+    )
+
+    @langwatch.trace(tracer_provider=exporter.provider)
+    async def run():
+        langwatch.get_current_trace().autotrack_openai_calls(client)
+        stream = await client.chat.completions.create(
+            model="gpt-4o", messages=MESSAGES, stream=True
+        )
+        with pytest.raises(httpx.ReadError):
+            async for _ in stream:
+                pass
+
+    await run()
+
+    spans = _llm_spans(exporter)
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.ERROR
+
+
+def test_sync_stream_failing_midway_records_llm_span(exporter):
+    client = OpenAI(
+        api_key="test",
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(_broken_stream)),
+    )
+
+    @langwatch.trace(tracer_provider=exporter.provider)
+    def run():
+        langwatch.get_current_trace().autotrack_openai_calls(client)
+        stream = client.chat.completions.create(
+            model="gpt-4o", messages=MESSAGES, stream=True
+        )
+        with pytest.raises(httpx.ReadError):
+            for _ in stream:
+                pass
+
+    run()
+
+    spans = _llm_spans(exporter)
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.ERROR
+
+
+@pytest.mark.asyncio
+async def test_async_error_with_tuple_messages_keeps_request_exception(exporter):
+    client = _async_client()
+
+    @langwatch.trace(tracer_provider=exporter.provider)
+    async def run():
+        langwatch.get_current_trace().autotrack_openai_calls(client)
+        with pytest.raises(AuthenticationError):
+            await client.chat.completions.create(
+                model="gpt-4o", messages=tuple(MESSAGES)
+            )
+
+    await run()
+
+    spans = _llm_spans(exporter)
+    assert len(spans) == 1
+    assert spans[0].status.status_code == StatusCode.ERROR
