@@ -47,7 +47,7 @@ describe("buildTraceEvaluationFields", () => {
       expect(fields.customMetadata).toEqual({ plan: "pro" });
     });
 
-    it("keeps keys sent as metadata that read like internal names", () => {
+    it("keeps keys sent as metadata unless they carry an internal prefix", () => {
       const fields = buildTraceEvaluationFields({
         ...SUMMARY,
         attributes: {
@@ -61,7 +61,6 @@ describe("buildTraceEvaluationFields", () => {
 
       expect(fields.customMetadata).toEqual({
         prompt_version_ids: "v1",
-        "langwatch.team": "core",
         models: "gpt-5",
       });
     });

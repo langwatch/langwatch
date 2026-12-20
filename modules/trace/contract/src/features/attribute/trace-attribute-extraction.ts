@@ -450,8 +450,9 @@ export function customTraceMetadataOf(
   const custom: Record<string, string> = Object.create(null);
   for (const [attribute, value] of Object.entries(attributes)) {
     if (!attribute.startsWith("metadata.")) continue;
+    // A stored trace keeps `metadata.sdk.x` as `sdk.x`, so the preview cannot tell it apart.
     const key = attribute.slice("metadata.".length);
-    if (isSentMetadataKey(key)) custom[key] = value;
+    if (isBareMetadataKey(key)) custom[key] = value;
   }
   for (const [key, value] of Object.entries(attributes)) {
     if (key.startsWith("metadata.") || !isBareMetadataKey(key)) continue;

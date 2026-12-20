@@ -31,6 +31,11 @@ const FOLDED: Record<string, Record<string, string>> = {
   "the bare spelling folded first": { plan: "free", "metadata.plan": "pro" },
   "keys named like object properties": { "metadata.constructor": "pro", custom: "yes" },
   "run ids the fold lifts from spans": { "scenario.run_id": "run-1", "evaluation.run_id": "run-2" },
+  "metadata keys with internal prefixes": {
+    "metadata.sdk.version": "1.0.0",
+    "metadata.langwatch.team": "core",
+    "metadata.plan": "pro",
+  },
 };
 
 describe("custom trace metadata", () => {
