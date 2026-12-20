@@ -247,6 +247,8 @@ export class PrismaMonitorRepository
         enabled: true,
         level: { not: "batch" },
       },
+      // The gateway runs an evaluator's first monitor; a fixed order keeps it the same one.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: guardrailSelect,
     });
 
