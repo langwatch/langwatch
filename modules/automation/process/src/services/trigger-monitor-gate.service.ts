@@ -1,12 +1,17 @@
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+import { isBatchAlertParams } from "../rules/batch-alert.rules.ts";
 import {
   deriveFollowUpMonitorState,
   type FollowUpMonitorState,
 } from "../rules/trigger-follow-up.rules.ts";
 
-type FollowingTrigger = Readonly<{ id: string; monitorId?: string | null }>;
+type FollowingTrigger = Readonly<{
+  id: string;
+  monitorId?: string | null;
+  actionParams?: Record<string, unknown>;
+}>;
 
 /**
  * Reads where the online evaluations a project's triggers follow up on stand, with one monitor
@@ -49,7 +54,11 @@ export class TriggerMonitorGateService {
       triggers.map((trigger) => [
         trigger.id,
         trigger.monitorId
-          ? deriveFollowUpMonitorState({ monitor: byId.get(trigger.monitorId), now })
+          ? deriveFollowUpMonitorState({
+              monitor: byId.get(trigger.monitorId),
+              now,
+              capPauses: !isBatchAlertParams(trigger.actionParams),
+            })
           : "none",
       ]),
     );

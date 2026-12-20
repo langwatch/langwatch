@@ -29,6 +29,7 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFollowUpLevel,
   buildFollowUpActions,
   deriveFollowUpIssues,
   seenFollowUpIds,
@@ -246,6 +247,7 @@ function FollowUpChips({
   automationsHref,
   canEmail,
   canEdit,
+  isBatch,
 }: {
   projectId: string;
   state: FollowUpBlockState;
@@ -259,8 +261,10 @@ function FollowUpChips({
   canEmail: boolean;
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
+  isBatch: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
+  const kinds = isBatch ? KINDS.filter((kind) => kind === "alert" || state[kind].on) : KINDS;
   const test = useTestSend({ projectId });
   const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
   const datasetSummary = deliverySummary({
@@ -288,7 +292,7 @@ function FollowUpChips({
   };
   return (
     <>
-      {KINDS.map((kind) => (
+      {kinds.map((kind) => (
         <FollowUpActionChip
           key={kind}
           label={LABELS[kind]}
@@ -451,6 +455,7 @@ export function FollowUpActionsBlock({
   registerSave,
   showIssues,
   onBlockedChange,
+  isBatch = false,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -459,15 +464,18 @@ export function FollowUpActionsBlock({
   // Set after a failed save whose live set could not be read again; the next save reads it first.
   const unread = useRef(false);
   // A new evaluation whose actions failed to save opens as saved with what the member ticked.
-  const [state, setState] = useState<FollowUpBlockState | undefined>(
+  const [stateAsSet, setState] = useState<FollowUpBlockState | undefined>(
     heldFollowUpDraft(monitorId) ??
       (monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined })),
   );
-  if (!state && stored.data) {
+  if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  // Without edit rights the row shows what is stored, never a level-fitted replacement.
+  const state =
+    stateAsSet && (canEdit ? fitFollowUpLevel({ state: stateAsSet, isBatch }) : stateAsSet);
   const issues: FollowUpIssues =
     state && canEdit
       ? deriveFollowUpIssues({
@@ -535,6 +543,7 @@ export function FollowUpActionsBlock({
       showIssues={showIssues}
       canEmail={canEmail}
       canEdit={canEdit}
+      isBatch={isBatch}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

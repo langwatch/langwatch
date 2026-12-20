@@ -27,6 +27,7 @@ import type {
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
 } from "../eventing/evaluation-lifecycle.events.ts";
@@ -137,6 +138,7 @@ describe.skipIf(!databaseUrl || !redisUrl)(
         recordMonitorErrorRateExceeded: recorder<RecordMonitorErrorRateExceededCommandData>(),
         recordOnlineEvaluationCapped: recorder<RecordOnlineEvaluationCappedCommandData>(),
         recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>(),
+        recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>(),
         recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>(),
       });
       const deps = buildExecutionDeps({
