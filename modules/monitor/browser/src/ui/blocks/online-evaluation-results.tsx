@@ -222,7 +222,13 @@ function FailureReasons({
           ) : undefined
         }
       >
-        <ListTable density="compact" tableLayout="fixed">
+        <ListTable
+          density="compact"
+          tableLayout="fixed"
+          minWidth="640px"
+          scroll="x"
+          scrollLabel={`Reasons some ${judgedNounOf(level).many} were not judged`}
+        >
           <ListTable.Body>
             {shown.map((row) => (
               <ListTable.Row
