@@ -456,8 +456,8 @@ export class InstantEvalJudgeService {
   }
 
   /**
-   * The classifier was paid, so a cancelled caller still records. A fact that cannot be appended
-   * after retries fails the call, never a verdict priced with no spend row (ADR-174 decision 8).
+   * The classifier was paid, so a cancelled caller still records. The call fails only when no
+   * append reached the queue; otherwise it keeps the verdict and logs the unconfirmed price.
    */
   private async record({ fact }: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
     await this.spendAppend.append({ fact });

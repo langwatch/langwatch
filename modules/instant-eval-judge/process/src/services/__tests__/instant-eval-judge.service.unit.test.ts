@@ -1,9 +1,9 @@
-import { QueueStagingClosedError } from "@langwatch/group-queue";
 /**
  * The judge call's fixed order (ADR-174 decisions 8, 9, 12, 14, 15): cloud only, unknown project,
  * budget, classify, price, priced fact. Refusals are returned and call no classifier.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
+import { QueueStagingClosedError } from "@langwatch/group-queue";
 import {
   INSTANT_EVAL_PRICING,
   type InstantEvalJudgeCall,
@@ -881,10 +881,13 @@ describe("given a judge call the classifier answers", () => {
       failures,
       refusal = () => new Error("queue down"),
       stalls = false,
+      refusals = [],
     }: {
       failures: number;
       refusal?: () => Error;
       stalls?: boolean;
+      /** Each attempt's own refusal, by attempt number; overrides `refusal` where it names one. */
+      refusals?: readonly (() => Error)[];
     }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
@@ -906,7 +909,7 @@ describe("given a judge call the classifier answers", () => {
         recordSpendPriced: async (fact) => {
           attempts.push(fact);
           if (stalls) return new Promise<void>(() => {});
-          if (attempts.length <= failures) throw refusal();
+          if (attempts.length <= failures) throw (refusals[attempts.length - 1] ?? refusal)();
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
@@ -950,6 +953,22 @@ describe("given a judge call the classifier answers", () => {
       expect(lines.findLine("error", "may still land")?.error).toMatchObject({
         name: "SpendAppendDeadlineError",
       });
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict when only the first attempt may have landed and later ones were refused", async () => {
+      const staging = () =>
+        new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" });
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusals: [() => new Error("connection reset after send"), staging, staging],
+      });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      expect(lines.findLine("error", "may still land")?.requestId).toBe("minted");
     });
 
     /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */

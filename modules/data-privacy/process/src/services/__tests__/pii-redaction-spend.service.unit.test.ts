@@ -141,6 +141,18 @@ describe("PiiRedactionSpendService", () => {
     });
   });
 
+  describe("when the first write of a priced fact may have landed and later ones are refused", () => {
+    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
+    it("reports the call as one whose fact may still land", async () => {
+      const { spend, attempts } = setup({ failingWrites: 1, stagingClosed: true });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
+
+      // A closed staging is final, so the second attempt is the last.
+      expect(attempts).toHaveLength(2);
+    });
+  });
+
   describe("when the first write of a priced fact fails", () => {
     /** @scenario "A failed priced spend write is retried under the same request id" */
     it("writes it again after a short wait, the same fact under the same request id", async () => {
