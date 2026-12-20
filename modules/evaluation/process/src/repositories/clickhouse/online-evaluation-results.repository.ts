@@ -7,7 +7,10 @@ import { Temporal, toDate } from "@langwatch/time";
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
-import { shownFailureReasons } from "../../rules/online-evaluation-results.rules.ts";
+import {
+  LOG_REFERENCE_RE2,
+  shownFailureReasons,
+} from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
   MATCHED_RESULT_LABEL,
@@ -147,8 +150,8 @@ const MESSAGE_COLUMN = `,
         ) AS Message`;
 
 /**
- * The counted errored and skipped runs grouped by their whole text, and the `limit` most
- * frequent texts of each kind, read whole so redaction sees every key before the text is cut.
+ * The counted errored and skipped runs grouped by their whole text less its log reference, and
+ * the `limit` most frequent texts of each kind, read whole so redaction sees every key.
  */
 const failureReasonsSql = (late: string): string => `
   SELECT
@@ -156,7 +159,7 @@ const failureReasonsSql = (late: string): string => `
     Text AS ReadText,
     count() AS Count
   FROM (
-    SELECT Status, trimBoth(ifNull(Message, '')) AS Text
+    SELECT Status, trimBoth(replaceRegexpAll(ifNull(Message, ''), '${LOG_REFERENCE_RE2}', '')) AS Text
     FROM (${countedRunsSql(late, true)})
     WHERE Counted AND Status IN ('error', 'skipped')
   )

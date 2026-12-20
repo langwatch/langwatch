@@ -14,6 +14,8 @@ import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system
 import { TimeSeriesChart, type TimeSeriesMarker } from "@langwatch/design-system/time-series-chart";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
 import {
   bucketLabelOf,
   bucketLabelsOf,
@@ -33,6 +35,7 @@ import {
   versionNameOf,
 } from "../../model/online-evaluation-results-words.ts";
 import type { TopicTiles } from "../../model/online-evaluation-topics.ts";
+import { ReasonTracesLink, ResultTracesLinks } from "../elements/result-traces-links.tsx";
 import { CostWords, ResultBar } from "../elements/result-words.tsx";
 
 type Granularity = OnlineEvaluationResults["window"]["granularity"];
@@ -65,7 +68,9 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
       title: "Pass rate",
       name: "Pass rate",
       points: results.series.flatMap((point) =>
-        point.passRate === null ? [] : [{ label: label(point.start), value: point.passRate }],
+        point.passRate === null
+          ? []
+          : [{ label: label(point.start), value: point.passRate, start: point.start }],
       ),
       formatValue: ({ value }: { value: number }) => formatPercent(value),
     };
@@ -75,7 +80,9 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
       title: "Mean score",
       name: "Mean score",
       points: results.series.flatMap((point) =>
-        point.meanScore === null ? [] : [{ label: label(point.start), value: point.meanScore }],
+        point.meanScore === null
+          ? []
+          : [{ label: label(point.start), value: point.meanScore, start: point.start }],
       ),
       formatValue: ({ value }: { value: number }) => formatScore(value),
     };
@@ -83,7 +90,11 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
   return {
     title: "Judged",
     name: "Judged",
-    points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
+    points: results.series.map((point) => ({
+      label: label(point.start),
+      value: point.runs,
+      start: point.start,
+    })),
     // A trace judged again after the dedup window counts twice, so the count reads as judged.
     formatValue: ({ value }: { value: number }) => `${formatCount(value)} judged`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
@@ -170,9 +181,12 @@ function LabelShares({ results }: { results: OnlineEvaluationResults }) {
 function FailureReasons({
   groups,
   level,
+  hrefOf,
 }: {
   groups: FailureReasonGroup[];
   level: string | undefined;
+  /** The traces behind one group, when the screen can open them. */
+  hrefOf?: ((status: FailureReasonGroup["status"]) => string) | undefined;
 }) {
   return (
     <Card
@@ -189,9 +203,12 @@ function FailureReasons({
             gap={2}
             data-testid={`results-failure-reasons-${group.status}`}
           >
-            <Text textStyle="xs" fontWeight="medium" color="fg.muted">
-              {group.title}
-            </Text>
+            <HStack gap={3}>
+              <Text textStyle="xs" fontWeight="medium" color="fg.muted" flex={1}>
+                {group.title}
+              </Text>
+              {hrefOf && <ReasonTracesLink href={hrefOf(group.status)} />}
+            </HStack>
             {group.reasons.map((reason) => (
               <HStack
                 key={reason.message}
@@ -342,6 +359,7 @@ export function OnlineEvaluationResultsBody({
   level,
   showsLabelShares = true,
   topicTiles,
+  tracesHrefOf,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
@@ -354,11 +372,20 @@ export function OnlineEvaluationResultsBody({
   showsLabelShares?: boolean;
   /** A topic clustering evaluation's tiles, as the Topics card counts; null loading. */
   topicTiles?: TopicTiles | "unavailable" | null | undefined;
+  /** The trace explorer behind the results, when the screen can open it. */
+  tracesHrefOf?: ResultTracesHrefOf | undefined;
 }) {
+  const host = useMonitorHost();
   const { totals } = results;
   const reasonGroups = failureReasonGroupsOf({ reasons: results.failureReasons, level });
+  const { start, end } = results.window;
+  const reasonsHrefOf = tracesHrefOf
+    ? (verdict: FailureReasonGroup["status"]) => tracesHrefOf({ start, end, verdict })
+    : undefined;
   const failureReasons =
-    reasonGroups.length > 0 ? <FailureReasons groups={reasonGroups} level={level} /> : null;
+    reasonGroups.length > 0 ? (
+      <FailureReasons groups={reasonGroups} level={level} hrefOf={reasonsHrefOf} />
+    ) : null;
   if (totals.runs + totals.errors === 0) {
     return (
       <VStack align="stretch" gap={4}>
@@ -383,6 +410,15 @@ export function OnlineEvaluationResultsBody({
   const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
+  const starts = results.series.map((point) => point.start);
+  const openPoint = tracesHrefOf
+    ? ({ index }: { index: number }) => {
+        const point = chart.points[index];
+        if (!point) return;
+        const pointEnd = bucketEndOf({ starts, start: point.start, windowEnd: end });
+        host.navigate(tracesHrefOf({ start: point.start, end: pointEnd }));
+      }
+    : undefined;
 
   return (
     <VStack align="stretch" gap={4}>
@@ -416,8 +452,22 @@ export function OnlineEvaluationResultsBody({
 
       {failureReasons}
 
-      <Card title={chart.title} description={per} padding="lg">
+      <Card
+        title={chart.title}
+        description={openPoint ? `${per}, click a point to open its traces` : per}
+        padding="lg"
+        actions={
+          tracesHrefOf && (
+            <ResultTracesLinks
+              results={results}
+              tracesHrefOf={tracesHrefOf}
+              showsFailed={matches === undefined}
+            />
+          )
+        }
+      >
         <TimeSeriesChart
+          onPointClick={openPoint}
           label={`${chart.title} ${per}`}
           series={[{ name: chart.name, points: chart.points }]}
           formatValue={chart.formatValue}
