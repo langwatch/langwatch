@@ -148,6 +148,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "isAnyMemoryLimitExceeded: function",
   "isAtOrBeforeCutoff: function",
   "isAtOrBeforeCutoffMarker: function",
+  "isCapacityRefusal: function",
   "isDispatchError: function",
   "isOutOfStatementSlots: function",
   "isOutboxRetryRefused: function",

@@ -55,6 +55,7 @@ export class LiveEvaluationRepositories {
       }),
       monitorPerformance: ClickHouseMonitorPerformanceRepository.create({
         resolveClient,
+        resolveQueryClient: async () => clickhouse,
         privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
       }),
       analyticsFoldCache: RedisEvaluationAnalyticsFoldCacheRepository.create({

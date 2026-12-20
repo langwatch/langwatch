@@ -2,6 +2,7 @@
  * The daily cap's arithmetic: the UTC day a hold counts toward, when the day ends, and nano-USD.
  * Pure. ADR-241.
  */
+import { EVALUATION_DAILY_CAP_SKIP_REASON } from "@langwatch/evaluation-contract";
 import { Temporal } from "@langwatch/time";
 
 const DAY_MS = 86_400_000;
@@ -18,9 +19,9 @@ export const DAILY_CAP_FACT_CLAIM_TTL_MS = 5 * 60_000;
 
 /** Why a run past the cap was not judged, as the skipped run records it. */
 export const DAILY_CAP_SKIP = {
-  reason: "daily_cap_reached",
+  reason: EVALUATION_DAILY_CAP_SKIP_REASON,
   details:
-    "Skipped: this online evaluation reached its daily cap. It runs again from 00:00 UTC, or sooner if the cap is raised.",
+    "Skipped: this online evaluation reached its daily cap. It evaluates again from 00:00 UTC, or sooner if the cap is raised.",
 } as const;
 
 /** The UTC day an instant falls on: its first millisecond, its end and its YYYY-MM-DD name. */

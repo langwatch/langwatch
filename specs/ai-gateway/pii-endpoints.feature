@@ -31,6 +31,14 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     When the client POSTs /v1/pii/redact with a 2,000 character text
     Then exactly one priced fact is recorded at 2,000 characters times the PII price per character
 
+  @unit @regression
+  Scenario: A PII call whose charge cannot be recorded answers no cost
+    Given the priced fact is refused on every retry, with no write left that could still land
+    When the client POSTs /v1/pii/redact
+    Then the response text is redacted as usual
+    And the response usage reports a cost of 0, since nothing is billed
+    And no priced fact is recorded
+
   @unit
   Scenario: A PII call is refused until the price is accepted
     Given no organization admin accepted the PII Redaction 1 price

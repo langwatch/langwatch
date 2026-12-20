@@ -91,4 +91,9 @@ describe("isMonitorErrorRateExceeded", () => {
     expect(isMonitorErrorRateExceeded({ runs: 49, errors: 49 })).toBe(false);
     expect(isMonitorErrorRateExceeded({ runs: 100, errors: 89 })).toBe(false);
   });
+
+  it("needs only 10 runs when every error in the window is a setup error", () => {
+    expect(isMonitorErrorRateExceeded({ runs: 10, errors: 10, setupErrors: 10 })).toBe(true);
+    expect(isMonitorErrorRateExceeded({ runs: 10, errors: 10, setupErrors: 9 })).toBe(false);
+  });
 });

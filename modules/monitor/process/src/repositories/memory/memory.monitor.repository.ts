@@ -35,11 +35,11 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
-/** Switching a monitor on clears a pause it recorded itself. */
+/** Switching a monitor on or off by hand replaces a pause it recorded itself. */
 const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
 
-function clearedWhenEnabled(enabled: boolean | undefined) {
-  return enabled === true ? NOT_AUTO_PAUSED : {};
+function clearedWhenSwitched(enabled: boolean | undefined) {
+  return enabled === undefined ? {} : NOT_AUTO_PAUSED;
 }
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
@@ -207,7 +207,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
   async setEnabled(input: MonitorToggleInput): Promise<void> {
     const row = this.#require(input);
-    Object.assign(row, { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) });
+    Object.assign(row, { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) });
     row.updatedAt = toDate(nowInstant());
   }
 
@@ -321,7 +321,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       updatedAt: toDate(nowInstant()),
       ...(input.enabled === undefined
         ? {}
-        : { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }),
+        : { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }),
       ...(input.evaluatorId === undefined
         ? {}
         : {
@@ -385,7 +385,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
-      ...clearedWhenEnabled(input.enabled),
+      ...clearedWhenSwitched(input.enabled),
     };
 
     const existing = this.#rows.find(

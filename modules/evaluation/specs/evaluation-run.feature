@@ -73,3 +73,18 @@ Feature: An evaluation run folds and executes deterministically
     When the run is folded and written
     Then its id is derived in the corrected layout
     And the row records the layout "v2"
+
+  # evaluation_runs is partitioned by week of ScheduledAt and deduped by (TenantId, EvaluationId)
+  # within a partition, so a ScheduledAt that moves leaves the old version behind for good.
+  @integration
+  Scenario: A reported evaluation keeps its partition when its run is folded again
+    Given an evaluation reported by the SDK, folded and stored
+    When its events are folded again from scratch two weeks later, as a projection replay does
+    Then evaluation_runs holds the run in one weekly partition
+    And its ScheduledAt is the time the evaluation was reported
+
+  @unit
+  Scenario: A second schedule event does not move an evaluation run to another partition
+    Given an evaluation run that was scheduled
+    When a schedule event for the same evaluation is folded again later
+    Then its ScheduledAt stays the time it was first scheduled

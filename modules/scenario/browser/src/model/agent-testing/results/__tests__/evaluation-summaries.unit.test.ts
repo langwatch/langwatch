@@ -53,6 +53,29 @@ describe("summarizeEvaluations", () => {
     });
   });
 
+  describe("given an evaluator that passed, was skipped and failed with an error", () => {
+    /** @scenario "An evaluation that failed with an error is counted apart from the skipped ones" */
+    it("counts the error apart from the skip and leaves both out of the rate", () => {
+      const [summary] = summarizeEvaluations({
+        runs: [
+          withEvaluations([evaluation()]),
+          withEvaluations([evaluation({ status: "skipped", passed: undefined })]),
+          withEvaluations([
+            evaluation({ status: "error", passed: undefined, details: "provider timeout" }),
+          ]),
+        ],
+      });
+
+      expect(summary).toMatchObject({
+        kind: "passfail",
+        passRate: 100,
+        counted: 1,
+        skipped: 1,
+        errored: 1,
+      });
+    });
+  });
+
   describe("given a score evaluator", () => {
     /** @scenario "A score evaluator carries no threshold and no colour" */
     it("reads the mean of its scores and no pass rate", () => {
