@@ -26,6 +26,7 @@ import {
   DEFAULT_BATCH_WHEN,
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
+  isDrawableWhen,
   parseFollowUpWhen,
   printDatasetStatement,
   printFailStatement,
@@ -118,7 +119,9 @@ function parseAlert({
   if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
-  if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
+  if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
+    return undefined;
+  }
   return {
     triggerId: trigger.id,
     name: trigger.name,

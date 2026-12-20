@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildRateRule,
   buildScoreRule,
+  isDrawableWhen,
   parseFollowUpWhen,
   printFailStatement,
   printFollowUpStatement,
@@ -98,16 +99,18 @@ describe("follow-up statements", () => {
 
   /** @scenario "A trigger edited into something else cannot be drawn" */
   it("leaves an alert over a window the picker does not offer undrawn", () => {
-    expect(
-      parseFollowUpWhen({
-        monitorId: "monitor_1",
-        trigger: {
-          query: printScoreStatement("monitor_1"),
-          actionParams: { ...buildScoreRule({ threshold: 0.7, windowMinutes: 5 }) },
-          notificationCadence: "immediate",
-        },
-      }),
-    ).toBeUndefined();
+    const when = parseFollowUpWhen({
+      monitorId: "monitor_1",
+      trigger: {
+        query: printScoreStatement("monitor_1"),
+        actionParams: { ...buildScoreRule({ threshold: 0.7, windowMinutes: 5 }) },
+        notificationCadence: "immediate",
+      },
+    });
+
+    expect(when).toEqual({ kind: "score", threshold: 0.7, windowMinutes: 5 });
+    expect(when && isDrawableWhen(when)).toBe(false);
+    expect(isDrawableWhen({ kind: "score", threshold: 0.7, windowMinutes: 1440 })).toBe(true);
   });
 
   /** @scenario "A trigger edited into something else cannot be drawn" */

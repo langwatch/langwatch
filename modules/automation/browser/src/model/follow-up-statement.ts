@@ -196,9 +196,7 @@ function parseUnderLine(
     (minResults ?? VALUE_ALERT_DEFAULT_MIN_RESULTS) === VALUE_ALERT_DEFAULT_MIN_RESULTS &&
     (cooldownMinutes ?? VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES) ===
       VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES;
-  // A window the picker does not offer could not be shown: leave the alert undrawn.
-  const drawable = (RATE_WINDOWS_MINUTES as readonly number[]).includes(timePeriod);
-  return defaults && drawable ? { threshold, windowMinutes: timePeriod } : undefined;
+  return defaults ? { threshold, windowMinutes: timePeriod } : undefined;
 }
 
 /** The rate a stored rule says, when it is the block's. */
@@ -238,6 +236,12 @@ function parseBatch({
   const rule = buildBatchRule({ metric: known, threshold });
   const isBlocks = rule.operator === params.operator && rule.threshold === params.threshold;
   return isBlocks ? { kind: "batch", metric: known, threshold } : undefined;
+}
+
+/** Whether the block's controls can show this alert: a windowed one needs an offered window. */
+export function isDrawableWhen(when: FollowUpWhen): boolean {
+  if (when.kind !== "rate" && when.kind !== "score") return true;
+  return (RATE_WINDOWS_MINUTES as readonly number[]).includes(when.windowMinutes);
 }
 
 /** The controls that print this trigger back exactly, or undefined when the block cannot. */

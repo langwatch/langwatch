@@ -140,7 +140,7 @@ const UnmatchableFilterChip = ({ chip }: { chip: ConditionChip }) => (
     showArrow
   >
     <Box width="100%" data-testid="unmatchable-filter-chip">
-      <FilterContainer tone="warning">
+      <FilterContainer tone={chip.othersMatch ? "neutral" : "warning"} hasBorder>
         <FilterLabel label={chip.label} keys={chip.keys} />
         {chip.othersMatch && <FilterValue shouldClamp={false}>{chip.value}</FilterValue>}
         <Box padding={1} minWidth={0} color="orange.fg" overflowWrap="anywhere">
