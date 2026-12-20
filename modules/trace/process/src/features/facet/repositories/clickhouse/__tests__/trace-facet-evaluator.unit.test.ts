@@ -54,6 +54,16 @@ describe("traceFacetEvaluatorRepository.buildEvaluatorFacetQuery", () => {
         // Cap is present so the array stays bounded.
         expect(sql).toMatch(/1,\s*10\s*\)\s*AS label_values/);
       });
+
+      /** @scenario "The drilldown counts each evaluation once, by its latest result" */
+      it("aggregates only the latest stored version of each evaluation", () => {
+        const { sql } = EVALUATOR_FACET.queryBuilder(ctx());
+        expect(sql).toMatch(
+          /\(TenantId, EvaluationId, UpdatedAt\) IN \(\s*SELECT TenantId, EvaluationId, max\(UpdatedAt\)\s*FROM evaluation_runs/,
+        );
+        expect(sql).toMatch(/GROUP BY TenantId, EvaluationId/);
+        expect(sql).not.toMatch(/LIMIT 1 BY/);
+      });
     });
   });
 });

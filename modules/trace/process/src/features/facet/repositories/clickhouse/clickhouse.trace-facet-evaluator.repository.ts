@@ -93,6 +93,13 @@ class ClickHouseTraceFacetEvaluatorRepository {
           WHERE ${where}
             AND ifNull(EvaluatorId, '') != ''
             ${prefixFilter}
+            -- Only the latest stored version of each evaluation counts, as the filters read it.
+            AND (TenantId, EvaluationId, UpdatedAt) IN (
+              SELECT TenantId, EvaluationId, max(UpdatedAt)
+              FROM evaluation_runs
+              WHERE ${where}
+              GROUP BY TenantId, EvaluationId
+            )
           GROUP BY EvaluatorId, EvaluatorName
         )
         ORDER BY cnt DESC

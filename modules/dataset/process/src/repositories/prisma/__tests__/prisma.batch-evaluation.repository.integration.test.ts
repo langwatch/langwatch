@@ -13,7 +13,7 @@ import {
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { PrismaBatchEvaluationRepository } from "../prisma.batch-evaluation.repository.ts";
 
@@ -81,6 +81,10 @@ describe.skipIf(!DB_URL)("PrismaBatchEvaluationRepository", () => {
     });
   });
 
+  beforeEach(async () => {
+    await prisma.batchEvaluation.deleteMany({ where: { projectId } });
+  });
+
   afterAll(async () => {
     await prisma.batchEvaluation.deleteMany({ where: { projectId } });
     await prisma.experiment.deleteMany({ where: { projectId } });
@@ -104,6 +108,7 @@ describe.skipIf(!DB_URL)("PrismaBatchEvaluationRepository", () => {
   describe("when a row has no score and no verdict", () => {
     /** @scenario "A batch-evaluation row with no score or verdict reads back empty" */
     it("reads back empty and leaves the average to the scored rows", async () => {
+      await repository.create(row({ id: `${namespace}-scored`, score: 0.8, passed: true }));
       await repository.create(row({ id: `${namespace}-unscored`, score: null, passed: null }));
 
       const rows = await repository.findAllByExperiment({ projectId, experimentId });
@@ -124,6 +129,8 @@ describe.skipIf(!DB_URL)("PrismaBatchEvaluationRepository", () => {
   describe("when the dataset has a stored size", () => {
     /** @scenario "An experiment's batch-evaluation rows read back over a dataset with a stored size" */
     it("reads rows that carry only the dataset's id, name and slug", async () => {
+      await repository.create(row({ id: `${namespace}-scored`, score: 0.8, passed: true }));
+
       const rows = await repository.findAllByExperiment({ projectId, experimentId });
 
       expect(rows[0]?.dataset).toEqual({
