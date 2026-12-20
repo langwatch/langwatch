@@ -525,6 +525,22 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(result).toMatchObject({ status: "processed", score: 0.8 });
     });
 
+    /** @scenario "A score judge that answers its number as text still records the score" */
+    it("records a score the model sent as numeric text", async () => {
+      const { service, calls } = buildService({
+        answer: async () => ({ reasoning: "Correct and direct.", score: "7" }),
+      });
+
+      const result = await service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+
+      expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
+      expect(result).toMatchObject({ status: "processed", score: 7 });
+    });
+
     it("names the category labels as an enum, and records an error for a label outside it", async () => {
       const solved = buildService({
         answer: async () => ({ reasoning: "Done.", label: "solved" }),
