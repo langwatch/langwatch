@@ -26,6 +26,7 @@ import {
   type SuiteRunInput,
   type SuiteRunResult,
   type SuiteRunPlanInput,
+  type ShadowedEvaluator,
   type SuiteRunPlanResult,
   type SuiteScope,
   type SuiteTarget,
@@ -193,7 +194,7 @@ export class SuiteRunService {
         targets,
       }));
 
-    const evaluators = await this.checkedPlanEvaluators({
+    const { evaluators, shadowedEvaluators } = await this.checkedPlanEvaluators({
       parsed,
       name,
       scenarioIds: scenarioResolution.active,
@@ -218,7 +219,14 @@ export class SuiteRunService {
       activeTargets,
     });
 
-    return { ...result, suiteId: suite.id, planName: suite.name, planSlug: suite.slug, created };
+    return {
+      ...result,
+      suiteId: suite.id,
+      planName: suite.name,
+      planSlug: suite.slug,
+      created,
+      shadowedEvaluators,
+    };
   }
 
   /**
@@ -268,7 +276,10 @@ export class SuiteRunService {
     return { scenarioConfigs, targets, activeTargets };
   }
 
-  /** The plan's own evaluators, read once its scope's mappings are known to hold. */
+  /**
+   * The plan's own evaluators, read once its scope's mappings are known to hold, and the plan
+   * copies a suite in scope shadows with a different mapping.
+   */
   private async checkedPlanEvaluators({
     parsed,
     name,
@@ -277,7 +288,10 @@ export class SuiteRunService {
     parsed: SuiteRunPlanInput;
     name: string;
     scenarioIds: string[];
-  }): Promise<EvaluatorAttachment[] | undefined> {
+  }): Promise<{
+    evaluators: EvaluatorAttachment[] | undefined;
+    shadowedEvaluators: ShadowedEvaluator[];
+  }> {
     const { repository } = this.options;
     const evaluators =
       parsed.config.evaluators === undefined
@@ -290,7 +304,7 @@ export class SuiteRunService {
       projectId: parsed.projectId,
       name,
     });
-    await this.mappings.assertRunMappings({
+    const { shadowedEvaluators } = await this.mappings.assertRunMappings({
       projectId: parsed.projectId,
       scenarioIds,
       planId: existingPlanId,
@@ -304,7 +318,7 @@ export class SuiteRunService {
             })),
     });
 
-    return evaluators;
+    return { evaluators, shadowedEvaluators };
   }
 
   /**

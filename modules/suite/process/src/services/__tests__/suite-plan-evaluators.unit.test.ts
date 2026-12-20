@@ -322,3 +322,47 @@ describe("a run of a test suite whose scenarios are filed under it", () => {
     await expect(runPlan([{ ...attachment("evaluator-1"), mappings: {} }])).resolves.toBeDefined();
   });
 });
+
+describe("a run plan carrying its own copy of an evaluator its test suite attaches", () => {
+  const live = (evaluators: EvaluatorAttachment[]): ScenarioTestSuite => ({
+    ...archivedTestSuite(evaluators),
+    archivedAt: null,
+  });
+  const toolOutput: EvaluatorAttachment = {
+    ...attachment("evaluator-1"),
+    id: "plan-attachment-1",
+    mappings: {
+      output: {
+        type: "source",
+        sourceId: "trace",
+        path: ["tool_calls", "lookup_capital", "output"],
+      },
+    },
+  };
+
+  describe("when the plan's copy maps an input differently", () => {
+    /** @scenario "A plan copy of a suite evaluator mapped differently is reported as shadowed" */
+    it("runs and names the evaluator and the suite whose mapping runs", async () => {
+      testSuites = [live([attachment("evaluator-1")])];
+      filed = [filedScenario("suite-1")];
+
+      const result = await runPlan([toolOutput]);
+
+      expect(result.shadowedEvaluators).toEqual([
+        { evaluatorId: "evaluator-1", suiteId: "suite-1" },
+      ]);
+    });
+  });
+
+  describe("when the plan's copy maps every input the same way", () => {
+    /** @scenario "A plan copy of a suite evaluator mapped the same way is not reported" */
+    it("names no shadowed evaluator", async () => {
+      testSuites = [live([attachment("evaluator-1")])];
+      filed = [filedScenario("suite-1")];
+
+      const result = await runPlan([{ ...attachment("evaluator-1"), id: "plan-attachment-1" }]);
+
+      expect(result.shadowedEvaluators).toEqual([]);
+    });
+  });
+});
