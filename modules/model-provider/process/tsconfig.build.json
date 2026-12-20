@@ -8,7 +8,11 @@
       "@langwatch/model-provider-process": ["./src/index.ts"]
     }
   },
-  "files": ["./src/index.ts"],
+  "files": [
+    "./src/index.ts",
+    "./src/__tests__/testing.ts",
+    "./src/app/__tests__/model-provider.fixture.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
   "exclude": [
     "**/__tests__/**",

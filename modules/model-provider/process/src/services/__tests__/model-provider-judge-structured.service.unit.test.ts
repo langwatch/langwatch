@@ -622,6 +622,28 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(JSON.stringify(sent[0]?.body.messages)).not.toContain("cache_control");
   });
 
+  /** @scenario "An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool" */
+  it("sends reasoning effort none only on OpenAI and Azure models whose entry can turn it off", async () => {
+    const cases = [
+      ["openai/gpt-6-luna", "none"],
+      ["azure/gpt-6-luna", "none"],
+      ["openai/gpt-4.1-mini", undefined],
+      ["bedrock/global.openai.gpt-6-luna", undefined],
+    ] as const;
+    for (const [model, effort] of cases) {
+      const { judge, sent } = wired({ model });
+
+      await judge({ ...request, projectId: "project-1", model });
+
+      expect({ model, effort: sent[0]?.body.reasoning_effort }).toEqual({ model, effort });
+      vi.unstubAllGlobals();
+    }
+
+    const { judge, sent } = wired({ model: "openai/gpt-6-luna" });
+    await judge({ ...cached, model: "openai/gpt-6-luna" });
+    expect(sent[0]?.body).toMatchObject({ reasoning_effort: "none", prompt_cache_key: "p_1:m_1" });
+  });
+
   /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */
   it("marks the stable part with a five-minute marker", async () => {
     const { judge, sent } = wired({ model: CLAUDE });

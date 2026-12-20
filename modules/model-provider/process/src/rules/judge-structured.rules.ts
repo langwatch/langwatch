@@ -97,12 +97,27 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
   return { providerOptions: { [providerKey]: { prompt_cache_key: key } } };
 }
 
-/** The prompt of one judge call: system turn, messages and the prompt-cache hints (ADR-249). */
+/**
+ * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
+ * refuse function tools, so the verdict tool, under any other reasoning effort.
+ */
+function reasoningOffOptionsOf(model: string): ProviderOptions {
+  const providerKey = model.split("/")[0] ?? "";
+  if (providerKey !== "openai" && providerKey !== "azure") return {};
+  const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
+  if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
+  return { [providerKey]: { reasoningEffort: "none" } };
+}
+
+/** The prompt of one judge call: system turn, messages and the provider hints (ADR-249). */
 export function judgePromptOf({
+  model,
   system,
   messages,
   cache,
 }: {
+  /** The model that runs, provider prefixed. */
+  model: string;
   system: string;
   messages: readonly JudgeMessage[];
   cache?: JudgePromptCache;
@@ -111,10 +126,16 @@ export function judgePromptOf({
   messages: ModelMessage[];
   providerOptions?: ProviderOptions;
 } {
+  const cacheKey = promptCacheKeyOptionsOf(cache).providerOptions ?? {};
+  const reasoningOff = reasoningOffOptionsOf(model);
+  const providerKeys = new Set([...Object.keys(cacheKey), ...Object.keys(reasoningOff)]);
+  const providerOptions: ProviderOptions = Object.fromEntries(
+    [...providerKeys].map((key) => [key, { ...cacheKey[key], ...reasoningOff[key] }]),
+  );
   return {
     system: judgeSystemOf({ system, messages, ...(cache ? { cache } : {}) }),
     messages: judgeModelMessagesOf(messages, cache),
-    ...promptCacheKeyOptionsOf(cache),
+    ...(providerKeys.size > 0 ? { providerOptions } : {}),
   };
 }
 

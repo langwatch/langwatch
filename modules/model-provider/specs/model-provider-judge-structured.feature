@@ -104,6 +104,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And carries none when the entry does not list it
 
   @unit
+  Scenario: An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool
+    Given a judge model on OpenAI or Azure whose catalogue entry says reasoning can be turned off
+    When the evaluation module asks for a verdict
+    Then the chat completions call carries reasoning effort none, since those models refuse function tools with any other effort
+    And a model without that reasoning entry, or one on Bedrock, carries no reasoning effort
+    And an OpenAI judge asking for prompt caching still sends its prompt cache key
+
+  @unit
   Scenario: A Nova judge on Bedrock is priced from the catalogue
     Given a judge model named by a Bedrock inference profile of an Amazon Nova model
     When the evaluation module asks for a verdict

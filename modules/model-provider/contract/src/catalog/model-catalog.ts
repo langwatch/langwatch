@@ -124,6 +124,7 @@ export type ModelMetadata = {
   pricing: LLMModelEntry["pricing"];
   supportsImageInput: boolean;
   supportsAudioInput: boolean;
+  reasoningConfig?: LLMModelEntry["reasoningConfig"];
 };
 
 export function pickModelMetadata(modelId: string): ModelMetadata | null {
@@ -140,6 +141,7 @@ export function pickModelMetadata(modelId: string): ModelMetadata | null {
     pricing: model.pricing,
     supportsImageInput: model.supportsImageInput,
     supportsAudioInput: model.supportsAudioInput,
+    ...(model.reasoningConfig ? { reasoningConfig: model.reasoningConfig } : {}),
   };
 }
 
