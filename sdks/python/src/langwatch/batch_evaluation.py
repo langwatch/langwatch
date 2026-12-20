@@ -401,6 +401,9 @@ class BatchEvaluation:
         asyncio.run(wait_for_completion(self))
 
 
+_CUT_CALL_RETRIES = 2
+
+
 async def run_evaluation(
     data: DatasetEntry,
     evaluation: str,
@@ -436,6 +439,11 @@ async def run_evaluation(
 
         async with create_async_client(timeout=900) as client:
             response = settled_evaluate_response(await client.post(**request_params))
+            # A deploy cut the call before it finished and nothing was recorded: send it again.
+            for _ in range(_CUT_CALL_RETRIES):
+                if response.status_code != 499:
+                    break
+                response = settled_evaluate_response(await client.post(**request_params))
             better_raise_for_status(response)
 
         result = response.json()

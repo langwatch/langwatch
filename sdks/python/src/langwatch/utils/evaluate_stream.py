@@ -8,11 +8,14 @@ the stream ignores the header and answers plain JSON, which passes through.
 """
 
 import json
+import re
 from typing import Any, Dict, Optional
 
 import httpx
 
 EVALUATE_ACCEPT = "text/event-stream, application/json;q=0.9"
+
+_SSE_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 _STREAM_ENDED_EARLY = {
     "error": "The evaluation stream ended before its result arrived.",
@@ -23,10 +26,13 @@ _STREAM_ENDED_EARLY = {
 def _result_event_data(text: str) -> Optional[Dict[str, Any]]:
     event: Optional[str] = None
     data_lines: list[str] = []
-    for line in text.splitlines() + [""]:
+    for line in _SSE_LINE_BREAK.split(text) + [""]:
         if line == "":
             if event == "result" and data_lines:
-                parsed = json.loads("\n".join(data_lines))
+                try:
+                    parsed = json.loads("\n".join(data_lines))
+                except ValueError:
+                    return None
                 return parsed if isinstance(parsed, dict) else None
             event, data_lines = None, []
         elif line.startswith(":"):
@@ -44,7 +50,8 @@ def settled_evaluate_response(response: httpx.Response) -> httpx.Response:
     A stream that closes without a result reads as a retryable 502, so the
     caller's transient-error retry sends the evaluation again.
     """
-    content_type = response.headers.get("content-type", "")
+    headers = getattr(response, "headers", None)
+    content_type = headers.get("content-type", "") if headers is not None else ""
     if not (isinstance(content_type, str) and content_type.startswith("text/event-stream")):
         return response
 

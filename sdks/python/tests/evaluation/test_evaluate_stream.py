@@ -153,3 +153,74 @@ class TestSettledEvaluateResponse:
 
         assert settled.status_code == 400
         assert settled.json() == {"error": "Invalid settings"}
+
+    def test_a_result_cut_mid_json_reads_as_a_retryable_502(self):
+        request = httpx.Request("POST", f"{ENDPOINT}/api/v1/evaluations/x/evaluate")
+        cut = httpx.Response(
+            200,
+            content=b'event: result\ndata: {"status":200,"body":',
+            headers={"content-type": "text/event-stream"},
+            request=request,
+        )
+
+        assert settled_evaluate_response(cut).status_code == 502
+
+    def test_keeps_unicode_line_separators_inside_the_result(self):
+        request = httpx.Request("POST", f"{ENDPOINT}/api/v1/evaluations/x/evaluate")
+        details = "first second\u0085third"
+        data = json.dumps(
+            {"status": 200, "body": {"status": "processed", "details": details}},
+            ensure_ascii=False,
+        )
+        streamed = httpx.Response(
+            200,
+            content=f"event: result\ndata: {data}\n\n".encode(),
+            headers={"content-type": "text/event-stream"},
+            request=request,
+        )
+
+        assert settled_evaluate_response(streamed).json()["details"] == details
+
+
+class TestEvaluateRetriesACutRead:
+    def test_sends_again_when_the_body_read_was_cut(self):
+        seen: List[httpx.Request] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            if len(seen) == 1:
+                raise httpx.RemoteProtocolError("peer closed connection", request=request)
+            return _stream_response(200, {"status": "processed", "passed": True})
+
+        with patch("tenacity.nap.time.sleep"):
+            result = _run(
+                handle,
+                lambda: evaluate("langevals/llm_boolean", data={"input": "q", "output": "a"}),
+            )
+
+        assert len(seen) == 2
+        assert result.status == "processed"
+
+
+class TestBatchEvaluationResendsACutCall:
+    def test_resends_a_call_a_deploy_cut(self):
+        import asyncio
+
+        from langwatch.batch_evaluation import DatasetEntry, run_evaluation
+
+        responses = [
+            _stream_response(499, {"error": "stopped", "retryable": True}),
+            _stream_response(200, {"status": "processed", "passed": True, "score": 1}),
+        ]
+        transport = httpx.MockTransport(lambda _request: responses.pop(0))
+
+        with patch(
+            "langwatch.batch_evaluation.create_async_client",
+            side_effect=lambda **_: httpx.AsyncClient(transport=transport),
+        ), patch("langwatch.batch_evaluation.langwatch.get_endpoint", return_value=ENDPOINT):
+            _, result = asyncio.run(
+                run_evaluation(DatasetEntry(input="q"), "langevals/exact_match")
+            )
+
+        assert result.status == "processed"
+        assert responses == []

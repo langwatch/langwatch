@@ -19,16 +19,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
 
-const loggerSpies = vi.hoisted(() => ({
-  warn: vi.fn(),
-  info: vi.fn(),
-  error: vi.fn(),
-  debug: vi.fn(),
-}));
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
 vi.mock("@langwatch/observability", async (importOriginal) => ({
   ...(await importOriginal<typeof observabilityModule>()),
-  createLogger: () => loggerSpies,
+  createLogger: () => logged.logger,
 }));
+
+const ERROR_LEVEL = 50;
+const errorLines = () => logged.lines.filter((line) => line.level >= ERROR_LEVEL);
 
 const PROJECT_ID = "project-1";
 const EVALUATE_PATH = "/api/evaluations/langevals/exact_match/evaluate";
@@ -99,7 +100,7 @@ const errorResult = (details?: string): SingleEvaluationResult =>
   }) as SingleEvaluationResult;
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  logged.lines.length = 0;
 });
 
 describe("given a guardrail whose judge provider refuses its key", () => {
@@ -181,8 +182,8 @@ describe("given settings the evaluator's schema rejects", () => {
     expect(response.status).toBe(400);
     expect(body.error).toContain("case_sensitive");
     expect(door.runs).toHaveLength(0);
-    expect(loggerSpies.error).not.toHaveBeenCalled();
-    expect(loggerSpies.warn).toHaveBeenCalled();
+    expect(errorLines()).toEqual([]);
+    expect(logged.lines.findLine("warn", "invalid settings")).toBeDefined();
   });
 });
 
@@ -228,9 +229,9 @@ describe("given an evaluator still running when the request's signal aborts", ()
           kind: "evaluation_request_aborted",
           retryable: true,
         });
-        expect(loggerSpies.error).not.toHaveBeenCalled();
-        const stopped = loggerSpies.warn.mock.calls.filter(
-          ([, message]) => typeof message === "string" && message.startsWith("evaluation stopped"),
+        expect(errorLines()).toEqual([]);
+        const stopped = logged.lines.filter(
+          (line) => typeof line.msg === "string" && line.msg.startsWith("evaluation stopped"),
         );
         expect(stopped).toHaveLength(1);
       });
@@ -242,7 +243,7 @@ describe("given an evaluator still running when the request's signal aborts", ()
 
     expect(reported).toHaveLength(0);
     expect(response.status).toBe(499);
-    expect(loggerSpies.error).not.toHaveBeenCalled();
+    expect(errorLines()).toEqual([]);
   });
 
   describe("when the evaluator still answers a verdict", () => {
@@ -268,6 +269,6 @@ describe("given an evaluator whose peer API closed while the request was open", 
     expect(door.reported).toHaveLength(0);
     expect(response.status).toBe(499);
     await expect(response.json()).resolves.toMatchObject({ retryable: true });
-    expect(loggerSpies.error).not.toHaveBeenCalled();
+    expect(errorLines()).toEqual([]);
   });
 });

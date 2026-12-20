@@ -32,7 +32,12 @@ function resultEventOf(text: string): ResultEvent | null {
     .find(({ event, data }) => event === "result" && data !== "");
   if (!result) return null;
 
-  const parsed: unknown = JSON.parse(result.data);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result.data);
+  } catch {
+    return null;
+  }
   if (typeof parsed !== "object" || parsed === null) return null;
   if (!("status" in parsed) || typeof parsed.status !== "number") return null;
 

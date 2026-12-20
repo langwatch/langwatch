@@ -88,7 +88,11 @@ _RETRYABLE_STATUS_CODES = frozenset({499, 502, 503, 504, 524})
 
 
 def _is_transient_evaluator_error(exc: BaseException) -> bool:
-    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+    # A body cut mid-read (a deploy, a dropped proxy connection) raises before any status exists.
+    if isinstance(
+        exc,
+        (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError),
+    ):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in _RETRYABLE_STATUS_CODES

@@ -80,4 +80,14 @@ describe("settledEvaluateResponse()", () => {
     expect(settled.status).toBe(502);
     await expect(settled.json()).resolves.toMatchObject({ retryable: true });
   });
+
+  it("reads a result cut mid-JSON as a retryable 502", async () => {
+    const settled = await settledEvaluateResponse(
+      new Response('event: result\ndata: {"status":200,"body":', {
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+
+    expect(settled.status).toBe(502);
+  });
 });

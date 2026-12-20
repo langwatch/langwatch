@@ -156,7 +156,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       )
       .toSorted(
         (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() || left.id.localeCompare(right.id),
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          Number(left.id > right.id) - Number(left.id < right.id),
       )
       .map((row) =>
         enabledGuardrailMonitorSchema.parse({
