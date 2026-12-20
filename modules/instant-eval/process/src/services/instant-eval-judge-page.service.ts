@@ -21,6 +21,7 @@ import type {
 } from "../eventing/instant-eval-processing.intent.ts";
 import type { InstantEvalCancellationRepository } from "../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentsRepository } from "../repositories/instant-eval-judgments.repository.ts";
+import { instantEvalOwnModelRefusal } from "../rules/instant-eval-judge-page.rules.ts";
 import {
   INSTANT_EVAL_PAGE_FAILURE_CEILING,
   instantEvalPageFailureRate,
@@ -51,7 +52,6 @@ import { InstantEvalJudgePageRoutingService } from "./instant-eval-judge-page-ro
 import {
   INSTANT_EVAL_JUDGE_CONCURRENCY,
   InstantEvalJudgeRowsService,
-  type InstantEvalJudgeUsage,
   type InstantEvalRowsJudgement,
 } from "./instant-eval-judge-rows.service.ts";
 import {
@@ -215,27 +215,11 @@ export class InstantEvalJudgePageService {
     this.#leaseMsLeft(input);
     const loaded = await this.context.load({ projectId, runId });
 
-    // Checked before the page rather than during it: a page is seconds of
-    // judging, and stopping between pages is what the cancel contract
-    // promises. The watch below is what stops one already under way.
-    if (await this.cancellation.isRequested({ runId })) {
-      this.readAhead.discard({ runId });
-      return EMPTY_INSTANT_EVAL_PAGE;
-    }
-    // A run its callers already read as stalled spends nothing more; the process stalls it.
-    const isStalled = isInstantEvalRunStalled({
-      row: loaded.row,
-      now: Temporal.Instant.fromEpochMilliseconds(this.now()),
-      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
-    });
-    if (isStalled) {
-      this.readAhead.discard({ runId });
-      return { ...EMPTY_INSTANT_EVAL_PAGE, stalled: true };
-    }
+    const stopped = await this.#stoppedBeforeStart({ loaded, runId });
+    if (stopped) return stopped;
 
-    // Thrown rather than answered empty: a run stopped by the budget did not
-    // finish its selection, and recording it as complete would report a
-    // partial answer as the whole one.
+    // Thrown rather than answered empty: a run stopped by the budget did not finish its
+    // selection, and recording it as complete would report a partial answer as the whole one.
     const inFlightUsd = this.pageRouting.inFlightUsd({ row: loaded.row, routed: input.routed });
     await this.budget.assertWithinBudget({ projectId, reservationId: runId, inFlightUsd });
     await this.gatewayBudget.assertWithinGatewayBudget({ projectId, inFlightUsd });
@@ -245,15 +229,15 @@ export class InstantEvalJudgePageService {
     if (keyPage.keys.length === 0) return EMPTY_INSTANT_EVAL_PAGE;
 
     const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
-    // Every row refused or not found on the own model is a run that cannot judge anything; skips
-    // would read as "nothing matched". Runs only: a judged query keeps them as skips.
-    // A stopped page is cut instead. A recalled verdict is an answer to write, not a missing model.
-    const refusal = stop === null ? ownModelRefusalOf(judged.usage) : "none";
+    // A run whose own model refused every row cannot judge anything; a stopped page is cut instead.
+    const refusal = stop === null ? instantEvalOwnModelRefusal(judged) : "none";
     if (refusal === "key_invalid" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
       throw new InstantEvalDecisionModelKeyInvalidError();
     }
-    const isNotFound = refusal === "not_found" && !judged.recalled;
-    if (isNotFound && (await this.ownModels.isReachableOwnDecisionModel({ projectId }))) {
+    if (
+      refusal === "not_found" &&
+      (await this.ownModels.isReachableOwnDecisionModel({ projectId }))
+    ) {
       throw new InstantEvalDecisionModelNotFoundError();
     }
     const cut = cutPageAtStop({ judged, keys: keyPage.keys });
@@ -290,6 +274,29 @@ export class InstantEvalJudgePageService {
 
     const outcome = pageOutcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
     return unbilledNanoUsd > 0 ? { ...outcome, unbilledNanoUsd } : outcome;
+  }
+
+  /**
+   * Checked before the page rather than during it: a page is seconds of judging, and stopping
+   * between pages is what the cancel contract promises. A run its callers already read as
+   * stalled spends nothing more; the process stalls it.
+   */
+  async #stoppedBeforeStart({
+    loaded,
+    runId,
+  }: {
+    loaded: InstantEvalLoadedRun;
+    runId: string;
+  }): Promise<InstantEvalPageOutcome | undefined> {
+    const isCancelled = await this.cancellation.isRequested({ runId });
+    const isStalled = isInstantEvalRunStalled({
+      row: loaded.row,
+      now: Temporal.Instant.fromEpochMilliseconds(this.now()),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
+    if (!isCancelled && !isStalled) return undefined;
+    this.readAhead.discard({ runId });
+    return isCancelled ? EMPTY_INSTANT_EVAL_PAGE : { ...EMPTY_INSTANT_EVAL_PAGE, stalled: true };
   }
 
   /**
@@ -489,15 +496,4 @@ export class InstantEvalJudgePageService {
 
     return mapping.counters;
   }
-}
-
-/**
- * Whether the page sent rows and every one came back with the same reason an own model's
- * settings fix: a refused key, or a model or deployment its provider does not have.
- */
-function ownModelRefusalOf(usage: InstantEvalJudgeUsage): "key_invalid" | "not_found" | "none" {
-  if (usage.requests === 0) return "none";
-  if (usage.skipped.classifier_key_invalid === usage.requests) return "key_invalid";
-  if (usage.skipped.classifier_not_configured === usage.requests) return "not_found";
-  return "none";
 }
