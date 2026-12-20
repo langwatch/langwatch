@@ -189,7 +189,8 @@ export const positionOnAxis = ({
 /** Money to its first significant digit below a dollar ($0.002, $0.0003), cents from $1 up. */
 export const formatRowCost = (value: number): string => {
   if (value === 0) return "$0";
-  if (Math.abs(value) >= 1) return `$${value.toFixed(2)}`;
   const decimals = Math.min(20, Math.ceil(-Math.log10(Math.abs(value))));
-  return `$${value.toFixed(decimals).replace(/0+$/, "")}`;
+  const rounded = Number(value.toFixed(decimals));
+  if (Math.abs(rounded) >= 1) return `$${value.toFixed(2)}`;
+  return `$${rounded.toFixed(decimals).replace(/0+$/, "")}`;
 };
