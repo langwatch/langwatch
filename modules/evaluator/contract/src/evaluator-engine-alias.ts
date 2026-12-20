@@ -72,6 +72,13 @@ function judgeModelOf(fields: Record<string, unknown>): unknown {
   return Object.keys(nested).length > 0 ? nested.model : fields.model;
 }
 
+/** The models a saved evaluator calls, as its config names them; empty for code and workflows. */
+export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): string[] {
+  if (type !== "evaluator") return [];
+  const model = judgeModelOf(recordOf(config));
+  return typeof model === "string" && model.length > 0 ? [model] : [];
+}
+
 /**
  * The engine an evaluator's legacy fields name. An LLM judge whose model is a decision model is
  * the decision engine; the caller says which models are (the model-provider catalogue owns it).

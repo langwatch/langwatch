@@ -198,6 +198,35 @@ describe("given the online evaluations editor is on", () => {
       });
     });
 
+    /** @scenario Each row names the model its evaluator calls beside the cost a day */
+    it("names the judge model under the engine, and none for a code evaluator", () => {
+      state.monitors = [
+        monitor({
+          id: "mon_model",
+          name: "Polite",
+          evaluator: {
+            id: "evaluator_model",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "openai/gpt-6-luna", prompt: "Is it polite?" },
+            },
+          },
+        }),
+        monitor({
+          id: "mon_code",
+          name: "Code check",
+          evaluator: { id: "evaluator_code", type: "code", config: { code: "x = 1" } },
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_model")).getByTestId("monitor-model-mon_model")).toHaveTextContent(
+        "openai/gpt-6-luna",
+      );
+      expect(within(rowOf("mon_code")).queryByTestId("monitor-model-mon_code")).toBeNull();
+    });
+
     /** @scenario A scored evaluation shows its mean score and a category evaluation its leading label */
     it("reads a mean score and a leading label", () => {
       state.monitors = [

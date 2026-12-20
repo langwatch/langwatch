@@ -264,6 +264,17 @@ describe("the usage page", () => {
       expect(within(card).getByText("Resets on 1 Dec")).toBeInTheDocument();
     });
 
+    /** @scenario "The events card says what counts as an event and links the full list" */
+    it("names what counts as an event and links the billable events page", () => {
+      renderPage();
+
+      const definition = screen.getByTestId("usage-events-definition");
+      expect(definition).toHaveTextContent("evaluation results");
+      expect(
+        within(definition).getByRole("link", { name: "What counts as an event" }),
+      ).toHaveAttribute("href", "https://langwatch.ai/docs/pricing/billable-events");
+    });
+
     /** @scenario "Each project's share of the month is listed, the busiest first" */
     it("lists each project with events, the busiest first", () => {
       renderPage();
