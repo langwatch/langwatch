@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { CachedLuaScript, type LuaScriptRedis } from "@langwatch/group-queue/operational";
 
 import { type KeptPieceAnswer, PiiPieceAnswerRepository } from "../pii-piece-answer.repository.ts";
 
@@ -65,7 +65,7 @@ redis.call('SET', KEYS[1], '[' .. table.concat(parts, ',') .. ']', 'PX', ARGV[2]
 return 1
 `;
 
-const MERGE_LINE_ANSWER_SHA = createHash("sha1").update(MERGE_LINE_ANSWER_SCRIPT).digest("hex");
+const MERGE_ANSWER = new CachedLuaScript(MERGE_LINE_ANSWER_SCRIPT);
 
 /** Commands started, or skipped and why. */
 type SentCommands<T> =
@@ -73,11 +73,9 @@ type SentCommands<T> =
   | Readonly<{ kind: "skipped"; why: string }>;
 
 /** Only what the answers call of a `RedisConnection`. */
-export interface PiiPieceAnswerRedis {
+export interface PiiPieceAnswerRedis extends LuaScriptRedis {
   readonly status: string;
   get(key: string): Promise<unknown>;
-  evalsha(sha: string, keys: 1, key: string, ...args: string[]): Promise<unknown>;
-  eval(script: string, keys: 1, key: string, ...args: string[]): Promise<unknown>;
 }
 
 /**
@@ -119,27 +117,9 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
       entries.map(
         ({ key, value }) =>
           () =>
-            this.#merge({ key: `${KEY_PREFIX}${key}`, value, expiresInMs }),
+            MERGE_ANSWER.run(this.redis, 1, `${KEY_PREFIX}${key}`, value, expiresInMs),
       ),
     );
-  }
-
-  /** The script by its hash, sent whole once when Redis does not hold it yet. */
-  async #merge({
-    key,
-    value,
-    expiresInMs,
-  }: {
-    key: string;
-    value: string;
-    expiresInMs: string;
-  }): Promise<unknown> {
-    try {
-      return await this.redis.evalsha(MERGE_LINE_ANSWER_SHA, 1, key, value, expiresInMs);
-    } catch (error) {
-      if (!String(error).includes("NOSCRIPT")) throw error;
-      return this.redis.eval(MERGE_LINE_ANSWER_SCRIPT, 1, key, value, expiresInMs);
-    }
   }
 
   /** How many of the writes landed; none when they were skipped. */
