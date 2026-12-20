@@ -145,7 +145,7 @@ updateTestSuite(input: ScenarioTestSuiteUpdateInput): Promise<ScenarioTestSuite>
 #### `run`
 
 ```typescript
-run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators?: ShadowedEvaluator[] }>;
+run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }>;
 ```
 
 #### `runAll`
@@ -244,7 +244,7 @@ platformUrl(input: { projectSlug: string; path: string }): string;
 
 |             |                                       |
 | ----------- | ------------------------------------- |
-| Declared at | `src/transport/run-plans.rest.ts:167` |
+| Declared at | `src/transport/run-plans.rest.ts:165` |
 | Base URL    | `/api/v1/run-plans`                   |
 | Addressing  | v1-only                               |
 | Credential  | project                               |
@@ -253,7 +253,7 @@ platformUrl(input: { projectSlug: string; path: string }): string;
 
 List the project's run plans. Archived plans are left out unless includeArchived is set. Test suites are not run plans and are listed by the test suites family.
 
-Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:172`.
+Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:170`.
 
 Answers at `/api/v1/run-plans`.
 
@@ -262,27 +262,27 @@ Answers at `/api/v1/run-plans`.
 interface Query {
   includeArchived?: string;
 }
-// Response: z.array(runPlanWireSchema) (inline, src/transport/run-plans.rest.ts:175)
+// Response: z.array(runPlanWireSchema) (inline, src/transport/run-plans.rest.ts:173)
 ```
 
 #### `POST /run` · `runRunPlan`
 
 Run a configuration under a name. The name identifies the run plan: send a name already in use and that plan's configuration is replaced with this one, send a new name and the plan is created, send no name and one is derived from what the run covers and what it runs against.
 
-Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:190`.
+Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:188`.
 
 Answers at `/api/v1/run-plans/run`.
 
 ```typescript
-type Body = z.infer<typeof runPlanRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:135
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
+type Body = z.infer<typeof runPlanRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:136
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
 ```
 
 #### `GET /:id` · `getRunPlan`
 
 Read one run plan. An id the project does not hold, and a test suite id, both answer 404 suite_not_found.
 
-Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:215`.
+Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:213`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -298,13 +298,13 @@ type Response = z.infer<typeof runPlanWireSchema>; // ../contract/src/suite-rest
 
 Run a plan again
 
-Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:230`.
+Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:228`.
 
 Answers at `/api/v1/run-plans/:id/run`.
 
 ```typescript
 type Params = z.infer<typeof runPlanIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:47
-// Body: rerunInputSchema, src/rules/suite-wire-v1.rules.ts:152
+// Body: rerunInputSchema, src/rules/suite-wire-v1.rules.ts:153
 interface Body {
   idempotencyKey?: string;
   parameters?: Record<
@@ -315,14 +315,14 @@ interface Body {
   maxParallel?: number;
 }
 type BodySchema0 = string | number | boolean | null | BodySchema0[] | Record<string, BodySchema0>;
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
 ```
 
 #### `DELETE /:id` · `archiveRunPlan`
 
 Archive a run plan. The plan stops being listed and its run history is kept. The scenarios it referenced are left where they are.
 
-Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:258`.
+Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:256`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -485,8 +485,8 @@ Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:25
 Answers at `/api/v1/test-suites`.
 
 ```typescript
-type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:282
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:237
+type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:278
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:233
 ```
 
 #### `GET /templates` · `listSuiteTemplates`
@@ -510,11 +510,11 @@ Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:29
 Answers at `/api/v1/test-suites/templates/:templateId/apply`.
 
 ```typescript
-// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:520
+// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:519
 interface Params {
   templateId: string;
 }
-// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:530
+// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:529
 interface Body {
   fit: {
     agentName: string;
@@ -523,7 +523,7 @@ interface Body {
   };
   name?: string;
 }
-// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:509
+// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:508
 interface Response {
   suiteId: string;
   slug: string;
@@ -545,7 +545,7 @@ Answers at `/api/v1/test-suites/:id`.
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:270
+type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:266
 ```
 
 #### `PATCH /:id` · `updateTestSuite`
@@ -558,8 +558,8 @@ Answers at `/api/v1/test-suites/:id`.
 
 ```typescript
 type Params = z.infer<typeof testSuiteIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:72
-type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:293
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:237
+type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:289
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:233
 ```
 
 #### `DELETE /:id` · `archiveTestSuite`
@@ -589,8 +589,8 @@ Answers at `/api/v1/test-suites/:id/run`.
 
 ```typescript
 type Params = z.infer<typeof testSuiteIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:72
-type Body = z.infer<typeof testSuiteRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:155
-type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:196
+type Body = z.infer<typeof testSuiteRunInputSchema>; // src/rules/suite-wire-v1.rules.ts:156
+type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-v1.rules.ts:197
 ```
 
 ## tRPC transport
@@ -770,7 +770,7 @@ type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-t
 // Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:165)
 
 // suites.testSuites.applyTemplate
-// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:493
+// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:492
 interface Input {
   templateId: string;
   fit: {
@@ -781,7 +781,7 @@ interface Input {
   name?: string;
   projectId: string;
 }
-type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:509
+type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:508
 ```
 
 ## Sockets
