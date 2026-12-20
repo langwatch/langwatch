@@ -112,6 +112,12 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
 
   @unit
+  Scenario: Media sent to an Azure deployment is left to the provider
+    Given a judge model named by an Azure deployment, whose name the customer chose
+    When the messages carry an image
+    Then the call reaches the provider, since the deployment name does not prove which model serves it
+
+  @unit
   Scenario: A Nova judge on Bedrock is priced from the catalogue
     Given a judge model named by a Bedrock inference profile of an Amazon Nova model
     When the evaluation module asks for a verdict

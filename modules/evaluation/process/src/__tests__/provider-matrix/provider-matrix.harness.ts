@@ -119,25 +119,33 @@ export function outcomeOf(
   };
 }
 
-/** Appends samples as JSON lines to the run's output file; a running spend total guards the cap. */
+/**
+ * Appends samples as JSON lines to the run's output file. Spent plus the estimates reserved by
+ * calls still in flight guards the cap.
+ */
 export class MatrixLedger {
   private spent = 0;
+  private reserved = 0;
   constructor(
     private readonly path: string | undefined,
     private readonly capUsd: number,
   ) {
     if (path) writeFileSync(path, "");
   }
-  record(sample: MatrixSample): void {
+  /** Records a sample, releasing the estimate its call reserved. */
+  record(sample: MatrixSample, { reservedUsd = 0 }: { reservedUsd?: number } = {}): void {
+    this.reserved -= reservedUsd;
     this.spent += sample.costUsd ?? 0;
     if (this.path) appendFileSync(this.path, `${JSON.stringify(sample)}\n`);
   }
   get spentUsd(): number {
     return this.spent;
   }
-  /** Whether another call estimated at `nextUsd` would stay under the cap. */
-  allows(nextUsd: number): boolean {
-    return this.spent + nextUsd < this.capUsd;
+  /** Reserves `estimateUsd` for one call when it still fits under the cap. */
+  admit(estimateUsd: number): boolean {
+    if (this.spent + this.reserved + estimateUsd >= this.capUsd) return false;
+    this.reserved += estimateUsd;
+    return true;
   }
 }
 

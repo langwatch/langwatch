@@ -71,6 +71,8 @@ async function inParallel<T, R>(
 const env = process.env;
 const enabled = env.EVALUATION_PROVIDER_MATRIX === "1";
 const CAP_USD = Number(env.MATRIX_CAP_USD ?? "15");
+/** What one call reserves against the cap while it is in flight. */
+const CALL_ESTIMATE_USD = 0.05;
 
 describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
   let nlpgo: NlpgoSubprocess;
@@ -88,6 +90,19 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       `matrix spend ${ledger.spentUsd.toFixed(4)} USD; missing ${JSON.stringify(missing)}`,
     );
   });
+
+  /** A call the cap left out, recorded so the output keeps its row. */
+  function skippedOver(base: Omit<MatrixSample, "status" | "ms" | "costUsd">): MatrixSample {
+    const sample: MatrixSample = {
+      ...base,
+      status: "skip",
+      errorCode: "budget_cap",
+      ms: 0,
+      costUsd: null,
+    };
+    ledger.record(sample);
+    return sample;
+  }
 
   /** One judge call of the online path, measured and recorded; refuses once the cap is near. */
   async function judgeOnce({
@@ -111,9 +126,7 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       fixture: trace.id,
       ...(rerun === undefined ? {} : { rerun }),
     };
-    if (!ledger.allows(0.05)) {
-      return { ...base, status: "skip", errorCode: "budget_cap", ms: 0, costUsd: null };
-    }
+    if (!ledger.admit(CALL_ESTIMATE_USD)) return skippedOver(base);
     const started = performance.now();
     let sample: MatrixSample;
     try {
@@ -135,7 +148,7 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
         costUsd: null,
       };
     }
-    ledger.record(sample);
+    ledger.record(sample, { reservedUsd: CALL_ESTIMATE_USD });
     return sample;
   }
 
@@ -178,6 +191,7 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
     call: () => Promise<{ verdict: unknown; costUsd: number | null }>;
   }): Promise<MatrixSample> {
     const base = { cell, provider: model.split("/")[0]!, model, kind };
+    if (!ledger.admit(CALL_ESTIMATE_USD)) return skippedOver(base);
     const started = performance.now();
     let sample: MatrixSample;
     try {
@@ -192,7 +206,7 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
         costUsd: null,
       };
     }
-    ledger.record(sample);
+    ledger.record(sample, { reservedUsd: CALL_ESTIMATE_USD });
     return sample;
   }
 
