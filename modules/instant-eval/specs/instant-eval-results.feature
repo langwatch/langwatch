@@ -366,3 +366,9 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When a key is recalled
     Then only the tenant's latest judged row of that key is answered
     And only judged rows are counted as judged results
+
+  @integration
+  Scenario: Recall by question reads the projection keyed by question
+    Given a tenant with many traces judged on several questions
+    When one question is recalled over traces spread across the tenant
+    Then the read uses the eval_results_by_question projection, which ClickHouse picks only when it reads fewer granules than the table's trace-first key
