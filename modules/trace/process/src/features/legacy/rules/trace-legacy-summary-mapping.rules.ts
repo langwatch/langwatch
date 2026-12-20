@@ -125,13 +125,15 @@ function assignCustomMetadata({
     ...parsedArrayKeys,
   ]);
 
-  for (const [key, value] of Object.entries(attributes)) {
-    if (knownKeys.has(key)) {
-      continue;
-    }
-
+  // A key sent as `metadata.<key>` wins over the same bare key, whichever folded first.
+  const entries = Object.entries(attributes).filter(([key]) => !knownKeys.has(key));
+  const sentFirst = [
+    ...entries.filter(([key]) => key.startsWith("metadata.")),
+    ...entries.filter(([key]) => !key.startsWith("metadata.")),
+  ];
+  for (const [key, value] of sentFirst) {
     const bareKey = key.startsWith("metadata.") ? key.slice("metadata.".length) : key;
-    if (bareKey && metadata[bareKey] === undefined) {
+    if (bareKey && (!Object.hasOwn(metadata, bareKey) || metadata[bareKey] === undefined)) {
       metadata[bareKey] = value;
     }
   }

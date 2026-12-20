@@ -64,6 +64,19 @@ describe("EvaluatorModule.findTraceIdsPassingPreconditions", () => {
 
       expect(ids).toEqual(["t-pro"]);
     });
+
+    /** @scenario "A metadata key decides the preview and the run the same way" */
+    it("reads a metadata key named custom as a key, not as a wrapper", async () => {
+      const { app } = createEvaluatorTestApp();
+
+      const ids = await app.findTraceIdsPassingPreconditions({
+        evaluatorType: "custom/refunds",
+        preconditions: [{ field: "metadata.value", key: "custom", rule: "is", value: "pro" }],
+        traces: [trace({ traceId: "t-custom", metadata: { custom: "pro" } })],
+      });
+
+      expect(ids).toEqual(["t-custom"]);
+    });
   });
 
   describe("given a check whose evaluator requires an expected output", () => {

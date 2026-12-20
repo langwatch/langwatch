@@ -46,6 +46,25 @@ describe("buildTraceEvaluationFields", () => {
 
       expect(fields.customMetadata).toEqual({ plan: "pro" });
     });
+
+    it("keeps keys sent as metadata that read like internal names", () => {
+      const fields = buildTraceEvaluationFields({
+        ...SUMMARY,
+        attributes: {
+          "metadata.prompt_version_ids": "v1",
+          "metadata.langwatch.team": "core",
+          "metadata.models": "gpt-5",
+          "langwatch.team": "ignored",
+          "scenario.run_id": "run-1",
+        },
+      });
+
+      expect(fields.customMetadata).toEqual({
+        prompt_version_ids: "v1",
+        "langwatch.team": "core",
+        models: "gpt-5",
+      });
+    });
   });
 
   describe("given a metadata.value precondition on plan", () => {

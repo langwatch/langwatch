@@ -28,6 +28,9 @@ const FOLDED: Record<string, Record<string, string>> = {
     "metadata.plan": "pro",
   },
   "one key in two spellings": { "metadata.plan": "pro", plan: "free" },
+  "the bare spelling folded first": { plan: "free", "metadata.plan": "pro" },
+  "keys named like object properties": { "metadata.constructor": "pro", custom: "yes" },
+  "run ids the fold lifts from spans": { "scenario.run_id": "run-1", "evaluation.run_id": "run-2" },
 };
 
 describe("custom trace metadata", () => {
@@ -40,10 +43,20 @@ describe("custom trace metadata", () => {
     });
   });
 
+  describe("given one key sent as metadata and as a bare attribute", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("keeps the value sent as metadata, whichever folded first", () => {
+      expect(customTraceMetadataOf({ plan: "free", "metadata.plan": "pro" })).toEqual({
+        plan: "pro",
+      });
+    });
+  });
+
   describe("given reserved fields beside one custom key", () => {
     /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
-    it("keeps only the custom key", () => {
+    it("keeps only the custom keys", () => {
       expect(customTraceMetadataOf(FOLDED["reserved fields beside custom ones"] ?? {})).toEqual({
+        models: '["gpt-5"]',
         plan: "pro",
       });
     });

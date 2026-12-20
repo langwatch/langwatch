@@ -101,11 +101,7 @@ export function buildPreconditionTraceDataFromTrace({
   spans: Span[];
   events?: ElasticSearchTrace["events"];
 }): PreconditionTraceData {
-  const { custom, ...flat } = trace.metadata ?? {};
-  const customMetadata: Record<string, string> = {
-    ...customMetadataOfTraceMetadata(flat),
-    ...customMetadataOfTraceMetadata(custom ?? {}),
-  };
+  const customMetadata = customMetadataOfTraceMetadata(trace.metadata ?? {});
 
   return {
     input: trace.input?.value ?? null,
