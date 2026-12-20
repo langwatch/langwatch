@@ -109,5 +109,26 @@ describe.skipIf(!DB_URL)("PrismaDatasetRecordRepository.createMany skipping exis
       expect(await stored(datasetId)).toEqual([]);
       expect(await stored(otherId)).toEqual([[recA, `${recA} from ${otherId}`]]);
     });
+
+    /** @scenario "A skipped id another dataset holds refuses the write" */
+    it("rolls back the new row when written outside a dataset lock", async () => {
+      const otherId = `dataset_other_unlocked_${suffix}`;
+      const datasetId = `dataset_target_unlocked_${suffix}`;
+      const recA = `rec-taken-unlocked-${suffix}`;
+      const recB = `rec-new-unlocked-${suffix}`;
+      await write({ datasetId: otherId, ids: [recA] });
+
+      const failure = await failureOf(
+        records().createMany({
+          datasetId,
+          projectId: PROJECT_ID,
+          entries: [recA, recB].map((id) => ({ id, input: id })),
+          skipExisting: true,
+        }),
+      );
+
+      expect(failure).toMatchObject({ code: "dataset_record_id_taken" });
+      expect(await stored(datasetId)).toEqual([]);
+    });
   });
 });

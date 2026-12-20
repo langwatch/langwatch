@@ -158,7 +158,7 @@ export class DatasetChunkService {
     storage: DatasetChunkRepository;
     /** Forced ids that, when the dataset already holds them, are kept as stored, not appended. */
     skipIfHeld?: readonly string[];
-  }): Promise<{ appended: number }> {
+  }): Promise<{ appended: number; kept: ReadonlyMap<string, unknown> }> {
     const ids = new Set(skipIfHeld);
     const source = { storage, projectId, ids };
     const scan =
@@ -169,20 +169,24 @@ export class DatasetChunkService {
     return this.datasets.withDatasetLock(dataset.id, async (tx) => {
       const current = await tx.getOne({ id: dataset.id, projectId });
       assertReady(current);
-      const held = ids.size > 0 ? await this.heldIds.confirm({ ...source, current, scan }) : null;
-      const kept = entries
+      const held =
+        ids.size > 0
+          ? await this.heldIds.confirm({ ...source, current, scan })
+          : new Map<string, unknown>();
+      const added = entries
         .map((entry, index) => ({ entry, id: forcedIds?.[index] }))
-        .filter(({ id }) => id === undefined || !held?.has(id));
-      if (kept.length === 0) return { appended: 0 };
+        .filter(({ id }) => id === undefined || !held.has(id));
+      if (added.length === 0) return { appended: 0, kept: held };
 
-      return this.appendLines({
+      const { appended } = await this.appendLines({
         tx,
         current,
         projectId,
-        entries: kept.map(({ entry }) => entry),
-        forcedIds: forcedIds ? kept.map(({ id }) => id) : undefined,
+        entries: added.map(({ entry }) => entry),
+        forcedIds: forcedIds ? added.map(({ id }) => id) : undefined,
         storage,
       });
+      return { appended, kept: held };
     });
   }
 

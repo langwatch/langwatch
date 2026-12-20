@@ -154,6 +154,12 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`dataset:${input.datasetId}`}, 0
     entries: (DatasetRecordInput & { id: string })[];
     skipExisting?: boolean;
   }): Promise<DatasetRecord[]> {
+    // An id another dataset holds refuses the whole write, so the insert rolls back with it.
+    if (input.skipExisting && this.root) {
+      return this.root.$transaction((client) =>
+        new PrismaDatasetRecordRepository(client, null).createMany(input),
+      );
+    }
     await this.database.datasetRecord.createMany({
       data: input.entries.map(({ id, ...entry }) => ({
         id,

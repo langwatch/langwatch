@@ -10,6 +10,8 @@ import type { ChunkOffset } from "../rules/dataset-chunking.rules.ts";
 
 /** What the off-lock read saw: the chunks it covered, and where each found id sat. */
 export type HeldIdsScan = Readonly<{
+  /** False when a chunk could not be read off the lock: the confirm then rereads every chunk. */
+  readable: boolean;
   chunkCount: number;
   offsets: readonly ChunkOffset[];
   foundIn: ReadonlyMap<string, number>;
@@ -35,26 +37,35 @@ export class DatasetChunkHeldIdsService {
     input: ChunkSource & { dataset: DatasetMutationRecord; ids: ReadonlySet<string> },
   ): Promise<HeldIdsScan> {
     const chunkCount = input.dataset.chunkCount ?? 0;
-    const foundIn = await this.readNewestFirst({
-      ...input,
-      datasetId: input.dataset.id,
-      indices: range(0, chunkCount),
-    });
-    return { chunkCount, offsets: readOffsets(input.dataset), foundIn };
+    try {
+      const found = await this.readNewestFirst({
+        ...input,
+        datasetId: input.dataset.id,
+        indices: range(0, chunkCount),
+      });
+      const foundIn = new Map([...found].map(([id, { index }]) => [id, index] as const));
+      return { readable: true, chunkCount, offsets: readOffsets(input.dataset), foundIn };
+    } catch {
+      logger.warn(
+        { projectId: input.projectId, datasetId: input.dataset.id },
+        "off-lock chunk read failed during held-id scan; falling back to full in-lock scan",
+      );
+      return { readable: false, chunkCount, offsets: [], foundIn: new Map() };
+    }
   }
 
-  /** Under the lock: the ids of `ids` the dataset holds now. */
+  /** Under the lock: the ids of `ids` the dataset holds now, each with its stored entry. */
   async confirm(
     input: ChunkSource & {
       current: DatasetMutationRecord;
       ids: ReadonlySet<string>;
       scan: HeldIdsScan | null;
     },
-  ): Promise<Set<string>> {
+  ): Promise<Map<string, unknown>> {
     const chunkCount = input.current.chunkCount ?? 0;
     const scan = input.scan;
     const indices =
-      scan && olderChunksKept({ scan, current: input.current })
+      scan?.readable && olderChunksKept({ scan, current: input.current })
         ? [...new Set(scan.foundIn.values()), ...range(scan.chunkCount, chunkCount)]
         : range(0, chunkCount);
     const foundIn = await this.readNewestFirst({
@@ -62,7 +73,7 @@ export class DatasetChunkHeldIdsService {
       datasetId: input.current.id,
       indices: indices.toSorted((a, b) => a - b),
     });
-    return new Set(foundIn.keys());
+    return new Map([...foundIn].map(([id, { entry }]) => [id, entry] as const));
   }
 
   /**
@@ -115,8 +126,8 @@ export class DatasetChunkHeldIdsService {
 
   private async readNewestFirst(
     input: ChunkSource & { datasetId: string; ids: ReadonlySet<string>; indices: number[] },
-  ): Promise<Map<string, number>> {
-    const foundIn = new Map<string, number>();
+  ): Promise<Map<string, { index: number; entry: unknown }>> {
+    const foundIn = new Map<string, { index: number; entry: unknown }>();
     for (const index of input.indices.toReversed()) {
       if (foundIn.size === input.ids.size) break;
       const rows = await input.storage.readChunk({
@@ -125,7 +136,9 @@ export class DatasetChunkHeldIdsService {
         index,
       });
       for (const line of rows) {
-        if (isChunkLine(line) && input.ids.has(line.id)) foundIn.set(line.id, index);
+        if (isChunkLine(line) && input.ids.has(line.id)) {
+          foundIn.set(line.id, { index, entry: line.entry });
+        }
       }
     }
     return foundIn;

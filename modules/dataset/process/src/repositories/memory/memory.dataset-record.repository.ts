@@ -134,6 +134,10 @@ export class MemoryDatasetRecordRepository implements DatasetRecordRepository {
     };
   }
 
+  #heldElsewhere(record: DatasetRecord, input: { datasetId: string; projectId: string }): boolean {
+    return record.datasetId !== input.datasetId || record.projectId !== input.projectId;
+  }
+
   async createMany(input: {
     datasetId: string;
     projectId: string;
@@ -141,6 +145,14 @@ export class MemoryDatasetRecordRepository implements DatasetRecordRepository {
     skipExisting?: boolean;
   }): Promise<DatasetRecord[]> {
     const now = toDate(this.#database.now());
+    if (input.skipExisting) {
+      // An id another dataset holds refuses the whole write before any row is stored.
+      const ours = this.#database.records().filter((record) => !this.#heldElsewhere(record, input));
+      const free = input.entries.filter(
+        (entry) => !this.#database.records().some((record) => record.id === entry.id),
+      );
+      assertNoneHeldElsewhere({ entries: input.entries, records: [...ours, ...free] });
+    }
     // The record id is one key across every dataset, as the Postgres primary key is.
     const written = input.skipExisting
       ? withoutHeldIds({
@@ -163,13 +175,10 @@ export class MemoryDatasetRecordRepository implements DatasetRecordRepository {
     }
 
     const created = new Set(input.entries.map((entry) => entry.id));
-    const records = this.#of(input)
+    return this.#of(input)
       .filter((record) => created.has(record.id))
       .toSorted(canonical)
       .map((record) => structuredClone(record));
-    if (input.skipExisting) assertNoneHeldElsewhere({ entries: input.entries, records });
-
-    return records;
   }
 
   async update(input: {
