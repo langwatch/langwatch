@@ -3,8 +3,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
   evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
   cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
-  decision model (ADR-240), code (ADR-242) or
-  Deterministic (ADR-247); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
+  decision model (ADR-240), code (ADR-242),
+  Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
@@ -21,7 +21,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model, Code and Deterministic
+    Then How to judge offers LLM judge, Decision model, Code, Deterministic and PII detection
     And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
@@ -38,7 +38,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Specialised model opens the form for ready-made evaluators
     When the editor opens
-    Then one line under the tiles says ready-made evaluators such as PII detection and RAG checks are set up in their own form
+    Then one line under the tiles says ready-made evaluators such as RAG checks and content safety are set up in their own form
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
     Then the online evaluation drawer opens for a new evaluation
@@ -299,8 +299,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: A test with no matching traces says so
-    When Test it finds no trace of the last 7 days the query matches
-    Then the panel says no trace matches
+    When Test it finds no trace in its window the query matches
+    Then the panel says no trace in this window matches, whether the window is the last 7 days or a batch
 
   @integration
   Scenario: Changing the draft clears the results of an earlier test
@@ -454,7 +454,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
 
   @integration
   Scenario: An evaluation the editor cannot write back whole is not edited here
-    Given a saved evaluation without a query, one on threads, and a guardrail
+    Given a saved evaluation without a query, and a guardrail
     When the member opens each edit address
     Then the screen says why it cannot be edited here and offers the drawer
     And the form is not shown
@@ -483,6 +483,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @unit
   Scenario: Compare shows the stored settings of a judge the editor cannot read
     Given two versions of a judge this editor shows read only
+    When the member compares the newer one
+    Then the change shows as the stored settings before and after, not as nothing changed
+
+  @unit
+  Scenario: Compare shows a change in a setting the editor keeps but does not show
+    Given two versions of a PII detection judge that differ only in a kept setting such as its language
     When the member compares the newer one
     Then the change shows as the stored settings before and after, not as nothing changed
 

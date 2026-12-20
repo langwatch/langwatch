@@ -1,13 +1,14 @@
 /**
- * How a monitor save checks its check type: built-in evaluators against their settings schema,
- * the rest on their type alone. The deterministic engine's settings live on its evaluator, which
- * validates them, so `langwatch/query` is checked on its type alone (ADR-247 decision 2).
+ * How a monitor save checks its check type: built-in evaluators against their settings schema, the
+ * rest on their type alone, `langwatch/query` (ADR-247) and `langwatch/topic_clustering` (ADR-262)
+ * included: their settings live on the evaluator, which validates them.
  */
 import {
   AVAILABLE_EVALUATORS,
   evaluatorsSchema,
   type EvaluatorTypes,
   QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import {
   MonitorCheckSettingsInvalidError,
@@ -19,6 +20,7 @@ export type MonitorCheckKind = "built_in" | "type_only" | "unknown";
 export function monitorCheckKindOf(checkType: string): MonitorCheckKind {
   const isTypeOnly =
     checkType === QUERY_EVALUATOR_TYPE ||
+    checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE ||
     checkType === "workflow" ||
     checkType.startsWith("code/") ||
     checkType.startsWith("custom/");

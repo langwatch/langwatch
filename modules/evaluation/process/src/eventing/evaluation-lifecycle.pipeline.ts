@@ -20,6 +20,7 @@ import {
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
 import {
+  RecordBatchWindowSettledCommand,
   RecordEvaluationLifecycleCompletedCommand,
   RecordEvaluationRanCommand,
   RecordMonitorErrorRateExceededCommand,
@@ -28,6 +29,7 @@ import {
   RecordTraceRowsEraseFailedCommand,
 } from "./evaluation-lifecycle.commands.ts";
 import {
+  evaluationBatchWindowSettledEventSchema,
   evaluationLifecycleCompletedEventSchema,
   evaluationMonitorErrorRateExceededEventSchema,
   evaluationOnlineEvaluationCappedEventSchema,
@@ -35,6 +37,7 @@ import {
   evaluationTraceRowsErasedEventSchema,
   evaluationTraceRowsEraseFailedEventSchema,
   type EvaluationLifecycleEvent,
+  type RecordBatchWindowSettledCommandData,
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
@@ -58,6 +61,7 @@ export type EvaluationLifecyclePipeline = StaticPipelineDefinition<
   | { name: "recordOnlineEvaluationCapped"; payload: RecordOnlineEvaluationCappedCommandData }
   | { name: "recordTraceRowsErased"; payload: RecordTraceRowsErasedCommandData }
   | { name: "recordTraceRowsEraseFailed"; payload: RecordTraceRowsEraseFailedCommandData }
+  | { name: "recordBatchWindowSettled"; payload: RecordBatchWindowSettledCommandData }
 >;
 
 /** Erases evaluation's rows of a chunk trace marked for erasure (ADR-217), then records it. */
@@ -83,13 +87,15 @@ export function buildEvaluationLifecyclePipeline(
       evaluationOnlineEvaluationCappedEventSchema,
       evaluationTraceRowsErasedEventSchema,
       evaluationTraceRowsEraseFailedEventSchema,
+      evaluationBatchWindowSettledEventSchema,
     ])
     .withCommand("recordEvaluationRan", RecordEvaluationRanCommand)
     .withCommand("recordEvaluationLifecycleCompleted", RecordEvaluationLifecycleCompletedCommand)
     .withCommand("recordMonitorErrorRateExceeded", RecordMonitorErrorRateExceededCommand)
     .withCommand("recordOnlineEvaluationCapped", RecordOnlineEvaluationCappedCommand)
     .withCommand("recordTraceRowsErased", RecordTraceRowsErasedCommand)
-    .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand);
+    .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand)
+    .withCommand("recordBatchWindowSettled", RecordBatchWindowSettledCommand);
   if (eraseMarkedTraces) {
     // Trace's marked chunk; evaluation erases only its own rows and records its fact (§9.1).
     pipeline.withPeerSubscriber("eraseTraceRows", {

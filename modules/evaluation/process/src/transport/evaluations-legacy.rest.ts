@@ -24,6 +24,8 @@ import {
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
+  evaluatorErrorTextOf,
+  evaluatorFailureOf,
   evaluatorCatalogueResponseSchema,
   evaluatorParamsSchema,
   getEvaluatorDataForParams,
@@ -34,12 +36,15 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationRESTParams,
   type EvaluationRESTResult,
+  redactedErrorOf,
+  redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
   type AVAILABLE_EVALUATORS,
   EvaluatorInvalidConfigError,
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotFoundError,
+  evaluatorFailureLogFieldsOf,
   evaluatorsSchema,
   getEvaluatorDefaultSettings,
   type CustomEvaluatorDefinition,
@@ -68,7 +73,10 @@ import {
   translateLegacyPairwisePayload,
 } from "../rules/evaluation-dispatch.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
-import { parseDispatchSettings } from "../rules/evaluator-settings.rules.ts";
+import {
+  parseDispatchSettings,
+  withSavedPiiSwitchesRead,
+} from "../rules/evaluator-settings.rules.ts";
 
 const logger = createLogger("langwatch:evaluations-legacy");
 
@@ -88,6 +96,8 @@ const DEFAULT_MODEL = "openai/gpt-5";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
+
+const COST_NOT_RECORDED = "The evaluation ran, but its cost could not be recorded.";
 
 /**
  * Every door here writes its own response: the bodies are the ones released
@@ -397,6 +407,8 @@ type ResolvedEvaluator = Readonly<{
   settings?: Record<string, unknown> | undefined;
   name?: string | undefined;
   savedEvaluatorId?: string | undefined;
+  /** The evaluator a monitor runs, named to the run so a workflow runs its recorded version. */
+  monitorEvaluatorId?: string | undefined;
   workflowDefinition?: Readonly<{ name: string; requiredFields: string[] }> | undefined;
   /** The evaluator version the saved evaluator or monitor resolved; null when none. */
   evaluatorVersion?: number | null;
@@ -572,9 +584,37 @@ async function resolveMonitorEvaluator(
     checkType: monitor.checkType,
     settings: monitor.parameters as Record<string, unknown> | undefined,
     name: monitor.name,
+    ...(monitor.evaluatorId ? { monitorEvaluatorId: monitor.evaluatorId } : {}),
+    workflowDefinition: await monitorWorkflowFields({ app, projectId, monitor }),
     evaluatorVersion: monitor.evaluatorVersion,
     verdictEngine: monitor.verdictEngine ?? null,
   };
+}
+
+/** A workflow monitor's required fields, read at the evaluator version it runs. */
+async function monitorWorkflowFields({
+  app,
+  projectId,
+  monitor,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  monitor: EvaluationMonitorSummary;
+}): Promise<ResolvedEvaluator["workflowDefinition"]> {
+  if (!monitor.evaluatorId || !monitor.checkType.startsWith("custom/")) return undefined;
+  const version = monitor.evaluatorVersion === null ? "" : `:${monitor.evaluatorVersion}`;
+  try {
+    const resolved = await app.resolveSavedEvaluator({
+      idOrSlug: `${monitor.evaluatorId}${version}`,
+      projectId,
+    });
+    return resolved.requiredFields
+      ? { name: monitor.name, requiredFields: resolved.requiredFields }
+      : undefined;
+  } catch (error) {
+    if (error instanceof HandledError) return undefined;
+    throw error;
+  }
 }
 
 /**
@@ -641,7 +681,10 @@ async function mergeEvaluatorSettings({
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
-      settings: parseDispatchSettings({ schema: evaluatorSettingSchema, settings: finalSettings }),
+      settings: parseDispatchSettings({
+        schema: evaluatorSettingSchema,
+        settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
+      }),
     };
   } catch (error) {
     logInvalid({ error, projectId, message: "invalid settings received for the evaluator" });
@@ -689,6 +732,39 @@ function detectMissingRequiredField({
   return null;
 }
 
+/** A run that threw, as the result the caller reads, logged at the level of whose fault it is. */
+function failedRunResult({
+  error,
+  projectId,
+  evaluatorId,
+  evaluatorType,
+  engine,
+}: {
+  error: unknown;
+  projectId: string;
+  evaluatorId: string;
+  evaluatorType: string;
+  engine: EvaluatorEngine | null;
+}): SingleEvaluationResult {
+  const result = internalErrorResult(detailOf(error));
+  const { kind } = evaluatorFailureOf(result.details);
+  const err = redactedErrorOf(error);
+  // A provider refusing the project's own key or limits is the project's to fix, not ours;
+  // our own evaluator runtime failing is ours, whatever its message reads like.
+  const ours = error instanceof HandledError && error.fault === "platform";
+  const failure = evaluatorFailureLogFieldsOf({
+    error,
+    projectId,
+    evaluatorId,
+    evaluatorType,
+    engine,
+  });
+  if (kind === "evaluator_error" || ours)
+    logger.error({ ...failure, err, kind }, "error running evaluation");
+  else logger.warn({ ...failure, err, kind }, "evaluator could not run");
+  return result;
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -720,6 +796,7 @@ async function runAndReport({
     deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
+  const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
 
   const runEval = () =>
     app.runEvaluator({
@@ -727,6 +804,7 @@ async function runAndReport({
       evaluatorType: checkType,
       data,
       settings,
+      ...(runEvaluatorId ? { evaluatorId: runEvaluatorId } : {}),
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
       ...(isGuardrail ? { isGuardrail: true } : {}),
@@ -739,7 +817,17 @@ async function runAndReport({
     result = await runEval();
 
     if (timedOut(result)) result = await runEval();
+  } catch (error) {
+    result = failedRunResult({
+      error,
+      projectId,
+      evaluatorId,
+      evaluatorType: checkType,
+      engine: saved.verdictEngine ?? null,
+    });
+  }
 
+  try {
     if ("cost" in result && result.cost) {
       const cost = await app.recordEvaluationCost({
         id: generate(COST_KSUID_PREFIX).toString(),
@@ -756,9 +844,12 @@ async function runAndReport({
       costId = cost.id;
     }
   } catch (error) {
-    logger.error({ err: error, projectId }, "error running evaluation");
-    result = internalErrorResult(detailOf(error));
+    // Ours, not the provider's: the caller gets no provider hint and the log keeps the cause.
+    logger.error({ err: error, projectId }, "error recording the evaluation cost");
+    result = internalErrorResult(COST_NOT_RECORDED);
   }
+
+  result = withRedactedError(result);
 
   await reportVerdict({
     app,
@@ -825,7 +916,7 @@ async function reportVerdict({
       costId: costId ?? null,
       evaluatorVersion,
       occurredAt: nowInstant().epochMilliseconds,
-      error: result.status === "error" ? details : undefined,
+      error: result.status === "error" ? evaluatorErrorTextOf(details) : undefined,
     });
   } catch (eventError) {
     logger.error(
@@ -859,10 +950,14 @@ function publishedResult({
   isGuardrail: boolean;
 }): EvaluationRESTResult {
   if (result.status === "error") {
+    const { kind, hint, message } = evaluatorFailureOf(result.details);
+
     return {
       status: "error",
       error_type: "EVALUATOR_ERROR",
-      details: result.details,
+      kind,
+      hint,
+      details: message,
       ...(isGuardrail ? { passed: true } : {}),
     };
   }
@@ -870,7 +965,7 @@ function publishedResult({
   if (result.status === "skipped") {
     return {
       status: "skipped",
-      details: result.details,
+      details: result.details ? redactSecretFragments(result.details) : result.details,
       // An evaluation that declines to score can still have spent money: the
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
@@ -944,7 +1039,7 @@ function logInvalid({
   projectId: string;
   message: string;
 }): void {
-  logger.error(
+  logger.warn(
     {
       err: error,
       ...(error instanceof ZodErrorClass
@@ -960,13 +1055,24 @@ function logInvalid({
 function timedOut(result: SingleEvaluationResult): boolean {
   if (result.status !== "error") return false;
 
-  return result.details.toLowerCase().includes("timed out");
+  return (result.details ?? "").toLowerCase().includes("timed out");
+}
+
+/** An error or skip with no key text, so neither the caller nor the record sees one. */
+function withRedactedError(result: SingleEvaluationResult): SingleEvaluationResult {
+  if (result.status === "skipped" && result.details) {
+    return { ...result, details: redactSecretFragments(result.details) };
+  }
+  if (result.status !== "error") return result;
+
+  return { ...result, details: evaluatorFailureOf(result.details).message };
 }
 
 /** The evaluate doors publish a thrown string as the detail. */
 function detailOf(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
+  if (isJsonObject(error) && typeof error.message === "string") return error.message;
 
   return "Internal error";
 }

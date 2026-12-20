@@ -316,6 +316,15 @@ class LangWatchSpan:
         except Exception as e:
             warn(f"Failed to set attributes on span: {str(e)}")
 
+    def end_conversation(self) -> None:
+        """Mark this span's conversation as ended.
+
+        Sets the reserved `langwatch.conversation.ended` attribute to true, so a
+        conversation-level online evaluation judges the conversation when this
+        trace arrives instead of waiting for the quiet minutes.
+        """
+        self.set_attributes({AttributeKey.LangWatchConversationEnded: True})
+
     def is_recording(self) -> bool:
         """Check if the span is recording."""
         return self._span.is_recording()

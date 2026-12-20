@@ -285,6 +285,8 @@ export function buildGraphAlertTemplateContext({
     operator: string;
     threshold: number;
     timePeriodMinutes: number;
+    /** Names the period when it is not a rolling one, e.g. a batch's own window. */
+    periodLabel?: string;
   };
   currentValue: number;
   occurredAt: Instant;
@@ -341,7 +343,7 @@ export function buildGraphAlertTemplateContext({
       operatorLabel: operatorLabel(condition.operator),
       threshold: condition.threshold,
       timePeriodMinutes: condition.timePeriodMinutes,
-      timePeriodLabel: timePeriodLabel(condition.timePeriodMinutes),
+      timePeriodLabel: condition.periodLabel ?? timePeriodLabel(condition.timePeriodMinutes),
     },
     currentValue,
     occurredAt: toDate(occurredAt).toISOString(),

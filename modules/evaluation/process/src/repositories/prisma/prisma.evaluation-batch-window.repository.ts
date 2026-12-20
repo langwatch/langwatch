@@ -1,0 +1,261 @@
+import { generate } from "@langwatch/ksuid";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
+import { isUniqueConstraintError } from "@langwatch/prisma-client/errors";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+
+import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
+import type {
+  BatchLatestEnd,
+  BatchWindowKey,
+  BatchWindowRecord,
+  EvaluationBatchWindowRepository,
+} from "../evaluation-batch-window.repository.ts";
+
+const STATUSES: readonly BatchWindowStatus[] = ["running", "judged", "capped", "limited", "failed"];
+
+function statusOf(value: string): BatchWindowStatus {
+  return STATUSES.find((status) => status === value) ?? "failed";
+}
+
+function whereOf({ projectId, monitorId, periodEndMs }: BatchWindowKey) {
+  return { projectId, monitorId, periodEnd: new Date(periodEndMs) };
+}
+
+/** The columns a window record reads. */
+type BatchWindowRow = {
+  projectId: string;
+  monitorId: string;
+  periodStart: Date;
+  periodEnd: Date;
+  status: string;
+  matched: number;
+  sent: number;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+};
+
+function recordOf(row: BatchWindowRow): BatchWindowRecord {
+  return {
+    projectId: row.projectId,
+    monitorId: row.monitorId,
+    periodStartMs: row.periodStart.getTime(),
+    periodEndMs: row.periodEnd.getTime(),
+    status: statusOf(row.status),
+    matched: row.matched,
+    sent: row.sent,
+    error: row.error,
+    startedAtMs: row.startedAt.getTime(),
+    finishedAtMs: row.finishedAt?.getTime() ?? null,
+  };
+}
+
+/** The window delegate, plus the raw reads and writes across a monitor's windows. */
+type BatchWindowDatabase = Pick<
+  PrismaClient,
+  "onlineEvaluationBatchWindow" | "$queryRaw" | "$executeRaw"
+>;
+
+export class PrismaEvaluationBatchWindowRepository
+  extends PrismaRepository.for("OnlineEvaluationBatchWindow")
+  implements EvaluationBatchWindowRepository
+{
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no raw SQL.
+  static create({
+    prisma,
+  }: {
+    prisma: BatchWindowDatabase;
+  }): PrismaEvaluationBatchWindowRepository {
+    return new PrismaEvaluationBatchWindowRepository(prisma);
+  }
+
+  private constructor(private readonly database: BatchWindowDatabase) {
+    super(database);
+  }
+
+  async findLatestEnds({
+    monitorIds,
+  }: {
+    monitorIds: readonly string[];
+  }): Promise<BatchLatestEnd[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.database.$queryRaw<
+      {
+        monitorId: string;
+        periodEnd: Date;
+        firstStart: Date;
+        firstEnd: Date;
+        firstStatus: string;
+        firstError: string | null;
+      }[]
+    >`
+      SELECT "monitorId", max("periodEnd") AS "periodEnd",
+        (array_agg("periodStart" ORDER BY "periodStart", "periodEnd"))[1] AS "firstStart",
+        (array_agg("periodEnd" ORDER BY "periodStart", "periodEnd"))[1] AS "firstEnd",
+        (array_agg("status" ORDER BY "periodStart", "periodEnd"))[1] AS "firstStatus",
+        (array_agg("error" ORDER BY "periodStart", "periodEnd"))[1] AS "firstError"
+      FROM "OnlineEvaluationBatchWindow"
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+      GROUP BY "monitorId"
+      ${skipTenantCheck({
+        // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => ({
+      monitorId: row.monitorId,
+      periodEndMs: row.periodEnd.getTime(),
+      earliest: {
+        periodStartMs: row.firstStart.getTime(),
+        periodEndMs: row.firstEnd.getTime(),
+        status: statusOf(row.firstStatus),
+        error: row.firstError,
+      },
+    }));
+  }
+
+  async claim({
+    periodStartMs,
+    nowMs,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean> {
+    try {
+      await this.prisma.onlineEvaluationBatchWindow.create({
+        data: {
+          id: generate("batchwin").toString(),
+          ...whereOf(key),
+          periodStart: new Date(periodStartMs),
+          status: "running",
+          startedAt: new Date(nowMs),
+        },
+      });
+      return true;
+    } catch (error) {
+      if (isUniqueConstraintError(error)) return false;
+      throw error;
+    }
+  }
+
+  async finish({
+    status,
+    matched,
+    sent,
+    error,
+    nowMs,
+    ...key
+  }: BatchWindowKey & {
+    status: Exclude<BatchWindowStatus, "running">;
+    matched: number;
+    sent: number;
+    error: string | null;
+    nowMs: number;
+  }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { status, matched, sent, error, finishedAt: new Date(nowMs) },
+    });
+  }
+
+  async reclaimCrashed({
+    periodStartMs,
+    nowMs,
+    error,
+    ...key
+  }: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string }): Promise<boolean> {
+    const claimed = await this.database.$executeRaw`
+      UPDATE "OnlineEvaluationBatchWindow"
+      SET "status" = 'running', "periodStart" = ${new Date(periodStartMs)},
+        "startedAt" = ${new Date(nowMs)}, "finishedAt" = NULL, "error" = NULL,
+        "matched" = 0, "sent" = 0, "reportedAt" = NULL
+      WHERE "projectId" = ${key.projectId}
+        AND "monitorId" = ${key.monitorId}
+        AND "periodEnd" = ${new Date(key.periodEndMs)}
+        AND "status" = 'failed'
+        AND "error" = ${error}
+    `;
+    return claimed === 1;
+  }
+
+  async release(key: BatchWindowKey): Promise<void> {
+    await this.database.$executeRaw`
+      DELETE FROM "OnlineEvaluationBatchWindow"
+      WHERE "projectId" = ${key.projectId}
+        AND "monitorId" = ${key.monitorId}
+        AND "periodEnd" = ${new Date(key.periodEndMs)}
+        AND "status" = 'running'
+    `;
+  }
+
+  async failStale({
+    monitorIds,
+    beforeMs,
+    error,
+    nowMs,
+  }: {
+    monitorIds: readonly string[];
+    beforeMs: number;
+    error: string;
+    nowMs: number;
+  }): Promise<void> {
+    if (monitorIds.length === 0) return;
+    await this.database.$executeRaw`
+      UPDATE "OnlineEvaluationBatchWindow"
+      SET "status" = 'failed', "error" = ${error}, "finishedAt" = ${new Date(nowMs)}
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+        AND "status" = 'running'
+        AND "startedAt" < ${new Date(beforeMs)}
+      ${skipTenantCheck({
+        // The batch clock sweeps every project's stuck windows once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  async findUnreported({
+    monitorIds,
+    finishedSinceMs,
+  }: {
+    monitorIds: readonly string[];
+    finishedSinceMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.database.$queryRaw<BatchWindowRow[]>`
+      SELECT "projectId", "monitorId", "periodStart", "periodEnd", "status", "matched", "sent",
+        "error", "startedAt", "finishedAt"
+      FROM "OnlineEvaluationBatchWindow"
+      WHERE "monitorId" = ANY(${[...monitorIds]}::text[])
+        AND "finishedAt" >= ${new Date(finishedSinceMs)}
+        AND "reportedAt" IS NULL
+      ORDER BY "periodEnd" ASC
+      ${skipTenantCheck({
+        // The batch clock records every project's settled windows once a minute (ADR-263)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map(recordOf);
+  }
+
+  async markReported({ nowMs, ...key }: BatchWindowKey & { nowMs: number }): Promise<void> {
+    await this.prisma.onlineEvaluationBatchWindow.updateMany({
+      where: whereOf(key),
+      data: { reportedAt: new Date(nowMs) },
+    });
+  }
+
+  async findRecent({
+    projectId,
+    monitorId,
+    limit,
+  }: {
+    projectId: string;
+    monitorId: string;
+    limit: number;
+  }): Promise<BatchWindowRecord[]> {
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: { projectId, monitorId },
+      orderBy: { periodEnd: "desc" },
+      take: limit,
+    });
+    return rows.map(recordOf);
+  }
+}
