@@ -106,10 +106,22 @@ vi.mock("../../../behavior/evaluator-api.ts", () => {
     }),
   };
 
+  // A mutation nobody configured fails by name when the screen calls it.
+  const unconfiguredMutation = (path: string) => () => ({
+    ...emptyMutation(),
+    mutate: () => {
+      throw new Error(`unconfigured mutation ${path}`);
+    },
+    mutateAsync: async () => {
+      throw new Error(`unconfigured mutation ${path}`);
+    },
+  });
+
   const stub = (path: string): unknown =>
     new Proxy(() => [], {
       get: (_target, prop: string) => {
         const next = path ? `${path}.${prop}` : prop;
+        if (!hooks[next] && prop === "useMutation") return unconfiguredMutation(path);
         return hooks[next] ?? hooks[prop] ?? stub(next);
       },
       apply: () => [],

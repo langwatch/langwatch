@@ -72,10 +72,13 @@ export default function EditTraceCheck() {
         ...check.data,
         checkType: check.data.checkType as CheckConfigFormData["checkType"],
         preconditions: check.data.preconditions as CheckConfigFormData["preconditions"],
-        settings: savedSettingsForEditing({
-          evaluatorType: check.data.checkType,
-          settings: check.data.parameters as Record<string, unknown> | null,
-        }) as CheckConfigFormData["settings"],
+        // Null parameters stay null so the form fills the evaluator's defaults.
+        settings: (check.data.parameters
+          ? savedSettingsForEditing({
+              evaluatorType: check.data.checkType,
+              settings: check.data.parameters as Record<string, unknown>,
+            })
+          : check.data.parameters) as CheckConfigFormData["settings"],
         mappings: check.data.mappings as CheckConfigFormData["mappings"],
       }
     : undefined;

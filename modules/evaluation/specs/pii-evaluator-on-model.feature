@@ -569,7 +569,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: The evaluator editor opens a check saved before the CPF switch as it runs
       Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
       When it is opened in the evaluator editor
-      Then the Aadhaar, CPF and national ID switches show on and the switches it turned off show off
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
 
     @integration
     Scenario: Saving a check saved before the CPF switch stores the switches the editor showed
@@ -581,7 +581,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
       Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
       When it is opened on the legacy check edit page
-      Then the Aadhaar, CPF and national ID switches show on and the switches it turned off show off
+      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
 
     @integration
     Scenario: The workflow studio opens a check saved before the CPF switch as it runs
