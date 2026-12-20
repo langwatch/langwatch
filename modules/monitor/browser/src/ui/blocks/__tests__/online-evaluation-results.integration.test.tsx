@@ -120,7 +120,7 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
     });
 
     const failed = screen.getByTestId("results-failed-traces-link");
-    expect(failed).toHaveTextContent("View 2 failed");
+    expect(failed).toHaveTextContent("View failed traces");
     expect(queryOf(failed)).toBe("(evaluator:mon_1 AND evaluatorVerdict:fail)");
     expect(failed.getAttribute("href")).toMatch(/^\/acme\/traces#all-traces\?/);
     const all = screen.getByTestId("results-traces-link");
@@ -159,7 +159,7 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
     await waitFor(() => expect(host.navigations).toHaveLength(1));
     const opened = paramsOf(host.navigations[0] ?? "");
     expect(opened.get("q")).toBe("evaluator:mon_1");
-    expect(opened.get("from")).toBe(String(DAY_ONE + HOUR_MS - HOUR_MS));
+    expect(opened.get("from")).toBe(String(DAY_ONE + HOUR_MS));
     expect(opened.get("to")).toBe(String(DAY_ONE + 2 * HOUR_MS));
   });
 });

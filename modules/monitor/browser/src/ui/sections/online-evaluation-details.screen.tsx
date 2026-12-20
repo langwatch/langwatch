@@ -33,6 +33,7 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
+  traceLeadMsOf,
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
@@ -332,7 +333,7 @@ function MonitorFacts({
   );
 }
 
-/** The trace explorer behind this evaluation's results; a batch reaches back over its span. */
+/** The trace explorer behind this evaluation's results; none until its level is known. */
 function tracesHrefOfMonitor({
   projectSlug,
   monitorId,
@@ -340,10 +341,23 @@ function tracesHrefOfMonitor({
 }: {
   projectSlug: string;
   monitorId: string;
-  monitor: { level: string; schedule?: unknown } | undefined;
-}): ResultTracesHrefOf {
-  const lead = monitor?.level === "batch" ? { leadMs: batchSourceSpanMsOf(monitor.schedule) } : {};
-  return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, ...lead });
+  monitor:
+    | {
+        level: string;
+        schedule?: unknown;
+        endRule?: { quietMinutes: number | null } | null;
+        threadIdleTimeout?: number | null;
+      }
+    | undefined;
+}): ResultTracesHrefOf | undefined {
+  if (!monitor) return undefined;
+  const leadMs = traceLeadMsOf({
+    level: monitor.level,
+    batchSpanMs: batchSourceSpanMsOf(monitor.schedule),
+    quietMinutes: monitor.endRule?.quietMinutes,
+    threadIdleTimeoutSeconds: monitor.threadIdleTimeout,
+  });
+  return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
 export default function OnlineEvaluationDetailsScreen() {

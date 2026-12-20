@@ -18,6 +18,7 @@ import {
 } from "recharts";
 
 import { TYPE_SCALE_PX } from "../../system/text-styles.ts";
+import { Button } from "../forms/button.tsx";
 import { ChartEmptyState } from "../states/chart-empty-state.tsx";
 
 /** One reading. `label` is the whole name of the moment: "Mon 5 Oct". */
@@ -184,6 +185,55 @@ function markersByPoint(markers: readonly TimeSeriesMarker[]) {
   return [...byLabel].map(([label, names]) => ({ label, names }));
 }
 
+/** Hidden until focused: hide it from sight only, never from keyboard or screen reader. */
+const HIDDEN_UNTIL_FOCUS = {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+} as const;
+
+/** The chart's points as buttons, so a keyboard or screen reader opens one as a click does. */
+function PointButtons({
+  labels,
+  onPointClick,
+}: {
+  labels: string[];
+  onPointClick: (args: { index: number }) => void;
+}) {
+  return (
+    <Box
+      as="nav"
+      aria-label="Open a point"
+      css={HIDDEN_UNTIL_FOCUS}
+      _focusWithin={{
+        position: "static",
+        width: "auto",
+        height: "auto",
+        overflow: "visible",
+        clipPath: "none",
+        whiteSpace: "normal",
+      }}
+    >
+      <Box display="flex" flexWrap="wrap" gap={1} paddingTop={2}>
+        {labels.map((pointLabel, index) => (
+          <Button
+            key={`${pointLabel}-${index}`}
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => onPointClick({ index })}
+          >
+            {`Open ${pointLabel}`}
+          </Button>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 /** Values over time as smooth lines, the first series also as a soft area, with a hover reading. */
 export function TimeSeriesChart({
   label,
@@ -305,6 +355,9 @@ export function TimeSeriesChart({
           </AreaChart>
         </ResponsiveContainer>
       </Box>
+      {onPointClick && (
+        <PointButtons labels={rows.map((row) => String(row.label))} onPointClick={onPointClick} />
+      )}
       <VisuallyHidden id={summaryId}>
         {summary ?? summariseSeries({ label, series, formatValue })}
         {markers.map((marker) => ` ${marker.name} from ${marker.label}.`).join("")}

@@ -100,7 +100,7 @@ function WeekCell({
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <ResultBar result={result} testId={`monitor-result-${row.id}`} />
-      <LastRunWords row={row} />
+      <LastRunWords row={row} now={now} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
@@ -110,8 +110,12 @@ function WeekCell({
   );
 }
 
-function CreatedWords({ row }: { row: OnlineEvaluationSummaryRow }) {
-  const words = createdWordsOf({ createdByName: row.createdByName, createdAt: row.createdAt });
+function CreatedWords({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZone: string }) {
+  const words = createdWordsOf({
+    createdByName: row.createdByName,
+    createdAt: row.createdAt,
+    timeZone,
+  });
   if (!words) return null;
   return (
     <Text textStyle="xs" color="fg.muted" data-testid={`monitor-created-${row.id}`}>
@@ -120,8 +124,8 @@ function CreatedWords({ row }: { row: OnlineEvaluationSummaryRow }) {
   );
 }
 
-function LastRunWords({ row }: { row: OnlineEvaluationSummaryRow }) {
-  const words = lastRunWordsOf(row.summary?.lastRunAt);
+function LastRunWords({ row, now }: { row: OnlineEvaluationSummaryRow; now: number }) {
+  const words = lastRunWordsOf({ lastRunAt: row.summary?.lastRunAt, now });
   if (!words) return null;
   return (
     <Text textStyle="xs" color="fg.muted" data-testid={`monitor-last-run-${row.id}`}>
@@ -203,7 +207,7 @@ export const OnlineEvaluationSummariesTable = ({
                     Guardrail
                   </Badge>
                 )}
-                <CreatedWords row={row} />
+                <CreatedWords row={row} timeZone={timeZone} />
               </HStack>
             </VStack>
           </ListTable.Cell>

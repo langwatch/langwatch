@@ -27,9 +27,11 @@ Feature: The online evaluations list and an evaluation's Results tab
     # An evaluation set up by a former teammate keeps judging, and spending, unnoticed.
     @integration
     Scenario: Each row names who created the evaluation, when, and when it last ran
-      Given an evaluation Ana created on 3 December 2026 that last judged a trace 2 hours ago
+      Given an evaluation Ana created at 23:30 UTC on 3 December 2026 that last judged a trace 2 hours ago
+      And the project's time zone is Europe/Amsterdam
       When the viewer opens the online evaluations list
-      Then its row reads "Created by Ana on 3 Dec 2026" and "Last ran 2 hours ago"
+      Then its row reads "Created by Ana on 4 Dec 2026", the day in the project's zone
+      And it reads "Last ran 2 hours ago"
 
     @integration
     Scenario: An evaluation without a recorded creator still says when it was created
@@ -264,7 +266,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: The Results tab opens the traces it judged, and only the failed ones
       Given a window where 2 of 10 judged traces failed
       When the viewer opens its Results tab
-      Then "View 2 failed" opens the trace explorer on "(evaluator:<id> AND evaluatorVerdict:fail)" over the window
+      Then "View failed traces" opens the trace explorer on "(evaluator:<id> AND evaluatorVerdict:fail)" over the window
       And "View traces" opens it on "evaluator:<id>"
       And a window where nothing failed offers no failed link
 
@@ -272,7 +274,14 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A click on a chart point opens the traces of that point
       Given a window charted by hour
       When the viewer clicks the second hour on the chart
-      Then the trace explorer opens on "evaluator:<id>" from an hour before that hour to its end
+      Then the trace explorer opens on "evaluator:<id>" over exactly that hour
+
+    @unit
+    Scenario: A conversation or batch evaluation's links reach back to the traces it judged
+      Given the explorer bounds traces and results by the same window
+      Then a trace evaluation's links open exactly the window
+      And a conversation evaluation's reach back over its quiet period and one more hour
+      And a batch evaluation's reach back over the span its batches read
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons

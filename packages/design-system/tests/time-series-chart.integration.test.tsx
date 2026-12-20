@@ -137,6 +137,36 @@ describe("given a series of seven daily readings", () => {
 
       await waitFor(() => expect(onPointClick).toHaveBeenCalledWith({ index: 2 }));
     });
+
+    /** @scenario Clicking a moment hands it to the screen */
+    it("offers each moment as a button for a keyboard or screen reader", () => {
+      const onPointClick = vi.fn();
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Requests per day"
+          series={[daily({ name: "Requests", values: REQUESTS })]}
+          formatValue={requests}
+          onPointClick={onPointClick}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Open Wed 7 Oct" }));
+
+      expect(onPointClick).toHaveBeenCalledWith({ index: 2 });
+    });
+
+    /** @scenario Clicking a moment hands it to the screen */
+    it("offers no buttons when the screen opens nothing", () => {
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Requests per day"
+          series={[daily({ name: "Requests", values: REQUESTS })]}
+          formatValue={requests}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+    });
   });
 });
 

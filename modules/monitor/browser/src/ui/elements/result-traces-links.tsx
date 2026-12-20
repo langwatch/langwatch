@@ -8,7 +8,6 @@ import { HStack, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 
 import type { ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
-import { formatCount } from "../../model/online-evaluation-results-words.ts";
 import { MonitorLink } from "./monitor-link.tsx";
 
 export function ResultTracesLinks({
@@ -31,7 +30,7 @@ export function ResultTracesLinks({
           data-testid="results-failed-traces-link"
         >
           <Text as="span" textStyle="sm" color="fg.error">
-            {`View ${formatCount(failed)} failed`}
+            View failed traces
           </Text>
         </MonitorLink>
       )}

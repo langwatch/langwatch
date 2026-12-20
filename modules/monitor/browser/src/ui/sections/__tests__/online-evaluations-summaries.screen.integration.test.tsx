@@ -201,17 +201,18 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario Each row names who created the evaluation, when, and when it last ran */
     it("names the creator, the creation day and the last run", () => {
       state.monitors = [
-        monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: new Date(2026, 11, 3, 12) }),
+        // 23:30 UTC is already 4 Dec in the project's zone (Europe/Amsterdam).
+        monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: "2026-12-03T23:30:00.000Z" }),
       ];
       state.summaries = [summary({ lastRunAt: Date.now() - 2 * 60 * 60 * 1000 })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
-        "Created by Ana on 3 Dec 2026",
+        "Created by Ana on 4 Dec 2026",
       );
       expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
-        /^Last ran (about )?2 hours ago$/,
+        "Last ran 2 hours ago",
       );
     });
 
