@@ -25,6 +25,15 @@ function permissionsOfAccess(access: AccessLike): string[] {
   return [];
 }
 
+function routePermissions(route: {
+  permission?: string;
+  permissions?: readonly string[];
+}): string[] {
+  if (route.permissions) return [...route.permissions];
+  if (route.permission) return [route.permission];
+  return [];
+}
+
 /** `rest <namespace>.<operation>` and `trpc <namespace>.<procedure>` to what each one asks. */
 function doors(): ReadonlyMap<string, string[]> {
   const asked = new Map<string, string[]>();
@@ -42,12 +51,7 @@ function doors(): ReadonlyMap<string, string[]> {
       } else if (transport.protocol === "rest" && "router" in transport) {
         const declaration = (transport.router as () => RestTransportDeclaration<unknown>)();
         for (const route of declaration.routes) {
-          const permissions = route.permissions
-            ? [...route.permissions]
-            : route.permission
-              ? [route.permission]
-              : [];
-          asked.set(`rest ${declaration.namespace}.${route.operation}`, permissions);
+          asked.set(`rest ${declaration.namespace}.${route.operation}`, routePermissions(route));
         }
       }
     }
