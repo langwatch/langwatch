@@ -20,6 +20,46 @@ Feature: Evaluation charts agree with the evaluation results lists
     When the Online Evaluations table reads that evaluation's pass rate trend
     Then the pass rate is 100%, as its results list shows
 
+  @integration
+  Scenario: A conversation-level monitor's charts count each conversation once, by its latest result
+    Given a conversation-level monitor that judged one conversation 3 times: failed, failed, passed
+    When the monitor's result count and pass rate are read for its latest result per conversation
+    Then the count is 1 and the pass rate is 100%, as the results list shows
+    And grouped by verdict the monitor shows 1 passed and no failed
+
+  @integration
+  Scenario: A conversation whose latest result errored counts no verdict
+    Given a conversation-level monitor whose latest run of a conversation errored after a pass
+    When the monitor's verdicts are read for its latest result per conversation
+    Then that conversation counts neither passed nor failed, as the results list counts it
+
+  @integration
+  Scenario: Trace-level monitors and custom charts still count every result
+    Given a monitor that judged one conversation 3 times: failed, failed, passed
+    When its results are read without asking for the latest result per conversation
+    Then the count is 3 and the pass rate is 1/3
+
+  @integration
+  Scenario: The Online Evaluations trend counts a conversation-level monitor's latest result per conversation
+    Given a conversation-level monitor that judged one conversation 3 times: failed, failed, passed
+    When the Online Evaluations table reads that evaluation's pass rate trend
+    Then the pass rate is 100%, as its results list shows
+    And a trace-level monitor with the same runs reads 1/3
+
+  @unit
+  Scenario: The Evaluators tab asks a conversation-level monitor's cards for its latest results
+    Given a monitor at the thread level and a monitor at the trace level
+    When the Evaluators tab builds their cards
+    Then only the thread-level monitor's cards count the latest result per conversation
+
+  @integration
+  Scenario: A conversation-level chart still loads on a target without ConversationId
+    Given a ClickHouse target that has no evaluation_runs.ConversationId column yet
+    And its column list could not be read, so the read names ConversationId
+    When a conversation-level monitor's chart is read and ClickHouse refuses ConversationId
+    Then the read is retried once without it and every online result counts
+    And this matches the results list, which reads each conversation as NULL there
+
   @unit
   Scenario: An online evaluation's chart still loads when the column list cannot be read
     Given a ClickHouse target that has no Origin column yet

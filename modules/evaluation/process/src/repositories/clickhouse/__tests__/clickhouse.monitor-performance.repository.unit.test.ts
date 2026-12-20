@@ -107,8 +107,9 @@ describe("ClickHouseMonitorPerformanceRepository", () => {
       }),
     ).resolves.toEqual([]);
     expect(queries).toHaveLength(2);
-    expect(queries[0]).toContain("IsGuardrail, UpdatedAt, `Origin`");
+    expect(queries[0]).toContain("IsGuardrail, UpdatedAt, ScheduledAt, `Origin`, `ConversationId`");
     expect(queries[1]).toContain("CAST(NULL AS Nullable(String)) AS `Origin`");
+    expect(queries[1]).toContain("CAST(NULL AS Nullable(String)) AS `ConversationId`");
   });
 
   it("does not retry a failure that is not the missing Origin column", async () => {

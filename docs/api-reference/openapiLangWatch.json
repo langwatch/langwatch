@@ -14264,6 +14264,9 @@
                   "onlineResultsOnly": {
                     "type": "boolean"
                   },
+                  "latestPerConversation": {
+                    "type": "boolean"
+                  },
                   "timeScale": {
                     "anyOf": [
                       {
@@ -16892,6 +16895,9 @@
                     "type": "string"
                   },
                   "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
+                  "latestPerConversation": {
                     "type": "boolean"
                   },
                   "timeScale": {
