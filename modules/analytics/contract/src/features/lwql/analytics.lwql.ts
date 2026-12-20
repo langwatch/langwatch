@@ -367,7 +367,12 @@ export type LangWatchQLExecuteInput = LangWatchQLRunContext &
   }>;
 
 /** The key columns a pass may select beside `TraceId`, when the statement projects them. */
-export const LWQL_PASS_KEY_COLUMNS = ["ThreadId", "SpanId", "OccurredAt"] as const;
+export const LWQL_PASS_KEY_COLUMNS = [
+  "ThreadId",
+  "SpanId",
+  "OccurredAt",
+  "ConversationId",
+] as const;
 export const langWatchQLPassKeyColumnSchema = z.enum(LWQL_PASS_KEY_COLUMNS);
 export type LangWatchQLPassKeyColumn = z.infer<typeof langWatchQLPassKeyColumnSchema>;
 
@@ -397,6 +402,8 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       keyColumns: passKeyColumnsSchema,
       limit: passRowCountSchema,
       after: z.object({ traceId: z.string(), spanId: z.string().nullable() }).strict().optional(),
+      /** "spread" pages in the row ids' hash order: any prefix is an even, stable sample. */
+      order: z.literal("spread").optional(),
     })
     .strict(),
   z
@@ -407,7 +414,14 @@ const langWatchQLPassSchemaDefinition = z.discriminatedUnion("kind", [
       buckets: passRowCountSchema,
     })
     .strict(),
-  z.object({ kind: z.literal("page"), traceIds: z.array(z.string()).readonly() }).strict(),
+  z
+    .object({
+      kind: z.literal("page"),
+      traceIds: z.array(z.string()).readonly(),
+      // A grouped view keys a row by a trace it cannot filter below its GROUP BY; its key can.
+      conversationIds: z.array(z.string()).readonly().optional(),
+    })
+    .strict(),
 ]);
 export interface LangWatchQLPassSchema extends Named<typeof langWatchQLPassSchemaDefinition> {}
 export const langWatchQLPassSchema: LangWatchQLPassSchema = langWatchQLPassSchemaDefinition;
@@ -440,7 +454,12 @@ export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass; window?: LangWatchQLPassWindow }> &
+  Readonly<{
+    pass: LangWatchQLPass;
+    window?: LangWatchQLPassWindow;
+    /** Binds the statement's period parameters, as a dashboard's window binds them (ADR-261). */
+    timeWindow?: LangWatchQLTimeWindow;
+  }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -477,8 +496,15 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /**
+   * The conversations the page's rows belong to, for a statement over `conversations`: the page
+   * then also requires its ConversationId among them, which reaches below the view's GROUP BY.
+   */
+  conversationIds?: readonly string[];
   /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
   window?: LangWatchQLPassWindow;
+  /** The period parameters the keys pass bound, bound the same for the page (ADR-261). */
+  timeWindow?: LangWatchQLTimeWindow;
 }> &
   LangWatchQLEvalAnswer;
 

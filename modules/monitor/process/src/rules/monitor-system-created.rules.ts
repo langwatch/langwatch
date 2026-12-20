@@ -1,0 +1,66 @@
+/**
+ * When an online evaluation the system created stops being that workload: its exemption from
+ * billing covers only what the system set up (ADR-266).
+ * @see modules/monitor/specs/monitor-service.feature
+ */
+import type { Monitor, MonitorSchedule } from "@langwatch/monitor-contract";
+
+type Repurposing = Readonly<{
+  checkType: string;
+  evaluatorId?: string | null;
+  evaluatorLabel?: string | null;
+  level?: string;
+  query?: string | null;
+  preconditions: unknown;
+  schedule?: MonitorSchedule | null;
+}>;
+
+/**
+ * Whether a write changes what the evaluation runs: its check, evaluator or its deploy label,
+ * query or filters, level or schedule. Renaming, pausing, enabling or a new daily cap does not.
+ */
+export function repurposesMonitor({
+  existing,
+  write,
+}: {
+  existing: Pick<
+    Monitor,
+    | "checkType"
+    | "evaluatorId"
+    | "evaluatorLabel"
+    | "level"
+    | "query"
+    | "preconditions"
+    | "schedule"
+  >;
+  write: Repurposing;
+}): boolean {
+  return (
+    write.checkType !== existing.checkType ||
+    (write.evaluatorId !== undefined && write.evaluatorId !== existing.evaluatorId) ||
+    (write.evaluatorLabel !== undefined &&
+      (write.evaluatorLabel ?? null) !== (existing.evaluatorLabel ?? null)) ||
+    (write.level !== undefined && write.level !== existing.level) ||
+    (write.query !== undefined && (write.query ?? null) !== (existing.query ?? null)) ||
+    canonical(write.preconditions) !== canonical(existing.preconditions) ||
+    (write.schedule !== undefined && !sameSchedule(write.schedule, existing.schedule ?? null))
+  );
+}
+
+function sameSchedule(left: MonitorSchedule | null, right: MonitorSchedule | null): boolean {
+  if (!left || !right) return left === right;
+  return (
+    left.cron === right.cron &&
+    left.timezone === right.timezone &&
+    left.windowDays === right.windowDays
+  );
+}
+
+/** JSON with sorted keys, so two equal filters compare equal however their keys are ordered. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).toSorted(([a], [b]) => a.localeCompare(b)))
+      : inner,
+  );
+}

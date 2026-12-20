@@ -1118,6 +1118,42 @@ describe("OutboxDispatcherService", () => {
     });
   });
 
+  describe("given a delivery ClickHouse refused for want of a statement slot", () => {
+    beforeEach(commitStartedTurn);
+
+    describe("when the refunded message is leased again after its wait", () => {
+      /** @scenario "A capacity wait never reads as outbox lag" */
+      it("observes lag from when the message fell due again, not from its commit", async () => {
+        class Overloaded extends HandledError {
+          constructor() {
+            super("clickhouse_overloaded", "Too many queries in flight", {
+              httpStatus: 503,
+              fault: "platform",
+              retryable: true,
+            });
+          }
+        }
+        const handler = vi
+          .fn()
+          .mockRejectedValueOnce(new Overloaded())
+          .mockResolvedValueOnce(undefined);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          clock: () => 0,
+          random: () => 0,
+        });
+        await dispatcher.runOnce({ now: T0 + 1 });
+        const [refunded] = await store.findMessagesByRef({ ref: pilotRef });
+        expect(refunded!.attempts).toBe(0);
+
+        await dispatcher.runOnce({ now: refunded!.nextAttemptAt + 50 });
+
+        expect(observeDispatchLag).toHaveBeenLastCalledWith(expect.objectContaining({ lagMs: 50 }));
+      });
+    });
+  });
+
   describe("given a delivery that runs for many lease lengths", () => {
     beforeEach(async () => {
       vi.useFakeTimers({ now: T0 + 1 });

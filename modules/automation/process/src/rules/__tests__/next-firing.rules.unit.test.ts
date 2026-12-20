@@ -166,6 +166,22 @@ describe("describeNextFiring", () => {
       });
     });
 
+    describe("when it follows the batches of an online evaluation", () => {
+      /** @scenario "The view of a batch alert says it is checked when a batch settles" */
+      it("answers that it waits for a batch, never a timer cadence", () => {
+        const next = nextFiring({
+          trigger: subject({
+            triggerKind: "ALERT",
+            query: "SELECT avg(Score) AS value FROM evaluations",
+            matchPlan: VALUE_PLAN,
+            actionParams: { operator: "lt", threshold: 0.9, batch: { metric: "pass_rate" } },
+          }),
+        });
+
+        expect(next).toEqual({ kind: "batch" });
+      });
+    });
+
     describe("when it is paused", () => {
       /** @scenario "The view of a value alert says how often its query is checked" */
       it("is paused as an alert", () => {

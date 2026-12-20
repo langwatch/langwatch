@@ -121,6 +121,7 @@ describe("given the dataset evaluation door", () => {
   /** @scenario "A dataset evaluation refuses what it cannot run with main's status and body" */
   it("answers a body that is not an evaluation with the validation sentence under error", async () => {
     loggerSpies.error.mockClear();
+    loggerSpies.warn.mockClear();
 
     const response = await mount(async () => {
       throw new Error("the handler must not run");
@@ -129,7 +130,11 @@ describe("given the dataset evaluation door", () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { error?: unknown };
     expect(body.error).toContain("datasetSlug");
-    expect(loggerSpies.error).toHaveBeenCalledTimes(1);
+    expect(loggerSpies.warn).toHaveBeenCalledWith(
+      expect.anything(),
+      "invalid evaluation params received",
+    );
+    expect(loggerSpies.error).not.toHaveBeenCalled();
   });
 
   /** @scenario "A dataset evaluation's experiment slug resolves through the experiment owner" */

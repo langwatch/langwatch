@@ -1,5 +1,8 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { EvaluationNotFoundError } from "@langwatch/evaluation-contract";
+import {
+  EvaluationNotFoundError,
+  OFFLOADED_INPUTS_MARKER_KEY,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluationOutcome,
   EvaluationRunData,
@@ -305,6 +308,30 @@ describe("EvaluationService", () => {
     expect(inputResolution.resolveInputs).toHaveBeenCalledWith({
       tenantId: "member_1",
       inputs: { marker: "object_1" },
+    });
+  });
+
+  describe("given inputs kept only as a preview because their offload failed", () => {
+    /** @scenario "Inputs kept only as a preview are answered as that preview" */
+    it("answers the typed preview, never the marker", async () => {
+      const { evaluation, inputResolution } = inputsHarness({ protections: VISIBLE });
+      inputResolution.resolveInputs.mockResolvedValue({
+        [OFFLOADED_INPUTS_MARKER_KEY]: {
+          id: "",
+          sizeBytes: 2_000_000,
+          sha256: null,
+          preview: '{"question":"the start',
+          truncatedPreview: true,
+          offloadFailed: true,
+        },
+      });
+
+      await expect(
+        evaluation.findInputs({
+          ...INPUTS_QUERY,
+          authorization: ownProof({ projectId: "project_1" }),
+        }),
+      ).resolves.toEqual({ previewOnly: true, preview: '{"question":"the start', truncated: true });
     });
   });
 
