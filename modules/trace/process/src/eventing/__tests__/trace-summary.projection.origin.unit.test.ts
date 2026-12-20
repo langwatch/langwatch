@@ -257,16 +257,71 @@ describe("applySpanToSummary() langwatch.origin hoisting", () => {
     });
 
     /** @scenario "A REST collector trace keeps the origin its spans name" */
-    it("keeps the origin a legacy scenario marker names", () => {
+    it("keeps the origin the body's scenario label names, which rides the resource", () => {
       const span = originSpan({
         parentSpanId: null,
-        spanAttributes: { "langwatch.labels": JSON.stringify(["scenario-runner"]) },
+        spanAttributes: {},
+        resourceAttributes: { "langwatch.labels": JSON.stringify(["scenario-runner"]) },
         instrumentationScope: REST_COLLECTOR,
       });
 
       const state = applySpanToSummary({ state: createInitState(), span });
 
       expect(state.attributes["langwatch.origin"]).toBe("simulation");
+    });
+
+    /** @scenario "A REST collector trace keeps the origin its spans name" */
+    it("lets a child span folded after the root replace the fallback with its legacy marker", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+      const child = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: { "evaluation.run_id": "run-1" },
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const afterRoot = applySpanToSummary({ state: createInitState(), span: root });
+      const state = applySpanToSummary({ state: afterRoot, span: child });
+
+      expect(state.attributes["langwatch.origin"]).toBe("evaluation");
+    });
+
+    /** @scenario "A REST collector trace keeps the origin its spans name" */
+    it("lets a later explicit origin replace the fallback", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+      const child = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: { "langwatch.origin": "simulation" },
+      });
+
+      const afterRoot = applySpanToSummary({ state: createInitState(), span: root });
+      const state = applySpanToSummary({ state: afterRoot, span: child });
+
+      expect(state.attributes["langwatch.origin"]).toBe("simulation");
+    });
+
+    it("keeps an SDK root's application origin when a child carries a legacy marker", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        resourceAttributes: { "telemetry.sdk.name": "langwatch" },
+      });
+      const child = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: { "evaluation.run_id": "run-1" },
+      });
+
+      const afterRoot = applySpanToSummary({ state: createInitState(), span: root });
+      const state = applySpanToSummary({ state: afterRoot, span: child });
+
+      expect(state.attributes["langwatch.origin"]).toBe("application");
     });
   });
 

@@ -7,6 +7,10 @@ import { parseJsonStringArray } from "./trace-summary-attribute-values.ts";
 /** The instrumentation scope the REST collector stamps on every span it converts. */
 export const REST_COLLECTOR_INSTRUMENTATION_SCOPE = "langwatch.rest.collector";
 
+/** Marks an origin the REST fallback gave: a later span's legacy marker still replaces it. */
+export const ORIGIN_FALLBACK_ATTRIBUTE = "langwatch.reserved.origin_fallback";
+const REST_FALLBACK = "rest_collector";
+
 function toNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : void 0;
 }
@@ -33,7 +37,10 @@ const LEGACY_ORIGIN_RULES: {
   },
   {
     check: (s) => {
-      const labels = s.spanAttributes[ATTR_KEYS.LANGWATCH_LABELS];
+      // The REST collector writes a body's labels on the resource, not the span.
+      const labels =
+        s.spanAttributes[ATTR_KEYS.LANGWATCH_LABELS] ??
+        s.resourceAttributes[ATTR_KEYS.LANGWATCH_LABELS];
       const labelsFromString = typeof labels === "string" ? parseJsonStringArray(labels) : [];
       const arr = Array.isArray(labels)
         ? labels.filter((label): label is string => typeof label === "string")
@@ -142,23 +149,24 @@ function deriveInferredOrigin({
   span: NormalizedSpan;
   mergedAttributes: Record<string, string>;
   isRootSpan: boolean;
-}): string | undefined {
+}): Readonly<{ origin: string; restFallback: boolean }> | undefined {
   const inferred = inferTraceOriginFromLegacyMarkers(span);
-  if (isRootSpan && inferred) {
-    return inferred;
-  }
-
   const existingOrigin = state.attributes["langwatch.origin"];
-  if (inferred && !existingOrigin) {
-    return inferred;
+  const existingIsFallback = state.attributes[ORIGIN_FALLBACK_ATTRIBUTE] === REST_FALLBACK;
+  if (inferred && (isRootSpan || !existingOrigin || existingIsFallback)) {
+    return { origin: inferred, restFallback: false };
   }
 
   if (existingOrigin) {
-    return existingOrigin;
+    return { origin: existingOrigin, restFallback: existingIsFallback };
+  }
+
+  if (isRootSpan && mergedAttributes["sdk.name"]) {
+    return { origin: "application", restFallback: false };
   }
 
   const fromRest = span.instrumentationScope?.name === REST_COLLECTOR_INSTRUMENTATION_SCOPE;
-  return isRootSpan && (mergedAttributes["sdk.name"] || fromRest) ? "application" : undefined;
+  return isRootSpan && fromRest ? { origin: "application", restFallback: true } : undefined;
 }
 
 export function hoistTraceOrigin({
@@ -179,6 +187,7 @@ export function hoistTraceOrigin({
   const explicitOrigin = toNonEmptyString(spanOrigin) ?? toNonEmptyString(resourceOrigin);
 
   if (explicitOrigin) {
+    delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
     mergedAttributes["langwatch.origin"] = resolveExplicitOrigin({
       explicitOrigin,
       existingOrigin: state.attributes["langwatch.origin"],
@@ -189,9 +198,10 @@ export function hoistTraceOrigin({
   }
 
   const inferred = deriveInferredOrigin({ state, span, mergedAttributes, isRootSpan });
-  if (inferred !== undefined) {
-    mergedAttributes["langwatch.origin"] = inferred;
-  }
+  if (inferred === undefined) return;
+  mergedAttributes["langwatch.origin"] = inferred.origin;
+  if (inferred.restFallback) mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE] = REST_FALLBACK;
+  else delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
 }
 
 export function hoistTraceOriginSource({

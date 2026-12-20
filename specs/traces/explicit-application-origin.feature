@@ -132,9 +132,11 @@ Feature: Explicit application origin for race condition prevention
 
   @unit
   Scenario: A REST collector trace keeps the origin its spans name
-    Given a trace posted to the REST collector whose root span carries a legacy scenario marker
+    Given a trace posted to the REST collector whose body carries a legacy scenario label
     When the fold projection processes its root span
     Then langwatch.origin is "simulation"
+    And when a child span with a legacy marker or an explicit origin folds after the root
+    Then that origin replaces the REST collector's application fallback
 
   @unit @unimplemented
   Scenario: Old SDK evaluation traces are dispatched with evaluation origin
