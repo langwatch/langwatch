@@ -344,6 +344,13 @@ Feature: A test suite groups scenarios
     Then the run result names no shadowed evaluator
 
   @integration
+  Scenario: A plan copy is compared with the suite attachment that runs when the suite holds the evaluator twice
+    Given a test suite that attaches an evaluator twice, first mapping output to the last agent message and then to a tool output
+    And a run plan carrying its own copy of that evaluator mapped to the tool output
+    When a run of that suite is started with that plan
+    Then the run result names that evaluator and that suite as shadowed, because the suite's first attachment is the one that runs
+
+  @integration
   Scenario: The run plan REST run answers the evaluators a suite shadows
     Given a test suite whose own attachment of an evaluator maps output to the last agent message
     When POST /api/v1/run-plans/run runs that suite with its own copy of that evaluator mapped to a tool call's output

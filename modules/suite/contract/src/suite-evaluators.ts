@@ -143,9 +143,12 @@ export function shadowedPlanAttachments({
   suiteAttachments: readonly EvaluatorAttachment[];
   planAttachments: readonly EvaluatorAttachment[];
 }): EvaluatorAttachment[] {
-  const suiteMappings = new Map(
-    suiteAttachments.map((attachment) => [attachment.evaluatorId, attachment.mappings]),
-  );
+  const suiteMappings = new Map<string, EvaluatorAttachment["mappings"]>();
+  for (const attachment of suiteAttachments) {
+    if (!suiteMappings.has(attachment.evaluatorId)) {
+      suiteMappings.set(attachment.evaluatorId, attachment.mappings);
+    }
+  }
   return planAttachments.filter((attachment) => {
     const suiteCopy = suiteMappings.get(attachment.evaluatorId);
     return (
@@ -154,12 +157,18 @@ export function shadowedPlanAttachments({
   });
 }
 
+/** Orders strings by UTF-16 code units, so two distinct keys never compare equal. */
+function compareCodeUnits(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 /** A value's JSON with object keys sorted, so a stored row's key order never reads as a change. */
 function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, nested: unknown) =>
     nested && typeof nested === "object" && !Array.isArray(nested)
       ? Object.fromEntries(
-          Object.entries(nested).toSorted(([left], [right]) => left.localeCompare(right)),
+          Object.entries(nested).toSorted(([left], [right]) => compareCodeUnits(left, right)),
         )
       : nested,
   );

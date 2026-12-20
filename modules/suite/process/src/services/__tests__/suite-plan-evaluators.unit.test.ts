@@ -365,4 +365,20 @@ describe("a run plan carrying its own copy of an evaluator its test suite attach
       expect(result.shadowedEvaluators).toEqual([]);
     });
   });
+
+  describe("when the suite holds the evaluator twice and the plan copy matches the second", () => {
+    /** @scenario "A plan copy is compared with the suite attachment that runs when the suite holds the evaluator twice" */
+    it("names the evaluator, because the suite's first attachment is the one that runs", async () => {
+      testSuites = [
+        live([attachment("evaluator-1"), { ...toolOutput, id: "attachment-evaluator-1-second" }]),
+      ];
+      filed = [filedScenario("suite-1")];
+
+      const result = await runPlan([toolOutput]);
+
+      expect(result.shadowedEvaluators).toEqual([
+        { evaluatorId: "evaluator-1", suiteId: "suite-1" },
+      ]);
+    });
+  });
 });
