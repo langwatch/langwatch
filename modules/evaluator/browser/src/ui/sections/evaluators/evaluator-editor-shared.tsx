@@ -46,6 +46,7 @@ import { z } from "zod";
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
+import { savedSettingsForEditing } from "../../../model/saved-evaluator-settings.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
   workflowVersionNoticeOf,
@@ -1257,8 +1258,17 @@ function effectiveFieldsOf(
 }
 
 function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorFormValues {
-  const config = evaluator.config as { settings?: Record<string, unknown> } | null;
-  return { name: evaluator.name, settings: config?.settings ?? {} };
+  const config = evaluator.config as {
+    evaluatorType?: string;
+    settings?: Record<string, unknown>;
+  } | null;
+  return {
+    name: evaluator.name,
+    settings: savedSettingsForEditing({
+      evaluatorType: config?.evaluatorType,
+      settings: config?.settings,
+    }),
+  };
 }
 
 /** A local draft the caller kept wins over the saved evaluator. */

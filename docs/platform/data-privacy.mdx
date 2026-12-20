@@ -82,6 +82,8 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Strict c
 
 When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
+Every value of one kind gets the same marker, and the original is not kept. In "Alice told Bob to call Alice back", both names become `[PERSON]`, so a stored trace cannot tell two people apart. If you need to follow one person across a trace, replace the name with your own stable pseudonym before you send the span.
+
 ### Strict with the LangWatch PII Redaction Model
 
 On LangWatch Cloud, an organization that has the model turned on sees an **Essential** or **Strict** picker on the page. Strict then runs the LangWatch PII Redaction Model, which finds names, places and other personal data that rule-based detection misses.

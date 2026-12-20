@@ -11,6 +11,7 @@ import { useState } from "react";
 import { MoreVertical } from "react-feather";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
+import { savedSettingsForEditing } from "../../model/saved-evaluator-settings.ts";
 import CheckConfigForm, { type CheckConfigFormData } from "./checks/check-config-form.tsx";
 
 /**
@@ -71,7 +72,10 @@ export default function EditTraceCheck() {
         ...check.data,
         checkType: check.data.checkType as CheckConfigFormData["checkType"],
         preconditions: check.data.preconditions as CheckConfigFormData["preconditions"],
-        settings: check.data.parameters as CheckConfigFormData["settings"],
+        settings: savedSettingsForEditing({
+          evaluatorType: check.data.checkType,
+          settings: check.data.parameters as Record<string, unknown> | null,
+        }) as CheckConfigFormData["settings"],
         mappings: check.data.mappings as CheckConfigFormData["mappings"],
       }
     : undefined;
