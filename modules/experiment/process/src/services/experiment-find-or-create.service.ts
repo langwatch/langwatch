@@ -79,22 +79,31 @@ export class ExperimentFindOrCreateService {
       throw new ExperimentNotFoundError(input.experimentId ?? input.experimentSlug ?? "");
     }
 
-    // A changed name or workflow sent with an EXISTING experiment updates it; the
-    // slug is preserved, because it is already in the customer's URLs.
-    if (ExperimentFindOrCreateService.changes({ experiment, input })) {
-      return this.experiments.save({
-        id: experiment.id,
-        name: input.experimentName ?? experiment.name,
-        requestedSlug: experiment.slug,
-        slugMode: "preserve-existing",
-        projectId,
-        type: experiment.type,
-        workflowId: input.workflowId ?? experiment.workflowId,
-        workbenchState: experiment.workbenchState,
-      });
-    }
+    return this.updated({ experiment, input });
+  }
 
-    return experiment;
+  /**
+   * A changed name or workflow sent with an EXISTING experiment updates it; the slug is
+   * preserved, because it is already in the customer's URLs.
+   */
+  private async updated({
+    experiment,
+    input,
+  }: {
+    experiment: Experiment;
+    input: ExperimentFindOrCreateInput;
+  }): Promise<Experiment> {
+    if (!ExperimentFindOrCreateService.changes({ experiment, input })) return experiment;
+    return this.experiments.save({
+      id: experiment.id,
+      name: input.experimentName ?? experiment.name,
+      requestedSlug: experiment.slug,
+      slugMode: "preserve-existing",
+      projectId: input.projectId,
+      type: experiment.type,
+      workflowId: input.workflowId ?? experiment.workflowId,
+      workbenchState: experiment.workbenchState,
+    });
   }
 
   /**
@@ -123,7 +132,7 @@ export class ExperimentFindOrCreateService {
       if (!isPostgresUniqueConflict(error)) throw error;
       const winner = await this.experiments.findBySlug({ projectId: input.projectId, slug });
       if (!winner) throw error;
-      return winner;
+      return this.updated({ experiment: winner, input });
     }
   }
 

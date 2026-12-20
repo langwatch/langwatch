@@ -26,6 +26,26 @@ export class ExperimentSlugService {
     return new ExperimentSlugService(options.repository, options.newId);
   }
 
+  /** The slug a save writes under: as asked, as it already is, or the first free one. */
+  async forSave({
+    command,
+    currentSlug,
+  }: {
+    command: { id: string; projectId: string; requestedSlug: string; slugMode: string };
+    currentSlug: string | undefined;
+  }): Promise<string> {
+    if (command.slugMode === "exact") return command.requestedSlug;
+    if (command.slugMode === "preserve-existing" && currentSlug !== undefined) {
+      return currentSlug;
+    }
+
+    return this.generateUnique({
+      baseSlug: command.requestedSlug,
+      projectId: command.projectId,
+      excludeExperimentId: currentSlug === undefined ? undefined : command.id,
+    });
+  }
+
   async generateUnique(input: {
     baseSlug: string;
     projectId: string;
