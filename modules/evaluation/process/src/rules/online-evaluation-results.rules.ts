@@ -34,12 +34,16 @@ export const FAILURE_REASONS_SHOWN = 5;
 /** A stored error or skip text longer than this is cut, and ends in an ellipsis. */
 export const FAILURE_REASON_MAX_CHARS = 200;
 
+/** The log reference a judge failure ends with: one per result, so reasons group without it. */
+export const LOG_REFERENCE_RE2 = " ?[(]reference [A-Za-z0-9_]+[)]";
+const LOG_REFERENCE = new RegExp(LOG_REFERENCE_RE2, "g");
+
 /**
- * A stored error or skip text as the Results tab shows it: key and token text taken
+ * A stored error or skip text as the Results tab shows it: log reference, key and token text taken
  * out first, then trimmed and cut past the shown length. Rows written before redaction read safe.
  */
 export function failureReasonTextOf(text: string): string {
-  const chars = Array.from(redactSecretFragments(text).trim());
+  const chars = Array.from(redactSecretFragments(text.replace(LOG_REFERENCE, "")).trim());
   return chars.length > FAILURE_REASON_MAX_CHARS
     ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
     : chars.join("");

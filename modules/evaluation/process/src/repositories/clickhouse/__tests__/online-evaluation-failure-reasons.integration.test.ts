@@ -36,11 +36,13 @@ const tenantId = `test-failure-reasons-${suffix}`;
 const MIXED = `mixed-${suffix}`;
 const MANY = `many-${suffix}`;
 const CONVERSED = `conversed-${suffix}`;
+const REFERENCED = `referenced-${suffix}`;
 const nowMs = Date.now();
 
 const REFUSED = "The judge model refused the request.";
 const TIMED_OUT = "The judge model did not answer within 60 seconds.";
 const NO_OUTPUT = "The trace had no output to judge.";
+const CALL_FAILED = "The judge model call failed.";
 const LONG_ERROR = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
 
 type Seed = {
@@ -126,6 +128,13 @@ const SEEDS: Seed[] = [
   // One conversation that failed twice with the same error: it counts once.
   { evaluatorId: CONVERSED, hoursAgo: 3, status: "error", error: REFUSED, conversationId: "c-1" },
   { evaluatorId: CONVERSED, hoursAgo: 1, status: "error", error: REFUSED, conversationId: "c-1" },
+  // Four judge failures, each ending with its own log reference: one reason.
+  ...Array.from({ length: 4 }, (_, index) => ({
+    evaluatorId: REFERENCED,
+    hoursAgo: 2,
+    status: "error" as const,
+    error: `The judge model call failed (reference evaluation_${index}${suffix}).`,
+  })),
 ];
 
 let clickHouse: ClickHouseClient;
@@ -154,7 +163,7 @@ function queryClient(): ClickHouseQueryClient {
 function getResults(monitorId: string) {
   const client = queryClient();
   const monitors = [
-    ...[MIXED, MANY].map((id) =>
+    ...[MIXED, MANY, REFERENCED].map((id) =>
       buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
     ),
     buildMonitor({
@@ -246,5 +255,12 @@ describe.skipIf(!clickHouseUrl)("online evaluation failure reasons on ClickHouse
     });
     const long = all.find((reason) => reason.message.startsWith("The judge answered"));
     expect(long?.message).toBe(`${LONG_ERROR.slice(0, 200)}…`);
+  });
+
+  /** @scenario "Errors that differ only by their log reference count as one reason" */
+  it("reads judge failures that differ only by their reference as one reason", async () => {
+    const results = await getResults(REFERENCED);
+
+    expect(results.failureReasons).toEqual([{ status: "error", message: CALL_FAILED, count: 4 }]);
   });
 });

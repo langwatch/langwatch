@@ -282,6 +282,12 @@ Feature: Online evaluation results in the list and the Results tab
       Then it reads five error reasons, the most frequent first
       And the long one is cut at 200 characters
 
+    @integration
+    Scenario: Errors that differ only by their log reference count as one reason
+      Given an evaluation whose judge call failed 4 times, each error ending with its own log reference
+      When the Results tab reads the window
+      Then it reads one error reason without the reference, counted 4 times
+
     @unit
     Scenario: A stored error carrying a key-shaped string reads without it
       Given a stored error text whose key value crosses the 200th character
