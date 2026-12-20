@@ -38,9 +38,10 @@ README there is the full reference), console `apps/sims/src/idp` (ADR-160).
   `/t/1/social/<provider>`. Set `AUTH_PROVIDER` to a non-email provider and any
   `<PROVIDER>_CLIENT_ID`/`_SECRET` (idpsim accepts anything), then press the provider's button;
   `login_hint=admin@acme1.test` skips the picker. Read `social.<provider>.*` in the activity feed.
-- Sign in with Claude (`CLAUDE_SIGN_IN_BASE` = `<idp>/t/1/social/claude`, the discovery issuer;
-  `+idp` sets it once langwatch/langwatch#10805 lands, set it yourself before):
-  the stack also needs `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` (any values) and a non-email
+- Sign in with Claude (`<idp>/t/1/social/claude`, the discovery issuer). LangWatch's own sign-in
+  through it, with `CLAUDE_SIGN_IN_BASE` set by `+idp`, arrives with langwatch/langwatch#10805;
+  until then drive the endpoints its discovery document names. With that PR in, the stack
+  also needs `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` (any values) and a non-email
   `AUTH_PROVIDER`. Login-only OIDC: PKCE S256, nonce, `client_secret_post` (Basic is
   `invalid_client`), `iss` on every redirect back, ES256 ID token from the JWKS, pairwise `sub`.
   Cases (tenant page **Users** tab, _Sign in with Claude_ panel, or
