@@ -122,6 +122,8 @@ describe("formatRowCost", () => {
     expect(formatRowCost(0.00031)).toBe("$0.0003");
     expect(formatRowCost(0.0372)).toBe("$0.04");
     expect(formatRowCost(1.5)).toBe("$1.50");
+    expect(formatRowCost(10)).toBe("$10.00");
+    expect(formatRowCost(123.456)).toBe("$123.46");
     expect(formatRowCost(0.0999)).toBe("$0.1");
     expect(formatRowCost(0)).toBe("$0");
     expect(formatRowCost(0.99)).toBe("$0.99");
