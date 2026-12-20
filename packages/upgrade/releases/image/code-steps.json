@@ -412,6 +412,13 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "instant-eval:fill-eval-results-by-question",
+    "kind": "data",
+    "mode": "background",
+    "owner": "instant-eval",
+    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again."
+  },
+  {
     "id": "instant-eval:copy-judge-spend",
     "kind": "data",
     "mode": "background",

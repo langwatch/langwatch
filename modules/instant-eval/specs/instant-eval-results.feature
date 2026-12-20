@@ -373,3 +373,59 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When one question is recalled over traces spread across the tenant
     Then every verdict is answered from eval_results_by_question, which a view fills on each insert
     And the read's primary key leads with the tenant, the question and the judge model
+
+  @integration
+  Scenario: A text judged before the copy existed is recalled before the fill step finishes
+    Given a text judged before eval_results_by_question existed, kept only in eval_results
+    And the ClickHouse server is not marked filled yet
+    When a query asks of the same text again
+    Then recall reads the keys the copy misses from eval_results
+    And the text is not sent to the judge and no spend is recorded
+
+  @integration
+  Scenario: A text judged before the copy existed is recalled from the copy once filled
+    Given a text judged before eval_results_by_question existed
+    When the instant-eval:fill-eval-results-by-question step has run and marked the server filled
+    Then recall reads eval_results_by_question alone and still finds the verdict
+    And the text is not sent to the judge and no spend is recorded
+
+  @unit
+  Scenario: The results fill copies the older results and marks the server filled
+    Given eval_results rows written before the copy's view
+    When the instant-eval:fill-eval-results-by-question step runs
+    Then the copy holds them, partition by partition, newest first, and the source keeps them
+    And the ClickHouse server carries the filled mark, which belongs to no tenant
+
+  @unit
+  Scenario: A results partition too large to copy at once is copied in halves
+    Given a partition whose copy fails for memory or time
+    When the fill copies it
+    Then it copies the partition again in twice as many hash slices of its traces, until each fits
+    And a failure of any other kind is retried with a back-off, then fails the server
+
+  @unit
+  Scenario: A resumed results fill skips the partitions it already copied
+    Given a fill that saved its progress part-way through a server
+    When the step runs again
+    Then it copies only the partitions it had not copied, then marks the server
+    And a server already marked is not copied again
+
+  @unit
+  Scenario: A server whose results fill fails is retried without holding back the others
+    Given two ClickHouse servers, the first of which fails
+    When the fill runs
+    Then the second is copied and marked
+    And the step fails, naming the first, so the runner retries it
+
+  @unit
+  Scenario: A dry run of the results fill copies nothing and counts the partitions left
+    When the step runs as a dry run
+    Then nothing is copied or marked
+    And it reports how many partitions are left to copy
+
+  @unit
+  Scenario: A trace erased while the results fill copies is gone from the copy once marked
+    Given a fill that copied a trace's results
+    And the trace was erased before the fill marked the server
+    When the fill finishes the server
+    Then it deletes every trace deleted forever from the copy, then marks the server filled

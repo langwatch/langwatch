@@ -19,8 +19,10 @@
 -- smaller than the stock free-entry thresholds (a stock server on four cores).
 --
 -- The view fills it inside every insert into eval_results. Rows written before
--- this file stay only in eval_results: recall misses them and judges those
--- texts once more. Recall was off by default before this release.
+-- this file are copied by the background step
+-- instant-eval:fill-eval-results-by-question, which then marks the server
+-- filled; until then recall also reads eval_results for the keys the copy
+-- misses, so no text already judged is judged or billed again.
 --
 -- Same columns, engine, partition, TTL and retention category as eval_results,
 -- so a result expires with its trace in both tables and retroactive retention

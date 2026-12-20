@@ -10,6 +10,8 @@ import { randomUUID } from "node:crypto";
 
 import type { ClickHouseClient } from "@clickhouse/client";
 import type { LangWatchQLJudgementCall } from "@langwatch/analytics-contract";
+import { type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
 import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   INSTANT_EVAL_PRICING,
@@ -30,7 +32,9 @@ import {
   createTestClickHouseClient,
   testClickHouseUrl,
 } from "../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
+import { ClickHouseEvalResultsFillRepository } from "../../repositories/clickhouse/clickhouse.eval-results-fill.repository.ts";
 import { ClickHouseEvalResultsRepository } from "../../repositories/clickhouse/clickhouse.eval-results.repository.ts";
+import { EvalResultsFillService } from "../eval-results-fill.service.ts";
 import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
 import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
@@ -39,6 +43,8 @@ import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.se
 const clickHouseUrl = testClickHouseUrl();
 const tag = randomUUID();
 const PROJECT_ID = `${tag}-project`;
+const UPGRADED_PROJECT_ID = `${tag}-upgraded`;
+const OLD_TEXT = "a text judged before the copy existed";
 const OCCURRED_AT = Date.now() - 24 * 60 * 60 * 1000;
 const SKIPPED_TEXT = "a text the judge skips";
 
@@ -74,12 +80,15 @@ class CountingJudge implements InstantEvalJudgeChannel {
 
 let ch: ClickHouseClient;
 
-function harness() {
+/** The routing member over the test server, with its tenant guard, as production builds it. */
+const memberOf = (): ClickHouseQueryClient => vendorQueryClient({ vendor: ch, indexes: [] });
+
+function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
   const judge = new CountingJudge();
   const recorded: InstantEvalJudgeSpendRecord[] = [];
   const results = ClickHouseEvalResultsRepository.create({
     resolveClient: async () => ch,
-    clickhouse: {
+    clickhouse: member ?? {
       command: async ({ sql, params, settings }) =>
         ch.command({
           query: sql,
@@ -140,10 +149,12 @@ describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", ()
 
   afterAll(async () => {
     if (!ch) return;
-    await ch.exec({
-      query: "ALTER TABLE eval_results DELETE WHERE TenantId = {tenant:String}",
-      query_params: { tenant: PROJECT_ID },
-    });
+    for (const table of ["eval_results", "eval_results_by_question"]) {
+      await ch.command({
+        query: `ALTER TABLE ${table} DELETE WHERE TenantId IN {tenants:Array(String)}`,
+        query_params: { tenants: [PROJECT_ID, UPGRADED_PROJECT_ID] },
+      });
+    }
     await ch.close();
   });
 
@@ -191,6 +202,68 @@ describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", ()
         expect(verdictOf(reload.rows, "b")).toBe(verdictOf(first.rows, "b"));
         expect(verdictOf(reload.rows, "skip") ?? null).toBeNull();
       });
+    });
+  });
+
+  describe("given a text judged before eval_results_by_question existed", () => {
+    /** Deletes with every replica waited for, so the next read sees the delete. */
+    const deleteWhere = async ({ table, where }: { table: string; where: string }) =>
+      ch.command({
+        query: `ALTER TABLE ${table} DELETE WHERE ${where}`,
+        query_params: { tenant: UPGRADED_PROJECT_ID },
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+    const verdictOf = (rows: readonly Record<string, unknown>[]) =>
+      rows.find((row) => row.TraceId === `${tag}-old`)?.annoyed;
+    const askOld = async () => {
+      const run = harness({ member: memberOf() });
+      const answer = await run.queries.judgeQuery({
+        projectId: UPGRADED_PROJECT_ID,
+        judgements: [ANNOYED],
+        rows: rowsOf({ old: OLD_TEXT }),
+      });
+      return { ...run, answer };
+    };
+
+    beforeAll(async () => {
+      const first = await askOld();
+      if (first.judge.sent.length !== 1) throw new Error("the first ask judged nothing");
+      // As if judged before 00148: the row is in eval_results only, and no server is filled.
+      await deleteWhere({ table: "eval_results_by_question", where: "TenantId = {tenant:String}" });
+      await deleteWhere({ table: "eval_results_by_question", where: "TenantId = ''" });
+    }, 120_000);
+
+    afterAll(async () => {
+      await deleteWhere({ table: "eval_results_by_question", where: "TenantId = ''" });
+    });
+
+    /** @scenario "A text judged before the copy existed is recalled before the fill step finishes" */
+    it("recalls it from eval_results before the fill step runs, with no judge call", async () => {
+      const { judge, recorded, answer } = await askOld();
+
+      expect(judge.sent).toEqual([]);
+      expect(recorded).toEqual([]);
+      expect(verdictOf(answer.rows)).toBe(0.8);
+    });
+
+    /** @scenario "A text judged before the copy existed is recalled from the copy once filled" */
+    it("recalls it from the copy alone once the fill step marks the server filled", async () => {
+      const copies = ClickHouseEvalResultsFillRepository.create({ clickhouse: memberOf() });
+      await EvalResultsFillService.create({ copies }).fill({
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: null,
+        onProgress: () => Promise.resolve(),
+      });
+      expect(await copies.isFilled({ target: { key: "shared" } })).toBe(true);
+      // Gone from eval_results, so only the copy can answer.
+      await deleteWhere({ table: "eval_results", where: "TenantId = {tenant:String}" });
+
+      const { judge, recorded, answer } = await askOld();
+
+      expect(judge.sent).toEqual([]);
+      expect(recorded).toEqual([]);
+      expect(verdictOf(answer.rows)).toBe(0.8);
     });
   });
 });
