@@ -73173,7 +73173,9 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Strict c
 
 When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
-Every value of one kind gets the same marker, and the original is not kept. In "Alice told Bob to call Alice back", both names become `[PERSON]`, so a stored trace cannot tell two people apart. If you need to follow one person across a trace, replace the name with your own stable pseudonym before you send the span. Use one with letters, not only digits, since a run of digits can be redacted as a phone number, and check on a test trace that your PII level keeps it.
+Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
+
+To follow one person across a trace, replace the name with your own stable pseudonym before you send the span. Use one with letters, not only digits, since a run of digits can be redacted as a phone number. Check on a test trace that your PII level keeps it.
 
 ### Strict with the LangWatch PII Redaction Model
 
