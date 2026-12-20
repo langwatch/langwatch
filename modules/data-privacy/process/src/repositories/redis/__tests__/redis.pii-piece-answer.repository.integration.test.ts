@@ -64,6 +64,27 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
     });
   });
 
+  describe("when a clean answer lands after another process kept a finding for the same line", () => {
+    /** @scenario "Answers are shared across processes through Redis and expire" */
+    it("keeps the finding", async () => {
+      const finder = RedisPiiPieceAnswerRepository.create({ redis });
+      const clean = RedisPiiPieceAnswerRepository.create({ redis });
+
+      await finder.setValues({
+        entries: [{ key: `${RUN}-raced`, value: '[["PERSON",0,6,1]]' }],
+        ttlMs: 60_000,
+      });
+      await clean.setValues({
+        entries: [{ key: `${RUN}-raced`, value: "[]", onlyIfAbsent: true }],
+        ttlMs: 60_000,
+      });
+
+      expect(await clean.findValues({ keys: [`${RUN}-raced`] })).toEqual([
+        { key: `${RUN}-raced`, value: '[["PERSON",0,6,1]]' },
+      ]);
+    });
+  });
+
   describe("when two processes check the same piece", () => {
     /** @scenario "Answers are shared across processes through Redis and expire" */
     it("answers the second from the first's answer, with no text in Redis", async () => {
