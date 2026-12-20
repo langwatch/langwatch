@@ -2,6 +2,8 @@
  * The slug an experiment is saved under.
  */
 
+import type { SaveExperimentInput } from "@langwatch/experiment-contract";
+
 const MAX_NUMBERED_SUFFIX = 102;
 
 /** The one read this needs: the slugs already taken under a prefix. */
@@ -31,7 +33,7 @@ export class ExperimentSlugService {
     command,
     currentSlug,
   }: {
-    command: { id: string; projectId: string; requestedSlug: string; slugMode: string };
+    command: Pick<SaveExperimentInput, "id" | "projectId" | "requestedSlug" | "slugMode">;
     currentSlug: string | undefined;
   }): Promise<string> {
     if (command.slugMode === "exact") return command.requestedSlug;

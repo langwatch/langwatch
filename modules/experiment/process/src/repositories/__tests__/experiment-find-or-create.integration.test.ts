@@ -169,9 +169,9 @@ describe.skipIf(!databaseUrl)("given the SDK's batch log resolving its experimen
     });
   });
 
-  describe("when a post repeats the experiment's name", () => {
-    /** @scenario "A batch post that repeats an experiment's name writes nothing to the experiment" */
-    it("leaves the experiment row as it was", async () => {
+  describe("when a post repeats an older experiment's name", () => {
+    /** @scenario "A batch post that repeats an experiment's name moves it to the top of the experiments list" */
+    it("lists it first and leaves its fields as they were", async () => {
       const service = resolver();
       const input = {
         projectId,
@@ -179,20 +179,24 @@ describe.skipIf(!databaseUrl)("given the SDK's batch log resolving its experimen
         experimentName: "Nightly regression",
         experimentType: "BATCH_EVALUATION_V2" as const,
       };
-      const created = await service.resolve(input);
-      const before = await database().experiment.findUniqueOrThrow({
-        where: { id: created.id, projectId },
-        select: { updatedAt: true },
-      });
+      const older = await service.resolve(input);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await service.resolve({ ...input, experimentSlug: "weekly", experimentName: "Weekly" });
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       await service.resolve(input);
 
-      const after = await database().experiment.findUniqueOrThrow({
-        where: { id: created.id, projectId },
-        select: { updatedAt: true },
+      const page = await PrismaExperimentRepository.create(database()).findPage({
+        projectId,
+        skip: 0,
+        take: 1,
       });
-      expect(after.updatedAt).toEqual(before.updatedAt);
+      expect(page.map((experiment) => experiment.id)).toEqual([older.id]);
+      expect(page[0]).toMatchObject({
+        name: older.name,
+        slug: older.slug,
+        workflowId: older.workflowId,
+      });
     });
   });
 });

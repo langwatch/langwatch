@@ -37,13 +37,16 @@ type ExperimentFindOrCreateInput = Readonly<{
 
 export class ExperimentFindOrCreateService {
   static create(
-    experiments: Pick<ExperimentService, "getById" | "findBySlug" | "save">,
+    experiments: Pick<ExperimentService, "getById" | "findBySlug" | "save" | "touch">,
   ): ExperimentFindOrCreateService {
     return new ExperimentFindOrCreateService(experiments);
   }
 
   private constructor(
-    private readonly experiments: Pick<ExperimentService, "getById" | "findBySlug" | "save">,
+    private readonly experiments: Pick<
+      ExperimentService,
+      "getById" | "findBySlug" | "save" | "touch"
+    >,
   ) {}
 
   /**
@@ -93,7 +96,10 @@ export class ExperimentFindOrCreateService {
     experiment: Experiment;
     input: ExperimentFindOrCreateInput;
   }): Promise<Experiment> {
-    if (!ExperimentFindOrCreateService.changes({ experiment, input })) return experiment;
+    if (!ExperimentFindOrCreateService.changes({ experiment, input })) {
+      await this.experiments.touch({ projectId: input.projectId, id: experiment.id });
+      return experiment;
+    }
     return this.experiments.save({
       id: experiment.id,
       name: input.experimentName ?? experiment.name,

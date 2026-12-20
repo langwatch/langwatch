@@ -217,6 +217,10 @@ export class ExperimentService {
     return (await this.findById(input)) !== null;
   }
 
+  async touch(input: ExperimentLookup): Promise<void> {
+    await this.options.repository.touch(input);
+  }
+
   async save(input: SaveExperimentInput): Promise<Experiment> {
     const command = saveExperimentInputSchema.parse(input);
     const state = await this.options.repository.findRowState(command);

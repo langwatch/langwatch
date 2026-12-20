@@ -103,7 +103,9 @@ Feature: Experiment records the SDK's batch result log
     And the project holds exactly one experiment for that slug
 
   @integration
-  Scenario: A batch post that repeats an experiment's name writes nothing to the experiment
+  Scenario: A batch post that repeats an experiment's name moves it to the top of the experiments list
     Given an experiment the SDK already created
-    When the SDK posts a batch with the same name and no workflow
-    Then the experiment row is not written again
+    And a newer experiment created after it
+    When the SDK posts a batch to the older experiment with the same name and no workflow
+    Then the older experiment is first on the experiments list
+    And its name, slug and workflow are unchanged
