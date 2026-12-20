@@ -197,9 +197,9 @@ export const OnlineEvaluationSummariesTable = ({
                   {row.name}
                 </MonitorLink>
               </Text>
-              <HStack gap={1.5}>
+              <HStack gap={1.5} flexWrap="wrap">
                 {row.executionMode === "AS_GUARDRAIL" && (
-                  <Badge colorPalette="gray" variant="subtle" size="sm">
+                  <Badge colorPalette="gray" variant="subtle" size="sm" flexShrink={0}>
                     Guardrail
                   </Badge>
                 )}
