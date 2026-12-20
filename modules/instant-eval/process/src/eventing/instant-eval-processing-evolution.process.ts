@@ -235,6 +235,8 @@ export const handleInstantEvalPlanned: EventHandler<
 > = (state, payload, ctx) => {
   const data = instantEvalProcessEventViewSchema.parse(payload);
   if (state.phase === "terminal") return instantEvalUnchanged(state);
+  if (instantEvalHasStalled({ state, ctx }))
+    return instantEvalStalled({ state, ctx, runId: data.runId });
   const refMs = instantEvalSchedulingRef(ctx);
 
   // A statement that matched nothing is a finished run, not a failed one: the
@@ -333,6 +335,10 @@ export const handleInstantEvalPageJudged: EventHandler<
     routedInputTokens: state.routedInputTokens + data.routedInputTokens,
     unbilledNanoUsd: state.unbilledNanoUsd + data.unbilledNanoUsd,
   };
+  // The page's spend is counted into the stall's finish, so it is billed once.
+  if (instantEvalHasStalled({ state, ctx })) {
+    return instantEvalStalled({ state: advanced, ctx, runId: data.runId });
+  }
 
   const isCancelling = state.phase === "cancelling";
   const isDone = !data.hasNextPage || advanced.remaining <= 0;
@@ -532,6 +538,19 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
 
   return instantEvalStalled({ state, ctx, runId });
 };
+
+/** Activity past the stall bound: callers already read the run as stalled. */
+function instantEvalHasStalled({
+  state,
+  ctx,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+}): boolean {
+  return (
+    state.phase !== "idle" && ctx.now - state.lastActivityAtMs >= INSTANT_EVAL_STALL_THRESHOLD_MS
+  );
+}
 
 /**
  * The stall as a durable outcome, so a run that stopped says so instead of

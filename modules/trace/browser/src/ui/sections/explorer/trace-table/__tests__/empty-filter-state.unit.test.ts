@@ -336,9 +336,7 @@ describe("skippedEmptyRunOf", () => {
   const find = ({
     chips = [chip("run-1")],
     runs = { "run-1": run() },
-    queryText = 'eval:"q"',
-  }: Partial<Parameters<typeof skippedEmptyRunOf>[0]> = {}) =>
-    skippedEmptyRunOf({ chips, runs, queryText });
+  }: Partial<Parameters<typeof skippedEmptyRunOf>[0]> = {}) => skippedEmptyRunOf({ chips, runs });
 
   /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
   it("names the chip of a finished run whose every row was skipped", () => {
@@ -355,11 +353,6 @@ describe("skippedEmptyRunOf", () => {
     ["a failed run", { status: "failed" }],
   ])("is null for %s", (_name, over) => {
     expect(find({ runs: { "run-1": run(over) } })).toBeNull();
-  });
-
-  /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
-  it("does not blame a chip under NOT", () => {
-    expect(find({ queryText: 'NOT eval:"q"' })).toBeNull();
   });
 });
 

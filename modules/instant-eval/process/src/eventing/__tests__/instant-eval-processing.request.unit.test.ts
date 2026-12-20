@@ -106,7 +106,7 @@ describe("given a planned run", () => {
       const { ctx, emitted } = context();
 
       const evolution = handleInstantEvalPlanned(
-        { ...INITIAL_INSTANT_EVAL_STATE, phase: "planning" },
+        { ...INITIAL_INSTANT_EVAL_STATE, phase: "planning", lastActivityAtMs: NOW },
         view({ total: 1_200, pageSize: 500, keyColumns: ["ThreadId"] }),
         ctx,
       );
@@ -125,12 +125,40 @@ describe("given a planned run", () => {
     });
   });
 
+  describe("when the plan lands after the stall bound", () => {
+    /** @scenario "A plan or page that lands after the stall bound fails the run instead of going on" */
+    it("asks for no page and finishes the run failed with the stalled reason", () => {
+      const { ctx, emitted } = context();
+
+      const evolution = handleInstantEvalPlanned(
+        {
+          ...INITIAL_INSTANT_EVAL_STATE,
+          phase: "planning",
+          lastActivityAtMs: NOW - INSTANT_EVAL_STALL_THRESHOLD_MS,
+        },
+        view({ total: 1_200, pageSize: 500, keyColumns: ["ThreadId"] }),
+        ctx,
+      );
+
+      expect(evolution.state.phase).toBe("terminal");
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          intentType: "finish",
+          payload: expect.objectContaining({
+            outcome: "failed",
+            errorCode: "instant_eval_stalled",
+          }),
+        }),
+      ]);
+    });
+  });
+
   describe("when it matched nothing", () => {
     it("finishes rather than failing, because the question was answered", () => {
       const { ctx, emitted } = context();
 
       const evolution = handleInstantEvalPlanned(
-        { ...INITIAL_INSTANT_EVAL_STATE, phase: "planning" },
+        { ...INITIAL_INSTANT_EVAL_STATE, phase: "planning", lastActivityAtMs: NOW },
         view({ total: 0, pageSize: 500 }),
         ctx,
       );

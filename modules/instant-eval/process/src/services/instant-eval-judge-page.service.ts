@@ -11,9 +11,10 @@ import {
 } from "@langwatch/instant-eval-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
+import { INSTANT_EVAL_STALL_THRESHOLD_MS } from "../eventing/instant-eval-processing-data.process.ts";
 import type {
   InstantEvalPageOutcome,
   InstantEvalRunExecutor,
@@ -40,6 +41,7 @@ import {
   type InstantEvalKeyPage,
 } from "../rules/instant-eval-row-keys.rules.ts";
 import { instantEvalHydrationPlan } from "../rules/instant-eval-run-sizing.rules.ts";
+import { isInstantEvalRunStalled } from "../rules/instant-eval-run-stall.rules.ts";
 import type { EvalResultsRecallService } from "./eval-results-recall.service.ts";
 import { InstantEvalCancellationWatchService } from "./instant-eval-cancellation-watch.service.ts";
 import type { InstantEvalTextSource } from "./instant-eval-estimate.service.ts";
@@ -218,6 +220,16 @@ export class InstantEvalJudgePageService {
       this.readAhead.discard({ runId });
       return EMPTY_INSTANT_EVAL_PAGE;
     }
+    // A run its callers already read as stalled spends nothing more; the process stalls it.
+    const isStalled = isInstantEvalRunStalled({
+      row: loaded.row,
+      now: Temporal.Instant.fromEpochMilliseconds(this.now()),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
+    if (isStalled) {
+      this.readAhead.discard({ runId });
+      return EMPTY_INSTANT_EVAL_PAGE;
+    }
 
     // Thrown rather than answered empty: a run stopped by the budget did not
     // finish its selection, and recording it as complete would report a
@@ -233,8 +245,8 @@ export class InstantEvalJudgePageService {
     const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
     // Every row refused or not found on the own model is a run that cannot judge anything; skips
     // would read as "nothing matched". Runs only: a judged query keeps them as skips.
-    // A stopped page is cut instead: its unjudged rows were never refused.
-    const refusal = stop === null ? ownModelRefusalOf(judged.usage) : "none";
+    // A stopped page is cut instead, and a recalled verdict is an answer to write.
+    const refusal = stop === null && !judged.recalled ? ownModelRefusalOf(judged.usage) : "none";
     if (refusal !== "none" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
       throw refusal === "key_invalid"
         ? new InstantEvalDecisionModelKeyInvalidError()

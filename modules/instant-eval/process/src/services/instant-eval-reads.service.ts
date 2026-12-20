@@ -84,8 +84,8 @@ export class InstantEvalReadsService {
     return this.runs.findDailyRunCounts(input);
   }
 
-  /** The run, or the refusal naming the id that has none. */
-  async getRun({
+  /** The run as stored, before a stall reads it as failed: what cancellation decides on. */
+  async getStoredRun({
     projectId,
     runId,
   }: {
@@ -94,6 +94,18 @@ export class InstantEvalReadsService {
   }): Promise<InstantEvalRunRow> {
     const row = await this.runs.findById({ projectId, runId });
     if (!row) throw new InstantEvalRunNotFoundError({ runId });
+    return row;
+  }
+
+  /** The run, or the refusal naming the id that has none. */
+  async getRun({
+    projectId,
+    runId,
+  }: {
+    projectId: string;
+    runId: string;
+  }): Promise<InstantEvalRunRow> {
+    const row = await this.getStoredRun({ projectId, runId });
     return instantEvalRunAsRead({
       row,
       now: this.now(),

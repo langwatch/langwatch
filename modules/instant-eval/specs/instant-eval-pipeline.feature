@@ -282,6 +282,19 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Then nothing is planned or judged
     And the run is finished failed with the stalled reason
 
+  @unit
+  Scenario: A plan or page that lands after the stall bound fails the run instead of going on
+    Given a running run whose last activity was more than fifteen minutes ago
+    When its plan or a judged page lands
+    Then no further page is asked for
+    And the run is finished failed with the stalled reason, counting the page's spend once
+
+  @unit
+  Scenario: A page of a run that already reads as stalled judges nothing
+    Given a running run whose row was last written more than fifteen minutes ago
+    When one of its held-back pages runs
+    Then no judge call is made and the page comes back empty
+
   @integration
   Scenario: A redelivered page writes the same judgements rather than doubling them
     Given a page that has already been judged

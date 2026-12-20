@@ -37,3 +37,12 @@ export function instantEvalRunAsRead<Row extends RunTimes>({
 
   return { ...row, status: "FAILED", error: INSTANT_EVAL_STALLED_ERROR_CODE };
 }
+
+/** A stored run still going that already reads as stalled: its work must not go on. */
+export function isInstantEvalRunStalled(input: {
+  row: RunTimes;
+  now: Instant;
+  stallThresholdMs: number;
+}): boolean {
+  return input.row.status !== "FAILED" && instantEvalRunAsRead(input).status === "FAILED";
+}

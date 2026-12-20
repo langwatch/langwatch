@@ -88,6 +88,18 @@ describe("<EmptyFilterState /> after a run that skipped every row", () => {
     });
   });
 
+  describe("when the chip is under NOT", () => {
+    /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
+    it("still says the eval judged nothing, since NOT keeps judged no verdicts only", () => {
+      useExplorerStore.getState().applyQueryText(`NOT ${QUERY}`);
+      useInstantEvalRunStore.setState({ runs: { run_1: finishedRun({}) } });
+      renderWithDesignSystem(<EmptyFilterState />);
+
+      expect(screen.getByText("The Instant Eval judged nothing")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+  });
+
   describe("when the run judged some rows and matched none", () => {
     it("keeps the found-no-matches state and offers no Retry", () => {
       useInstantEvalRunStore.setState({ runs: { run_1: finishedRun({ skipped: 4 }) } });

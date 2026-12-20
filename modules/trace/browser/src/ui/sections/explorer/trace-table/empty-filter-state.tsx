@@ -85,26 +85,21 @@ export function finishedEmptyRunOf({
 /**
  * The first eval chip's finished run that sent rows and got a verdict for none, every one skipped,
  * with that chip, or null. Its table is empty because nothing was judged, not because nothing
- * matched. A chip under NOT is left out, as {@link finishedEmptyRunOf} leaves it.
+ * matched. A chip under NOT counts too: NOT keeps only judged "no" verdicts, never a skip.
  */
 export function skippedEmptyRunOf<
   Chip extends { runId: string | null; field: string; question: string },
 >({
   chips,
   runs,
-  queryText,
 }: {
   chips: readonly Chip[];
   runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
-  queryText: string;
 }): { chip: Chip; priceUsd: number } | null {
   for (const chip of chips) {
     const run = chip.runId === null ? undefined : runs[chip.runId];
     if (run?.status !== "finished" || run.skipped <= 0) continue;
     if (run.progress - run.failed - run.skipped > 0) continue;
-    if (isInstantEvalChipNegated({ queryText, field: chip.field, question: chip.question })) {
-      continue;
-    }
     return { chip, priceUsd: run.priceUsd };
   }
   return null;
@@ -429,7 +424,7 @@ export const EmptyFilterState: React.FC = () => {
   const runs = useInstantEvalRunStore((s) => s.runs);
   const retry = useRetryInstantEval();
   const failed = failedInstantEvalChip({ chips: evalChips, runs });
-  const skipped = skippedEmptyRunOf({ chips: evalChips, runs, queryText });
+  const skipped = skippedEmptyRunOf({ chips: evalChips, runs });
   // A failed run, or one that skipped every row, is started again the same way.
   const retryChipKey = failed?.chip.key ?? skipped?.chip.key ?? null;
 

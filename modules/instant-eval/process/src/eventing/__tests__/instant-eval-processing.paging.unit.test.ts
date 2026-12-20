@@ -376,3 +376,39 @@ describe("given a run that ended while a routed page was still judging", () => {
     });
   });
 });
+
+describe("given a run whose last activity was past the stall bound", () => {
+  describe("when a held-back page lands", () => {
+    /** @scenario "A plan or page that lands after the stall bound fails the run instead of going on" */
+    it("asks for no next page and finishes failed, counting the page's spend once", () => {
+      const { ctx, emitted } = context();
+      const stale = { ...running, lastActivityAtMs: NOW - INSTANT_EVAL_STALL_THRESHOLD_MS };
+
+      const evolution = handleInstantEvalPageJudged(
+        stale,
+        view({
+          page: 2,
+          rows: 500,
+          cursor: "t1000",
+          hasNextPage: true,
+          inputTokens: 300,
+          requests: 10,
+        }),
+        ctx,
+      );
+
+      expect(evolution.state.phase).toBe("terminal");
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          intentType: "finish",
+          payload: expect.objectContaining({
+            outcome: "failed",
+            errorCode: "instant_eval_stalled",
+            inputTokens: 1_100,
+            requests: 510,
+          }),
+        }),
+      ]);
+    });
+  });
+});

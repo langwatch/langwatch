@@ -577,6 +577,53 @@ describe("given an own decision model that was not found for every row", () => {
   });
 });
 
+describe("given a page where one trace was recalled and the own model was not found for the rest", () => {
+  describe("when the page is judged", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("writes the recalled verdict instead of failing the run", async () => {
+      const kept = MemoryEvalResultsRepository.create();
+      const results = EvalResultsRecallService.create({
+        results: kept,
+        peers: {
+          isReleased: async () => true,
+          judgeModelOf: async () => "langwatch/instant-evals",
+          retentionDaysOf: async () => 30,
+        },
+        now: () => AT.epochMilliseconds,
+      });
+      const keptQuestion = {
+        ...QUESTION,
+        judgedText: { function: "llm_readable_trace", keyKind: "trace" as const },
+      };
+      const rows = [
+        { TraceId: "t1", OccurredAt: "2026-09-18 09:00:00.000", annoyed: "the first" },
+        { TraceId: "t2", OccurredAt: "2026-09-18 09:00:00.000", annoyed: "the second" },
+      ];
+      const earlier = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: rows.slice(0, 1),
+        results,
+        questions: [keptQuestion],
+      });
+      await earlier.service.judgePage(INPUT);
+      const { service, judgments } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2")], hasMore: false },
+        rows,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+        results,
+        questions: [keptQuestion],
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(judgments.written[0]).toMatchObject([
+        { TraceId: "t1", Status: "judged", Probability: 0.9 },
+        { TraceId: "t2" },
+      ]);
+    });
+  });
+});
+
 describe("given a deployment with no classifier for every row", () => {
   describe("when the page is judged", () => {
     /** @scenario "A run page with only some rows refused for the key, or skipped for another reason, is recorded" */
@@ -774,6 +821,24 @@ describe("given a run cancelled before the page started", () => {
       const outcome = await service.judgePage(INPUT);
 
       expect(outcome).toMatchObject({ rows: 0, requests: 0, hasNextPage: false, cursor: null });
+      expect(judge.requests).toEqual([]);
+    });
+  });
+});
+
+describe("given a run whose row stopped moving past the stall bound", () => {
+  describe("when one of its held-back pages comes up", () => {
+    /** @scenario "A page of a run that already reads as stalled judges nothing" */
+    it("makes no judge call and reports an empty page", async () => {
+      const { service, judge } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: true },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        now: () => AT.add({ minutes: 20 }).epochMilliseconds,
+      });
+
+      const outcome = await service.judgePage(INPUT);
+
+      expect(outcome).toMatchObject({ rows: 0, requests: 0, hasNextPage: false });
       expect(judge.requests).toEqual([]);
     });
   });
