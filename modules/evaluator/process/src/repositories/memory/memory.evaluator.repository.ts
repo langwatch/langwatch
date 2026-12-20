@@ -23,6 +23,7 @@ import type {
   EvaluatorVersionRecord,
   PersistEvaluatorInput,
   UpdatePersistedEvaluatorInput,
+  WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /**
@@ -370,16 +371,20 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   async findWithWorkflowPins(input: {
     afterId: string | null;
     limit: number;
-  }): Promise<Evaluator[]> {
+  }): Promise<WorkflowPinPage> {
     const pinnedByVersion = new Set(
       this.#versions.flatMap((version) => (version.workflowVersionId ? [version.evaluatorId] : [])),
     );
-    return [...this.#rows.values()]
-      .filter((row) => !!row.workflowVersionId || pinnedByVersion.has(row.id))
+    const scanned = [...this.#rows.values()]
       .filter((row) => input.afterId === null || row.id > input.afterId)
       .toSorted((left, right) => (left.id < right.id ? -1 : 1))
-      .slice(0, input.limit)
-      .map((row) => structuredClone(row));
+      .slice(0, input.limit);
+    return {
+      evaluators: scanned
+        .filter((row) => !!row.workflowVersionId || pinnedByVersion.has(row.id))
+        .map((row) => structuredClone(row)),
+      lastId: scanned.at(-1)?.id ?? null,
+    };
   }
 
   async clearWorkflowPins(input: {

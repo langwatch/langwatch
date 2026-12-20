@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import type {
   EvaluatorWorkflowVersionService,
@@ -70,6 +70,35 @@ async function pinnedAtCreate(context: Context, id = "evaluator_created") {
     workflowVersionId: "workflow_1_v1",
   });
   return id;
+}
+
+/** A workflow evaluator the previous release pinned with "Pin version 1" while it followed. */
+async function pinnedWithPreviousPinVersion(context: Context, workflowId: string) {
+  const id = `evaluator_${workflowId}`;
+  await context.app.create({
+    id,
+    projectId,
+    name: "Judge",
+    type: "workflow",
+    config: {},
+    workflowId,
+    caller: ada,
+  });
+  await context.repository.update({
+    id,
+    projectId,
+    data: {},
+    workflowVersionId: `${workflowId}_v1`,
+    commitMessage: "Runs workflow version 1",
+  });
+  return id;
+}
+
+/** Renames the evaluator once the clock moved on, so its updatedAt differs from what was read. */
+async function editMeanwhile(context: Context, id: string) {
+  const before = Date.now();
+  while (Date.now() === before) await new Promise((resolve) => setTimeout(resolve, 1));
+  await context.app.update({ id, projectId, data: { name: `Edited ${Date.now()}` }, caller: ada });
 }
 
 async function pinsOf(context: Context, id: string) {
@@ -184,12 +213,63 @@ describe("the upgrade step that unpins automatic workflow pins", () => {
     published(context, "workflow_chosen_old");
     const chosenBefore = await context.createPinned("workflow_chosen_before");
     const atCreate = await pinnedAtCreate(context, "evaluator_rollback_create");
-    const chosenOld = await context.createPinned("workflow_chosen_old");
+    const chosenOld = await pinnedWithPreviousPinVersion(context, "workflow_chosen_old");
 
     await run(context.versions, { dryRun: false }).report;
 
     expect((await pinsOf(context, atCreate)).row).toBeNull();
     expect((await pinsOf(context, chosenBefore.id)).row).toBe("workflow_chosen_before_v1");
-    expect((await pinsOf(context, chosenOld.id)).row).toBe("workflow_chosen_old_v1");
+    expect((await pinsOf(context, chosenOld)).row).toBe("workflow_chosen_old_v1");
+  });
+
+  describe("when the evaluator is edited between the step's read and its clear", () => {
+    let context: Context;
+    let id: string;
+    let clear: MockInstance<Context["repository"]["clearWorkflowPins"]>;
+    const real = (input: Parameters<Context["repository"]["clearWorkflowPins"]>[0]) =>
+      Object.getPrototypeOf(context.repository).clearWorkflowPins.call(context.repository, input);
+
+    beforeEach(async () => {
+      context = setup();
+      id = await pinnedAtUpgrade(context);
+      clear = vi.spyOn(context.repository, "clearWorkflowPins");
+    });
+
+    /** @scenario "The upgrade step reads an evaluator again when it was edited meanwhile" */
+    it("reads it again and clears the pins nobody chose", async () => {
+      const reread = vi.spyOn(context.repository, "findById");
+      let edited = false;
+      clear.mockImplementation(async (input) => {
+        if (!edited) {
+          edited = true;
+          await editMeanwhile(context, id);
+        }
+        return real(input);
+      });
+
+      await expect(run(context.versions, { dryRun: false }).report).resolves.toMatchObject({
+        unpinned: 1,
+      });
+
+      expect(clear).toHaveBeenCalledTimes(2);
+      expect(reread).toHaveBeenCalledWith({ id, projectId });
+      const pins = await pinsOf(context, id);
+      expect(pins.row).toBeNull();
+      expect(pins.versions.every((pin) => pin === null)).toBe(true);
+    });
+
+    /** @scenario "The upgrade step fails on an evaluator that keeps changing" */
+    it("fails after three reads that each found it changed", async () => {
+      clear.mockImplementation(async (input) => {
+        await editMeanwhile(context, id);
+        return real(input);
+      });
+
+      await expect(run(context.versions, { dryRun: false }).report).rejects.toThrow(
+        `Evaluator ${id} kept changing`,
+      );
+      expect(clear).toHaveBeenCalledTimes(3);
+      expect((await pinsOf(context, id)).row).toBe("workflow_1_v1");
+    });
   });
 });

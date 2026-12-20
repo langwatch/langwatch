@@ -45,6 +45,12 @@ export type UpdatePersistedEvaluatorInput = Pick<
   onWorkflowId?: string;
 };
 
+/**
+ * One page of evaluators scanned for workflow pins: the pinned ones, and the last id scanned so a
+ * caller can checkpoint a page that held none. `lastId` is null once the table is done.
+ */
+export type WorkflowPinPage = { evaluators: Evaluator[]; lastId: string | null };
+
 /** One immutable version row; the evaluator row itself stays the latest. */
 export type EvaluatorVersionRecord = {
   id: string;
@@ -144,8 +150,8 @@ export interface EvaluatorRepository {
     workflowId: string;
     version: number;
   }): Promise<EvaluatorVersionRecord[]>;
-  /** A page of evaluators, by id, across projects, whose row or any version holds a pin. */
-  findWithWorkflowPins(input: { afterId: string | null; limit: number }): Promise<Evaluator[]>;
+  /** A page of evaluators by id, across projects, kept when the row or a version holds a pin. */
+  findWithWorkflowPins(input: { afterId: string | null; limit: number }): Promise<WorkflowPinPage>;
   /**
    * Clears the named pins, each only while it still holds the value read, appending no version
    * and keeping the row's updatedAt. The row clears only while its updatedAt is unchanged.

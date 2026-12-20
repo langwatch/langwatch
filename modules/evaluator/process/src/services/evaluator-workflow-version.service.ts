@@ -244,12 +244,12 @@ export class EvaluatorWorkflowVersionService {
         afterId: report.afterId,
         limit: UNPIN_PAGE,
       });
-      if (page.length === 0) break;
-      for (const evaluator of page) {
+      if (page.lastId === null) break;
+      for (const evaluator of page.evaluators) {
         report.scanned += 1;
         await this.#unpinOne({ evaluator, dryRun: input.dryRun, report });
       }
-      report.afterId = page.at(-1)!.id;
+      report.afterId = page.lastId;
       if (!input.dryRun) await input.onPage({ ...report });
     }
     return report;

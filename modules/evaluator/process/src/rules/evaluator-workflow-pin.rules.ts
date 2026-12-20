@@ -1,8 +1,11 @@
+/** The commit message this release writes when a person pins a workflow version (ADR-268). */
+const PIN_MESSAGE_PREFIX = "Stays on workflow version ";
+
 /**
- * The commit message of the evaluator version a person's pin writes. Releases since #10755 write
- * it, so it is how a pin someone chose is told from one written for them (ADR-268).
+ * The message #10755 wrote for both "Pin version N" and "Use version N". Only the first is a
+ * choice to pin: "Use version N" was the only way to keep up with publishes (ADR-268).
  */
-const PIN_MESSAGE_PREFIX = "Runs workflow version ";
+const OLD_PIN_MESSAGE_PREFIX = "Runs workflow version ";
 
 /** The commit message of the evaluator version that pins a workflow version. */
 export function workflowPinCommitMessage(version: string): string {
@@ -31,8 +34,8 @@ export type WorkflowPinChoices = {
 };
 
 /**
- * Walks the versions oldest first. A pin is chosen when a version wrote it with the pin message,
- * and stays chosen while later versions keep the same workflow and pin; any other pin was not.
+ * Walks the versions oldest first. A pin is chosen when a version wrote it as a choice (see
+ * `choosesPin`), and stays chosen while later versions keep the same workflow and pin.
  */
 export function workflowPinChoicesOf(input: {
   row: PinnedRow;
@@ -44,7 +47,7 @@ export function workflowPinChoicesOf(input: {
   let previous: PinnedVersion | undefined;
   for (const version of ordered) {
     if (!version.workflowVersionId) chosen = false;
-    else if (version.commitMessage?.startsWith(PIN_MESSAGE_PREFIX)) chosen = true;
+    else if (choosesPin({ version, previous })) chosen = true;
     else if (!samePin(previous, version)) chosen = false;
     if (version.workflowVersionId && !chosen) automaticVersionIds.push(version.id);
     previous = version;
@@ -55,6 +58,20 @@ export function workflowPinChoicesOf(input: {
     !automaticVersionIds.includes(previous.id) &&
     samePin(previous, input.row);
   return { automaticVersionIds, automaticRow: rowPin !== null && !latestChosen };
+}
+
+/** A pin message, or #10755's one written on a version whose predecessor held no pin. */
+function choosesPin(input: {
+  version: PinnedVersion;
+  previous: PinnedVersion | undefined;
+}): boolean {
+  const message = input.version.commitMessage ?? "";
+  if (message.startsWith(PIN_MESSAGE_PREFIX)) return true;
+  return (
+    message.startsWith(OLD_PIN_MESSAGE_PREFIX) &&
+    input.previous !== undefined &&
+    (input.previous.workflowVersionId ?? null) === null
+  );
 }
 
 function samePin(left: PinnedRow | undefined, right: PinnedRow): boolean {

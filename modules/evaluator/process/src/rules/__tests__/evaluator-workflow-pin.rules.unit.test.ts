@@ -61,6 +61,28 @@ describe("which workflow pins a person chose", () => {
     });
   });
 
+  describe("when the previous release wrote its version message", () => {
+    /** @scenario "The upgrade step unpins an evaluator kept up to date with the previous release's Use version" */
+    it("calls a move from one pin to the next automatic", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
+          versions: [version(1, "a_1"), version(2, "a_2", "Runs workflow version 2")],
+        }),
+      ).toEqual({ automaticVersionIds: ["v1", "v2"], automaticRow: true });
+    });
+
+    /** @scenario "The upgrade step keeps a pin set with the previous release's Pin version" */
+    it("keeps a pin it set on a version that held none", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
+          versions: [version(1, null), version(2, "a_1", "Runs workflow version 1")],
+        }),
+      ).toEqual({ automaticVersionIds: [], automaticRow: false });
+    });
+  });
+
   describe("when the row is pinned but has no versions", () => {
     it("calls the row automatic", () => {
       expect(

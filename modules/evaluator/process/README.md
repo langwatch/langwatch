@@ -581,7 +581,7 @@ interface Output {
 }
 
 // evaluators.listByWorkflow
-// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:278
+// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:276
 interface Input {
   workflowId: string;
   projectId: string;
@@ -590,12 +590,11 @@ interface Input {
 type Output = {
   id: string;
   name: string;
-  workflowVersionId?: string | null;
 }[];
 
 // evaluators.cascadeArchive
 type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
-type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:248
+type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:246
 
 // evaluators.delete
 type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
@@ -635,7 +634,7 @@ interface Input {
   evaluatorId: string;
   copyIds?: string[];
 }
-// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:259
+// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:257
 interface Output {
   pushedTo: number;
   selectedCopies: number;
@@ -643,7 +642,7 @@ interface Output {
 
 // evaluators.syncFromSource
 type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:64
-// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:267
+// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:265
 interface Output {
   ok: true;
 }
@@ -664,21 +663,21 @@ type Output = {
 }[];
 
 // evaluators.disableAsEvaluator
-type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:278
-// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:298
+type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:276
+// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:296
 interface Output {
   success: boolean;
 }
 
 // evaluators.toggleSaveAsEvaluator
-// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:290
+// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:288
 interface Input {
   workflowId: string;
   projectId: string;
   isEvaluator: boolean;
   isComponent: boolean;
 }
-type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:298
+type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:296
 
 // evaluators.listVersions
 // Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:160

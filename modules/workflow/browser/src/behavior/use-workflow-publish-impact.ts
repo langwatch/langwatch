@@ -1,3 +1,4 @@
+import { isForbiddenAnswer } from "@langwatch/browser-host/session-version";
 import { gatewayClient } from "@langwatch/gateway-client";
 import { monitorClient } from "@langwatch/monitor-client";
 
@@ -6,7 +7,7 @@ import { type PublishImpact, workflowPublishImpactOf } from "../model/workflow-p
 export interface WorkflowPublishImpactRead {
   data: PublishImpact | undefined;
   isLoading: boolean;
-  /** The monitor read failed; a failed or forbidden guardrail read only leaves guardrails out. */
+  /** A read failed; a guardrail read the person may not make only leaves guardrails out. */
   isError: boolean;
   retry: () => void;
 }
@@ -33,10 +34,15 @@ export function useWorkflowPublishImpact({
     { projectId: projectId ?? "" },
     { enabled, retry: false },
   );
-  const retry = () => void monitors.refetch();
+  const retry = () => {
+    void monitors.refetch();
+    if (guardrails.isError) void guardrails.refetch();
+  };
   const isLoading = enabled && (monitors.isLoading || guardrails.isLoading);
-  const isError = enabled && !monitors.data && monitors.isError;
-  if (!workflowId || !monitors.data || isLoading) {
+  const guardrailsFailed =
+    guardrails.isError && !guardrails.data && !isForbiddenAnswer(guardrails.error);
+  const isError = enabled && ((!monitors.data && monitors.isError) || guardrailsFailed);
+  if (!workflowId || !monitors.data || isLoading || isError) {
     return { data: undefined, isLoading, isError, retry };
   }
   return {

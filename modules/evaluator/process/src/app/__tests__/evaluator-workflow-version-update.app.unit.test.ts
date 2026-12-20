@@ -27,7 +27,7 @@ describe("pinning and unpinning a workflow evaluator", () => {
       expect(versions[0]).toMatchObject({
         version: 2,
         workflowVersionId: "workflow_1_v1",
-        commitMessage: "Runs workflow version 1",
+        commitMessage: "Stays on workflow version 1",
         authorId: ada.id,
       });
       await expect(
@@ -137,7 +137,7 @@ describe("pinning and unpinning a workflow evaluator", () => {
       const { versions } = await app.listVersions({ projectId, evaluatorId: pinned.id });
       expect(versions[0]).toMatchObject({
         workflowVersionId: "workflow_1_v2",
-        commitMessage: "Runs workflow version 2",
+        commitMessage: "Stays on workflow version 2",
       });
       await expect(
         app.resolveWorkflowVersion({ projectId, workflowId: "workflow_1" }),

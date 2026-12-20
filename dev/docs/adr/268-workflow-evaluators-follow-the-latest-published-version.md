@@ -28,17 +28,23 @@ reach an online evaluation or guardrail.
    null. An edit that stays on the same workflow keeps the stored value.
 2. **Pinning is opt-in.** The editor's "Stay on version N" calls `evaluators.useWorkflowVersion`,
    which appends a version pinned to the published version with the message
-   `Runs workflow version N`, the message #10755's editor action already wrote. Unticking calls
+   `Stays on workflow version N`. Unticking calls
    `evaluators.followLatestWorkflowVersion`, which appends a version with no pin and the message
    `Follows the latest workflow version`. Only a pinned evaluator shows the newer-version notice
    and "Use version N".
-3. **The Publish dialog reads each owner.** The workflow browser joins
-   `evaluators.listByWorkflow` (now with each evaluator's pin) and `evaluators.listVersions`
-   (label pins), `monitors.getAllForProject` and `gatewayGuardrails.list` through their client
-   packages, and lists what follows the latest apart from what is pinned. No module gains a peer.
+3. **The Publish dialog reads each owner.** The workflow browser reads
+   `monitors.getAllForProject`, which returns each monitor with the evaluator version it runs
+   (its label's version, else the latest), and `gatewayGuardrails.list` through their client
+   packages. A gateway guardrail is listed once per enabled guardrail monitor on its evaluator, at
+   that monitor's version. The dialog lists what follows the latest apart from what is pinned. No
+   module gains a peer.
 4. **A pin someone chose is told apart by its version history.** Walking an evaluator's versions
-   oldest first, a pin is chosen when a version wrote it with the pin message, and stays chosen
-   while later versions keep the same workflow and pin. Every other pin was written for someone:
+   oldest first, a pin is chosen when a version wrote it with `Stays on workflow version N`, or
+   with #10755's `Runs workflow version N` on a version whose predecessor held no pin (its
+   "Pin version N"). #10755 wrote the same message for "Use version N", which moved one pin to
+   the next and was the only way to keep up with publishes, so that move is not a choice. A chosen
+   pin stays chosen while later versions keep the same workflow and pin. Every other pin was
+   written for someone:
    at create, on a workflow change, or in place by #10755's step
    (`evaluator-workflow-pin.rules.ts`). No new column is needed, so the previous release reads
    every row this release writes.
@@ -46,16 +52,17 @@ reach an online evaluation or guardrail.
    step with `needsOldWritersGone`. It clears the automatic pins on rows and versions without
    appending a version and keeping `updatedAt`, and clears a row only while its pin and
    `updatedAt` are unchanged since it read them (it reads again otherwise). It is level-triggered:
-   a re-run after a rollback clears pins the old release wrote at create and keeps every pin made
-   through the editor in either release. `evaluator:pin-workflow-versions` stays registered and
+   a re-run after a rollback clears pins the old release wrote at create and keeps every pin
+   chosen in the editor in either release. Each page of the scan saves its checkpoint and checks
+   the abort signal, also when it held no pin. `evaluator:pin-workflow-versions` stays registered and
    does nothing.
 
 ## Rationale / Trade-offs
 
 A dedicated "pinned on purpose" column would read more plainly than a commit message, but the
 pins made before this release carry only the message, so the history walk is needed either way,
-and the previous release would neither set nor copy such a column. Using the message both
-releases already write keeps one rule for old and new data and keeps rollback lossless.
+and the previous release would neither set nor copy such a column. Reading the messages both
+releases write keeps one rule for old and new data and keeps rollback lossless.
 
 ## Consequences
 

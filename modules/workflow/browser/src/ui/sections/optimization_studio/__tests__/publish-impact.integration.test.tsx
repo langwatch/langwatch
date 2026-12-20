@@ -15,7 +15,13 @@ const reads = vi.hoisted(() => ({
     isError: false,
     refetch: (() => undefined) as () => unknown,
   },
-  guardrails: { data: undefined as unknown, isLoading: false, isError: false },
+  guardrails: {
+    data: undefined as unknown,
+    isLoading: false,
+    isError: false,
+    error: null as unknown,
+    refetch: (() => undefined) as () => unknown,
+  },
 }));
 
 vi.mock("@langwatch/monitor-client", () => ({
@@ -72,7 +78,13 @@ function renderImpact() {
 afterEach(() => {
   cleanup();
   reads.monitors = { data: [], isLoading: false, isError: false, refetch: () => undefined };
-  reads.guardrails = { data: undefined, isLoading: false, isError: false };
+  reads.guardrails = {
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: () => undefined,
+  };
 });
 
 describe("<PublishImpact />", () => {
@@ -81,6 +93,7 @@ describe("<PublishImpact />", () => {
     it("lists them under what publishing changes", () => {
       answerMonitors([monitor({ id: "m1" }), monitor({ id: "m2", executionMode: "AS_GUARDRAIL" })]);
       reads.guardrails = {
+        ...reads.guardrails,
         data: [{ id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null }],
         isLoading: false,
         isError: false,
@@ -107,6 +120,7 @@ describe("<PublishImpact />", () => {
         monitor({ id: "gm", workflowVersionId: "wv_1", executionMode: "AS_GUARDRAIL" }),
       ]);
       reads.guardrails = {
+        ...reads.guardrails,
         data: [{ id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null }],
         isLoading: false,
         isError: false,
@@ -132,13 +146,38 @@ describe("<PublishImpact />", () => {
     /** @scenario "A guardrail read the person may not make leaves guardrails out of the Publish dialog" */
     it("lists the monitors and leaves guardrails out", () => {
       answerMonitors([monitor({ id: "m1" })]);
-      reads.guardrails = { data: undefined, isLoading: false, isError: true };
+      reads.guardrails = {
+        ...reads.guardrails,
+        isError: true,
+        error: { data: { code: "FORBIDDEN", httpStatus: 403 } },
+      };
 
       renderImpact();
 
       expect(screen.getByText("Monitor m1")).toBeInTheDocument();
       expect(screen.queryByText("PII gate")).not.toBeInTheDocument();
       expect(screen.queryByTestId("publish-impact-error")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the gateway guardrails cannot be read for another reason", () => {
+    /** @scenario "The Publish dialog offers a retry when it cannot read the gateway guardrails" */
+    it("says so and reads the guardrails again on Retry", () => {
+      const refetch = vi.fn();
+      answerMonitors([monitor({ id: "m1" })]);
+      reads.guardrails = {
+        ...reads.guardrails,
+        isError: true,
+        error: { data: { code: "INTERNAL_SERVER_ERROR", httpStatus: 500 } },
+        refetch,
+      };
+
+      renderImpact();
+
+      expect(screen.getByTestId("publish-impact-error")).toBeInTheDocument();
+      expect(screen.queryByText("Monitor m1")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("publish-impact-retry"));
+      expect(refetch).toHaveBeenCalledOnce();
     });
   });
 

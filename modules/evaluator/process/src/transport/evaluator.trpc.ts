@@ -138,11 +138,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       await app
         .evaluators()
         .listByWorkflow({ workflowId: input.workflowId, projectId: input.projectId })
-    ).map(({ id, name, workflowVersionId }) => ({
-      id,
-      name,
-      workflowVersionId: workflowVersionId ?? null,
-    })),
+    ).map(({ id, name }) => ({ id, name })),
   )
 
   .procedure("cascadeArchive")

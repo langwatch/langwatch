@@ -36,7 +36,7 @@ Feature: A workflow evaluator follows the latest published workflow version unle
   Scenario: Staying on a version pins the evaluator
     Given a workflow evaluator that follows the latest workflow version
     When the person ticks "Stay on version 1"
-    Then a new evaluator version records workflow version 1 with the message "Runs workflow version 1"
+    Then a new evaluator version records workflow version 1 with the message "Stays on workflow version 1"
     And after workflow version 2 is published, a run of the evaluator uses workflow version 1
 
   @unit
@@ -72,7 +72,7 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     Given a workflow evaluator pinned to workflow version 1
     And workflow version 2 is published
     When the person clicks "Use version 2"
-    Then a new evaluator version records workflow version 2 with the message "Runs workflow version 2"
+    Then a new evaluator version records workflow version 2 with the message "Stays on workflow version 2"
     And a run of the evaluator uses workflow version 2
 
   @unit
@@ -198,6 +198,18 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     And its versions from before the pin record no workflow version
 
   @unit
+  Scenario: The upgrade step unpins an evaluator kept up to date with the previous release's Use version
+    Given a workflow evaluator pinned for someone, then moved to workflow version 2 with the previous release's "Use version 2"
+    When the unpin step runs
+    Then the evaluator records no workflow version
+
+  @unit
+  Scenario: The upgrade step keeps a pin set with the previous release's Pin version
+    Given a workflow evaluator that followed the published version, pinned with the previous release's "Pin version 1"
+    When the unpin step runs
+    Then the evaluator still records workflow version 1
+
+  @unit
   Scenario: The upgrade step unpins an evaluator pinned for someone at create
     Given a workflow evaluator created while creating pinned the published version
     When the unpin step runs
@@ -225,17 +237,31 @@ Feature: A workflow evaluator follows the latest published workflow version unle
   @unit
   Scenario: After a rollback the upgrade step keeps both releases' chosen pins
     Given the unpin step ran
-    And the release was rolled back, and the previous release pinned one evaluator at create and another through "Use version 1"
+    And the release was rolled back, and the previous release pinned one evaluator at create and another through "Pin version 1"
     And a person pinned a third evaluator with "Stay on version 1" before the rollback
     When the unpin step runs again
     Then the evaluator pinned at create follows the latest
     And the evaluators pinned in the editor stay pinned
 
+  @unit
+  Scenario: The upgrade step reads an evaluator again when it was edited meanwhile
+    Given a workflow evaluator an earlier upgrade step pinned
+    And it is edited between the step's read and its clear
+    When the unpin step runs
+    Then the step reads it again and clears the pins nobody chose
+
+  @unit
+  Scenario: The upgrade step fails on an evaluator that keeps changing
+    Given a workflow evaluator an earlier upgrade step pinned
+    And it is edited before each of the step's clears
+    When the unpin step runs
+    Then the step fails after three reads and the evaluator keeps its pin
+
   @integration
   Scenario: Clearing pins never clears a pin that changed since it was read
     Given an evaluator pinned for someone at upgrade
     When the evaluator is edited between the step's read and its write
-    Then the step reads it again and clears only pins nobody chose
+    Then the clear leaves the changed pin as it is
 
 
   @unit

@@ -242,9 +242,9 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     const read = await connection.client.evaluator.findUniqueOrThrow({ where: { id: pinnedId } });
     const versions = await repository.findVersions({ projectId, evaluatorId: pinnedId });
     expect(
-      (await repository.findWithWorkflowPins({ afterId: `${namespace}-p`, limit: 50 })).map(
-        (row) => row.id,
-      ),
+      (
+        await repository.findWithWorkflowPins({ afterId: `${namespace}-p`, limit: 50 })
+      ).evaluators.map((row) => row.id),
     ).toContain(pinnedId);
 
     await repository.update({

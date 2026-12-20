@@ -31,6 +31,7 @@ import type {
   EvaluatorVersionRecord,
   PersistEvaluatorInput,
   UpdatePersistedEvaluatorInput,
+  WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /** The copy lineage names the project a replica sits in, all the way up. */
@@ -535,31 +536,30 @@ export class PrismaEvaluatorRepository
   async findWithWorkflowPins(input: {
     afterId: string | null;
     limit: number;
-  }): Promise<Evaluator[]> {
+  }): Promise<WorkflowPinPage> {
     // Licence-counted reads of Evaluator cross projects; the version read names its projects.
-    const pageAfter = (afterId: string | null) =>
-      this.prisma.evaluator.findMany({
-        where: afterId ? { id: { gt: afterId } } : {},
-        orderBy: { id: "asc" },
-        take: input.limit,
-      });
-    let rows = await pageAfter(input.afterId);
-    while (rows.length > 0) {
-      const pinnedByVersion = await this.prisma.evaluatorVersion.findMany({
-        where: {
-          projectId: { in: [...new Set(rows.map((row) => row.projectId))] },
-          evaluatorId: { in: rows.map((row) => row.id) },
-          workflowVersionId: { not: null },
-        },
-        select: { evaluatorId: true },
-        distinct: ["evaluatorId"],
-      });
-      const versioned = new Set(pinnedByVersion.map((row) => row.evaluatorId));
-      const pinned = rows.filter((row) => !!row.workflowVersionId || versioned.has(row.id));
-      if (pinned.length > 0) return pinned.map(mapRow);
-      rows = await pageAfter(rows.at(-1)!.id);
-    }
-    return [];
+    const rows = await this.prisma.evaluator.findMany({
+      where: input.afterId ? { id: { gt: input.afterId } } : {},
+      orderBy: { id: "asc" },
+      take: input.limit,
+    });
+    if (rows.length === 0) return { evaluators: [], lastId: null };
+    const pinnedByVersion = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: { in: [...new Set(rows.map((row) => row.projectId))] },
+        evaluatorId: { in: rows.map((row) => row.id) },
+        workflowVersionId: { not: null },
+      },
+      select: { evaluatorId: true },
+      distinct: ["evaluatorId"],
+    });
+    const versioned = new Set(pinnedByVersion.map((row) => row.evaluatorId));
+    return {
+      evaluators: rows
+        .filter((row) => !!row.workflowVersionId || versioned.has(row.id))
+        .map(mapRow),
+      lastId: rows.at(-1)!.id,
+    };
   }
 
   async clearWorkflowPins(input: {

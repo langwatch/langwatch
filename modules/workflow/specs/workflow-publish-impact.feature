@@ -58,6 +58,13 @@ Feature: The Publish dialog says what a new workflow version changes
     Then it says "Checking online evaluations and guardrails"
 
   @integration
+  Scenario: The Publish dialog offers a retry when it cannot read the gateway guardrails
+    Given the gateway guardrails cannot be read for a reason other than the person's permissions
+    When the person opens the Publish dialog
+    Then it says it could not check what the publish changes and offers "Retry"
+    And clicking "Retry" reads the gateway guardrails again
+
+  @integration
   Scenario: The Publish dialog offers a retry when it cannot read the online evaluations
     Given the online evaluations cannot be read
     When the person opens the Publish dialog
