@@ -10,6 +10,7 @@ import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import originalSlugify from "slugify";
 
+import { isPostgresUniqueConflict } from "../rules/postgres-unique-conflict.rules.ts";
 import type { ExperimentService } from "./experiment.service.ts";
 
 /**
@@ -71,25 +72,16 @@ export class ExperimentFindOrCreateService {
     }
 
     if (!experiment && slug) {
-      return this.experiments.save({
-        id: generate(EXPERIMENT_KSUID_RESOURCE).toString(),
-        name: input.experimentName ?? input.experimentSlug ?? slug,
-        requestedSlug: slug,
-        slugMode: "deduplicate",
-        projectId,
-        type: input.experimentType,
-        workflowId: input.workflowId ?? null,
-        workbenchState: null,
-      });
+      return this.createForSlug({ input, slug });
     }
 
     if (!experiment) {
       throw new ExperimentNotFoundError(input.experimentId ?? input.experimentSlug ?? "");
     }
 
-    // A name or a workflow sent with an EXISTING experiment updates it; the
+    // A changed name or workflow sent with an EXISTING experiment updates it; the
     // slug is preserved, because it is already in the customer's URLs.
-    if (input.experimentName ?? input.workflowId) {
+    if (ExperimentFindOrCreateService.changes({ experiment, input })) {
       return this.experiments.save({
         id: experiment.id,
         name: input.experimentName ?? experiment.name,
@@ -103,6 +95,49 @@ export class ExperimentFindOrCreateService {
     }
 
     return experiment;
+  }
+
+  /**
+   * The experiment created under exactly this slug. A parallel post that created it first wins,
+   * and this one joins it rather than splitting the batch into a second experiment.
+   */
+  private async createForSlug({
+    input,
+    slug,
+  }: {
+    input: ExperimentFindOrCreateInput;
+    slug: string;
+  }): Promise<Experiment> {
+    try {
+      return await this.experiments.save({
+        id: generate(EXPERIMENT_KSUID_RESOURCE).toString(),
+        name: input.experimentName ?? input.experimentSlug ?? slug,
+        requestedSlug: slug,
+        slugMode: "exact",
+        projectId: input.projectId,
+        type: input.experimentType,
+        workflowId: input.workflowId ?? null,
+        workbenchState: null,
+      });
+    } catch (error) {
+      if (!isPostgresUniqueConflict(error)) throw error;
+      const winner = await this.experiments.findBySlug({ projectId: input.projectId, slug });
+      if (!winner) throw error;
+      return winner;
+    }
+  }
+
+  /** Whether the post names a different name or workflow than the experiment holds. */
+  private static changes({
+    experiment,
+    input,
+  }: {
+    experiment: Experiment;
+    input: ExperimentFindOrCreateInput;
+  }): boolean {
+    const renamed = input.experimentName !== undefined && input.experimentName !== experiment.name;
+    const relinked = input.workflowId !== undefined && input.workflowId !== experiment.workflowId;
+    return renamed || relinked;
   }
 
   /** The deployment's slug rule. See the four characters above. */

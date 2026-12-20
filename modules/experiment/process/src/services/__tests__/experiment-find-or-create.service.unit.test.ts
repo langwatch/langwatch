@@ -29,7 +29,7 @@ describe("given an SDK naming an experiment by slug", () => {
         expect.objectContaining({
           projectId: "project-1",
           requestedSlug: "my-batch-run",
-          slugMode: "deduplicate",
+          slugMode: "exact",
           name: "My_Batch:Run?",
           type: "BATCH_EVALUATION_V2",
           workflowId: null,

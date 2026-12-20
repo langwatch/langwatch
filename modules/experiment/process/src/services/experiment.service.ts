@@ -224,14 +224,7 @@ export class ExperimentService {
       throw new ExperimentNotFoundError(command.id);
     }
 
-    const slug =
-      command.slugMode === "preserve-existing" && state
-        ? state.slug
-        : await this.slugs.generateUnique({
-            baseSlug: command.requestedSlug,
-            projectId: command.projectId,
-            excludeExperimentId: state ? command.id : undefined,
-          });
+    const slug = await this.slugFor({ command, state });
 
     try {
       return await this.options.repository.saveActive({ ...command, slug });
@@ -240,7 +233,7 @@ export class ExperimentService {
         throw new ExperimentNotFoundError(command.id, { reasons: [error] });
       }
 
-      if (!isPostgresUniqueConflict(error)) {
+      if (!isPostgresUniqueConflict(error) || command.slugMode === "exact") {
         throw error;
       }
 
@@ -255,6 +248,24 @@ export class ExperimentService {
         slug: retrySlug,
       });
     }
+  }
+
+  /** The slug a save writes under: as asked, as it already is, or the first free one. */
+  private async slugFor({
+    command,
+    state,
+  }: {
+    command: SaveExperimentInput;
+    state: { slug: string } | null | undefined;
+  }): Promise<string> {
+    if (command.slugMode === "exact") return command.requestedSlug;
+    if (command.slugMode === "preserve-existing" && state) return state.slug;
+
+    return this.slugs.generateUnique({
+      baseSlug: command.requestedSlug,
+      projectId: command.projectId,
+      excludeExperimentId: state ? command.id : undefined,
+    });
   }
 
   async findOrCreateForWorkflow(
