@@ -36,6 +36,7 @@ export type CodeStepId =
   | "evaluation:fill-second-id-indexes"
   | "evaluator:backfill-versions"
   | "evaluator:pin-workflow-versions"
+  | "evaluator:unpin-automatic-workflow-versions"
   | "experiment:redact-stored-evaluator-errors"
   | "experiment:fill-id-indexes"
   | "experiment:fill-second-id-indexes"

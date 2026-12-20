@@ -78,6 +78,7 @@ describe("the evaluator tRPC declaration", () => {
         ["create", "mutation", "evaluations:manage"],
         ["update", "mutation", "evaluations:manage"],
         ["useWorkflowVersion", "mutation", "evaluations:manage"],
+        ["followLatestWorkflowVersion", "mutation", "evaluations:manage"],
         ["getRelatedEntities", "query", "evaluations:view"],
         ["listByWorkflow", "query", "workflows:view"],
         ["cascadeArchive", "mutation", "evaluations:manage"],

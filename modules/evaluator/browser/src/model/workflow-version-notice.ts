@@ -1,15 +1,23 @@
 import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
 
-/** What the editor says about the workflow version a workflow evaluator runs. */
+/** How the published workflow version relates to the one a pinned evaluator stays on. */
+export type WorkflowVersionUpdate = "none" | "newer" | "other";
+
+/** What the editor says about the workflow version a workflow evaluator uses. */
 export type WorkflowVersionNotice =
   | { kind: "none" }
-  | { kind: "newer"; runs: string; published: string; publishedId: string }
-  | { kind: "other"; runs: string; published: string; publishedId: string }
-  | { kind: "unpinned"; published: string; publishedId: string };
+  | { kind: "following"; published: string; publishedId: string }
+  | {
+      kind: "pinned";
+      pinned: string;
+      published: string;
+      publishedId: string;
+      update: WorkflowVersionUpdate;
+    };
 
 /**
- * A publish never moves a workflow evaluator: the editor says when the workflow publishes a
- * version other than the one the evaluator runs, or when the evaluator follows the published one.
+ * A workflow evaluator follows the latest published workflow version unless it is pinned to one
+ * (ADR-267). The editor offers the pin, and says when a pinned evaluator misses the published one.
  */
 export function workflowVersionNoticeOf(
   evaluator:
@@ -20,38 +28,60 @@ export function workflowVersionNoticeOf(
   if (evaluator?.type !== "workflow") return { kind: "none" };
   const published = evaluator.publishedWorkflowVersion;
   if (!published) return { kind: "none" };
-  const runs = evaluator.workflowVersion;
-  if (!runs) return { kind: "unpinned", published: published.version, publishedId: published.id };
-  if (runs.id === published.id) return { kind: "none" };
+  const pinned = evaluator.workflowVersion;
+  if (!pinned) {
+    return { kind: "following", published: published.version, publishedId: published.id };
+  }
   return {
-    kind: Number(published.version) > Number(runs.version) ? "newer" : "other",
-    runs: runs.version,
+    kind: "pinned",
+    pinned: pinned.version,
     published: published.version,
     publishedId: published.id,
+    update: updateOf({ pinned, published }),
   };
 }
 
-/** The words the editor shows for a notice, and the label of its update button. */
+function updateOf({
+  pinned,
+  published,
+}: {
+  pinned: { id: string; version: string };
+  published: { id: string; version: string };
+}): WorkflowVersionUpdate {
+  if (pinned.id === published.id) return "none";
+  return Number(published.version) > Number(pinned.version) ? "newer" : "other";
+}
+
+/** The words the editor shows: the pin checkbox, its helper line and the update alert. */
+export interface WorkflowVersionNoticeCopy {
+  pin: string;
+  helper: string;
+  alert: { title: string; description: string; action: string } | null;
+}
+
 export function workflowVersionNoticeCopy(
   notice: Exclude<WorkflowVersionNotice, { kind: "none" }>,
-): { title: string; description: string; action: string } {
-  if (notice.kind === "unpinned") {
+): WorkflowVersionNoticeCopy {
+  if (notice.kind === "following") {
     return {
-      title: "This evaluator follows the published workflow",
-      description: `It runs whichever workflow version is published, so the next publish changes it. Pin it to version ${notice.published} to keep it there.`,
-      action: `Pin version ${notice.published}`,
+      pin: `Stay on version ${notice.published}`,
+      helper: "Uses the latest published version. Publishing a new version changes it.",
+      alert: null,
     };
   }
-  const keeps = `Online evaluations keep running version ${notice.runs} until you update the evaluator.`;
-  return notice.kind === "newer"
-    ? {
-        title: "A newer workflow version is available",
-        description: `This evaluator runs workflow version ${notice.runs}. Version ${notice.published} is published. ${keeps}`,
-        action: `Use version ${notice.published}`,
-      }
-    : {
-        title: "The workflow publishes another version",
-        description: `This evaluator runs workflow version ${notice.runs}, and the workflow publishes version ${notice.published}. ${keeps}`,
-        action: `Use version ${notice.published}`,
-      };
+  const pin = `Stay on version ${notice.pinned}`;
+  const helper = "Publishing a new version does not change it.";
+  if (notice.update === "none") return { pin, helper, alert: null };
+  return {
+    pin,
+    helper,
+    alert: {
+      title:
+        notice.update === "newer"
+          ? "A newer workflow version is available"
+          : "The workflow publishes another version",
+      description: `This evaluator uses workflow version ${notice.pinned}. Version ${notice.published} is published. Online evaluations keep using version ${notice.pinned} until you update it.`,
+      action: `Use version ${notice.published}`,
+    },
+  };
 }

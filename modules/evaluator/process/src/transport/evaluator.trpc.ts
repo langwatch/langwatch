@@ -114,6 +114,16 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
     }),
   )
 
+  .procedure("followLatestWorkflowVersion")
+  .withPermission("evaluations:manage")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().followLatestWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      caller: evaluatorCallerOf({ actor }),
+    }),
+  )
+
   .procedure("getRelatedEntities")
   .withPermission("evaluations:view")
   .handle(async ({ app, input }) =>
@@ -128,7 +138,11 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       await app
         .evaluators()
         .listByWorkflow({ workflowId: input.workflowId, projectId: input.projectId })
-    ).map(({ id, name }) => ({ id, name })),
+    ).map(({ id, name, workflowVersionId }) => ({
+      id,
+      name,
+      workflowVersionId: workflowVersionId ?? null,
+    })),
   )
 
   .procedure("cascadeArchive")
