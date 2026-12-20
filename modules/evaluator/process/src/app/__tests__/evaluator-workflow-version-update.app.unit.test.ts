@@ -1,5 +1,7 @@
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
+import { EvaluatorWorkflowVersionService } from "../../services/evaluator-workflow-version.service.ts";
 import { ada, projectId, setup } from "./evaluator-workflow-version.fixture.ts";
 
 const codeConfig = {
@@ -246,6 +248,38 @@ describe("pinning and unpinning a workflow evaluator", () => {
         ["workflow", "workflow_1_v1"],
         ["workflow", null],
       ]);
+    });
+  });
+
+  describe("when the evaluator moves to another workflow before a pin change writes", () => {
+    /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
+    it("refuses both pin changes and leaves the evaluator on its new workflow", async () => {
+      const { app, store, repository, createPinned } = setup();
+      store.add("workflow_2");
+      store.commit({ workflowId: "workflow_2", inputs: ["question"], publish: true });
+      const read = await createPinned();
+      await app.update({
+        id: read.id,
+        projectId,
+        data: { workflowId: "workflow_2" },
+        caller: ada,
+      });
+      const stale = EvaluatorWorkflowVersionService.create({
+        repository: {
+          findById: async () => read,
+          update: (input: Parameters<typeof repository.update>[0]) => repository.update(input),
+        } as unknown as typeof repository,
+        workflows: store.api as Pick<WorkflowApi, "getFields">,
+      });
+
+      await expect(
+        stale.followLatestWorkflowVersion({ id: read.id, projectId }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
+      store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
+      await expect(stale.useWorkflowVersion({ id: read.id, projectId })).rejects.toMatchObject({
+        code: "evaluator_workflow_changed",
+      });
+      expect((await app.getById({ id: read.id, projectId })).workflowId).toBe("workflow_2");
     });
   });
 });

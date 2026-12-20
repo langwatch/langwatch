@@ -60,6 +60,14 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     Then the change is refused with "evaluator_invalid_type"
 
   @unit
+  Scenario: A pin change never writes back a workflow the evaluator left meanwhile
+    Given a workflow evaluator read on workflow A
+    And the evaluator moves to workflow B before the pin change writes
+    When the person pins or unpins it
+    Then the change is refused as the evaluator now uses another workflow
+    And the evaluator stays on workflow B
+
+  @unit
   Scenario: Updating a pinned evaluator to the published workflow version keeps it pinned
     Given a workflow evaluator pinned to workflow version 1
     And workflow version 2 is published
@@ -229,3 +237,11 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     When the evaluator is edited between the step's read and its write
     Then the step reads it again and clears only pins nobody chose
 
+
+  @unit
+  Scenario: A pinned evaluator whose workflow publishes nothing can still drop its pin
+    Given a workflow evaluator pinned to workflow version 1
+    And the workflow was unpublished
+    When the evaluator editor opens
+    Then "Stay on version 1" is ticked, so the person can untick it
+    And it shows no newer version notice

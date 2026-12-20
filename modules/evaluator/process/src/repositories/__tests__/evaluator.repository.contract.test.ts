@@ -126,6 +126,29 @@ function contractCases(backend: Backend): void {
       expect(updated.config).toMatchObject({ cased: true });
     });
 
+    /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
+    it("refuses a pin write once the row left the workflow it was read on", async () => {
+      const created = await create({ type: "workflow", workflowId: "wf_1" });
+      await backend.repository().update({
+        id: created.id,
+        projectId: backend.projectId(),
+        data: { workflowId: "wf_2" },
+      });
+
+      await expect(
+        backend.repository().update({
+          id: created.id,
+          projectId: backend.projectId(),
+          data: {},
+          onWorkflowId: "wf_1",
+          workflowVersionId: null,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
+      await expect(
+        backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ workflowId: "wf_2" });
+    });
+
     it("pushes a name and config onto a replica without answering a row", async () => {
       const created = await create();
 

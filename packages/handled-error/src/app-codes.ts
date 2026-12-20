@@ -363,6 +363,7 @@ export const APP_ERROR_CODES = [
   "evaluator_type_immutable",
   "evaluator_version_not_found",
   "evaluator_version_selector_conflict",
+  "evaluator_workflow_changed",
   "evaluator_workflow_evaluator_exists",
   "evaluator_workflow_not_published",
   "evaluator_workflow_version_not_published",

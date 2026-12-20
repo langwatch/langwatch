@@ -3,64 +3,58 @@
  * @see modules/workflow/specs/workflow-publish-impact.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PublishImpact } from "../publish-impact.tsx";
 
 const reads = vi.hoisted(() => ({
-  evaluators: [] as { id: string; name: string; workflowVersionId?: string | null }[],
-  monitors: [] as Record<string, unknown>[],
-  guardrails: { data: undefined as unknown, isError: false },
-  versions: {} as Record<string, unknown>,
-}));
-
-const answered = (data: unknown) => ({ data, isLoading: false, isError: false });
-
-vi.mock("@langwatch/evaluator-client", () => ({
-  evaluatorClient: {
-    evaluators: {
-      listByWorkflow: { useQuery: () => answered(reads.evaluators) },
-    },
-    useQueries: (
-      build: (t: {
-        evaluators: { listVersions: (input: { evaluatorId: string }) => string };
-      }) => string[],
-    ) =>
-      build({ evaluators: { listVersions: (input) => input.evaluatorId } }).map((id) =>
-        answered(reads.versions[id]),
-      ),
+  monitors: {
+    data: [] as Record<string, unknown>[] | undefined,
+    isLoading: false,
+    isError: false,
+    refetch: (() => undefined) as () => unknown,
   },
+  guardrails: { data: undefined as unknown, isLoading: false, isError: false },
 }));
 
 vi.mock("@langwatch/monitor-client", () => ({
   monitorClient: {
-    monitors: { getAllForProject: { useQuery: () => answered(reads.monitors) } },
+    monitors: { getAllForProject: { useQuery: () => reads.monitors } },
   },
 }));
 
 vi.mock("@langwatch/gateway-client", () => ({
   gatewayClient: {
-    gatewayGuardrails: {
-      list: {
-        useQuery: () => ({
-          data: reads.guardrails.data,
-          isLoading: false,
-          isError: reads.guardrails.isError,
-        }),
-      },
-    },
+    gatewayGuardrails: { list: { useQuery: () => reads.guardrails } },
   },
 }));
 
-const monitor = (id: string, evaluatorId: string, executionMode = "ON_MESSAGE") => ({
+function evaluator(workflowVersionId: string | null) {
+  return { type: "workflow", workflowId: "workflow_1", workflowVersionId, archivedAt: null };
+}
+
+const monitor = ({
+  id,
+  workflowVersionId = null,
+  executionMode = "ON_MESSAGE",
+}: {
+  id: string;
+  workflowVersionId?: string | null;
+  executionMode?: string;
+}) => ({
   id,
   name: `Monitor ${id}`,
   enabled: true,
   executionMode,
-  evaluatorId,
-  evaluatorLabel: null,
+  level: "trace",
+  evaluatorId: "eval_1",
+  evaluator: evaluator(workflowVersionId),
 });
+
+function answerMonitors(data: Record<string, unknown>[]) {
+  reads.monitors = { ...reads.monitors, data, isLoading: false, isError: false };
+}
 
 function renderImpact() {
   return renderWithDesignSystem(
@@ -77,20 +71,18 @@ function renderImpact() {
 
 afterEach(() => {
   cleanup();
-  reads.evaluators = [];
-  reads.monitors = [];
-  reads.guardrails = { data: undefined, isError: false };
-  reads.versions = {};
+  reads.monitors = { data: [], isLoading: false, isError: false, refetch: () => undefined };
+  reads.guardrails = { data: undefined, isLoading: false, isError: false };
 });
 
 describe("<PublishImpact />", () => {
   describe("when online evaluations and guardrails follow the workflow", () => {
     /** @scenario "The Publish dialog lists the online evaluations and guardrails the new version changes" */
     it("lists them under what publishing changes", () => {
-      reads.evaluators = [{ id: "eval_1", name: "Judge", workflowVersionId: null }];
-      reads.monitors = [monitor("m1", "eval_1"), monitor("m2", "eval_1", "AS_GUARDRAIL")];
+      answerMonitors([monitor({ id: "m1" }), monitor({ id: "m2", executionMode: "AS_GUARDRAIL" })]);
       reads.guardrails = {
         data: [{ id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null }],
+        isLoading: false,
         isError: false,
       };
 
@@ -110,10 +102,13 @@ describe("<PublishImpact />", () => {
   describe("when the evaluator is pinned", () => {
     /** @scenario "The Publish dialog lists pinned online evaluations and guardrails as not affected" */
     it("lists them as not affected with the version each stays on", () => {
-      reads.evaluators = [{ id: "eval_1", name: "Judge", workflowVersionId: "wv_1" }];
-      reads.monitors = [monitor("m1", "eval_1")];
+      answerMonitors([
+        monitor({ id: "m1", workflowVersionId: "wv_1" }),
+        monitor({ id: "gm", workflowVersionId: "wv_1", executionMode: "AS_GUARDRAIL" }),
+      ]);
       reads.guardrails = {
         data: [{ id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null }],
+        isLoading: false,
         isError: false,
       };
 
@@ -136,19 +131,46 @@ describe("<PublishImpact />", () => {
   describe("when the person may not read gateway guardrails", () => {
     /** @scenario "A guardrail read the person may not make leaves guardrails out of the Publish dialog" */
     it("lists the monitors and leaves guardrails out", () => {
-      reads.evaluators = [{ id: "eval_1", name: "Judge", workflowVersionId: null }];
-      reads.monitors = [monitor("m1", "eval_1")];
-      reads.guardrails = { data: undefined, isError: true };
+      answerMonitors([monitor({ id: "m1" })]);
+      reads.guardrails = { data: undefined, isLoading: false, isError: true };
 
       renderImpact();
 
       expect(screen.getByText("Monitor m1")).toBeInTheDocument();
       expect(screen.queryByText("PII gate")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("publish-impact-error")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the online evaluations are still being read", () => {
+    /** @scenario "The Publish dialog says it is checking while it reads the online evaluations" */
+    it("says it is checking", () => {
+      reads.monitors = { ...reads.monitors, data: undefined, isLoading: true };
+
+      renderImpact();
+
+      expect(screen.getByTestId("publish-impact-loading")).toHaveTextContent(
+        "Checking online evaluations and guardrails",
+      );
+    });
+  });
+
+  describe("when the online evaluations cannot be read", () => {
+    /** @scenario "The Publish dialog offers a retry when it cannot read the online evaluations" */
+    it("says so and reads them again on Retry", () => {
+      const refetch = vi.fn();
+      reads.monitors = { data: undefined, isLoading: false, isError: true, refetch };
+
+      renderImpact();
+
+      expect(screen.getByTestId("publish-impact-error")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("publish-impact-retry"));
+      expect(refetch).toHaveBeenCalledOnce();
     });
   });
 
   it("renders nothing when nothing runs the workflow", () => {
-    reads.evaluators = [{ id: "eval_1", name: "Judge", workflowVersionId: null }];
+    answerMonitors([]);
 
     renderImpact();
 

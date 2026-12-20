@@ -1,4 +1,4 @@
-import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Alert, Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { SmallLabel } from "@langwatch/design-system/small-label";
 
 import { useWorkflowPublishImpact } from "../../../behavior/use-workflow-publish-impact.ts";
@@ -45,7 +45,42 @@ export function PublishImpact({
   projectId: string | undefined;
   workflowVersions: readonly { id: string; version: string }[];
 }) {
-  const { data } = useWorkflowPublishImpact({ workflowId, projectId, workflowVersions });
+  const { data, isLoading, isError, retry } = useWorkflowPublishImpact({
+    workflowId,
+    projectId,
+    workflowVersions,
+  });
+  if (isError) {
+    return (
+      <Alert.Root status="warning" data-testid="publish-impact-error">
+        <Alert.Indicator />
+        <Alert.Content gap={2}>
+          <Alert.Description>
+            Couldn't check which online evaluations and guardrails this publish changes.
+          </Alert.Description>
+          <Button
+            size="xs"
+            variant="outline"
+            alignSelf="flex-start"
+            onClick={retry}
+            data-testid="publish-impact-retry"
+          >
+            Retry
+          </Button>
+        </Alert.Content>
+      </Alert.Root>
+    );
+  }
+  if (isLoading) {
+    return (
+      <HStack gap={2} data-testid="publish-impact-loading">
+        <Spinner size="xs" />
+        <Text textStyle="sm" color="fg.muted">
+          Checking online evaluations and guardrails
+        </Text>
+      </HStack>
+    );
+  }
   if (!data || (data.changes.length === 0 && data.unaffected.length === 0)) return null;
 
   return (

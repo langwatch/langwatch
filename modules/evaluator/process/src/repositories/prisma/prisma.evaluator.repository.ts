@@ -2,6 +2,7 @@ import {
   EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
   evaluatorSchema,
   evaluatorTypeSchema,
@@ -355,6 +356,7 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: input.author,
       commitMessage: input.commitMessage,
+      onWorkflowId: input.onWorkflowId,
       data,
     });
 
@@ -656,6 +658,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
@@ -678,6 +681,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
@@ -692,6 +696,7 @@ export class PrismaEvaluatorRepository
       where: { id: input.id, projectId: input.projectId },
     });
     if (!before) throw new EvaluatorNotFoundError(input.id);
+    assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
       data: {
@@ -766,4 +771,14 @@ function isSlugCollision(error: unknown): boolean {
     error.message.includes("Unique constraint") &&
     error.message.includes("slug")
   );
+}
+
+function assertOnWorkflow(input: {
+  row: { id: string; type: string; workflowId: string | null };
+  workflowId: string | undefined;
+}): void {
+  const { row, workflowId } = input;
+  if (workflowId === void 0) return;
+  if (row.type === "workflow" && row.workflowId === workflowId) return;
+  throw new EvaluatorWorkflowChangedError({ evaluatorId: row.id, workflowId });
 }

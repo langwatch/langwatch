@@ -28,3 +28,31 @@ Feature: The Publish dialog says what a new workflow version changes
     And the person may not read the project's gateway guardrails
     When the person opens the Publish dialog
     Then it lists the online evaluation and no gateway guardrail, with no error
+
+  @unit
+  Scenario: A monitor at an evaluator label still on this workflow is listed by the version it runs
+    Given an online evaluation runs the evaluator at the label "production"
+    And the version carrying "production" is on this workflow and stays on workflow version 2
+    And the evaluator itself has since moved to another workflow
+    When the person opens the Publish dialog
+    Then it lists the online evaluation under "Not affected" with "Stays on version 2"
+
+  @unit
+  Scenario: A gateway guardrail is listed by the evaluator version its guardrail monitor runs
+    Given a gateway guardrail runs the evaluator through a guardrail monitor at a label
+    And the version carrying that label stays on workflow version 2
+    When the person opens the Publish dialog
+    Then it lists the gateway guardrail under "Not affected" with "Stays on version 2"
+
+  @integration
+  Scenario: The Publish dialog says it is checking while it reads the online evaluations
+    Given the online evaluations are still being read
+    When the person opens the Publish dialog
+    Then it says "Checking online evaluations and guardrails"
+
+  @integration
+  Scenario: The Publish dialog offers a retry when it cannot read the online evaluations
+    Given the online evaluations cannot be read
+    When the person opens the Publish dialog
+    Then it says it could not check what the publish changes and offers "Retry"
+    And clicking "Retry" reads the online evaluations again

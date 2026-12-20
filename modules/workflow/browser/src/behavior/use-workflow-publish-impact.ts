@@ -1,17 +1,19 @@
-import { evaluatorClient } from "@langwatch/evaluator-client";
 import { gatewayClient } from "@langwatch/gateway-client";
 import { monitorClient } from "@langwatch/monitor-client";
 
-import {
-  labelledEvaluatorIdsOf,
-  type PublishImpact,
-  workflowPublishImpactOf,
-} from "../model/workflow-publish-impact.ts";
+import { type PublishImpact, workflowPublishImpactOf } from "../model/workflow-publish-impact.ts";
+
+export interface WorkflowPublishImpactRead {
+  data: PublishImpact | undefined;
+  isLoading: boolean;
+  /** The monitor read failed; a failed or forbidden guardrail read only leaves guardrails out. */
+  isError: boolean;
+  retry: () => void;
+}
 
 /**
- * The online evaluations and guardrails a publish of this workflow changes, each read from its
- * owner: evaluators and their versions from evaluator, monitors from monitor and gateway
- * guardrails from gateway. A guardrail read that fails or is forbidden leaves guardrails out.
+ * The online evaluations and guardrails a publish of this workflow changes. Monitors come from
+ * monitor with the evaluator version each runs already resolved; gateway guardrails from gateway.
  */
 export function useWorkflowPublishImpact({
   workflowId,
@@ -21,48 +23,31 @@ export function useWorkflowPublishImpact({
   workflowId: string | undefined;
   projectId: string | undefined;
   workflowVersions: readonly { id: string; version: string }[];
-}): { data: PublishImpact | undefined; isLoading: boolean } {
+}): WorkflowPublishImpactRead {
   const enabled = !!workflowId && !!projectId;
-  const scope = { workflowId: workflowId ?? "", projectId: projectId ?? "" };
-  const evaluators = evaluatorClient.evaluators.listByWorkflow.useQuery(scope, { enabled });
   const monitors = monitorClient.monitors.getAllForProject.useQuery(
-    { projectId: scope.projectId },
+    { projectId: projectId ?? "" },
     { enabled },
   );
   const guardrails = gatewayClient.gatewayGuardrails.list.useQuery(
-    { projectId: scope.projectId },
+    { projectId: projectId ?? "" },
     { enabled, retry: false },
   );
-  const labelledIds = labelledEvaluatorIdsOf({
-    evaluators: evaluators.data ?? [],
-    monitors: monitors.data ?? [],
-  });
-  const versions = evaluatorClient.useQueries((t) =>
-    labelledIds.map((evaluatorId) =>
-      t.evaluators.listVersions({ projectId: scope.projectId, evaluatorId }, { enabled }),
-    ),
-  );
-
-  const isLoading =
-    evaluators.isLoading ||
-    monitors.isLoading ||
-    guardrails.isLoading ||
-    versions.some((version) => version.isLoading);
-  if (!workflowId || !evaluators.data || !monitors.data || isLoading) {
-    return { data: undefined, isLoading };
+  const retry = () => void monitors.refetch();
+  const isLoading = enabled && (monitors.isLoading || guardrails.isLoading);
+  const isError = enabled && !monitors.data && monitors.isError;
+  if (!workflowId || !monitors.data || isLoading) {
+    return { data: undefined, isLoading, isError, retry };
   }
-  const versionsByEvaluator = Object.fromEntries(
-    labelledIds.map((evaluatorId, index) => [evaluatorId, versions[index]?.data?.versions]),
-  );
   return {
     data: workflowPublishImpactOf({
       workflowId,
-      evaluators: evaluators.data,
       monitors: monitors.data,
-      versionsByEvaluator,
       gatewayGuardrails: guardrails.data ?? [],
       workflowVersions,
     }),
     isLoading: false,
+    isError: false,
+    retry,
   };
 }

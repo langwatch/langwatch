@@ -3,6 +3,7 @@ import {
   EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowChangedError,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
@@ -145,6 +146,15 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
 
   async update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator> {
     const existing = this.#require(input);
+    if (
+      input.onWorkflowId !== void 0 &&
+      (existing.type !== "workflow" || existing.workflowId !== input.onWorkflowId)
+    ) {
+      throw new EvaluatorWorkflowChangedError({
+        evaluatorId: existing.id,
+        workflowId: input.onWorkflowId,
+      });
+    }
     const updated = evaluatorSchema.parse({
       ...existing,
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),

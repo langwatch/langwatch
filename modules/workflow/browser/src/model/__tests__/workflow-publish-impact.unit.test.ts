@@ -3,30 +3,37 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { labelledEvaluatorIdsOf, workflowPublishImpactOf } from "../workflow-publish-impact.ts";
+import { workflowPublishImpactOf } from "../workflow-publish-impact.ts";
 
 const workflowVersions = [
   { id: "wv_1", version: "1" },
   { id: "wv_2", version: "2" },
 ];
 
-const evaluators = [
-  { id: "eval_follow", name: "Follows", workflowVersionId: null },
-  { id: "eval_pinned", name: "Pinned", workflowVersionId: "wv_1" },
-];
+const following = { type: "workflow", workflowId: "workflow_1", workflowVersionId: null };
+const pinned = { type: "workflow", workflowId: "workflow_1", workflowVersionId: "wv_1" };
+
+type Evaluator = {
+  type?: string;
+  workflowId: string | null;
+  workflowVersionId?: string | null;
+  archivedAt?: Date | null;
+};
 
 function monitor(overrides: {
   id: string;
-  evaluatorId: string | null;
+  evaluatorId?: string | null;
+  evaluator: Evaluator | null;
   enabled?: boolean;
   executionMode?: string;
-  evaluatorLabel?: string | null;
+  level?: string;
 }) {
   return {
     name: `Monitor ${overrides.id}`,
     enabled: true,
     executionMode: "ON_MESSAGE",
-    evaluatorLabel: null,
+    level: "trace",
+    evaluatorId: "eval_1",
     ...overrides,
   };
 }
@@ -34,9 +41,7 @@ function monitor(overrides: {
 function impactOf(input: Partial<Parameters<typeof workflowPublishImpactOf>[0]>) {
   return workflowPublishImpactOf({
     workflowId: "workflow_1",
-    evaluators,
     monitors: [],
-    versionsByEvaluator: {},
     gatewayGuardrails: [],
     workflowVersions,
     ...input,
@@ -44,13 +49,13 @@ function impactOf(input: Partial<Parameters<typeof workflowPublishImpactOf>[0]>)
 }
 
 describe("workflowPublishImpactOf()", () => {
-  describe("when a monitor runs the evaluator head", () => {
+  describe("when a monitor's evaluator follows the workflow", () => {
     /** @scenario "The Publish dialog lists the online evaluations and guardrails the new version changes" */
-    it("lists a monitor on a following evaluator as changed, guardrail monitors as guardrails", () => {
+    it("lists it as changed, guardrail monitors as guardrails", () => {
       const impact = impactOf({
         monitors: [
-          monitor({ id: "m1", evaluatorId: "eval_follow" }),
-          monitor({ id: "m2", evaluatorId: "eval_follow", executionMode: "AS_GUARDRAIL" }),
+          monitor({ id: "m1", evaluator: following }),
+          monitor({ id: "m2", evaluator: following, executionMode: "AS_GUARDRAIL" }),
         ],
       });
 
@@ -62,10 +67,12 @@ describe("workflowPublishImpactOf()", () => {
         unaffected: [],
       });
     });
+  });
 
+  describe("when a monitor's evaluator is pinned", () => {
     /** @scenario "The Publish dialog lists pinned online evaluations and guardrails as not affected" */
-    it("lists a monitor on a pinned evaluator as not affected with its version", () => {
-      const impact = impactOf({ monitors: [monitor({ id: "m1", evaluatorId: "eval_pinned" })] });
+    it("lists it as not affected with its version", () => {
+      const impact = impactOf({ monitors: [monitor({ id: "m1", evaluator: pinned })] });
 
       expect(impact).toEqual({
         changes: [],
@@ -77,67 +84,52 @@ describe("workflowPublishImpactOf()", () => {
 
     it("leaves out the version when the pin is not in the workflow's versions", () => {
       const impact = impactOf({
-        evaluators: [{ id: "eval_pinned", workflowVersionId: "wv_gone" }],
-        monitors: [monitor({ id: "m1", evaluatorId: "eval_pinned" })],
+        monitors: [monitor({ id: "m1", evaluator: { ...pinned, workflowVersionId: "wv_gone" } })],
       });
 
       expect(impact.unaffected[0]?.staysOn).toBeNull();
     });
   });
 
-  describe("when a monitor runs at a label", () => {
-    it("uses the pin of the version carrying the label", () => {
+  describe("when a monitor runs an older evaluator version at a label", () => {
+    /** @scenario "A monitor at an evaluator label still on this workflow is listed by the version it runs" */
+    it("lists it by that version, even when the evaluator head moved to another workflow", () => {
       const impact = impactOf({
-        monitors: [monitor({ id: "m1", evaluatorId: "eval_follow", evaluatorLabel: "production" })],
-        versionsByEvaluator: {
-          eval_follow: [
-            { workflowId: "workflow_1", workflowVersionId: null, labels: [] },
-            { workflowId: "workflow_1", workflowVersionId: "wv_2", labels: ["production"] },
-          ],
-        },
+        monitors: [
+          monitor({
+            id: "m1",
+            evaluator: { type: "workflow", workflowId: "workflow_1", workflowVersionId: "wv_2" },
+          }),
+          monitor({ id: "m2", evaluator: following }),
+        ],
       });
 
-      expect(impact.changes).toEqual([]);
-      expect(impact.unaffected).toEqual([
-        { key: "monitor:m1", name: "Monitor m1", kind: "online_evaluation", staysOn: "2" },
-      ]);
+      expect(impact).toEqual({
+        changes: [{ key: "monitor:m2", name: "Monitor m2", kind: "online_evaluation" }],
+        unaffected: [
+          { key: "monitor:m1", name: "Monitor m1", kind: "online_evaluation", staysOn: "2" },
+        ],
+      });
     });
 
-    it("excludes it when the labelled version ran another workflow", () => {
+    it("excludes it when the version it runs is on another workflow", () => {
       const impact = impactOf({
-        monitors: [monitor({ id: "m1", evaluatorId: "eval_follow", evaluatorLabel: "production" })],
-        versionsByEvaluator: {
-          eval_follow: [
-            { workflowId: "workflow_other", workflowVersionId: null, labels: ["production"] },
-          ],
-        },
+        monitors: [
+          monitor({ id: "m1", evaluator: { type: "workflow", workflowId: "workflow_other" } }),
+        ],
       });
 
       expect(impact).toEqual({ changes: [], unaffected: [] });
     });
-
-    it("runs the evaluator head when no version carries the label", () => {
-      const impact = impactOf({
-        monitors: [monitor({ id: "m1", evaluatorId: "eval_pinned", evaluatorLabel: "staging" })],
-        versionsByEvaluator: {
-          eval_pinned: [
-            { workflowId: "workflow_1", workflowVersionId: null, labels: ["production"] },
-          ],
-        },
-      });
-
-      expect(impact.unaffected).toEqual([
-        { key: "monitor:m1", name: "Monitor m1", kind: "online_evaluation", staysOn: "1" },
-      ]);
-    });
   });
 
-  it("excludes disabled monitors and monitors on other evaluators", () => {
+  it("excludes disabled monitors, archived and non-workflow evaluators and monitors with none", () => {
     const impact = impactOf({
       monitors: [
-        monitor({ id: "m1", evaluatorId: "eval_follow", enabled: false }),
-        monitor({ id: "m2", evaluatorId: "eval_elsewhere" }),
-        monitor({ id: "m3", evaluatorId: null }),
+        monitor({ id: "m1", evaluator: following, enabled: false }),
+        monitor({ id: "m2", evaluator: { ...following, archivedAt: new Date() } }),
+        monitor({ id: "m3", evaluator: { type: "evaluator", workflowId: "workflow_1" } }),
+        monitor({ id: "m4", evaluatorId: null, evaluator: null }),
       ],
     });
 
@@ -145,39 +137,64 @@ describe("workflowPublishImpactOf()", () => {
   });
 
   describe("when gateway guardrails run the workflow's evaluators", () => {
-    it("lists a follower as changed and a pinned one as not affected, unarchived only", () => {
+    /** @scenario "A gateway guardrail is listed by the evaluator version its guardrail monitor runs" */
+    it("places each by its guardrail monitor's evaluator version, unarchived only", () => {
       const impact = impactOf({
+        monitors: [
+          monitor({
+            id: "gm1",
+            evaluatorId: "eval_follow",
+            evaluator: following,
+            executionMode: "AS_GUARDRAIL",
+          }),
+          monitor({
+            id: "gm2",
+            evaluatorId: "eval_labelled",
+            evaluator: { ...following, workflowVersionId: "wv_2" },
+            executionMode: "AS_GUARDRAIL",
+          }),
+        ],
         gatewayGuardrails: [
           { id: "g1", name: "PII gate", evaluatorId: "eval_follow", archivedAt: null },
-          { id: "g2", name: "Tone gate", evaluatorId: "eval_pinned", archivedAt: null },
+          { id: "g2", name: "Tone gate", evaluatorId: "eval_labelled", archivedAt: null },
           { id: "g3", name: "Old gate", evaluatorId: "eval_follow", archivedAt: new Date() },
-          { id: "g4", name: "Other gate", evaluatorId: "eval_elsewhere", archivedAt: null },
         ],
       });
 
-      expect(impact).toEqual({
-        changes: [{ key: "gateway-guardrail:g1", name: "PII gate", kind: "guardrail" }],
-        unaffected: [
-          { key: "gateway-guardrail:g2", name: "Tone gate", kind: "guardrail", staysOn: "1" },
-        ],
+      expect(impact.changes).toContainEqual({
+        key: "gateway-guardrail:g1",
+        name: "PII gate",
+        kind: "guardrail",
       });
+      expect(impact.unaffected).toContainEqual({
+        key: "gateway-guardrail:g2",
+        name: "Tone gate",
+        kind: "guardrail",
+        staysOn: "2",
+      });
+      expect(impact.changes.map((entry) => entry.key)).not.toContain("gateway-guardrail:g3");
     });
-  });
-});
 
-describe("labelledEvaluatorIdsOf()", () => {
-  it("names each workflow evaluator an enabled monitor reaches at a label, once", () => {
-    expect(
-      labelledEvaluatorIdsOf({
-        evaluators,
+    it("excludes one whose evaluator has no enabled guardrail monitor, as it does not run", () => {
+      const impact = impactOf({
         monitors: [
-          monitor({ id: "m1", evaluatorId: "eval_pinned", evaluatorLabel: "production" }),
-          monitor({ id: "m2", evaluatorId: "eval_pinned", evaluatorLabel: "staging" }),
-          monitor({ id: "m3", evaluatorId: "eval_follow" }),
-          monitor({ id: "m4", evaluatorId: "eval_follow", evaluatorLabel: "x", enabled: false }),
-          monitor({ id: "m5", evaluatorId: "eval_elsewhere", evaluatorLabel: "production" }),
+          monitor({ id: "m1", evaluatorId: "eval_1", evaluator: following }),
+          monitor({
+            id: "m2",
+            evaluatorId: "eval_1",
+            evaluator: following,
+            executionMode: "AS_GUARDRAIL",
+            enabled: false,
+          }),
         ],
-      }),
-    ).toEqual(["eval_pinned"]);
+        gatewayGuardrails: [
+          { id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null },
+        ],
+      });
+
+      expect(impact.changes).toEqual([
+        { key: "monitor:m1", name: "Monitor m1", kind: "online_evaluation" },
+      ]);
+    });
   });
 });

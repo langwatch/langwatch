@@ -1371,6 +1371,11 @@ const presentations = {
     title: "This evaluator's workflow isn't published",
     describe: () => "Publish the workflow, then update the evaluator to its version.",
   },
+  evaluator_workflow_changed: {
+    // Raised when a pin change finds the evaluator on another workflow than the one read.
+    title: "This evaluator now uses another workflow",
+    describe: () => "Reopen the evaluator, then choose its version again.",
+  },
   evaluator_workflow_version_not_published: {
     // Raised when "Use version N" names a version the workflow no longer publishes.
     title: "The workflow publishes another version now",

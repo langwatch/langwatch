@@ -141,7 +141,8 @@ export class EvaluatorWorkflowVersionService {
     return this.#deps.repository.update({
       id: evaluator.id,
       projectId: input.projectId,
-      data: { workflowId: evaluator.workflowId },
+      data: {},
+      onWorkflowId: evaluator.workflowId!,
       workflowVersionId: published.id,
       commitMessage: workflowPinCommitMessage(published.version),
       author: evaluatorWriteAuthorOf(input.caller),
@@ -159,7 +160,8 @@ export class EvaluatorWorkflowVersionService {
     return this.#deps.repository.update({
       id: evaluator.id,
       projectId: input.projectId,
-      data: { workflowId: evaluator.workflowId },
+      data: {},
+      onWorkflowId: evaluator.workflowId!,
       workflowVersionId: null,
       commitMessage: FOLLOW_LATEST_COMMIT_MESSAGE,
       author: evaluatorWriteAuthorOf(input.caller),

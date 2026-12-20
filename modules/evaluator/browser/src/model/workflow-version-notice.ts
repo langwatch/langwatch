@@ -10,8 +10,9 @@ export type WorkflowVersionNotice =
   | {
       kind: "pinned";
       pinned: string;
-      published: string;
-      publishedId: string;
+      /** Null once the workflow publishes nothing: the pin stays and can still be dropped. */
+      published: string | null;
+      publishedId: string | null;
       update: WorkflowVersionUpdate;
     };
 
@@ -26,19 +27,19 @@ export function workflowVersionNoticeOf(
     | undefined,
 ): WorkflowVersionNotice {
   if (evaluator?.type !== "workflow") return { kind: "none" };
-  const published = evaluator.publishedWorkflowVersion;
-  if (!published) return { kind: "none" };
+  const published = evaluator.publishedWorkflowVersion ?? null;
   const pinned = evaluator.workflowVersion;
-  if (!pinned) {
-    return { kind: "following", published: published.version, publishedId: published.id };
+  if (pinned) {
+    return {
+      kind: "pinned",
+      pinned: pinned.version,
+      published: published?.version ?? null,
+      publishedId: published?.id ?? null,
+      update: published ? updateOf({ pinned, published }) : "none",
+    };
   }
-  return {
-    kind: "pinned",
-    pinned: pinned.version,
-    published: published.version,
-    publishedId: published.id,
-    update: updateOf({ pinned, published }),
-  };
+  if (!published) return { kind: "none" };
+  return { kind: "following", published: published.version, publishedId: published.id };
 }
 
 function updateOf({
@@ -71,7 +72,7 @@ export function workflowVersionNoticeCopy(
   }
   const pin = `Stay on version ${notice.pinned}`;
   const helper = "Publishing a new version does not change it.";
-  if (notice.update === "none") return { pin, helper, alert: null };
+  if (notice.update === "none" || notice.published === null) return { pin, helper, alert: null };
   return {
     pin,
     helper,

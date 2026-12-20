@@ -41,6 +41,8 @@ export type UpdatePersistedEvaluatorInput = Pick<
   engine?: EvaluatorEngine | null;
   /** The workflow version the write pins; absent keeps the stored one, null clears it. */
   workflowVersionId?: string | null;
+  /** Refuses the write unless the row is still a workflow evaluator on this workflow. */
+  onWorkflowId?: string;
 };
 
 /** One immutable version row; the evaluator row itself stays the latest. */

@@ -39,8 +39,11 @@ export function WorkflowVersionNotice({
   const copy = workflowVersionNoticeCopy(notice);
   const pinned = notice.kind === "pinned";
   const pending = useVersion.isPending || followLatest.isPending;
-  const pinPublished = () =>
-    useVersion.mutate({ id: evaluatorId, projectId, workflowVersionId: notice.publishedId });
+  const publishedId = notice.publishedId;
+  const pinPublished = () => {
+    if (publishedId)
+      useVersion.mutate({ id: evaluatorId, projectId, workflowVersionId: publishedId });
+  };
 
   return (
     <VStack align="stretch" gap={3}>

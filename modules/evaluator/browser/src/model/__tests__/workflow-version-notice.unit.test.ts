@@ -83,14 +83,37 @@ describe("the workflow version notice", () => {
     });
   });
 
-  it("says nothing when the workflow publishes nothing", () => {
+  it("says nothing when the workflow publishes nothing and the evaluator follows it", () => {
     expect(
       workflowVersionNoticeOf({
         type: "workflow",
-        workflowVersion: v1,
         publishedWorkflowVersion: null,
       }),
     ).toEqual({ kind: "none" });
+  });
+
+  describe("when the workflow is unpublished while the evaluator is pinned", () => {
+    /** @scenario "A pinned evaluator whose workflow publishes nothing can still drop its pin" */
+    it("keeps the pin so it can be dropped, with no update alert", () => {
+      const notice = workflowVersionNoticeOf({
+        type: "workflow",
+        workflowVersion: v1,
+        publishedWorkflowVersion: null,
+      });
+
+      expect(notice).toEqual({
+        kind: "pinned",
+        pinned: "1",
+        published: null,
+        publishedId: null,
+        update: "none",
+      });
+      expect(copyOf(notice)).toEqual({
+        pin: "Stay on version 1",
+        helper: "Publishing a new version does not change it.",
+        alert: null,
+      });
+    });
   });
 
   it("says nothing for an evaluator that is not a workflow", () => {

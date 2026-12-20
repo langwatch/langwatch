@@ -18,9 +18,13 @@ export interface PublishImpact {
   unaffected: PublishImpactPinnedEntry[];
 }
 
-interface WorkflowEvaluator {
-  id: string;
+/** The evaluator a monitor runs: at its label when a version carries it, else the head. */
+interface ResolvedEvaluator {
+  type?: string;
+  workflowId: string | null;
   workflowVersionId?: string | null;
+  /** Set once archived; only whether it is set is read. */
+  archivedAt?: object | string | null;
 }
 
 interface ImpactMonitor {
@@ -28,14 +32,9 @@ interface ImpactMonitor {
   name: string;
   enabled: boolean;
   executionMode: string;
+  level?: string;
   evaluatorId: string | null;
-  evaluatorLabel?: string | null;
-}
-
-interface EvaluatorVersionRow {
-  workflowId: string | null;
-  workflowVersionId?: string | null;
-  labels: readonly string[];
+  evaluator: ResolvedEvaluator | null;
 }
 
 interface ImpactGatewayGuardrail {
@@ -49,67 +48,60 @@ interface ImpactGatewayGuardrail {
 /** Each pin is the workflow version a run uses; null follows the published one (ADR-267). */
 type Pin = { runs: false } | { runs: true; workflowVersionId: string | null };
 
-function monitorPin({
-  monitor,
+function pinOf({
   evaluator,
-  versions,
   workflowId,
 }: {
-  monitor: ImpactMonitor;
-  evaluator: WorkflowEvaluator;
-  versions: readonly EvaluatorVersionRow[] | undefined;
+  evaluator: ResolvedEvaluator | null;
   workflowId: string;
 }): Pin {
-  const label = monitor.evaluatorLabel;
-  const labelled = label ? versions?.find((version) => version.labels.includes(label)) : undefined;
-  if (!labelled) return { runs: true, workflowVersionId: evaluator.workflowVersionId ?? null };
-  if (labelled.workflowId !== workflowId) return { runs: false };
-  return { runs: true, workflowVersionId: labelled.workflowVersionId ?? null };
+  if (!evaluator || evaluator.archivedAt) return { runs: false };
+  if (evaluator.type !== undefined && evaluator.type !== "workflow") return { runs: false };
+  if (evaluator.workflowId !== workflowId) return { runs: false };
+  return { runs: true, workflowVersionId: evaluator.workflowVersionId ?? null };
 }
 
 type Placement = { entry: PublishImpactEntry; pin: Pin };
 
 function monitorPlacements({
   monitors,
-  evaluatorById,
-  versionsByEvaluator,
   workflowId,
 }: {
   monitors: readonly ImpactMonitor[];
-  evaluatorById: ReadonlyMap<string, WorkflowEvaluator>;
-  versionsByEvaluator: Readonly<Record<string, readonly EvaluatorVersionRow[] | undefined>>;
   workflowId: string;
 }): Placement[] {
   return monitors.flatMap((monitor) => {
-    const evaluator = monitor.evaluatorId ? evaluatorById.get(monitor.evaluatorId) : undefined;
-    if (!monitor.enabled || !evaluator) return [];
+    if (!monitor.enabled) return [];
     const kind: PublishImpactKind =
       monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "online_evaluation";
     return [
       {
         entry: { key: `monitor:${monitor.id}`, name: monitor.name, kind },
-        pin: monitorPin({
-          monitor,
-          evaluator,
-          versions: versionsByEvaluator[evaluator.id],
-          workflowId,
-        }),
+        pin: pinOf({ evaluator: monitor.evaluator, workflowId }),
       },
     ];
   });
 }
 
-/** Gateway guardrails run the evaluator head, so its pin is theirs. */
+/** A gateway guardrail runs through the first enabled guardrail monitor on its evaluator. */
 function gatewayGuardrailPlacements({
   gatewayGuardrails,
-  evaluatorById,
+  monitors,
+  workflowId,
 }: {
   gatewayGuardrails: readonly ImpactGatewayGuardrail[];
-  evaluatorById: ReadonlyMap<string, WorkflowEvaluator>;
+  monitors: readonly ImpactMonitor[];
+  workflowId: string;
 }): Placement[] {
   return gatewayGuardrails.flatMap((guardrail) => {
-    const evaluator = evaluatorById.get(guardrail.evaluatorId);
-    if (guardrail.archivedAt !== null || !evaluator) return [];
+    if (guardrail.archivedAt !== null) return [];
+    const monitor = monitors.find(
+      (candidate) =>
+        candidate.enabled &&
+        candidate.executionMode === "AS_GUARDRAIL" &&
+        candidate.level !== "batch" &&
+        candidate.evaluatorId === guardrail.evaluatorId,
+    );
     return [
       {
         entry: {
@@ -117,36 +109,31 @@ function gatewayGuardrailPlacements({
           name: guardrail.name,
           kind: "guardrail",
         },
-        pin: { runs: true, workflowVersionId: evaluator.workflowVersionId ?? null },
+        pin: pinOf({ evaluator: monitor?.evaluator ?? null, workflowId }),
       },
     ];
   });
 }
 
 /**
- * Joins the evaluators a workflow backs with the enabled monitors and unarchived gateway
- * guardrails that run them. A monitor at a label runs the version carrying it; one at no label,
- * or a label no version carries, runs the evaluator head, as gateway guardrails always do.
+ * Places the enabled monitors and unarchived gateway guardrails whose evaluator, at the version
+ * they run, is on this workflow. Monitors arrive with that version resolved (label, else head),
+ * and a gateway guardrail runs the version its guardrail monitor resolves to.
  */
 export function workflowPublishImpactOf({
   workflowId,
-  evaluators,
   monitors,
-  versionsByEvaluator,
   gatewayGuardrails,
   workflowVersions,
 }: {
   workflowId: string;
-  evaluators: readonly WorkflowEvaluator[];
   monitors: readonly ImpactMonitor[];
-  versionsByEvaluator: Readonly<Record<string, readonly EvaluatorVersionRow[] | undefined>>;
   gatewayGuardrails: readonly ImpactGatewayGuardrail[];
   workflowVersions: readonly { id: string; version: string }[];
 }): PublishImpact {
-  const evaluatorById = new Map(evaluators.map((evaluator) => [evaluator.id, evaluator]));
   const placed = [
-    ...monitorPlacements({ monitors, evaluatorById, versionsByEvaluator, workflowId }),
-    ...gatewayGuardrailPlacements({ gatewayGuardrails, evaluatorById }),
+    ...monitorPlacements({ monitors, workflowId }),
+    ...gatewayGuardrailPlacements({ gatewayGuardrails, monitors, workflowId }),
   ];
   const impact: PublishImpact = { changes: [], unaffected: [] };
   for (const { entry, pin } of placed) {
@@ -159,21 +146,4 @@ export function workflowPublishImpactOf({
     impact.unaffected.push({ ...entry, staysOn: staysOn?.version ?? null });
   }
   return impact;
-}
-
-/** The evaluators whose versions the join needs: those a monitor reaches at a label. */
-export function labelledEvaluatorIdsOf({
-  evaluators,
-  monitors,
-}: {
-  evaluators: readonly WorkflowEvaluator[];
-  monitors: readonly ImpactMonitor[];
-}): string[] {
-  const ids = new Set(evaluators.map((evaluator) => evaluator.id));
-  const labelled = monitors.flatMap((monitor) =>
-    monitor.enabled && monitor.evaluatorLabel && monitor.evaluatorId && ids.has(monitor.evaluatorId)
-      ? [monitor.evaluatorId]
-      : [],
-  );
-  return [...new Set(labelled)].toSorted();
 }
