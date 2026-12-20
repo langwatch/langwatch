@@ -305,6 +305,7 @@ export const APP_ERROR_CODES = [
   "dataset_not_ready",
   "dataset_not_retryable",
   "dataset_page_too_large",
+  "dataset_record_id_taken",
   "dataset_row_too_large",
   "dataset_stale_columns",
   "dataset_too_large_to_edit_columns",

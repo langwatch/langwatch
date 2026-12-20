@@ -1111,9 +1111,9 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly data: "Json";
     readonly status: "String";
-    readonly score: "Float";
+    readonly score: "Float?";
     readonly label: "String?";
-    readonly passed: "Boolean";
+    readonly passed: "Boolean?";
     readonly details: "String";
     readonly cost: "Float";
     readonly datasetSlug: "String";

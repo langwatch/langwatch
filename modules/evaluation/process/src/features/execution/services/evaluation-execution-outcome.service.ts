@@ -3,6 +3,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
   evaluatorErrorTextOf,
+  scrubbedErrorText,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
@@ -21,6 +22,8 @@ import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-c
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import {
   evaluationFailureLogOf,
+  isSetupFailure,
+  scrubbedStackOf,
   type EvaluationFailureLog,
 } from "../../../rules/evaluation-failure-log.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
@@ -386,7 +389,7 @@ export class EvaluationExecutionOutcomeService {
       threadId: data.threadId,
       judged: false,
     });
-    if (isCustomerFixable(error)) {
+    if (isCustomerFixable(error) && !isSetupFailure(error)) {
       this.deps.logger.info(
         { ...error.meta, ...failure },
         "Customer-fixable evaluator failure — skipping evaluation",
@@ -401,12 +404,23 @@ export class EvaluationExecutionOutcomeService {
     }
 
     const message = error instanceof Error ? error.message : String(error);
-    this.deps.logger.error(failure, "Evaluation execution failed");
+    if (HandledError.isHandled(error) && isSetupFailure(error)) {
+      this.deps.logger.info(
+        { ...error.meta, ...failure },
+        "The project's setup refused the evaluation",
+      );
+    } else {
+      this.deps.logger.error(
+        { ...failure, ...scrubbedStackOf(error) },
+        "Evaluation execution failed",
+      );
+    }
 
+    // The stack names our own files: the log line keeps it, the stored run keeps the message.
     return this.deps.reportedEvents.emit(data, {
       status: "error",
       error: message,
-      errorDetails: error instanceof Error ? (error.stack ?? null) : null,
+      errorDetails: scrubbedErrorText(message),
       evaluatorVersion,
       ...(columns ? { columns } : {}),
     });

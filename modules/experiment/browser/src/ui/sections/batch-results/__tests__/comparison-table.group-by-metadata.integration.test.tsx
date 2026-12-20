@@ -185,6 +185,38 @@ describe("ComparisonTable group-by dataset-entry metadata (issue #4632)", () => 
         expect(screen.getByTestId("group-count-Lisbon")).toHaveTextContent("2");
       });
 
+      /** @scenario "An errored evaluation is left out of a group's mean score" */
+      it("leaves a row that failed with an error out of the group mean", () => {
+        const [run] = TWO_RUN_FIXTURE;
+        const rows = run!.data!.rows.map((row) =>
+          row.index === 1
+            ? {
+                ...row,
+                targets: {
+                  "target-1": {
+                    ...row.targets["target-1"]!,
+                    evaluatorResults: [
+                      {
+                        evaluatorId: "accuracy",
+                        evaluatorName: "Accuracy",
+                        status: "error" as const,
+                        score: 0,
+                        passed: false,
+                      },
+                    ],
+                  },
+                },
+              }
+            : row,
+        );
+        renderTable({
+          comparisonData: [{ ...run!, data: { ...run!.data!, rows } }],
+          groupBy: "city",
+        } as Partial<TableProps>);
+        // Berlin holds q0 (0.9) and q1, which failed with an error.
+        expect(screen.getByTestId("group-mean-Berlin-run-1-accuracy")).toHaveTextContent(/0\.9/);
+      });
+
       it("shows the mean Accuracy per run on each group header", () => {
         renderGroupedByCity();
         // Berlin means:  run-1 = (0.9 + 0.8)/2 = 0.85

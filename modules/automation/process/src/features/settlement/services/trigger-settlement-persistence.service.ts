@@ -48,6 +48,8 @@ type PersistPage = {
   checkedQueries: Readonly<Record<string, string>>;
   /** When each trace id last fired, for fires older than the reuse window. */
   lapsedFires: ReadonlyMap<string, number>;
+  /** A delivery after the first: a write may already have landed without its claim. */
+  redelivered: boolean;
 };
 
 export class TriggerSettlementPersistenceService {
@@ -68,6 +70,7 @@ export class TriggerSettlementPersistenceService {
     traceIds: string[];
     confirmedTraceIds?: readonly string[];
     checkedQueries?: Readonly<Record<string, string>>;
+    redelivered?: boolean;
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
     if (!trigger) {
@@ -106,6 +109,7 @@ export class TriggerSettlementPersistenceService {
       confirmedByMicrobatch: new Set(input.confirmedTraceIds ?? []),
       checkedQueries: input.checkedQueries ?? {},
       lapsedFires: await this.lapsedFiresOf({ trigger, projectId: input.projectId, remaining }),
+      redelivered: input.redelivered ?? false,
     };
 
     await pMapLimited({
@@ -214,6 +218,7 @@ export class TriggerSettlementPersistenceService {
       project: page.project,
       occurredAtMs: foldState.occurredAt,
       lapsedFireAtMs: page.lapsedFires.get(traceId),
+      redelivered: page.redelivered,
     });
     if (!unclaimed) await this.claimDispatch(page, traceId);
   }

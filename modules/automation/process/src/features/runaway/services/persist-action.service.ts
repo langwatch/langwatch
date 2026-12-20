@@ -109,6 +109,8 @@ export class AutomationPersistActionService {
     occurredAtMs?: number;
     /** When this trace id last fired, if that fire is older than the reuse window. */
     lapsedFireAtMs?: number;
+    /** The settlement message was delivered before, so its rows may already be written. */
+    redelivered?: boolean;
   }): Promise<void> {
     const { trigger, traceId, tenantId } = input;
     const project = input.project ?? (await this.projects.findById(tenantId));
@@ -139,6 +141,7 @@ export class AutomationPersistActionService {
       params: trigger.actionParams,
       occurredAtMs: input.occurredAtMs,
       lapsedFireAtMs: input.lapsedFireAtMs,
+      redelivered: input.redelivered ?? false,
     });
     if (!dispatched) {
       return;
@@ -161,6 +164,7 @@ export class AutomationPersistActionService {
     params: Record<string, unknown>;
     occurredAtMs?: number;
     lapsedFireAtMs?: number;
+    redelivered?: boolean;
   }): Promise<boolean> {
     if (input.trigger.action === "ADD_TO_ANNOTATION_QUEUE") return this.dispatchToQueue(input);
     if (input.trigger.action === "ADD_LABEL") return this.dispatchLabel(input);
@@ -251,6 +255,7 @@ export class AutomationPersistActionService {
     params: Record<string, unknown>;
     occurredAtMs?: number;
     lapsedFireAtMs?: number;
+    redelivered?: boolean;
   }): Promise<boolean> {
     const parsed = datasetActionParamsSchema.safeParse(input.params);
     if (!parsed.success) {
@@ -283,6 +288,7 @@ export class AutomationPersistActionService {
     datasetId: string;
     occurredAtMs?: number;
     lapsedFireAtMs?: number;
+    redelivered?: boolean;
   }): Promise<boolean> {
     const rows = await this.queryRows.findSelectedRows({
       trigger: input.trigger,
@@ -304,6 +310,7 @@ export class AutomationPersistActionService {
         ...sanitizeRecord(row),
       })),
       matchesLooseNames: true,
+      redelivered: input.redelivered ?? false,
     });
 
     return true;
@@ -316,6 +323,7 @@ export class AutomationPersistActionService {
     datasetId: string;
     datasetMapping: NonNullable<DatasetActionParams["datasetMapping"]>;
     lapsedFireAtMs?: number;
+    redelivered?: boolean;
   }): Promise<boolean> {
     let fullTrace: TraceRecord;
     try {
@@ -365,6 +373,7 @@ export class AutomationPersistActionService {
       projectId: input.tenantId,
       triggerId: input.trigger.id,
       datasetRecords,
+      redelivered: input.redelivered ?? false,
     });
 
     return true;

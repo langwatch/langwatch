@@ -52,6 +52,7 @@ import { refusalOf } from "../../model/results-refusal.ts";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
+import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";
 
@@ -428,6 +429,13 @@ export default function OnlineEvaluationDetailsScreen() {
               engine={engine}
               canManage={canManage}
               onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+            />
+          )}
+          {data && !data.enabled && data.autoPausedReason && (
+            <AutoPausedNotice
+              reason={data.autoPausedReason}
+              canManage={canManage}
+              onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
             />
           )}
 
