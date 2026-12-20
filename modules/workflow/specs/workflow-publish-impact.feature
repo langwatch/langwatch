@@ -44,6 +44,13 @@ Feature: The Publish dialog says what a new workflow version changes
     When the person opens the Publish dialog
     Then it lists the gateway guardrail under "Not affected" with "Stays on version 2"
 
+  @unit
+  Scenario: A gateway guardrail with guardrail monitors on different labels lists each one
+    Given a gateway guardrail runs the evaluator through two enabled guardrail monitors
+    And one monitor's label follows the latest version and the other's stays on workflow version 1
+    When the person opens the Publish dialog
+    Then it lists the guardrail once under changes and once under "Not affected", each named with its monitor
+
   @integration
   Scenario: The Publish dialog says it is checking while it reads the online evaluations
     Given the online evaluations are still being read

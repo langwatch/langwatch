@@ -83,7 +83,10 @@ function monitorPlacements({
   });
 }
 
-/** A gateway guardrail runs through the first enabled guardrail monitor on its evaluator. */
+/**
+ * A gateway guardrail runs through an enabled guardrail monitor on its evaluator. With several,
+ * on different labels, each is listed with the version it runs rather than guessing one.
+ */
 function gatewayGuardrailPlacements({
   gatewayGuardrails,
   monitors,
@@ -95,30 +98,29 @@ function gatewayGuardrailPlacements({
 }): Placement[] {
   return gatewayGuardrails.flatMap((guardrail) => {
     if (guardrail.archivedAt !== null) return [];
-    const monitor = monitors.find(
+    const guardrailMonitors = monitors.filter(
       (candidate) =>
         candidate.enabled &&
         candidate.executionMode === "AS_GUARDRAIL" &&
         candidate.level !== "batch" &&
         candidate.evaluatorId === guardrail.evaluatorId,
     );
-    return [
-      {
-        entry: {
-          key: `gateway-guardrail:${guardrail.id}`,
-          name: guardrail.name,
-          kind: "guardrail",
-        },
-        pin: pinOf({ evaluator: monitor?.evaluator ?? null, workflowId }),
+    const several = guardrailMonitors.length > 1;
+    return guardrailMonitors.map((monitor) => ({
+      entry: {
+        key: `gateway-guardrail:${guardrail.id}:${monitor.id}`,
+        name: several ? `${guardrail.name} (${monitor.name})` : guardrail.name,
+        kind: "guardrail" as const,
       },
-    ];
+      pin: pinOf({ evaluator: monitor.evaluator, workflowId }),
+    }));
   });
 }
 
 /**
  * Places the enabled monitors and unarchived gateway guardrails whose evaluator, at the version
  * they run, is on this workflow. Monitors arrive with that version resolved (label, else head),
- * and a gateway guardrail runs the version its guardrail monitor resolves to.
+ * and a gateway guardrail is listed once per enabled guardrail monitor, at the version it runs.
  */
 export function workflowPublishImpactOf({
   workflowId,

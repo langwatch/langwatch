@@ -162,17 +162,52 @@ describe("workflowPublishImpactOf()", () => {
       });
 
       expect(impact.changes).toContainEqual({
-        key: "gateway-guardrail:g1",
+        key: "gateway-guardrail:g1:gm1",
         name: "PII gate",
         kind: "guardrail",
       });
       expect(impact.unaffected).toContainEqual({
-        key: "gateway-guardrail:g2",
+        key: "gateway-guardrail:g2:gm2",
         name: "Tone gate",
         kind: "guardrail",
         staysOn: "2",
       });
-      expect(impact.changes.map((entry) => entry.key)).not.toContain("gateway-guardrail:g3");
+      expect(impact.changes.map((entry) => entry.key)).not.toContain("gateway-guardrail:g3:gm1");
+    });
+
+    /** @scenario "A gateway guardrail with guardrail monitors on different labels lists each one" */
+    it("lists one entry per enabled guardrail monitor, each at the version it runs", () => {
+      const impact = impactOf({
+        monitors: [
+          monitor({
+            id: "gm1",
+            evaluatorId: "eval_1",
+            evaluator: following,
+            executionMode: "AS_GUARDRAIL",
+          }),
+          monitor({
+            id: "gm2",
+            evaluatorId: "eval_1",
+            evaluator: pinned,
+            executionMode: "AS_GUARDRAIL",
+          }),
+        ],
+        gatewayGuardrails: [
+          { id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null },
+        ],
+      });
+
+      expect(impact.changes).toContainEqual({
+        key: "gateway-guardrail:g1:gm1",
+        name: "PII gate (Monitor gm1)",
+        kind: "guardrail",
+      });
+      expect(impact.unaffected).toContainEqual({
+        key: "gateway-guardrail:g1:gm2",
+        name: "PII gate (Monitor gm2)",
+        kind: "guardrail",
+        staysOn: "1",
+      });
     });
 
     it("excludes one whose evaluator has no enabled guardrail monitor, as it does not run", () => {

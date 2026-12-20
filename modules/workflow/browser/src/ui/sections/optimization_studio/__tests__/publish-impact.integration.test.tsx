@@ -120,7 +120,7 @@ describe("<PublishImpact />", () => {
         within(screen.getByTestId("publish-impact-monitor:m1")).getByText("Stays on version 1"),
       ).toBeInTheDocument();
       expect(
-        within(screen.getByTestId("publish-impact-gateway-guardrail:g1")).getByText(
+        within(screen.getByTestId("publish-impact-gateway-guardrail:g1:gm")).getByText(
           "Stays on version 1",
         ),
       ).toBeInTheDocument();
