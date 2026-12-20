@@ -46,12 +46,13 @@ const PRICE_PER_MILLION = {
 /** What every test in this file spent: the cap holds across the scored, chunked and gate runs. */
 const spend = { usd: 0 };
 
-/** The most sends one call makes: the first, and the channels' single retry. */
-const MAX_SENDS_PER_CALL = 2;
+/** The most sends one call makes: five on the hosted classifier, two on a decision model. */
+const MAX_SENDS_PER_CALL = { jev: 5, jev_decision_channel: 2, azure_decisions: 2 } as const;
 
 /**
  * Sends one call only if a token per byte of its text and questions, for every send it may make,
- * still fits under the cap. Books the billed tokens, or the whole reservation when none came back.
+ * still fits under the cap. Books the larger of the billed tokens and the reservation, since an
+ * earlier send that came back unreadable may still have been billed.
  */
 async function spendOn({
   leg,
@@ -65,11 +66,11 @@ async function spendOn({
   send: () => Promise<InstantEvalJudgement>;
 }): Promise<InstantEvalJudgement> {
   const bytes = Buffer.byteLength(text, "utf8") + Buffer.byteLength(JSON.stringify(questions));
-  const reservation = (bytes * MAX_SENDS_PER_CALL * PRICE_PER_MILLION[leg]) / 1_000_000;
+  const reservation = (bytes * MAX_SENDS_PER_CALL[leg] * PRICE_PER_MILLION[leg]) / 1_000_000;
   if (spend.usd + reservation > CAP_USD) throw new Error(`spend cap reached at ${spend.usd} USD`);
   const judgement = await send();
   const billed = (judgement.inputTokens * PRICE_PER_MILLION[leg]) / 1_000_000;
-  spend.usd += judgement.inputTokens > 0 ? billed : reservation;
+  spend.usd += Math.max(billed, reservation);
   return judgement;
 }
 
@@ -372,6 +373,7 @@ describe.skipIf(!enabled)("census replay of the decision legs", () => {
         );
       }
     }
+    console.log(JSON.stringify({ spentUsdWithGate: spend.usd }));
     expect(unrated).toEqual([]);
     expect(spend.usd).toBeLessThan(CAP_USD);
   }, 600_000);
