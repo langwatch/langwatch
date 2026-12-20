@@ -18,7 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal } from "@langwatch/time";
+import { fromDate, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -99,6 +99,14 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "A monitor can be created paused in one write" */
+    it("refuses a second monitor with an id already taken", async () => {
+      const written = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create(creation({ id: written.id, name: "Second" })),
+      ).rejects.toBeInstanceOf(Error);
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
@@ -447,6 +455,38 @@ function contractCases(backend: Backend): void {
       expect(read).toMatchObject({ level: "thread", ...query });
     });
 
+    /** @scenario "The batch clock lists only enabled per-message batch evaluations with a query" */
+    it("lists enabled batch monitors with a query and schedule, by id, across projects", async () => {
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const batch = { ...creation(), ...query, schedule, level: "batch" as const };
+      const runs = await backend.repository().create(batch);
+      const off = await backend.repository().create({ ...batch, ...creation(), enabled: false });
+      const traced = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "trace" as const });
+      const queryless = await backend.repository().create({ ...batch, ...creation(), query: null });
+      const ours = new Set([runs.id, off.id, traced.id, queryless.id]);
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findBatchSchedules({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(...page.map((monitor) => monitor.id));
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([runs.id]);
+      expect(listed).toEqual(listed.toSorted());
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: listed[listed.indexOf(runs.id) - 1] ?? "",
+        limit: 1,
+      });
+      expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+    });
+
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
     it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
       const written = await backend.repository().create({ ...creation(), ...query });
@@ -466,6 +506,44 @@ function contractCases(backend: Backend): void {
       expect(read).toMatchObject({ query: query.query, matchPlan: STORED_PLAN });
       expect(read?.dailyCapUsd ?? null).toBeNull();
       expect(read?.endRule ?? null).toBeNull();
+    });
+
+    /** @scenario "A first live run that is late still gives every trace exactly one result" */
+    it("lists a batch monitor with the first window start it was created with", async () => {
+      const schedule = { cron: "0 6 * * *", timezone: "UTC" };
+      const startsAt = Temporal.Instant.from("2026-12-18T06:00:00Z");
+      const written = await backend.repository().create({
+        ...creation(),
+        ...query,
+        schedule,
+        level: "batch" as const,
+        batchStartsAt: toDate(startsAt),
+      });
+
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: written.id.slice(0, -1),
+        limit: 1,
+      });
+      expect(read).toMatchObject({
+        id: written.id,
+        batchStartsAtMs: startsAt.epochMilliseconds,
+      });
+    });
+
+    /** @scenario "A system-created evaluation a member repurposes is billed" */
+    it("clears the system-created mark only when an update asks to", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, systemCreated: true });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const read = () =>
+        backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
+
+      await backend.repository().update({ ...rest, id: monitorId, slug });
+      expect((await read())?.systemCreated).toBe(true);
+
+      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      expect((await read())?.systemCreated).toBe(false);
     });
 
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
@@ -683,6 +761,39 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       await expect(
         repository.findUnreadableQuerySettings({ id: written.id, projectId }),
       ).resolves.toEqual(["endRule"]);
+    });
+
+    /** @scenario "The batch clock pages past a schedule this release cannot read" */
+    it("fills a page with readable schedules past one it cannot read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+      const before = id("monitor");
+      const batch = (suffix: string) => ({
+        id: `${before}_${suffix}`,
+        projectId,
+        name: `Batch ${before}_${suffix}`,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE" as const,
+        evaluatorId,
+        level: "batch" as const,
+        query: "SELECT TraceId FROM traces",
+        schedule,
+        slug: `slug-${randomUUID()}`,
+      });
+      const unreadable = await repository.create(batch("a"));
+      const readable = await repository.create(batch("b"));
+      await database().monitor.update({
+        where: { id: unreadable.id, projectId },
+        data: { schedule: { cron: 7, by: "a later release" } },
+      });
+
+      await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
+        { id: readable.id, projectId, schedule, batchStartsAtMs: null },
+      ]);
     });
 
     /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */

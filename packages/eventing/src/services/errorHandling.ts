@@ -868,6 +868,17 @@ export function isAnyMemoryLimitExceeded(error: unknown): boolean {
   return memoryLimitAt({ error, fragments: ANY_MEMORY_LIMIT_FRAGMENTS, depth: 0 });
 }
 
+/**
+ * Whether the server as a whole ran out of memory (its `(total)` limit, or MEMORY_LIMIT_EXCEEDED
+ * by name), read through causes and handled reasons. One statement over its own limit is not.
+ */
+export function isServerOutOfMemory(error: unknown): boolean {
+  if (isQueryMemoryLimitExceeded(error)) return false;
+  return memoryLimitAt({ error, fragments: SERVER_MEMORY_LIMIT_FRAGMENTS, depth: 0 });
+}
+
+const SERVER_MEMORY_LIMIT_FRAGMENTS = [...ANY_MEMORY_LIMIT_FRAGMENTS, "MEMORY_LIMIT_EXCEEDED"];
+
 function memoryLimitAt({
   error,
   fragments,

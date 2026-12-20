@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.patch_api_triggers_by_id_body_value_alert_operator import PatchApiTriggersByIdBodyValueAlertOperator
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.patch_api_triggers_by_id_body_value_alert_batch import PatchApiTriggersByIdBodyValueAlertBatch
+
 
 T = TypeVar("T", bound="PatchApiTriggersByIdBodyValueAlert")
 
@@ -20,19 +24,24 @@ class PatchApiTriggersByIdBodyValueAlert:
         Attributes:
             operator (PatchApiTriggersByIdBodyValueAlertOperator): How the value compares to the threshold.
             threshold (float): The line the value is compared to.
-            time_period (int): The window in minutes, bound to the statement's dashboard period parameters. It is checked
-                every twelfth of the window, and at most once a minute.
             min_results (int | Unset): When the statement selects a count AS n, a value made of fewer results never fires
-                and leaves an open incident as it is. Default: 20.
-            cooldown_minutes (int | Unset): Minutes after an incident resolves before the same group can fire again.
-                Default: 60.
+                and leaves an open incident as it is. Not used with batch. Default: 20.
+            cooldown_minutes (int | Unset): Minutes after an incident resolves before the same group can fire again. Not
+                used with batch: a batch alert fires at most once per settled window. Default: 60.
+            time_period (int | Unset): The window in minutes, bound to the statement's dashboard period parameters. It is
+                checked every twelfth of the window, and at most once a minute. Not sent with batch.
+            batch (PatchApiTriggersByIdBodyValueAlertBatch | Unset): Set on an alert that follows a batch-level online
+                evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when
+                the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the
+                online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
     """
 
     operator: PatchApiTriggersByIdBodyValueAlertOperator
     threshold: float
-    time_period: int
     min_results: int | Unset = 20
     cooldown_minutes: int | Unset = 60
+    time_period: int | Unset = UNSET
+    batch: PatchApiTriggersByIdBodyValueAlertBatch | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,11 +49,15 @@ class PatchApiTriggersByIdBodyValueAlert:
 
         threshold = self.threshold
 
-        time_period = self.time_period
-
         min_results = self.min_results
 
         cooldown_minutes = self.cooldown_minutes
+
+        time_period = self.time_period
+
+        batch: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.batch, Unset):
+            batch = self.batch.to_dict()
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -52,35 +65,48 @@ class PatchApiTriggersByIdBodyValueAlert:
             {
                 "operator": operator,
                 "threshold": threshold,
-                "timePeriod": time_period,
             }
         )
         if min_results is not UNSET:
             field_dict["minResults"] = min_results
         if cooldown_minutes is not UNSET:
             field_dict["cooldownMinutes"] = cooldown_minutes
+        if time_period is not UNSET:
+            field_dict["timePeriod"] = time_period
+        if batch is not UNSET:
+            field_dict["batch"] = batch
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.patch_api_triggers_by_id_body_value_alert_batch import PatchApiTriggersByIdBodyValueAlertBatch
+
         d = dict(src_dict)
         operator = PatchApiTriggersByIdBodyValueAlertOperator(d.pop("operator"))
 
         threshold = d.pop("threshold")
 
-        time_period = d.pop("timePeriod")
-
         min_results = d.pop("minResults", UNSET)
 
         cooldown_minutes = d.pop("cooldownMinutes", UNSET)
 
+        time_period = d.pop("timePeriod", UNSET)
+
+        _batch = d.pop("batch", UNSET)
+        batch: PatchApiTriggersByIdBodyValueAlertBatch | Unset
+        if isinstance(_batch, Unset):
+            batch = UNSET
+        else:
+            batch = PatchApiTriggersByIdBodyValueAlertBatch.from_dict(_batch)
+
         patch_api_triggers_by_id_body_value_alert = cls(
             operator=operator,
             threshold=threshold,
-            time_period=time_period,
             min_results=min_results,
             cooldown_minutes=cooldown_minutes,
+            time_period=time_period,
+            batch=batch,
         )
 
         patch_api_triggers_by_id_body_value_alert.additional_properties = d

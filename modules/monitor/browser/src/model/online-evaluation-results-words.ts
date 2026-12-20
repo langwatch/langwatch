@@ -13,10 +13,14 @@ import {
 import {
   engineRunsCode,
   readEvaluatorEngine,
+  PII_DETECTION_EVALUATOR,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
+
+import { batchItemOf } from "./online-evaluation-batch.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -55,6 +59,12 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 
 export type EngineBadge = { name: string; palette: string };
 
+/** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
+const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
+
+/** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
+const PII_DETECTION_BADGE: EngineBadge = { name: "PII detection", palette: "pink" };
+
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
   checkType,
@@ -71,6 +81,15 @@ export function engineBadgeOf({
     isDecisionModel: isDecisionModelId,
   });
   if (read.kind !== "engine") return null;
+  if (
+    read.engine.kind === "specialised" &&
+    read.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  ) {
+    return TOPIC_CLUSTERING_BADGE;
+  }
+  if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
+    return PII_DETECTION_BADGE;
+  }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
@@ -129,8 +148,18 @@ export function judgedNounOf(level: string | undefined): { one: string; many: st
   if (level === "thread" || level === "conversation") {
     return { one: "conversation", many: "conversations" };
   }
-  if (level === "batch") return { one: "batch", many: "batches" };
   return { one: "trace", many: "traces" };
+}
+
+/** The level its results count at: a batch counts the items it judges, never batches. */
+export function resultsLevelOf({
+  level,
+  query,
+}: {
+  level: string | undefined;
+  query: string | null | undefined;
+}): string | undefined {
+  return level === "batch" ? batchItemOf(query ?? undefined) : level;
 }
 
 /** "1 trace", "8 traces": a count with the level's noun. */

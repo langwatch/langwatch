@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
+import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
+
 const logger = createLogger("langwatch:clickhouse:migrations");
 
 /**
@@ -870,7 +872,7 @@ function buildMigrationEnvVars({
     CLICKHOUSE_DATABASE_ENGINE: config.clusterName
       ? `ENGINE = Replicated('/clickhouse/databases/${config.database}', '{shard}', '{replica}')`
       : "",
-    CLICKHOUSE_ENGINE_MERGETREE: config.clusterName ? "ReplicatedMergeTree()" : "MergeTree()",
+    CLICKHOUSE_ENGINE_MERGETREE: mergeTreeEngineOf({ replicated: Boolean(config.clusterName) }),
     CLICKHOUSE_ENGINE_REPLACING_PREFIX: config.clusterName
       ? "ReplicatedReplacingMergeTree("
       : "ReplacingMergeTree(",

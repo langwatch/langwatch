@@ -52,6 +52,12 @@ export interface LangWatchQLViewDedup {
    */
   readonly aggregating?: boolean;
   /**
+   * With `aggregating`, on a source whose versions supersede each other: the view groups it by a
+   * grain the source does not sort by, which `keyColumns` names, and every measure holds however
+   * many versions of a row it reads (analytics ADR-011).
+   */
+  readonly regroups?: boolean;
+  /**
    * Under `settled`: the source's sign column (+1 a row, -1 its retraction). The view keeps the
    * rows whose signs sum above zero and never exposes it (analytics ADR-007).
    */

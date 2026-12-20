@@ -26,7 +26,10 @@ import {
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
-import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import {
+  useOnlineEvaluationEstimate,
+  type CostEstimate,
+} from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
@@ -40,16 +43,20 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
+import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
+import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
-import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
+import { TemplateOriginSection } from "./template-origin.tsx";
+import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
@@ -135,10 +142,15 @@ function useEditorTest({
   form: OnlineEvaluationForm;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
+  const level = what.savedLevel;
+  const schedule = what.isBatch ? what.schedule : undefined;
+  const parses = what.isConfirmed;
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.statement,
-    parses: what.isConfirmed,
+    level,
+    schedule,
+    parses,
   });
   const savedCode = savedCodeOf(edit);
   const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
@@ -155,22 +167,30 @@ function useEditorTest({
   const draft = {
     statement: what.statement,
     write: form.write,
+    level,
+    schedule,
     savedCodeEvaluatorId,
     savedCodeVersion,
   };
   const listed = previewOf({
-    parses: what.isConfirmed,
+    parses,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
+  const run = test.runFor(draft);
+  const runWindow = run.status === "done" ? run.result.window : undefined;
   return {
-    run: test.runFor(draft),
+    run,
     rows: test.rowsOf(draft),
     preview: listed,
+    windowLine: testWindowLineOf({
+      window: schedule ? (runWindow ?? preview.data?.window) : undefined,
+      timeZone: schedule?.timezone ?? "UTC",
+    }),
     blockedReason,
     onRun: () => void test.start(draft),
-    onRunOne: (traceId: string) => void test.startOne({ ...draft, traceId }),
+    onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
   };
 }
 
@@ -203,7 +223,7 @@ function EditorHeader({
         {!isEdit && (
           <>
             <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
-              New online evaluation
+              <MonitorLink href={`${listHref}/templates`}>New online evaluation</MonitorLink>
             </Text>
             <Box color="fg.subtle" flexShrink={0}>
               <ChevronRight size={14} aria-hidden />
@@ -315,14 +335,45 @@ function scrollToFirstIssue(pane: HTMLElement | null): void {
   });
 }
 
+/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
+function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
+  return what.isBatch ? 1 : sample;
+}
+
+/** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
+function batchItemsOf(what: WhatToEvaluate): string | undefined {
+  if (!what.isBatch) return undefined;
+  return what.level === "conversation" ? "conversations" : "traces";
+}
+
+/** At batch level, the limit note when the estimate matches more a window than a batch judges. */
+function batchLimitNoteFor({
+  what,
+  estimate,
+}: {
+  what: WhatToEvaluate;
+  estimate: CostEstimate;
+}): string | undefined {
+  const items = batchItemsOf(what);
+  if (!items || estimate.status !== "estimated") return undefined;
+  return batchLimitNoteOf({
+    schedule: what.schedule,
+    matchedPerDay: estimate.estimate.matched.perDay,
+    items,
+  });
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
   edit,
+  start,
 }: {
   projectId: string;
   projectSlug: string;
   edit?: EditContext | undefined;
+  /** The template a new evaluation opens with, unsaved (ADR-265). */
+  start?: TemplateStart | undefined;
 }) {
   const host = useMonitorHost();
   const canViewCost = host.hasPermission("cost:view");
@@ -330,7 +381,10 @@ export function OnlineEvaluationEditor({
   const listHref = `/${projectSlug}/online-evaluations`;
   const what = useWhatToEvaluate({
     projectId,
-    initialStatement: origin?.monitor.query ?? undefined,
+    initialStatement: origin?.monitor.query ?? start?.statement,
+    initialLevel: origin?.monitor.level ?? start?.level,
+    initialEndRule: origin?.monitor.endRule,
+    initialSchedule: origin?.monitor.schedule,
   });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -338,6 +392,7 @@ export function OnlineEvaluationEditor({
     projectId,
     what,
     origin,
+    start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new
       // one then opens as saved, so Save again retries the actions and not the evaluation.
@@ -357,9 +412,10 @@ export function OnlineEvaluationEditor({
   const estimate = useOnlineEvaluationEstimate({
     projectId,
     statement: what.statement,
+    level: what.savedLevel,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
-    sample: form.sample,
+    sample: judgedShareOf({ what, sample: form.sample }),
   });
   const test = useEditorTest({ projectId, edit, what, form });
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
@@ -422,7 +478,12 @@ export function OnlineEvaluationEditor({
               </Text>
             )}
             <VStack align="stretch" gap={1.5} maxWidth="760px">
-              <WhatToEvaluateSection what={what} reading={sentenceReadingOf(form.judge)} />
+              {start && <TemplateOriginSection projectId={projectId} start={start} what={what} />}
+              <WhatToEvaluateSection
+                what={what}
+                reading={sentenceReadingOf(form.judge)}
+                endRuleIssues={form.issues.endRule}
+              />
               <SectionRule />
               <HowToJudgeSection
                 projectId={projectId}
@@ -431,6 +492,7 @@ export function OnlineEvaluationEditor({
                 variables={form.variables}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
+                isBatch={what.isBatch}
                 modelPrice={
                   estimate.status === "estimated" &&
                   estimate.engine === form.judge.engine &&
@@ -444,6 +506,8 @@ export function OnlineEvaluationEditor({
                 sample={form.sample}
                 onSampleChange={form.setSample}
                 sampleError={issues.sample}
+                batchItems={batchItemsOf(what)}
+                batchLimitNote={batchLimitNoteFor({ what, estimate })}
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions
@@ -452,6 +516,7 @@ export function OnlineEvaluationEditor({
                       registerSave={followUps.register}
                       showIssues={form.hasAttempted}
                       onBlockedChange={followUps.setBlocked}
+                      isBatch={what.isBatch}
                     />
                   ) : undefined
                 }
@@ -471,6 +536,7 @@ export function OnlineEvaluationEditor({
               run={test.run}
               rows={test.rows}
               preview={test.preview}
+              windowLine={test.windowLine}
               canViewCost={canViewCost}
               blockedReason={test.blockedReason}
               reading={readingOf(form.judge)}

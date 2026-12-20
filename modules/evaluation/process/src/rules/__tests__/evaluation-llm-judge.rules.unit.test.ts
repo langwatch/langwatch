@@ -109,6 +109,26 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a prompt that names a filled variable and no input, output or contexts", () => {
+    /** @scenario A judge whose prompt names a filled variable reads it as its content */
+    it("asks the model with the variable's text in the task", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Read {{conversation}}. Pass if resolved." },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { input: "", output: "", conversation: "**User:** hi\n**Agent:** done" },
+        }),
+      );
+
+      expect(JSON.stringify(request.messages)).toContain("**User:** hi");
+    });
+  });
+
   describe("given a category judge whose settings list no categories", () => {
     /** @scenario A category judge with no categories is skipped without a call */
     it("skips, and reads the catalogue default only when the setting is unset", () => {

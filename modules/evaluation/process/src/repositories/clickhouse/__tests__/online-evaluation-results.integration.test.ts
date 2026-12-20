@@ -59,7 +59,10 @@ const LATE_COLUMNS = new Set([
   "CostUsd",
   "JudgeInputTokens",
   "JudgeCacheReadTokens",
+  "ConversationId",
 ]);
+/** A conversation-level evaluation: each conversation counts once, at its latest run. */
+const CONVERSED = `conversed-${suffix}`;
 
 type Seed = {
   tenant?: string;
@@ -79,6 +82,7 @@ type Seed = {
   evaluationId?: string;
   updatedLaterMs?: number;
   isGuardrail?: boolean;
+  conversationId?: string;
 };
 
 function row(seed: Seed) {
@@ -104,6 +108,7 @@ function row(seed: Seed) {
     CostUsd: seed.costUsd ?? null,
     JudgeInputTokens: seed.judgeInputTokens ?? null,
     JudgeCacheReadTokens: seed.judgeCacheReadTokens ?? null,
+    ConversationId: seed.conversationId ?? null,
   };
 }
 
@@ -207,6 +212,10 @@ const SEEDS: Seed[] = [
   // Evaluate calls filed under the second evaluation's id: never its online runs.
   { evaluatorId: SECOND, hoursAgo: 1, passed: 0, origin: "evaluate", costUsd: 0.4 },
   { evaluatorId: SECOND, hoursAgo: 1, passed: 0, origin: "evaluate", isGuardrail: true },
+  // A conversation judged, then judged again on resume: the pass is kept, both costs count.
+  { evaluatorId: CONVERSED, hoursAgo: 3, passed: 0, costUsd: 0.01, conversationId: "conv-1" },
+  { evaluatorId: CONVERSED, hoursAgo: 1, passed: 1, costUsd: 0.02, conversationId: "conv-1" },
+  { evaluatorId: CONVERSED, hoursAgo: 2, passed: 0, costUsd: 0.04, conversationId: "conv-2" },
   // Another project's run under the same evaluator id is never read.
   { tenant: otherTenantId, evaluatorId: VERDICT, hoursAgo: 1, passed: 0, costUsd: 9 },
 ];
@@ -254,9 +263,18 @@ function repositoryOver(client: ClickHouseQueryClient) {
 }
 
 function serviceOver(client: ClickHouseQueryClient) {
-  const monitors = [VERDICT, SCORED, LABELLED, SWITCHED].map((id) =>
-    buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
-  );
+  const monitors = [
+    ...[VERDICT, SCORED, LABELLED, SWITCHED].map((id) =>
+      buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
+    ),
+    buildMonitor({
+      id: CONVERSED,
+      projectId: tenantId,
+      createdAt: new Date(nowMs - 30 * DAY_MS),
+      level: "thread",
+      query: "SELECT TraceId, ConversationId FROM conversations",
+    }),
+  ];
   const service = OnlineEvaluationResultsService.create({
     repository: repositoryOver(client),
     monitors: createApiFixture<MonitorApi>({
@@ -317,6 +335,26 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       const verdictDays = byId.get(VERDICT)?.days ?? [];
       expect(verdictDays.reduce((sum, day) => sum + day.runs, 0)).toBe(5);
       expect(verdictDays.reduce((sum, day) => sum + (day.costUsd ?? 0), 0)).toBeCloseTo(0.1);
+    });
+  });
+
+  describe("when a conversation-level evaluation judged a conversation twice", () => {
+    /** @scenario "The results count only the latest result of each conversation" */
+    it("counts each conversation once at its latest run, and the cost of every run", async () => {
+      const service = serviceOver(queryClient());
+
+      const results = await service.getResults({
+        projectId: tenantId,
+        monitorId: CONVERSED,
+        ...window,
+      });
+      const { evaluations } = await service.listSummaries({ projectId: tenantId });
+      const summary = evaluations.find((evaluation) => evaluation.monitorId === CONVERSED);
+
+      expect(results.totals).toMatchObject({ runs: 2, passed: 1, passCount: 2 });
+      expect(results.totals.costUsd).toBeCloseTo(0.07);
+      expect(summary?.totals).toMatchObject({ runs: 2, passed: 1 });
+      expect(summary?.totals.costUsd).toBeCloseTo(0.07);
     });
   });
 

@@ -1,5 +1,10 @@
-/** A peer's synchronous Studio event reaches the project's engine; a refusal is a handled error. */
-
+/**
+ * A peer's synchronous Studio event reaches the project's engine under a deadline; a refusal is
+ * a handled error whose log line names the upstream status and the runtime's error type.
+ * The cases over the real engine transport are in the transport integration test beside it.
+ * @see modules/workflow/specs/studio-sync-execution.feature
+ */
+import { createTestLogger } from "@langwatch/test-harness";
 import type { StudioClientEvent } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -8,12 +13,14 @@ import type {
   WorkflowNlpDispatchResponse,
   WorkflowNlpRuntime,
 } from "../../app/workflow.app.ts";
+import { STUDIO_SYNC_TIMEOUT_DEFAULT_MS } from "../../rules/studio-sync.rules.ts";
 import { WorkflowStudioSyncService } from "../workflow-studio-sync.service.ts";
 
 const event: StudioClientEvent = { type: "is_alive", payload: {} };
 
 function buildService(answer: { ok: boolean; status: number; statusText: string; body: unknown }) {
   const calls: WorkflowNlpDispatchInput[] = [];
+  const { logger, lines } = createTestLogger();
   const runtime: WorkflowNlpRuntime = {
     dispatch: async (input): Promise<WorkflowNlpDispatchResponse> => {
       calls.push(input);
@@ -27,12 +34,13 @@ function buildService(answer: { ok: boolean; status: number; statusText: string;
     },
   };
 
-  return { calls, service: WorkflowStudioSyncService.create({ runtime }) };
+  return { calls, lines, service: WorkflowStudioSyncService.create({ runtime, logger }) };
 }
 
 describe("WorkflowStudioSyncService", () => {
   describe("when the engine answers", () => {
-    it("dispatches to the project's engine and returns the parsed run answer", async () => {
+    /** @scenario "A synchronous Studio event carries a deadline when its caller names none" */
+    it("dispatches to the project's engine under the default deadline", async () => {
       const { calls, service } = buildService({
         ok: true,
         status: 200,
@@ -48,9 +56,52 @@ describe("WorkflowStudioSyncService", () => {
       });
 
       expect(calls).toEqual([
-        { projectId: "project_1", body: event, origin: "evaluation", causalityDepth: 2 },
+        {
+          projectId: "project_1",
+          body: event,
+          origin: "evaluation",
+          causalityDepth: 2,
+          timeoutMs: STUDIO_SYNC_TIMEOUT_DEFAULT_MS,
+        },
       ]);
       expect(answer).toEqual({ status: "success", result: { passed: true } });
+    });
+
+    /** @scenario "A caller's own deadline and cancellation reach the engine call" */
+    it("forwards the caller's deadline and cancellation", async () => {
+      const { calls, service } = buildService({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        body: { status: "success", result: {} },
+      });
+      const caller = new AbortController();
+
+      await service.execute({
+        projectId: "project_1",
+        event,
+        origin: "evaluation",
+        timeoutMs: 1_000,
+        signal: caller.signal,
+      });
+
+      expect(calls[0]?.timeoutMs).toBe(1_000);
+      expect(calls[0]?.signal).toBe(caller.signal);
+    });
+  });
+
+  describe("when a dependency times out before the run's deadline", () => {
+    it("lets that dependency's failure through instead of calling it an engine timeout", async () => {
+      const storageTimeout = new DOMException("upload idle", "TimeoutError");
+      const runtime: WorkflowNlpRuntime = { dispatch: () => Promise.reject(storageTimeout) };
+      const service = WorkflowStudioSyncService.create({
+        runtime,
+        logger: createTestLogger().logger,
+      });
+
+      await expect(
+        service.execute({ projectId: "project_1", event, origin: "evaluation" }),
+      ).rejects.toBe(storageTimeout);
     });
   });
 
@@ -66,6 +117,31 @@ describe("WorkflowStudioSyncService", () => {
       await expect(
         service.execute({ projectId: "project_1", event, origin: "evaluation" }),
       ).rejects.toMatchObject({ code: "workflow_execution_failed" });
+    });
+
+    /** @scenario "An engine that cannot start logs the runtime's error type" */
+    it("logs the runtime's error type and the upstream status", async () => {
+      const { lines, service } = buildService({
+        ok: false,
+        status: 502,
+        statusText: "Unhandled",
+        body: { errorType: "Runtime.InvalidEntrypoint", errorMessage: "ProcessPermissionDenied" },
+      });
+
+      await expect(
+        service.execute({ projectId: "project_1", event, origin: "evaluation" }),
+      ).rejects.toMatchObject({
+        code: "workflow_execution_failed",
+        meta: { upstreamStatus: 502, errorType: "Runtime.InvalidEntrypoint" },
+      });
+
+      expect(lines.findLine("error", "non-OK response")).toMatchObject({
+        projectId: "project_1",
+        origin: "evaluation",
+        upstreamStatus: 502,
+        errorType: "Runtime.InvalidEntrypoint",
+        errorMessage: "ProcessPermissionDenied",
+      });
     });
   });
 });

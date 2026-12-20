@@ -1,4 +1,5 @@
 import type {
+  EvaluationBatchWindowSettledEventData,
   EvaluationMonitorErrorRateExceededEventData,
   EvaluationOnlineEvaluationCappedEventData,
   EvaluationRunData,
@@ -113,6 +114,13 @@ export class EvaluationLifecycleService {
       ...input,
       tenantId: input.projectId,
     });
+  }
+
+  /** Throws to be retried: the batch clock sends it once per window; the key absorbs a resend. */
+  async batchWindowSettled(
+    input: Omit<EvaluationBatchWindowSettledEventData, "tenantId">,
+  ): Promise<void> {
+    await this.#senders().recordBatchWindowSettled.send({ ...input, tenantId: input.projectId });
   }
 
   #senders(): EventingCommands<EvaluationLifecyclePipeline> {

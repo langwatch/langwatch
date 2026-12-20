@@ -120,6 +120,7 @@ describe("automation's peer subscribers", () => {
           "evaluationReportedGraphActivity",
           "monitorDeletedFollowUps",
           "monitorReplicatedFollowUps",
+          "evaluationBatchWindowSettledAlerts",
         ]
           .map((name) => `automations.${name}`)
           .toSorted(),
@@ -207,6 +208,53 @@ describe("automation's peer subscribers", () => {
         input: { event: { occurredAt: NOW }, context: { tenantId: "project-1" } },
       };
       expect(calls).toEqual([expected, expected]);
+    });
+  });
+
+  describe("when a backfill result written for history is reported", () => {
+    const reported = (aggregateId: string, origin?: string) =>
+      event({
+        type: EVALUATION_REPORTED_EVENT_TYPE,
+        aggregateId,
+        data: {
+          status: "processed",
+          traceId: "trace-1",
+          evaluatorId: "e",
+          evaluatorType: "t",
+          ...(origin ? { origin } : {}),
+        },
+      });
+
+    /** @scenario "Backfill results start no automation" */
+    it("sweeps no graph trigger", async () => {
+      const calls = await deliverTwice({
+        lane: "evaluationReportedGraphActivity",
+        event: reported("eval-history", "backfill"),
+      });
+
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "Backfill results start no automation" */
+    it("never takes the pending job of an ordinary result on the same trace", () => {
+      const { subscribers } = routed();
+      const lane = (name: string) => subscribers.get(`automations.${name}`);
+      const makeId = (name: string, input: Event) => {
+        const deduplication = lane(name)?.options?.deduplication;
+        return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
+      };
+      const ordinary = reported("eval-live");
+      const history = reported("eval-history", "backfill");
+
+      expect(makeId("evaluationReportedTriggerMatch", history)).not.toBe(
+        makeId("evaluationReportedTriggerMatch", ordinary),
+      );
+      expect(makeId("evaluationReportedGraphActivity", history)).not.toBe(
+        makeId("evaluationReportedGraphActivity", ordinary),
+      );
+      expect(makeId("evaluationReportedGraphActivity", ordinary)).toBe(
+        "graph-trigger-activity:project-1",
+      );
     });
   });
 });

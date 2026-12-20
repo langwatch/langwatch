@@ -39,8 +39,12 @@ import {
 } from "../rules/online-evaluation-estimate-refusal.rules.ts";
 import {
   averageRowBytes,
+  BATCH_DESCRIBE_SCHEDULE,
   conversationTurnsStatement,
   countedConditions,
+  estimateCountLevelOf,
+  estimateViewOf,
+  type EstimateView,
   dailyOf,
   ESTIMATE_COUNT_TTL_SECONDS,
   ESTIMATE_DAILY_TRACE_LIMIT,
@@ -53,6 +57,7 @@ import {
   lastDayWindow,
   matchStatement,
   protectionsFingerprint,
+  sampleStatement,
   sizingStatement,
   trafficStatement,
   turnsPerConversation,
@@ -82,6 +87,7 @@ type EstimateRun = Readonly<{
   viewer: string;
   projectId: string;
   level: Level;
+  view: EstimateView;
   conditions: readonly string[];
   now: Instant;
 }>;
@@ -151,7 +157,8 @@ export class OnlineEvaluationEstimateService {
       caller,
       viewer: protectionsFingerprint(caller.protections),
       projectId: input.projectId,
-      level: input.level,
+      level: estimateCountLevelOf(input),
+      view: estimateViewOf(input.query),
       conditions: countedConditions(plan.conditions),
       now: this.deps.now?.() ?? nowInstant(),
     };
@@ -206,10 +213,7 @@ export class OnlineEvaluationEstimateService {
     };
   }
 
-  /**
-   * One call at the project's own cost rule for the model, else at the catalogue rate. A
-   * catalogue price of 0 means the catalogue does not know the model.
-   */
+  /** One call at the project's cost rule for the model, else the catalogue's (0: unknown). */
   #priceModelCall({
     model,
     promptTokens,
@@ -270,7 +274,7 @@ export class OnlineEvaluationEstimateService {
     try {
       const turns = await this.#count({
         run,
-        sql: conversationTurnsStatement({ conditions: run.conditions }),
+        sql: conversationTurnsStatement({ conditions: run.conditions, view: run.view }),
         window,
         limit: ESTIMATE_MATCH_COUNT_LIMIT + 1,
       });
@@ -323,7 +327,7 @@ export class OnlineEvaluationEstimateService {
       "count",
       run.projectId,
       run.viewer,
-      run.level,
+      `${run.level}:${run.view}`,
       window.days,
       run.conditions,
     ]);
@@ -331,7 +335,7 @@ export class OnlineEvaluationEstimateService {
     if (cached.success) return { value: cached.data, cached: true };
     const count = await this.#count({
       run,
-      sql: matchStatement({ conditions: run.conditions, level: run.level }),
+      sql: matchStatement({ conditions: run.conditions, level: run.level, view: run.view }),
       window,
       limit: ESTIMATE_MATCH_COUNT_LIMIT + 1,
     });
@@ -394,7 +398,7 @@ export class OnlineEvaluationEstimateService {
     if (traceIds.length === 0) return DEFAULT_SIZE;
     const result = await this.#pass({
       run,
-      sql: sizingStatement({ conditions: run.conditions, variables }),
+      sql: sizingStatement({ conditions: run.conditions, variables, view: run.view }),
       window,
       pass: { kind: "page", traceIds },
     });
@@ -412,7 +416,7 @@ export class OnlineEvaluationEstimateService {
   }): Promise<string[]> {
     const result = await this.#pass({
       run,
-      sql: matchStatement({ conditions: run.conditions, level: "trace" }),
+      sql: sampleStatement({ conditions: run.conditions, view: run.view }),
       window,
       pass: { kind: "keys", keyColumns: [], limit: ESTIMATE_SAMPLE_ROWS },
     });
@@ -427,12 +431,11 @@ export class OnlineEvaluationEstimateService {
   }): Promise<number> {
     const result = await this.#pass({ ...input, pass: { kind: "count", limit: input.limit } });
     const total = result.rows[0]?.total;
-    // ClickHouse renders a UInt64 as a decimal string in JSON.
     const parsed = typeof total === "number" ? total : Number.parseInt(String(total), 10);
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
-  /** One execution, counted against the project's LangWatchQL rate limit like a member's run. */
+  /** One execution under the project LangWatchQL rate limit, binding batch periods (ADR-261). */
   async #pass({
     run,
     sql,
@@ -450,6 +453,7 @@ export class OnlineEvaluationEstimateService {
       protections: run.caller.protections,
       sql,
       parameters: windowParameters(window),
+      timeWindow: { start: window.start.toString(), end: window.end.toString() },
       pass,
       isInstantEvalsEnabled: false,
     });
@@ -473,12 +477,6 @@ export class OnlineEvaluationEstimateService {
     }
   }
 }
-
-/**
- * A batch draft is judged with a nominal schedule: the estimate counts over its own window, so
- * the schedule the editor will ask for does not change the count.
- */
-const BATCH_DESCRIBE_SCHEDULE = { cron: "0 0 * * *", timezone: "UTC", windowDays: 1 };
 
 /** The operation's answer, or a rejection once the deadline passes. */
 function withinDeadline<T>(operation: Promise<T>): Promise<T> {
