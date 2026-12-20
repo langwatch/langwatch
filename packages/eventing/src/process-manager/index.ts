@@ -6,6 +6,8 @@ export {
   type DispatchableMessage,
   type DispatchReport,
   type IntentHandler,
+  type CapacityRefusal,
+  isCapacityRefusal,
   isOutboxRetryRefused,
   OutboxDispatcherService,
   type OutboxDispatcherServiceOptions,
