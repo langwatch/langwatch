@@ -130,6 +130,10 @@ const monitorSchemaDefinition = z
     cappedUntil: z.date().nullish(),
     /** Derived from the query on every write; never written by a caller. */
     matchPlan: monitorMatchPlanSchema.nullish(),
+    /** Made by the system, not a member; its results are not billed (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
+    batchStartsAt: z.date().nullish(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}
@@ -153,6 +157,10 @@ const monitorSummarySchemaDefinition = z
     name: z.string().min(1),
     threadIdleTimeout: z.number().int().positive().nullable(),
     evaluator: z.object({ name: z.string() }).nullable(),
+    /** A conversation-level query whose end rule is checked on each arriving trace (ADR-260). */
+    endsOnArrival: z.boolean().optional(),
+    /** A conversation-level query, whose quiet end waits on each trace of its own (ADR-260). */
+    runsConversationQuery: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSummarySchema extends Named<typeof monitorSummarySchemaDefinition> {}
@@ -203,6 +211,8 @@ export const monitorSettingsSchema: MonitorSettingsSchema = monitorSettingsSchem
 
 const monitorCreateInputSchemaDefinition = z
   .object({
+    /** The id to create under, for a module caller that derives it; minted when left out. */
+    id: z.string().min(1).optional(),
     projectId: z.string().min(1),
     name: z.string().min(1),
     checkType: z.string().min(1),
@@ -220,6 +230,10 @@ const monitorCreateInputSchemaDefinition = z
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
+    /** Set only by a module caller creating it for the system; no route takes it (ADR-266). */
+    systemCreated: z.boolean().optional(),
+    /** Where its first batch window starts; set only by a module caller (ADR-266). */
+    batchStartsAt: z.date().optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();

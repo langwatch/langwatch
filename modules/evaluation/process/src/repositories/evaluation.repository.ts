@@ -48,9 +48,11 @@ export abstract class EvaluationRunRepository {
   ): Promise<void>;
   /** Throws `EvaluationNotFoundError` when no project the proof reads holds the run. */
   abstract getByEvaluationId(input: EvaluationRunFloorLookup): Promise<EvaluationRunData>;
+  /** Runs on the trace scheduled in the last `lookbackDays` (7 by default). */
   abstract findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]>;
   /** The latest version of each run on any of the traces, unordered; absent traces add nothing. */
   abstract findTraceEvaluations(input: {

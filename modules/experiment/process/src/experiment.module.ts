@@ -9,6 +9,7 @@ import type {
   WorkbenchCredential,
 } from "@langwatch/experiment-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
+import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { ExperimentModule } from "#app/experiment.app";
 
@@ -20,6 +21,7 @@ import {
   EXPERIMENT_SECOND_ID_INDEXES,
 } from "./repositories/clickhouse/clickhouse.experiment-id-indexes.database.ts";
 import { experimentRepositories } from "./repositories/experiment-repositories.registry.ts";
+import { ExperimentStoredErrorRedactionService } from "./services/experiment-stored-error-redaction.service.ts";
 import { batchRecordTrpcTransport } from "./transport/batch-record.trpc.ts";
 import { experimentBatchLogRest } from "./transport/experiment-batch-log.rest.ts";
 import { experimentDatasetEvaluationRest } from "./transport/experiment-dataset-evaluation.rest.ts";
@@ -93,6 +95,26 @@ export const experimentProcessModule: PublishedProcessModule<
   .withEventing(experimentLifecycleEventing)
   // Its part of a GDPR erasure: the run items of erased traces (ADR-217).
   .withEventing(experimentTraceErasureEventing)
+  .withMigrations(({ repositories, dependencies }) => [
+    defineMigrationStep({
+      id: "experiment:redact-stored-evaluator-errors",
+      kind: "data",
+      mode: "background",
+      description:
+        "Replaces API keys and tokens quoted in stored experiment result errors with [redacted].",
+      needsOldWritersGone: true,
+      run: ({ checkpoint, dryRun, signal }) =>
+        ExperimentStoredErrorRedactionService.create({
+          storedErrors: repositories.storedErrors,
+          traces: dependencies.traces,
+        }).redact({
+          dryRun,
+          signal,
+          resumeFrom: checkpoint.resumeFrom,
+          save: (report) => checkpoint.save({ report }),
+        }),
+    }),
+  ])
   .withIdIndexes(EXPERIMENT_ID_INDEXES, {
     after: ["analytics:fill-id-indexes"],
     description:
