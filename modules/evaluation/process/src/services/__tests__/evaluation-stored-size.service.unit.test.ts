@@ -14,13 +14,20 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
   sizes.privateOrganizations = privateOrganizations;
   const saved: StoredSizeProgress[] = [];
   const service = EvaluationStoredSizeService.create({ sizes, pollIntervalMs: 0 });
-  const run = ({ dryRun = false }: { dryRun?: boolean } = {}) =>
+  const run = ({
+    dryRun = false,
+    onSave,
+  }: { dryRun?: boolean; onSave?: (progress: StoredSizeProgress) => void } = {}) =>
     service.storeEvaluationRunSizes({
       dryRun,
-      signal: new AbortController().signal,
-      onProgress: async (progress) => void saved.push(progress),
+      signal: controller.signal,
+      onProgress: async (progress) => {
+        saved.push(progress);
+        onSave?.(progress);
+      },
     });
-  return { sizes, saved, run };
+  const controller = new AbortController();
+  return { sizes, saved, run, controller };
 }
 
 const running = {
@@ -64,6 +71,19 @@ describe("EvaluationStoredSizeService", () => {
       expect(await sizes.findUnstoredPartitions({})).toEqual([]);
     });
 
+    /** @scenario "An aborted run starts no further partition" */
+    it("stops after the partition in hand when the run is aborted", async () => {
+      const { sizes, saved, run, controller } = harness({ privateOrganizations: ["org-private"] });
+      sizes.setPartsWithoutStoredSizes({ partitionId: "202640", parts: 3 });
+      sizes.setPartsWithoutStoredSizes({ partitionId: "202641", parts: 1 });
+
+      const report = await run({ onSave: () => controller.abort() });
+
+      expect(sizes.started).toEqual(["shared/202640"]);
+      expect(report.partitionsStored).toBe(1);
+      expect(saved).toHaveLength(1);
+    });
+
     /** @scenario "One failing target does not stop the others" */
     it("stores the shared target and fails naming the private dataplane", async () => {
       sizes.recordMaterialisation({
@@ -72,7 +92,7 @@ describe("EvaluationStoredSizeService", () => {
         materialisation: { ...running, latestFailReason: "Memory limit exceeded" },
       });
 
-      await expect(run()).rejects.toThrow(/org-private.*202640.*mutation_7\.txt/);
+      await expect(run()).rejects.toThrow(/^\[org-private\] .*202640.*mutation_7\.txt/);
 
       expect(saved.at(-1)?.done).toEqual(["shared"]);
       expect(await sizes.findUnstoredPartitions({})).toEqual([]);
@@ -83,8 +103,22 @@ describe("EvaluationStoredSizeService", () => {
       const report = await run({ dryRun: true });
 
       expect(report.wouldStart).toEqual([
-        { target: "shared", partitions: 2, parts: 4, bytesOnDisk: 4096 },
-        { target: "org-private", partitions: 1, parts: 2, bytesOnDisk: 2048 },
+        {
+          target: "shared",
+          partitions: 2,
+          parts: 4,
+          unstoredParts: 4,
+          bytesOnDisk: 4096,
+          compactBytesOnDisk: 0,
+        },
+        {
+          target: "org-private",
+          partitions: 1,
+          parts: 2,
+          unstoredParts: 2,
+          bytesOnDisk: 2048,
+          compactBytesOnDisk: 0,
+        },
       ]);
       expect(report.done).toEqual([]);
       expect(saved).toEqual([]);

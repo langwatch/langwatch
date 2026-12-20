@@ -37,7 +37,9 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
       partitions.set(input.partitionId, {
         partitionId: input.partitionId,
         parts: input.parts,
+        unstoredParts: input.parts,
         bytesOnDisk: input.bytesOnDisk ?? input.parts * 1024,
+        compactBytesOnDisk: 0,
       });
     }
     this.#unstored.set(targetKey(input), partitions);

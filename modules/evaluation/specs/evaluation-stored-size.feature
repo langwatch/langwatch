@@ -7,9 +7,10 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
   hold no stored value, so ClickHouse recomputes it on every read from Inputs and Details,
   and a large tenant's sum runs out of memory. The meter then counts the table as zero.
 
-  Materialising the column writes only the new column file in each part and hard-links the
-  others, so backups that compare file checksums upload only that file. The step still
-  materialises one weekly partition at a time, so each mutation's read stays bounded.
+  In a Wide part, materialising the column writes only the new column file and hard-links the
+  others, so backups that compare file checksums upload only that file. A Compact part keeps
+  every column in one file, which is rewritten in full; a dry run reports those bytes. The step
+  materialises one weekly partition at a time, so each mutation's work stays bounded.
 
   @integration
   Scenario: Evaluation run parts written before the size column store it after the upgrade
@@ -36,7 +37,7 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
   Scenario: A dry run reports what it would rewrite and starts nothing
     Given a target with evaluation_runs partitions holding parts without stored sizes
     When the step runs as a dry run
-    Then it reports, per target, the partitions, the parts and their bytes on disk
+    Then it reports, per target, the partitions, their parts and bytes on disk, and the Compact bytes rewritten in full
     And no materialisation is started
 
   @unit
@@ -70,3 +71,9 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
     Given a target saved as done by an earlier run now has parts without stored sizes
     When the step runs again
     Then it starts a materialisation on that target
+
+  @unit
+  Scenario: An aborted run starts no further partition
+    Given the step is materialising the first of several partitions
+    When the run is aborted
+    Then it saves the partition it finished and starts no other

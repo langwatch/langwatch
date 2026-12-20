@@ -32,10 +32,16 @@ const partitionRowsSchema = z.array(
     .object({
       partitionId: z.string(),
       parts: z.number(),
-      bytesOnDisk: z.union([z.number(), z.string()]),
+      unstoredParts: z.number(),
+      bytesOnDisk: z.string(),
+      compactBytesOnDisk: z.string(),
     })
     .transform((row) =>
-      unstoredPartitionSchema.parse({ ...row, bytesOnDisk: Number(row.bytesOnDisk) }),
+      unstoredPartitionSchema.parse({
+        ...row,
+        bytesOnDisk: Number(row.bytesOnDisk),
+        compactBytesOnDisk: Number(row.compactBytesOnDisk),
+      }),
     ),
 );
 
@@ -63,24 +69,27 @@ export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStore
       table: "system.parts",
       kind: "read",
       sql: `
+        WITH unstored AS (
+          SELECT name
+          FROM system.parts_columns
+          WHERE database = currentDatabase()
+            AND table = {table:String}
+            AND active
+          GROUP BY name
+          HAVING countIf(column = {column:String}) = 0
+        )
         SELECT
           partition_id AS partitionId,
           toUInt32(count()) AS parts,
-          toString(sum(bytes_on_disk)) AS bytesOnDisk
+          toUInt32(countIf(name IN unstored)) AS unstoredParts,
+          toString(sum(bytes_on_disk)) AS bytesOnDisk,
+          toString(sumIf(bytes_on_disk, part_type = 'Compact')) AS compactBytesOnDisk
         FROM system.parts
         WHERE database = currentDatabase()
           AND table = {table:String}
           AND active
-          AND name IN (
-            SELECT name
-            FROM system.parts_columns
-            WHERE database = currentDatabase()
-              AND table = {table:String}
-              AND active
-            GROUP BY name
-            HAVING countIf(column = {column:String}) = 0
-          )
         GROUP BY partition_id
+        HAVING unstoredParts > 0
         ORDER BY partition_id
       `,
       params: { table: TABLE, column: SIZE_COLUMN },

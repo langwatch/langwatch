@@ -5,6 +5,7 @@ import type {
   EvaluationStoredSizeRepository,
   PartitionTarget,
   SizeMaterialisation,
+  UnstoredPartition,
 } from "../repositories/evaluation-stored-size.repository.ts";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -15,8 +16,12 @@ const SHARED_TARGET = "shared";
 export type PendingSizes = Readonly<{
   target: string;
   partitions: number;
+  /** Every active part in those partitions: the materialisation touches them all. */
   parts: number;
+  unstoredParts: number;
   bytesOnDisk: number;
+  /** Bytes in Compact parts, which keep every column in one file and are rewritten in full. */
+  compactBytesOnDisk: number;
 }>;
 
 /** What the step saves after each partition and returns at the end; dry runs fill `wouldStart`. */
@@ -71,7 +76,8 @@ export class EvaluationStoredSizeService {
       try {
         if (!(await this.storeTarget({ target, dryRun, signal, progress, save }))) break;
       } catch (error) {
-        failures.push(error instanceof Error ? error.message : String(error));
+        const reason = error instanceof Error ? error.message : String(error);
+        failures.push(`[${target.organizationId ?? SHARED_TARGET}] ${reason}`);
       }
     }
     if (failures.length > 0) throw new Error(failures.join(" "));
@@ -99,6 +105,7 @@ export class EvaluationStoredSizeService {
       return true;
     }
     for (const { partitionId } of partitions) {
+      if (signal.aborted) return false;
       if (!(await this.storePartition({ target: { ...target, partitionId }, name, signal }))) {
         return false;
       }
@@ -124,13 +131,14 @@ export class EvaluationStoredSizeService {
     const running = latest !== undefined && !latest.isDone;
     if (running && latest.latestFailReason)
       throw failedMaterialisation({ name, target, mutation: latest });
+    if (signal.aborted) return false;
     if (!running) await this.sizes.startSizeMaterialisation(target);
     if (!(await this.finished({ target, name, signal }))) return false;
     // A finished, killed or pruned mutation proves nothing alone: the parts decide.
     const left = (await this.sizes.findUnstoredPartitions(target)).find(
       (partition) => partition.partitionId === target.partitionId,
     );
-    if (left) throw partsStillUnstored({ name, target, parts: left.parts });
+    if (left) throw partsStillUnstored({ name, target, parts: left.unstoredParts });
     return true;
   }
 
@@ -161,13 +169,17 @@ function pending({
   partitions,
 }: {
   name: string;
-  partitions: readonly { parts: number; bytesOnDisk: number }[];
+  partitions: readonly UnstoredPartition[];
 }): PendingSizes {
+  const sum = (field: "parts" | "unstoredParts" | "bytesOnDisk" | "compactBytesOnDisk") =>
+    partitions.reduce((total, partition) => total + partition[field], 0);
   return {
     target: name,
     partitions: partitions.length,
-    parts: partitions.reduce((sum, partition) => sum + partition.parts, 0),
-    bytesOnDisk: partitions.reduce((sum, partition) => sum + partition.bytesOnDisk, 0),
+    parts: sum("parts"),
+    unstoredParts: sum("unstoredParts"),
+    bytesOnDisk: sum("bytesOnDisk"),
+    compactBytesOnDisk: sum("compactBytesOnDisk"),
   };
 }
 

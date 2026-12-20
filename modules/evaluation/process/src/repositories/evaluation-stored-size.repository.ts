@@ -17,12 +17,17 @@ export const sizeMaterialisationSchema = z.object({
 
 export type SizeMaterialisation = z.infer<typeof sizeMaterialisationSchema>;
 
-/** An evaluation_runs partition holding active parts that do not store `_size_bytes`. */
+/**
+ * An evaluation_runs partition holding active parts that do not store `_size_bytes`. `parts` and
+ * `bytesOnDisk` cover every active part, since the materialisation touches the whole partition;
+ * Compact parts keep all columns in one file, so their bytes are rewritten in full.
+ */
 export const unstoredPartitionSchema = z.object({
   partitionId: z.string(),
   parts: z.number().int().nonnegative(),
-  /** What those parts take on disk: what the materialisation reads, not what it writes. */
+  unstoredParts: z.number().int().nonnegative(),
   bytesOnDisk: z.number().nonnegative(),
+  compactBytesOnDisk: z.number().nonnegative(),
 });
 
 export type UnstoredPartition = z.infer<typeof unstoredPartitionSchema>;
