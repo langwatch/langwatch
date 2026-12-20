@@ -1,10 +1,11 @@
 /**
  * A table column header: the column's name on the left, its sort and filter buttons on the right
- * edge of the cell, both always visible and coloured while they act on the table.
+ * edge of the cell, both always visible and coloured while they act on the table. The name itself
+ * may sort (`ColumnSortLabel`), showing the direction beside it while it sorts.
  */
-import { Box, HStack, IconButton, type IconButtonProps } from "@chakra-ui/react";
+import { Box, chakra, HStack, IconButton, type IconButtonProps } from "@chakra-ui/react";
 import { ListFilter } from "lucide-react";
-import { forwardRef, type ReactNode } from "react";
+import { forwardRef, type MouseEvent, type ReactNode } from "react";
 
 export type SortDirection = "asc" | "desc";
 
@@ -66,6 +67,51 @@ export const ColumnSortButton = forwardRef<
     </IconButton>
   );
 });
+
+/** A column's name as a button that sorts by it; the sort icon shows beside it while it sorts. */
+export const ColumnSortLabel = ({
+  direction,
+  label,
+  onClick,
+  children,
+  "data-testid": testId,
+}: {
+  direction: SortDirection | undefined;
+  /** The accessible name, which also says how the column sorts now. */
+  label: string;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  children: ReactNode;
+  "data-testid"?: string;
+}) => (
+  <chakra.button
+    type="button"
+    display="inline-flex"
+    alignItems="center"
+    gap={1}
+    minWidth={0}
+    padding={0}
+    background="none"
+    border="none"
+    color="inherit"
+    cursor="pointer"
+    textAlign="start"
+    borderRadius="sm"
+    _hover={{ color: "fg" }}
+    _focusVisible={{ outline: "2px solid", outlineColor: "blue.focusRing" }}
+    aria-label={label}
+    title={label}
+    data-sorted={direction ?? undefined}
+    data-testid={testId}
+    onClick={onClick}
+  >
+    {children}
+    {direction && (
+      <Box as="span" display="inline-flex" color="blue.fg" flexShrink={0}>
+        <SortIcon direction={direction} size={14} />
+      </Box>
+    )}
+  </chakra.button>
+);
 
 /** The filter button of a column header; usually a popover trigger, so it forwards its ref. */
 export const ColumnFilterButton = forwardRef<
