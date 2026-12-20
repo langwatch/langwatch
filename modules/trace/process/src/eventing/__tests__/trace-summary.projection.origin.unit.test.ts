@@ -307,6 +307,34 @@ describe("applySpanToSummary() langwatch.origin hoisting", () => {
       expect(state.attributes["langwatch.origin"]).toBe("simulation");
     });
 
+    /** @scenario "A REST collector trace keeps the origin its spans name" */
+    it("keeps the fallback replaceable after an evaluator child rides in", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+      const evalChild = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: {
+          "langwatch.origin": "evaluation",
+          "langwatch.reserved.causality_depth": "1",
+        },
+      });
+      const markerChild = originSpan({
+        parentSpanId: "root-span",
+        spanAttributes: { "evaluation.run_id": "run-1" },
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const afterRoot = applySpanToSummary({ state: createInitState(), span: root });
+      const afterEval = applySpanToSummary({ state: afterRoot, span: evalChild });
+      expect(afterEval.attributes["langwatch.origin"]).toBe("application");
+      const state = applySpanToSummary({ state: afterEval, span: markerChild });
+
+      expect(state.attributes["langwatch.origin"]).toBe("evaluation");
+    });
+
     it("keeps an SDK root's application origin when a child carries a legacy marker", () => {
       const root = originSpan({
         parentSpanId: null,

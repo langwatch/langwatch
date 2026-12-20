@@ -187,12 +187,15 @@ export function hoistTraceOrigin({
   const explicitOrigin = toNonEmptyString(spanOrigin) ?? toNonEmptyString(resourceOrigin);
 
   if (explicitOrigin) {
-    delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
+    const evalChainChild = isEvalChainChild(span, isRootSpan);
+    const existingOrigin = state.attributes["langwatch.origin"];
     mergedAttributes["langwatch.origin"] = resolveExplicitOrigin({
       explicitOrigin,
-      existingOrigin: state.attributes["langwatch.origin"],
-      isEvalChainChild: isEvalChainChild(span, isRootSpan),
+      existingOrigin,
+      isEvalChainChild: evalChainChild,
     });
+    // An eval child pinned to the existing origin keeps its REST fallback marker too.
+    if (!(evalChainChild && existingOrigin)) delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
 
     return;
   }
