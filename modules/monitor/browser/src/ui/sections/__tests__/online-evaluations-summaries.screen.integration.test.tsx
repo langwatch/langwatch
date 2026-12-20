@@ -198,6 +198,37 @@ describe("given the online evaluations editor is on", () => {
       });
     });
 
+    /** @scenario Each row names who created the evaluation, when, and when it last ran */
+    it("names the creator, the creation day and the last run", () => {
+      state.monitors = [
+        // 23:30 UTC is already 4 Dec in the project's zone (Europe/Amsterdam).
+        monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: "2026-12-03T23:30:00.000Z" }),
+      ];
+      state.summaries = [summary({ lastRunAt: Date.now() - 2 * 60 * 60 * 1000 })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created by Ana on 4 Dec 2026",
+      );
+      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
+        "Last ran 2 hours ago",
+      );
+    });
+
+    /** @scenario An evaluation without a recorded creator still says when it was created */
+    it("says when it was created and shows no last run", () => {
+      state.monitors = [monitor({ createdBy: null, createdAt: "2026-12-03T12:00:00.000Z" })];
+      state.summaries = [summary({ lastRunAt: null })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created 3 Dec 2026",
+      );
+      expect(within(row).queryByTestId("monitor-last-run-mon_judge")).toBeNull();
+    });
+
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
     it("names the judge model under the engine, and none for a code evaluator", () => {
       state.monitors = [

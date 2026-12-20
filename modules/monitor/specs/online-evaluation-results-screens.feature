@@ -24,6 +24,21 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
 
+    # An evaluation set up by a former teammate keeps judging, and spending, unnoticed.
+    @integration
+    Scenario: Each row names who created the evaluation, when, and when it last ran
+      Given an evaluation Ana created at 23:30 UTC on 3 December 2026 that last judged a trace 2 hours ago
+      And the project's time zone is Europe/Amsterdam
+      When the viewer opens the online evaluations list
+      Then its row reads "Created by Ana on 4 Dec 2026", the day in the project's zone
+      And it reads "Last ran 2 hours ago"
+
+    @integration
+    Scenario: An evaluation without a recorded creator still says when it was created
+      Given an evaluation created on 3 December 2026 before creators were recorded, with no run this week
+      When the viewer opens the online evaluations list
+      Then its row reads "Created 3 Dec 2026" and no last run
+
     @integration @regression
     Scenario: Each row names the model its evaluator calls beside the cost a day
       Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
@@ -246,6 +261,34 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then under the counts it reads why: "The judge model refused the request." with "3 traces" under "Failed with an error"
       And "The trace had no output to judge." with "1 trace" under "Skipped"
+
+    @integration
+    Scenario: Each group of failure reasons opens the traces behind it
+      Given a window where traces failed with an error and others were skipped
+      When the viewer picks "View traces" beside "Failed with an error"
+      Then the trace explorer opens on "(evaluator:<id> AND evaluatorVerdict:error)"
+      And the link beside "Skipped" opens "(evaluator:<id> AND evaluatorVerdict:skipped)"
+
+    @integration
+    Scenario: The Results tab opens the traces it judged, and only the failed ones
+      Given a window where 2 of 10 judged traces failed
+      When the viewer opens its Results tab
+      Then "View failed traces" opens the trace explorer on "(evaluator:<id> AND evaluatorVerdict:fail)" over the window
+      And "View traces" opens it on "evaluator:<id>"
+      And a window where nothing failed offers no failed link
+
+    @integration
+    Scenario: A click on a chart point opens the traces of that point
+      Given a window charted by hour
+      When the viewer clicks the second hour on the chart
+      Then the trace explorer opens on "evaluator:<id>" over exactly that hour
+
+    @unit
+    Scenario: A conversation or batch evaluation's links reach back to the traces it judged
+      Given the explorer bounds traces and results by the same window
+      Then a trace evaluation's links open exactly the window
+      And a conversation evaluation's reach back over its quiet period and one more hour
+      And a batch evaluation's reach back over the span its batches read
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons

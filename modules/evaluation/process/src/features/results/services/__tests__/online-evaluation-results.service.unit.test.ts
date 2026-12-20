@@ -168,6 +168,22 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.runsPerDay).toBeCloseTo(1);
     });
 
+    /** @scenario "The list says when each evaluation last ran" */
+    it("reads the newest run of the week, and none for an evaluation that did not run", async () => {
+      const yesterday = NOW_MS - DAY_MS;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "idle" })],
+        runs: [
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday - DAY_MS }),
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
+    });
+
     /** @scenario "A caller without cost:view reads every cost as null" */
     it("nulls the list's and the Results tab's costs for a viewer without cost:view", async () => {
       const { service } = await serviceOver({
