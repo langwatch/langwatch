@@ -206,7 +206,12 @@ describe("the no-code tool templates", () => {
   it("matches a call of the named tool whose amount is above 200 and fails on Matched", () => {
     const query = filledQuery({ id: "tool-argument-limit", span: "issue_refund" });
     expect(query).toContain("SpanName = 'issue_refund'");
-    expect(query).toContain("JSONExtractFloat(CapturedInput, 'amount') > 200");
+    expect(query).toContain("JSONExtractFloat(CapturedInput, 'amount')");
+    expect(query).toContain("JSONExtractFloat(CapturedInput, 'value', 'amount')");
+    expect(query).toContain(") > 200");
+    expect(query).toContain(
+      "OR NOT (JSONHas(CapturedInput, 'amount') OR JSONHas(CapturedInput, 'value', 'amount'))",
+    );
     expect(query).toMatch(/TraceId IN \(\s*SELECT TraceId FROM spans/);
     expect(templateOf("tool-argument-limit").question).toContain("above 200");
     expect(

@@ -92,5 +92,7 @@ Feature: Evaluator templates
   Scenario: The tool argument limit template fails a call above the limit
     When "Tool argument over a limit" is filled with the span "issue_refund"
     Then its query matches a trace where an "issue_refund" tool call has an amount above 200
+    And the amount is read from a bare JSON input and from the SDK's {"type":"json","value":…} envelope
+    And a call whose amount cannot be read matches too, so it is never passed unchecked
     And it is written as a query engine evaluator that fails on Matched
     And a trace that never called "issue_refund" does not match, so it passes

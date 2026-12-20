@@ -1,4 +1,5 @@
 import os
+import re
 import dotenv
 import pytest
 
@@ -146,4 +147,8 @@ def test_classifier_prompt_returns_the_classified_value(model, question, expecte
     assert result.status == "processed", result.details
     assert result.passed is expected
     assert result.details
+    # The justification ends on the value that follows from it, so its last
+    # true or false is the verdict it argued for.
+    argued = re.findall(r"\b(true|false)\b", result.details.lower())
+    assert argued and argued[-1] == str(expected).lower(), result.details
     assert result.cost is not None and result.cost.amount > 0

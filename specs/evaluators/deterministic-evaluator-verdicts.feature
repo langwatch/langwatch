@@ -17,16 +17,25 @@ Feature: Verdicts of the evaluators that call no model
     And an object against plain text fails
 
   @integration
+  Scenario: Exact Match compares JSON numbers exactly and survives deep nesting
+    Given two JSON objects whose integers differ past floating point precision
+    And two identical arrays nested 600 levels deep
+    When Exact Match evaluates each pair
+    Then the integers do not match
+    And the nested arrays match instead of failing with an error
+
+  @integration
   Scenario: Exact Match still compares plain text with its text settings
     Given the output "  Hello!  " and the expected output "hello"
     When Exact Match evaluates them with its default settings
     Then it passes
 
+  # Valid Format is a guardrail, and a guardrail reads a skip as a pass.
   @integration
-  Scenario: Valid Format skips output that is only whitespace
+  Scenario: Valid Format fails output that is only whitespace
     Given an output holding only spaces and line breaks
     When Valid Format evaluates it for json, markdown, python or sql
-    Then the result is skipped as empty output
+    Then it fails with score 0
 
   @integration
   Scenario: Valid Format fails Python or SQL that holds only comments

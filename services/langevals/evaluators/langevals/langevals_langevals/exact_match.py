@@ -132,28 +132,38 @@ def _structured(text: str) -> Any:
     """The JSON object or array the text holds, else `_NOT_STRUCTURED`."""
     try:
         value = json.loads(text)
-    except (json.JSONDecodeError, ValueError, TypeError):
+    except (json.JSONDecodeError, ValueError, TypeError, RecursionError):
         return _NOT_STRUCTURED
     return value if isinstance(value, (list, dict)) else _NOT_STRUCTURED
 
 
 def _json_equal(left: Any, right: Any) -> bool:
-    """Deep equality where a boolean never equals a number and 1 equals 1.0."""
+    """Deep equality where a boolean never equals a number and 1 equals 1.0.
+
+    Walks an explicit stack, so deeply nested values never hit the recursion limit.
+    """
     if left is _NOT_STRUCTURED or right is _NOT_STRUCTURED:
         return False
-    if isinstance(left, bool) or isinstance(right, bool):
-        return isinstance(left, bool) and isinstance(right, bool) and left == right
-    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
-        return float(left) == float(right)
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(
-            _json_equal(left[key], right[key]) for key in left
-        )
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(
-            _json_equal(a, b) for a, b in zip(left, right)
-        )
-    return type(left) is type(right) and left == right
+    pending = [(left, right)]
+    while pending:
+        a, b = pending.pop()
+        if isinstance(a, bool) or isinstance(b, bool):
+            if not (isinstance(a, bool) and isinstance(b, bool) and a == b):
+                return False
+        elif isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            if a != b:
+                return False
+        elif isinstance(a, dict) and isinstance(b, dict):
+            if a.keys() != b.keys():
+                return False
+            pending.extend((a[key], b[key]) for key in a)
+        elif isinstance(a, list) and isinstance(b, list):
+            if len(a) != len(b):
+                return False
+            pending.extend(zip(a, b))
+        elif not (type(a) is type(b) and a == b):
+            return False
+    return True
 
 
 def _try_json(text: str) -> Any:

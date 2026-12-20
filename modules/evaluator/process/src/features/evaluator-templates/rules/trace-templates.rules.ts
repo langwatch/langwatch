@@ -163,11 +163,17 @@ FROM traces`,
 /** The argument and the limit the template checks; editing the query changes either. */
 export const TOOL_ARGUMENT_LIMIT = { argument: "amount", max: 200 } as const;
 
+const { argument, max } = TOOL_ARGUMENT_LIMIT;
+
+/**
+ * A call matches when its argument is above the limit or cannot be read, so a recorded call is
+ * never passed unchecked. The SDKs store a JSON input bare or inside `{"type":"json","value":…}`.
+ */
 export const toolArgumentLimitTemplate: EvaluatorTemplate = {
   id: "tool-argument-limit",
   version: 1,
   name: "Tool argument over a limit",
-  question: `Did the agent call the tool with an ${TOOL_ARGUMENT_LIMIT.argument} above ${TOOL_ARGUMENT_LIMIT.max}?`,
+  question: `Did the agent call the tool with an ${argument} above ${max}, or one the check cannot read?`,
   level: "trace",
   useCases: ["financial", "support", "workflow"],
   security: true,
@@ -176,7 +182,13 @@ export const toolArgumentLimitTemplate: EvaluatorTemplate = {
     SELECT TraceId FROM spans
     WHERE SpanAttributes['langwatch.span.type'] = 'tool'
       AND SpanName = '${EVALUATOR_TEMPLATE_SPAN_SLOT}'
-      AND JSONExtractFloat(CapturedInput, '${TOOL_ARGUMENT_LIMIT.argument}') > ${TOOL_ARGUMENT_LIMIT.max}
+      AND (
+        greatest(
+          JSONExtractFloat(CapturedInput, '${argument}'),
+          JSONExtractFloat(CapturedInput, 'value', '${argument}')
+        ) > ${max}
+        OR NOT (JSONHas(CapturedInput, '${argument}') OR JSONHas(CapturedInput, 'value', '${argument}'))
+      )
   ) AS matched
 FROM traces`,
   span: { kind: "tool", example: "issue_refund" },

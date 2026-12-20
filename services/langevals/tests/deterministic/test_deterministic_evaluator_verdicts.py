@@ -71,6 +71,24 @@ async def test_exact_match_compares_json_by_value(output, expected_output, passe
     assert result["score"] == (1 if passed else 0)
 
 
+# @scenario "Exact Match compares JSON numbers exactly and survives deep nesting"
+@pytest.mark.anyio
+async def test_exact_match_keeps_large_integers_and_deep_nesting():
+    big = await evaluate(
+        "exact_match",
+        {"output": '{"n": 9007199254740992}', "expected_output": '{"n": 9007199254740993}'},
+        {},
+    )
+    nested = "[" * 600 + "1" + "]" * 600
+    deep = await evaluate(
+        "exact_match", {"output": nested, "expected_output": nested}, {}
+    )
+
+    assert big["passed"] is False
+    assert deep["status"] == "processed"
+    assert deep["passed"] is True
+
+
 # @scenario "Exact Match still compares plain text with its text settings"
 @pytest.mark.anyio
 async def test_exact_match_plain_text_keeps_its_transforms():
@@ -81,13 +99,15 @@ async def test_exact_match_plain_text_keeps_its_transforms():
     assert result["passed"] is True
 
 
-# @scenario "Valid Format skips output that is only whitespace"
+# @scenario "Valid Format fails output that is only whitespace"
 @pytest.mark.anyio
 @pytest.mark.parametrize("format", ["json", "markdown", "python", "sql"])
-async def test_valid_format_skips_whitespace_only_output(format):
+async def test_valid_format_fails_whitespace_only_output(format):
     result = await evaluate("valid_format", {"output": "   \n  "}, {"format": format})
 
-    assert result["status"] == "skipped"
+    assert result["status"] == "processed"
+    assert result["passed"] is False
+    assert result["score"] == 0
 
 
 # @scenario "Valid Format fails Python or SQL that holds only comments"

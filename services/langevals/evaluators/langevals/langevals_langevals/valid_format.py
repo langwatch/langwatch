@@ -49,8 +49,16 @@ class ValidFormatEvaluator(
     is_guardrail = True
 
     def evaluate(self, entry: ValidFormatEntry) -> SingleEvaluationResult:
-        if not entry.output or not entry.output.strip():
+        if not entry.output:
             return EvaluationResultSkipped(details="Output is empty")
+        if not entry.output.strip():
+            # A guardrail reads a skip as a pass, so text that holds no
+            # content fails in every format rather than slipping through.
+            return ValidFormatResult(
+                score=0,
+                passed=False,
+                details=f"Invalid {self.settings.format}: the output is only whitespace",
+            )
 
         if self.settings.format == "json":
             try:
