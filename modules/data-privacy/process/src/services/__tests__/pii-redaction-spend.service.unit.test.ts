@@ -75,7 +75,7 @@ describe("PiiRedactionSpendService", () => {
     it("records nothing and logs the unbilled call at error", async () => {
       const { spend, facts, errors } = setup({ noKey: true });
 
-      await expect(spend.record(call)).resolves.toEqual({ billed: false });
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
 
       expect(facts).toEqual([]);
       expect(errors).toEqual([
@@ -93,7 +93,7 @@ describe("PiiRedactionSpendService", () => {
     it("records one priced fact at 500,000 nano dollars with our cost beside it", async () => {
       const { spend, facts } = setup();
 
-      await expect(spend.record(call)).resolves.toEqual({ billed: true });
+      await expect(spend.record(call)).resolves.toEqual({ billed: true, mayLand: false });
 
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({
@@ -127,7 +127,7 @@ describe("PiiRedactionSpendService", () => {
     it("resolves and logs the organization, the project, the request id and the price", async () => {
       const { spend, errors, attempts } = setup({ dispatchFails: true });
 
-      await expect(spend.record(call)).resolves.toEqual({ billed: false });
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
 
       expect(attempts).toHaveLength(3);
       expect(errors).toHaveLength(1);
@@ -138,6 +138,18 @@ describe("PiiRedactionSpendService", () => {
         priceNanoUsd: 500_000,
         errorName: "Error",
       });
+    });
+  });
+
+  describe("when the first write of a priced fact may have landed and later ones are refused", () => {
+    /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
+    it("reports the call as one whose fact may still land", async () => {
+      const { spend, attempts } = setup({ failingWrites: 1, stagingClosed: true });
+
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
+
+      // A closed staging is final, so the second attempt is the last.
+      expect(attempts).toHaveLength(2);
     });
   });
 
@@ -168,14 +180,16 @@ describe("PiiRedactionSpendService", () => {
       const { spend, attempts, waits, errors } = setup({ stalls: true });
       let settled = false;
 
-      const recording = spend.record(call).then(() => {
+      const recording = spend.record(call).then((outcome) => {
         settled = true;
+        return outcome;
       });
       await vi.advanceTimersByTimeAsync(1_499);
       expect(settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      await recording;
+      const outcome = await recording;
 
+      expect(outcome).toEqual({ billed: false, mayLand: true });
       expect(attempts).toHaveLength(3);
       expect(new Set(attempts.map(({ requestId }) => requestId)).size).toBe(1);
       expect(waits).toEqual([100, 200]);
@@ -206,7 +220,10 @@ describe("PiiRedactionSpendService", () => {
     it("warns with the request id, and logs no error since nothing billable was lost", async () => {
       const { spend, errors, warnings } = setup({ stagingClosed: true });
 
-      await expect(spend.record({ ...call, priced: false })).resolves.toEqual({ billed: false });
+      await expect(spend.record({ ...call, priced: false })).resolves.toEqual({
+        billed: false,
+        mayLand: false,
+      });
 
       expect(errors).toEqual([]);
       expect(warnings).toHaveLength(1);
@@ -224,7 +241,7 @@ describe("PiiRedactionSpendService", () => {
     it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
       const { spend, errors, warnings, attempts } = setup({ stagingClosed: true });
 
-      await expect(spend.record(call)).resolves.toEqual({ billed: false });
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
 
       // A closed staging refuses every further write too, so it is not written again.
       expect(attempts).toHaveLength(1);

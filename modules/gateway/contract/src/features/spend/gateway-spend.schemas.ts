@@ -230,6 +230,28 @@ export function providerUsageRetryDelayMs({ attempt }: { attempt: number }): num
   return Math.min(5_000 * 2 ** Math.max(0, attempt - 1), 30 * 60 * 1000);
 }
 
+/** How long a call waits on handing a failed usage write to its worker before it answers. */
+export const PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS = 5_000;
+
+/** The hand-off's answer, or a refusal once `ms` pass; the hand-off itself carries on. */
+export function providerUsageHandOffWithin({
+  work,
+  ms,
+}: {
+  work: Promise<void>;
+  ms: number;
+}): Promise<void> {
+  let cancel = () => {};
+  const late = new Promise<never>((_, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`the hand-off did not answer within ${ms} ms`)),
+      ms,
+    );
+    cancel = () => clearTimeout(timer);
+  });
+  return Promise.race([work, late]).finally(() => cancel());
+}
+
 /** Recorded, or why not: no spend pipeline, or a project with no team to bill. */
 export type GatewayProviderUsageResult =
   | { status: "recorded" }
