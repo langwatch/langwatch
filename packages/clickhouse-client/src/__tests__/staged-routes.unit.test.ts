@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { parseRoutingTable, parseStagedRoutingTable } from "../tenancy.ts";
+import {
+  parseRetiredRoutingTable,
+  parseRoutingTable,
+  parseStagedRoutingTable,
+} from "../tenancy.ts";
 
 const environment = {
   CLICKHOUSE_URL: "http://shared:8123/langwatch",
@@ -21,6 +25,25 @@ describe("given a staged route beside a live one", () => {
 
       expect([...staged.routes]).toEqual([["org_1", "https://u:p@managed:8443/langwatch"]]);
       expect(staged.variables?.get("org_1")).toBe("CLICKHOUSE_STAGED_URL__acme__org_1");
+      expect([...live.routes.keys()]).toEqual(["org_2"]);
+    });
+  });
+});
+
+describe("given a retired route beside a live one", () => {
+  describe("when the routing variables are parsed", () => {
+    /** @scenario "A retired route is never routed to" */
+    it("maps the retired organization only in the retired family", () => {
+      const withRetired = {
+        ...environment,
+        CLICKHOUSE_RETIRED_URL__gamma__org_3: "https://u:p@old:8443/langwatch",
+      };
+
+      const retired = parseRetiredRoutingTable(withRetired);
+      const live = parseRoutingTable(withRetired);
+
+      expect([...retired.routes]).toEqual([["org_3", "https://u:p@old:8443/langwatch"]]);
+      expect(retired.variables?.get("org_3")).toBe("CLICKHOUSE_RETIRED_URL__gamma__org_3");
       expect([...live.routes.keys()]).toEqual(["org_2"]);
     });
   });

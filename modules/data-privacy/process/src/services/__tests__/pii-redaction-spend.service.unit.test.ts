@@ -75,7 +75,7 @@ describe("PiiRedactionSpendService", () => {
     it("records nothing and logs the unbilled call at error", async () => {
       const { spend, facts, errors } = setup({ noKey: true });
 
-      await spend.record(call);
+      await expect(spend.record(call)).resolves.toEqual({ billed: false });
 
       expect(facts).toEqual([]);
       expect(errors).toEqual([
@@ -93,7 +93,7 @@ describe("PiiRedactionSpendService", () => {
     it("records one priced fact at 500,000 nano dollars with our cost beside it", async () => {
       const { spend, facts } = setup();
 
-      await spend.record(call);
+      await expect(spend.record(call)).resolves.toEqual({ billed: true });
 
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({
@@ -127,7 +127,7 @@ describe("PiiRedactionSpendService", () => {
     it("resolves and logs the organization, the project, the request id and the price", async () => {
       const { spend, errors, attempts } = setup({ dispatchFails: true });
 
-      await expect(spend.record(call)).resolves.toBeUndefined();
+      await expect(spend.record(call)).resolves.toEqual({ billed: false });
 
       expect(attempts).toHaveLength(3);
       expect(errors).toHaveLength(1);
@@ -206,7 +206,7 @@ describe("PiiRedactionSpendService", () => {
     it("warns with the request id, and logs no error since nothing billable was lost", async () => {
       const { spend, errors, warnings } = setup({ stagingClosed: true });
 
-      await expect(spend.record({ ...call, priced: false })).resolves.toBeUndefined();
+      await expect(spend.record({ ...call, priced: false })).resolves.toEqual({ billed: false });
 
       expect(errors).toEqual([]);
       expect(warnings).toHaveLength(1);
@@ -224,7 +224,7 @@ describe("PiiRedactionSpendService", () => {
     it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
       const { spend, errors, warnings, attempts } = setup({ stagingClosed: true });
 
-      await expect(spend.record(call)).resolves.toBeUndefined();
+      await expect(spend.record(call)).resolves.toEqual({ billed: false });
 
       // A closed staging refuses every further write too, so it is not written again.
       expect(attempts).toHaveLength(1);

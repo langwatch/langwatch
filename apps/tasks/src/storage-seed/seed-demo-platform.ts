@@ -209,8 +209,8 @@ export async function seedDemoPlatform({
         labels: [...scenario.labels],
         projectId,
         lastUpdatedById: userId,
-        simulatorModel: "openai/gpt-5-mini",
-        judgeModel: "openai/gpt-5-mini",
+        simulatorModel: "openai/gpt-6-luna",
+        judgeModel: "openai/gpt-6-luna",
       },
       update: {
         name: scenario.name,
@@ -241,8 +241,8 @@ export async function seedDemoPlatform({
       targets: [{ type: "code", referenceId: supportAgent.id }],
       repeatCount: 1,
       labels: ["demo", "release-gate"],
-      simulatorModel: "openai/gpt-5-mini",
-      judgeModel: "openai/gpt-5-mini",
+      simulatorModel: "openai/gpt-6-luna",
+      judgeModel: "openai/gpt-6-luna",
     },
     update: {
       scenarioIds: scenarios.map((scenario) => scenario.id),
