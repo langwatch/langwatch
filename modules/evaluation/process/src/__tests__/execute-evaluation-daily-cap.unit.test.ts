@@ -15,6 +15,7 @@ import type {
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
 } from "../eventing/evaluation-lifecycle.events.ts";
@@ -89,6 +90,7 @@ function harness(
     recordMonitorErrorRateExceeded: recorder<RecordMonitorErrorRateExceededCommandData>([]),
     recordOnlineEvaluationCapped: recorder(capped, { left: input.factFailures ?? 0 }),
     recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+    recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>([]),
     recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
   });
   const flag = input.flag ?? true;
@@ -104,22 +106,21 @@ function harness(
     ...(input.result ? { executionResult: input.result } : {}),
     ...(input.error ? { executionError: input.error } : {}),
   });
-  const intent = EvaluationExecutionIntentService.create({
-    ...deps,
-    dailyCap: EvaluationDailyCapService.create({
-      spend,
-      costs: MemoryEvaluationCostRepository.create(),
-      lifecycle,
-      editorFlag,
-      ...(input.logger ? { logger: input.logger } : {}),
-    }),
+  const dailyCap = EvaluationDailyCapService.create({
+    spend,
+    costs: MemoryEvaluationCostRepository.create(),
+    lifecycle,
+    editorFlag,
+    ...(input.logger ? { logger: input.logger } : {}),
   });
+  const intent = EvaluationExecutionIntentService.create({ ...deps, dailyCap });
   const day = dailyCapDayOf(nowEpochMs());
   const key = { projectId: PROJECT, monitorId: MONITOR, day: day.day };
   let sequence = 0;
 
   return {
     deps,
+    dailyCap,
     spend,
     capped,
     day,
@@ -235,6 +236,40 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
 
       expect(cap.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(events).toEqual(skippedAtCap);
+      expect(cap.capped).toEqual([]);
+    });
+  });
+
+  describe("when a batch window asks the cap before its first page", () => {
+    const monitor = buildMonitor({ id: MONITOR, dailyCapUsd: 1 });
+
+    /** @scenario "The cap probe that finds the day spent records the evaluation as capped" */
+    it("records the capped fact once the day is spent", async () => {
+      const cap = harness();
+      await cap.spent(1, 10);
+
+      await expect(cap.dailyCap.isSpent({ projectId: PROJECT, monitor })).resolves.toBe(true);
+
+      expect(cap.capped).toEqual([
+        expect.objectContaining({ projectId: PROJECT, monitorId: MONITOR, day: cap.day.day }),
+      ]);
+    });
+
+    /** @scenario "The cap probe that finds the day spent records the evaluation as capped" */
+    it("records nothing when only calls in flight leave no room", async () => {
+      const cap = harness();
+      await cap.spent(0.8, 4);
+      await cap.spend.hold({
+        ...cap.key,
+        holdId: "evaluation-in-flight",
+        spendId: "evaluation-cost:in-flight",
+        capNanoUsd: toNanoUsd(1),
+        now: nowEpochMs(),
+        holdTtlMs: DAILY_CAP_HOLD_TTL_MS,
+      });
+
+      await expect(cap.dailyCap.isSpent({ projectId: PROJECT, monitor })).resolves.toBe(false);
+
       expect(cap.capped).toEqual([]);
     });
   });

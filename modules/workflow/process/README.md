@@ -164,18 +164,18 @@ enrichStudioEvent(input: { event: StudioClientEvent; projectId: string; principa
 
 #### `executeStudioEventSync`
 
-One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`; the run's own failure is in the answer's `error`.
+One prepared Studio event run to completion on the project's engine. An engine refusal throws `WorkflowExecutionFailedError`, an engine past `timeoutMs` (a default when absent) `WorkflowExecutionTimedOutError`; the run's own failure is in the answer's `error`.
 
 ```typescript
-executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; }): Promise<WorkflowRunAnswer>;
+executeStudioEventSync(input: { projectId: string; event: StudioClientEvent; origin: WorkflowRunOrigin; causalityDepth?: number; parentTrace?: { traceId: string; parentSpanId: string }; timeoutMs?: number; signal?: AbortSignal; }): Promise<WorkflowRunAnswer>;
 ```
 
 #### `getFields`
 
-The evaluator-fields shape a peer's guard and run read off this workflow.
+The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of the current version. Always says which version the workflow publishes.
 
 ```typescript
-getFields(input: { workflowId: string; projectId: string }): Promise<WorkflowEvaluatorFields>;
+getFields(input: { workflowId: string; projectId: string; versionId?: string | null; }): Promise<WorkflowEvaluatorFields>;
 ```
 
 #### `prepareStudioDsl`

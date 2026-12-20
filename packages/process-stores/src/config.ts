@@ -37,6 +37,11 @@ export interface MalformedPrivateVariable {
   readonly variable: string;
 }
 
+export interface ClickHouseRetiredRoute {
+  readonly organizationId: string;
+  readonly label: string;
+}
+
 /** ClickHouse, as the endpoints this process may reach. */
 export interface ClickHouseConfig {
   /** `CLICKHOUSE_URL` — the shared server. Absent where every tenant is private. */
@@ -50,6 +55,8 @@ export interface ClickHouseConfig {
   readonly privateRoutes?: readonly ClickHousePrivateRoute[];
   /** Route variables that did not parse: those organizations are refused, never shared. */
   readonly malformedRoutes?: readonly MalformedPrivateVariable[];
+  /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared, by label. */
+  readonly retiredRoutes?: readonly ClickHouseRetiredRoute[];
   /** What sizes the per-endpoint pool, as main's `CLICKHOUSE_*` pool variables state it. */
   readonly poolSizing?: PoolSizingInput;
   /** How long one statement may take before the driver abandons it. */

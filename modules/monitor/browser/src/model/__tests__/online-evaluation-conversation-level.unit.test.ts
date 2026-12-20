@@ -178,10 +178,9 @@ describe("editReadingOf", () => {
     }) as SavedMonitor;
 
   /** @scenario "A conversation-level evaluation with a query is edited in the editor" */
-  it("accepts a conversation-level one with a query, not one without or a batch", () => {
+  it("accepts a conversation-level one with a query, not one without", () => {
     expect(editReadingOf(saved({})).kind).toBe("editable");
     expect(editReadingOf(saved({ query: null })).kind).toBe("not_here");
-    expect(editReadingOf(saved({ level: "batch" })).kind).toBe("not_here");
   });
 });
 
