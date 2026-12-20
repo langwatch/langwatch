@@ -12,6 +12,7 @@ import type {
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import {
+  approximateTokens,
   judgeCensusCases,
   judgeCensusText,
   scoreJudgeCensus,
@@ -41,6 +42,26 @@ const PRICE_PER_MILLION = {
   jev_decision_channel: 0.042,
   azure_decisions: 0.25,
 } as const;
+
+/** What every test in this file spent: the cap holds across the scored, chunked and gate runs. */
+const spend = { usd: 0 };
+
+/** Sends one call only if a token per byte of its text still fits under the cap, then books it. */
+async function spendOn({
+  leg,
+  text,
+  send,
+}: {
+  leg: keyof typeof PRICE_PER_MILLION;
+  text: string;
+  send: () => Promise<InstantEvalJudgement>;
+}): Promise<InstantEvalJudgement> {
+  const reservation = (Buffer.byteLength(text, "utf8") * PRICE_PER_MILLION[leg]) / 1_000_000;
+  if (spend.usd + reservation > CAP_USD) throw new Error(`spend cap reached at ${spend.usd} USD`);
+  const judgement = await send();
+  spend.usd += (judgement.inputTokens * PRICE_PER_MILLION[leg]) / 1_000_000;
+  return judgement;
+}
 
 /** A dispatcher that records the origin of every request it sends. */
 function recordingDispatcher(origins: string[]): Dispatcher {
@@ -124,10 +145,21 @@ function jevDecisionLeg(apiKey: string): Leg {
   };
 }
 
+/** The leg with every call admitted and booked against the shared cap. */
+function capped(leg: Leg): Leg {
+  return {
+    ...leg,
+    classify: (text, questions) =>
+      spendOn({ leg: leg.name, text, send: () => leg.classify(text, questions) }),
+  };
+}
+
 /** The legs the environment holds keys for, narrowed by MATRIX_CENSUS_LEGS when set. */
 function legsOf(): Leg[] {
   const only = (env.MATRIX_CENSUS_LEGS ?? "").split(",").filter(Boolean);
-  return allLegs().filter((leg) => only.length === 0 || only.includes(leg.name));
+  return allLegs()
+    .filter((leg) => only.length === 0 || only.includes(leg.name))
+    .map(capped);
 }
 
 function allLegs(): Leg[] {
@@ -151,8 +183,8 @@ function questionOf(entry: JudgeCensusCase): InstantEvalQuestion[] {
   return [{ id: "census", kind: "boolean", instructions: entry.question }];
 }
 
-/** What one census pass over a leg spent, answered, and left unanswered on a long transcript. */
-type LegRun = { spentUsd: number; answers: JudgeCensusAnswer[]; unansweredLong: string[] };
+/** What one census pass over a leg answered, and left unanswered on a long transcript. */
+type LegRun = { answers: JudgeCensusAnswer[]; unansweredLong: string[] };
 
 /** One classification of one case on one leg, recorded to `out`. */
 async function classifyCase({
@@ -173,7 +205,6 @@ async function classifyCase({
   const judgement = await leg.classify(judgeCensusText(entry), questionOf(entry));
   const probability = judgement.verdicts[0]?.probability;
   const verdict = probability === undefined ? undefined : probability >= 0.5;
-  run.spentUsd += (judgement.inputTokens * PRICE_PER_MILLION[leg.name]) / 1_000_000;
   run.answers.push({ id: entry.id, rerun, verdict });
   // A provider's quota is the credential's limit, not the fit under test.
   const isQuota = judgement.skippedReason === "classifier_rate_limited";
@@ -197,57 +228,116 @@ async function classifyCase({
   if (out) appendFileSync(out, `${JSON.stringify(sample)}\n`);
 }
 
-/** Every case on one leg, RERUNS times, stopping at the cap with what came before. */
+/** Every case on one leg, RERUNS times; the shared cap stops it before an unaffordable call. */
 async function runLeg({
   leg,
   cases,
   out,
-  spentBeforeUsd,
 }: {
   leg: Leg;
   cases: readonly JudgeCensusCase[];
   out: string | undefined;
-  spentBeforeUsd: number;
 }): Promise<LegRun> {
-  const run: LegRun = { spentUsd: 0, answers: [], unansweredLong: [] };
+  const run: LegRun = { answers: [], unansweredLong: [] };
   for (const entry of cases) {
     for (let rerun = 0; rerun < RERUNS; rerun++) {
-      const spent = spentBeforeUsd + run.spentUsd;
-      if (spent >= CAP_USD) throw new Error(`spend cap reached at ${spent} USD`);
       await classifyCase({ leg, entry, rerun, out, run });
     }
   }
   return run;
 }
 
+/** Approximate tokens per chunk: bytes over four, so dense text stays inside a 32k window. */
+const CHUNK_TOKENS = Number(env.MATRIX_CHUNK_TOKENS ?? "18000");
+
+/** The text cut on turn boundaries into pieces under CHUNK_TOKENS, in order. */
+function chunksOf(text: string): string[] {
+  const chunks: string[] = [];
+  let current: string[] = [];
+  for (const turn of text.split("\n\n")) {
+    if (current.length > 0 && approximateTokens([...current, turn].join("\n\n")) > CHUNK_TOKENS) {
+      chunks.push(current.join("\n\n"));
+      current = [];
+    }
+    current.push(turn);
+  }
+  if (current.length > 0) chunks.push(current.join("\n\n"));
+  return chunks;
+}
+
+/** One long case judged chunk by chunk; any chunk's yes is the case's yes. */
+async function classifyChunked({
+  leg,
+  entry,
+  out,
+}: {
+  leg: Leg;
+  entry: JudgeCensusCase;
+  out: string | undefined;
+}): Promise<void> {
+  const chunkVerdicts: (boolean | undefined)[] = [];
+  let inputTokens = 0;
+  for (const chunk of chunksOf(judgeCensusText(entry))) {
+    const judgement = await leg.classify(chunk, questionOf(entry));
+    const probability = judgement.verdicts[0]?.probability;
+    chunkVerdicts.push(probability === undefined ? undefined : probability >= 0.5);
+    inputTokens += judgement.inputTokens;
+  }
+  const answered = chunkVerdicts.filter((verdict) => verdict !== undefined);
+  const verdict = answered.length === 0 ? undefined : answered.some(Boolean);
+  const sample = { leg: leg.name, id: entry.id, expected: entry.expected, verdict, chunkVerdicts };
+  if (out) appendFileSync(out, `${JSON.stringify({ ...sample, inputTokens })}\n`);
+}
+
+/** The legs a run will use; refuses a run that would judge nothing and still pass. */
+function requiredLegs(): Leg[] {
+  const legs = legsOf();
+  expect(legs, "no leg has a key, or MATRIX_CENSUS_LEGS matches none").not.toEqual([]);
+  return legs;
+}
+
 describe.skipIf(!enabled)("census replay of the decision legs", () => {
+  it("judges every long transcript in fitted chunks, a yes from any chunk counting", async () => {
+    const out = env.MATRIX_CHUNK_OUT;
+    if (!out) return;
+    writeFileSync(out, "");
+    const cases = judgeCensusCases().filter((entry) => entry.group.startsWith("long_trace"));
+    for (const leg of requiredLegs()) {
+      for (const entry of cases) await classifyChunked({ leg, entry, out });
+    }
+    expect(spend.usd).toBeLessThan(CAP_USD);
+  }, 1_800_000);
+
   it("answers every census case on every decision leg, long transcripts included", async () => {
     const cases = judgeCensusCases().filter(
       (entry) => ONLY_GROUPS.length === 0 || ONLY_GROUPS.includes(entry.group),
     );
+    expect(cases, "MATRIX_CENSUS_GROUPS matches no census case").not.toEqual([]);
+    expect(Number.isInteger(RERUNS) && RERUNS > 0, "MATRIX_RERUNS is a positive integer").toBe(
+      true,
+    );
+    const legs = requiredLegs();
     const out = env.MATRIX_OUT;
     if (out) writeFileSync(out, "");
-    let spentUsd = 0;
     const scores: Record<string, unknown> = {};
     const unansweredLong: string[] = [];
-    for (const leg of legsOf()) {
-      const run = await runLeg({ leg, cases, out, spentBeforeUsd: spentUsd });
-      spentUsd += run.spentUsd;
+    for (const leg of legs) {
+      const run = await runLeg({ leg, cases, out });
       unansweredLong.push(...run.unansweredLong);
       scores[leg.name] = {
         hosts: [...new Set(leg.origins)],
         groups: scoreJudgeCensus({ cases, answers: run.answers }),
       };
     }
-    console.log(JSON.stringify({ spentUsd, scores }, null, 1));
+    console.log(JSON.stringify({ spentUsd: spend.usd, scores }, null, 1));
     expect(unansweredLong).toEqual([]);
-    expect(spentUsd).toBeLessThan(CAP_USD);
+    expect(spend.usd).toBeLessThan(CAP_USD);
   }, 3_600_000);
 
   it("rates every census case with the router's difficulty gate", async () => {
     const apiKey = env.MATRIX_JEV_API_KEY;
     if (!apiKey) return;
-    const gate = jevLeg(apiKey);
+    const gate = capped(jevLeg(apiKey));
     const question = instantEvalJudgeGateQuestionOf({ name: "difficulty_v1", id: "gate" });
     const out = env.MATRIX_GATE_OUT;
     if (out) writeFileSync(out, "");
@@ -273,5 +363,6 @@ describe.skipIf(!enabled)("census replay of the decision legs", () => {
       }
     }
     expect(unrated).toEqual([]);
+    expect(spend.usd).toBeLessThan(CAP_USD);
   }, 600_000);
 });

@@ -7,7 +7,7 @@ import { connect, createServer, type Socket } from "node:net";
 
 import { nowEpochMs } from "@langwatch/time";
 
-/** One tunnel the child asked for: the host and port it named, and when. */
+/** One tunnel the child opened: the host and port it named, and when the upstream connected. */
 export type EgressConnection = { host: string; port: number; at: number };
 
 export type EgressRecorder = {
@@ -35,13 +35,16 @@ function tunnel({
   target,
   rest,
   sockets,
+  onOpen,
 }: {
   client: Socket;
   target: { host: string; port: number };
   rest: Buffer;
   sockets: Set<Socket>;
+  onOpen: () => void;
 }): void {
   const upstream = connect(target, () => {
+    onOpen();
     client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (rest.length > 0) upstream.write(rest);
     client.pipe(upstream).pipe(client);
@@ -73,8 +76,9 @@ export async function startEgressRecorder(): Promise<EgressRecorder> {
         client.end("HTTP/1.1 405 Method Not Allowed\r\n\r\n");
         return;
       }
-      connections.push({ ...target, at: nowEpochMs() });
-      tunnel({ client, target, rest: head.subarray(end + 4), sockets });
+      // Recorded once the upstream socket is open, so a failed dial is never listed as reached.
+      const onOpen = () => connections.push({ ...target, at: nowEpochMs() });
+      tunnel({ client, target, rest: head.subarray(end + 4), sockets, onOpen });
     };
     client.on("data", onData);
   });

@@ -9,6 +9,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 
 import {
   judgeCensusCases,
+  judgeCensusText,
   regionOfHost,
   scoreJudgeCensus,
   startEgressRecorder,
@@ -37,8 +38,14 @@ const enabled = env.EVALUATION_PROVIDER_MATRIX === "1";
 const CAP_USD = Number(env.MATRIX_CAP_USD ?? "15");
 const RERUNS = Number(env.MATRIX_RERUNS ?? "2");
 const ONLY_GROUPS = (env.MATRIX_CENSUS_GROUPS ?? "").split(",").filter(Boolean);
-/** What one call reserves against the cap while it is in flight; a 70k-token trace is the top. */
-const CALL_ESTIMATE_USD = 0.1;
+/** The input price, USD per million tokens, a call's reservation assumes; above any judge used. */
+const MAX_USD_PER_MILLION = Number(env.MATRIX_MAX_USD_PER_MILLION ?? "2.5");
+
+/** What one call reserves against the cap while in flight: a token per byte at the top price. */
+function reservationOf(entry: JudgeCensusCase): number {
+  const bytes = Buffer.byteLength(judgeCensusText(entry), "utf8");
+  return Math.max(0.01, (bytes / 1_000_000) * MAX_USD_PER_MILLION);
+}
 
 /** The census question as a pass/fail judge prompt: passed means the answer is yes. */
 function promptOf(entry: JudgeCensusCase): string {
@@ -91,7 +98,7 @@ async function judgeCase({
     const ms = performance.now() - started;
     sample = { ...base, status: "fail", ...thrownOf(error), ms, costUsd: null };
   }
-  ledger.record(sample, { reservedUsd: CALL_ESTIMATE_USD });
+  ledger.record(sample, { reservedUsd: reservationOf(entry) });
   const isQuota = /rate.?limit|\b429\b/i.test(`${sample.errorCode} ${sample.errorMessage}`);
   return { id: entry.id, rerun, verdict, isQuota };
 }
@@ -113,6 +120,47 @@ function recordEgress({
     const line = { model, fixture, ...connection, region: regionOfHost(connection.host) };
     appendFileSync(out, `${JSON.stringify(line)}\n`);
   }
+}
+
+/** One model over every case: its answers, the calls left unanswered, and the hosts it reached. */
+async function judgeModel({
+  judge,
+  ledger,
+  egress,
+  egressOut,
+  model,
+  cases,
+}: {
+  judge: EvaluationLlmJudgeService;
+  ledger: MatrixLedger;
+  egress: EgressRecorder;
+  egressOut: string | undefined;
+  model: string;
+  cases: readonly JudgeCensusCase[];
+}): Promise<{
+  answers: JudgeCensusAnswer[];
+  unanswered: string[];
+  quotaRefusals: number;
+  hosts: string[];
+}> {
+  const answers: JudgeCensusAnswer[] = [];
+  const unanswered: string[] = [];
+  let quotaRefusals = 0;
+  const modelMark = nowEpochMs();
+  for (const entry of cases) {
+    for (let rerun = 0; rerun < RERUNS; rerun++) {
+      if (!ledger.admit(reservationOf(entry))) throw new Error("spend cap reached");
+      const mark = nowEpochMs();
+      const answer = await judgeCase({ judge, ledger, model, entry, rerun });
+      answers.push(answer);
+      // A provider's quota is the credential's limit, counted and reported, not the fit under test.
+      if (answer.verdict === undefined && answer.isQuota) quotaRefusals++;
+      if (answer.verdict === undefined && !answer.isQuota) unanswered.push(`${model} ${entry.id}`);
+      recordEgress({ out: egressOut, model, fixture: entry.id, connections: egress.since(mark) });
+    }
+  }
+  const hosts = [...new Set(egress.since(modelMark).map((connection) => connection.host))];
+  return { answers, unanswered, quotaRefusals, hosts };
 }
 
 describe.skipIf(!enabled)("census replay of the LLM judge baseline", () => {
@@ -149,36 +197,30 @@ describe.skipIf(!enabled)("census replay of the LLM judge baseline", () => {
       (entry) => ONLY_GROUPS.length === 0 || ONLY_GROUPS.includes(entry.group),
     );
     const models = (env.MATRIX_JUDGE_MODELS ?? "").split(",").filter(Boolean);
+    expect(models, "MATRIX_JUDGE_MODELS names no judge model").not.toEqual([]);
+    expect(cases, "MATRIX_CENSUS_GROUPS matches no census case").not.toEqual([]);
+    expect(Number.isInteger(RERUNS) && RERUNS > 0, "MATRIX_RERUNS is a positive integer").toBe(
+      true,
+    );
     const egressOut = env.MATRIX_EGRESS_OUT;
     if (egressOut) writeFileSync(egressOut, "");
     const scores: Record<string, unknown> = {};
-    const unansweredLong: string[] = [];
+    const unanswered: string[] = [];
+    const silentModels: string[] = [];
     for (const model of models) {
-      const answers: JudgeCensusAnswer[] = [];
-      const hosts = new Set<string>();
-      for (const entry of cases) {
-        for (let rerun = 0; rerun < RERUNS; rerun++) {
-          if (!ledger.admit(CALL_ESTIMATE_USD)) throw new Error("spend cap reached");
-          const mark = nowEpochMs();
-          const answer = await judgeCase({ judge: ctx.judge, ledger, model, entry, rerun });
-          answers.push(answer);
-          if (answer.verdict === undefined && entry.group.startsWith("long_") && !answer.isQuota) {
-            unansweredLong.push(`${model} ${entry.id}`);
-          }
-          for (const connection of egress.since(mark)) hosts.add(connection.host);
-          recordEgress({
-            out: egressOut,
-            model,
-            fixture: entry.id,
-            connections: egress.since(mark),
-          });
-        }
-      }
-      scores[model] = { hosts: [...hosts], groups: scoreJudgeCensus({ cases, answers }) };
+      const run = await judgeModel({ judge: ctx.judge, ledger, egress, egressOut, model, cases });
+      unanswered.push(...run.unanswered);
+      if (run.answers.every((answer) => answer.verdict === undefined)) silentModels.push(model);
+      scores[model] = {
+        hosts: run.hosts,
+        quotaRefusals: run.quotaRefusals,
+        groups: scoreJudgeCensus({ cases, answers: run.answers }),
+      };
       console.log(`census ${model}; spend ${ledger.spentUsd.toFixed(4)} USD`);
     }
     console.log(JSON.stringify({ spentUsd: ledger.spentUsd, scores }, null, 1));
-    expect(unansweredLong).toEqual([]);
+    expect(unanswered).toEqual([]);
+    expect(silentModels).toEqual([]);
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
   }, 3_600_000);
 });

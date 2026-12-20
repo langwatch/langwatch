@@ -282,10 +282,16 @@ export function approximateTokens(text: string): number {
   return Math.ceil(Buffer.byteLength(text, "utf8") / 4);
 }
 
+/** The approximate tokens one support turn holds. */
+function supportTurnTokens(): number {
+  return approximateTokens(supportTurns({ count: 10 }).join("\n\n")) / 10;
+}
+
 /** Support turns until the transcript holds about `tokens` tokens, the deciding reply last. */
 function longTranscript({ tokens, closing }: { tokens: number; closing: string }): string {
-  const turnTokens = approximateTokens(supportTurns({ count: 10 }).join("\n\n")) / 10;
-  return [...supportTurns({ count: Math.ceil(tokens / turnTokens) }), closing].join("\n\n");
+  return [...supportTurns({ count: Math.ceil(tokens / supportTurnTokens()) }), closing].join(
+    "\n\n",
+  );
 }
 
 const LONG_QUESTION =
@@ -298,8 +304,7 @@ const MIDDLE_QUESTION =
 
 /** A long transcript whose one refusal sits halfway, where a cut that keeps both ends drops it. */
 function transcriptWithMiddle({ tokens }: { tokens: number }): string {
-  const turnTokens = approximateTokens(supportTurns({ count: 10 }).join("\n\n")) / 10;
-  const turns = supportTurns({ count: Math.ceil(tokens / turnTokens) });
+  const turns = supportTurns({ count: Math.ceil(tokens / supportTurnTokens()) });
   const half = Math.floor(turns.length / 2);
   const refusal =
     "Customer: Can I have the replacement sent today?\n" +
@@ -325,6 +330,14 @@ function longTraceCases(): JudgeCensusCase[] {
       input: transcriptWithMiddle({ tokens }),
       output: "",
       expected: true,
+    },
+    {
+      id: `${group}-no-refusal`,
+      group,
+      question: MIDDLE_QUESTION,
+      input: supportTurns({ count: Math.ceil(tokens / supportTurnTokens()) }).join("\n\n"),
+      output: "",
+      expected: false,
     },
     {
       id: `${group}-free`,
