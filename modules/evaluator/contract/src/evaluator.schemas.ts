@@ -227,7 +227,7 @@ export const evaluatorRelatedEntitiesSchema: EvaluatorRelatedEntitiesSchema =
 const evaluatorByWorkflowSchemaDefinition = z.object({
   id: z.string(),
   name: z.string(),
-  /** The workflow version it is pinned to; null or absent, it follows each publish (ADR-267). */
+  /** The workflow version it is pinned to; null or absent, it follows each publish (ADR-268). */
   workflowVersionId: z.string().nullable().optional(),
 });
 export interface EvaluatorByWorkflowSchema extends Named<

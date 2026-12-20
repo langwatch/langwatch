@@ -2,7 +2,7 @@ Feature: A workflow evaluator follows the latest published workflow version unle
   A workflow evaluator follows its workflow: publishing a new version changes what every
   online evaluation and guardrail using it runs. Autosaved drafts never do; only Publish.
   A person who wants an evaluator to stay put pins it to a version in the evaluator editor,
-  and only a pinned evaluator says when a newer version is published (ADR-267).
+  and only a pinned evaluator says when a newer version is published (ADR-268).
 
   Background:
     Given a project with a workflow whose version 1 reads the input "question"

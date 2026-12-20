@@ -1,6 +1,6 @@
 /**
  * The commit message of the evaluator version a person's pin writes. Releases since #10755 write
- * it, so it is how a pin someone chose is told from one written for them (ADR-267).
+ * it, so it is how a pin someone chose is told from one written for them (ADR-268).
  */
 const PIN_MESSAGE_PREFIX = "Runs workflow version ";
 

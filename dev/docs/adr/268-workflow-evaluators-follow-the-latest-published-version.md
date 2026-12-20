@@ -1,4 +1,4 @@
-# ADR-267: Workflow evaluators follow the latest published version unless pinned
+# ADR-268: Workflow evaluators follow the latest published version unless pinned
 
 **Date:** 2026-12-20
 

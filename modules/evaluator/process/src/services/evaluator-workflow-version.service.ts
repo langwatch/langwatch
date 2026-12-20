@@ -51,7 +51,7 @@ export type WorkflowUnpinReport = {
 
 /**
  * The workflow version a workflow evaluator runs. With no pin it follows each version its
- * workflow publishes; a person pins one on purpose (ADR-267).
+ * workflow publishes; a person pins one on purpose (ADR-268).
  * Spec: modules/evaluator/specs/evaluator-workflow-version.feature
  */
 export class EvaluatorWorkflowVersionService {

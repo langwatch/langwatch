@@ -1,7 +1,7 @@
 @workflow
 Feature: The Publish dialog says what a new workflow version changes
   A workflow evaluator follows the latest published workflow version unless it is pinned
-  (ADR-267). Before a person publishes, the Publish dialog lists the online evaluations and
+  (ADR-268). Before a person publishes, the Publish dialog lists the online evaluations and
   guardrails that run the workflow's evaluators: those that follow it change with the publish,
   pinned ones stay on their version.
 

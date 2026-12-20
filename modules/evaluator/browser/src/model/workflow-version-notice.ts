@@ -18,7 +18,7 @@ export type WorkflowVersionNotice =
 
 /**
  * A workflow evaluator follows the latest published workflow version unless it is pinned to one
- * (ADR-267). The editor offers the pin, and says when a pinned evaluator misses the published one.
+ * (ADR-268). The editor offers the pin, and says when a pinned evaluator misses the published one.
  */
 export function workflowVersionNoticeOf(
   evaluator:
