@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { monitorPeriodLabel, summarizeMonitor } from "../monitor-summary.ts";
+import {
+  monitorPeriodLabel,
+  summarizeMonitor,
+  summarizeMonitorSeries,
+} from "../monitor-summary.ts";
 
 const KEY = "0/evaluation_score/avg";
 const PASS = "0/evaluation_pass_rate/avg";
@@ -78,5 +82,56 @@ describe("monitorPeriodLabel", () => {
     expect(monitorPeriodLabel({ startDate: now - 40 * day, endDate: now - 10 * day, now })).toMatch(
       /^Aug 16 - Sep 15, 2026$/,
     );
+  });
+});
+
+describe("given a monitor chart with two series", () => {
+  describe("when its headline is summarised", () => {
+    /** @scenario "A monitor headline summarises every series it charts" */
+    it("gives each series its own value, and the card the least healthy colour and largest scale", () => {
+      const summary = summarizeMonitorSeries({
+        seriesKeys: [PASS, KEY],
+        data: [...rows(PASS, [0.2]), ...rows(KEY, [4])],
+        filledData: [...rows(PASS, [0.2]), ...rows(KEY, [4])],
+        summary: {
+          data: { currentPeriod: [{ date: "full", [PASS]: 0.3, [KEY]: 0.9 }], previousPeriod: [] },
+          isError: false,
+        },
+        disabled: false,
+      });
+
+      expect(summary.series.map((one) => [one.seriesKey, one.summaryValue])).toEqual([
+        [PASS, 0.3],
+        [KEY, 0.9],
+      ]);
+      expect(summary.series.map((one) => one.colorSet)).toEqual(["redTones", "greenTones"]);
+      expect(summary.colorSet).toBe("redTones");
+      expect(summary.maxValue).toBe(4);
+    });
+
+    /** @scenario "A monitor headline summarises every series it charts" */
+    it("reads a grouped series from its group in the full-period bucket", () => {
+      const summary = summarizeMonitorSeries({
+        seriesKeys: [`passed>${KEY}`, `failed>${KEY}`],
+        data: [],
+        filledData: [],
+        groupBy: "evaluations.evaluation_passed",
+        summary: {
+          data: {
+            currentPeriod: [
+              {
+                date: "full",
+                "evaluations.evaluation_passed": { passed: { [KEY]: 7 }, failed: { [KEY]: 2 } },
+              },
+            ],
+            previousPeriod: [],
+          },
+          isError: false,
+        },
+        disabled: false,
+      });
+
+      expect(summary.series.map((one) => one.summaryValue)).toEqual([7, 2]);
+    });
   });
 });

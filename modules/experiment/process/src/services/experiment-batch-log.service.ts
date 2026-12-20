@@ -238,6 +238,8 @@ export class ExperimentBatchLogService {
     await Promise.all(
       batchEvaluation.evaluations.map((evaluation) => {
         const targetId = evaluation.target_id ?? "";
+        const [rowTraceId] = findRowTraceIds({ dataset: batchEvaluation.dataset, evaluation });
+        const traceId = evaluation.trace_id ?? rowTraceId;
         const evaluationId = `local_eval_${runId}_${evaluation.evaluator}_${evaluation.index}_${targetId}`;
 
         return this.deps.report
@@ -247,6 +249,7 @@ export class ExperimentBatchLogService {
             evaluatorId: evaluation.evaluator,
             evaluatorType: evaluation.evaluator,
             evaluatorName: evaluation.name ?? undefined,
+            traceId: traceId ?? undefined,
             status: evaluation.status,
             ...gatedVerdictFields(evaluation),
             details: evaluation.details ?? undefined,
@@ -261,4 +264,20 @@ export class ExperimentBatchLogService {
       }),
     );
   }
+}
+
+/** The traces of the dataset rows a verdict judged: same index, same target when both name one. */
+function findRowTraceIds({
+  dataset,
+  evaluation,
+}: {
+  dataset: ESBatchEvaluation["dataset"];
+  evaluation: ESBatchEvaluation["evaluations"][number];
+}): string[] {
+  return dataset.flatMap((entry) => {
+    if (entry.index !== evaluation.index || !entry.trace_id) return [];
+    const targetsAgree =
+      !evaluation.target_id || !entry.target_id || entry.target_id === evaluation.target_id;
+    return targetsAgree ? [entry.trace_id] : [];
+  });
 }

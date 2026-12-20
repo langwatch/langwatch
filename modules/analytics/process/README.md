@@ -342,8 +342,8 @@ Permission `analytics:view`. Declared at `src/transport/analytics.rest.ts:25`.
 Answers at `/api/analytics/timeseries`, `/api/v1/analytics/timeseries`; also, undocumented, `/api/analytics/2026-08-07/timeseries`, `/api/v1/analytics/2026-08-07/timeseries`, `/api/analytics/latest/timeseries`, `/api/v1/analytics/latest/timeseries`.
 
 ```typescript
-type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:183
-// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:193
+type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:188
+// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:198
 interface Response {
   currentPeriod: Record<string, unknown>[];
   previousPeriod: Record<string, unknown>[];
@@ -369,7 +369,7 @@ Answers at `/api/v1/query`.
 
 ```typescript
 type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:309
-type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:205
+type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:210
 ```
 
 #### `GET /schema` · `getApiV1QuerySchema`
@@ -381,7 +381,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query/schema`.
 
 ```typescript
-type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:207
+type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:212
 ```
 
 #### `GET /reference` · `getApiV1QueryReference`
@@ -489,8 +489,8 @@ Contract `../contract/src/analytics.trpc.ts:56`, router `src/transport/analytics
 
 ```typescript
 // analytics.getTimeseries
-type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:134
-// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:108
+type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:139
+// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:110
 interface Output {
   previousPeriod: {
     date: string;
@@ -504,7 +504,7 @@ interface Output {
 
 // analytics.dataForFilter
 type Input = z.infer<typeof analyticsDataForFilterInputSchema>; // ../contract/src/analytics.trpc.ts:44
-// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:279
+// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:281
 interface Output {
   options: {
     field: string;
@@ -515,7 +515,7 @@ interface Output {
 
 // analytics.topUsedDocuments
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:255
+// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:257
 interface Output {
   topDocuments: {
     documentId: string;
@@ -528,11 +528,11 @@ interface Output {
 
 // analytics.feedbacks
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:169
+type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:171
 
 // analytics.feedbacksPage
 type Input = z.infer<typeof analyticsFeedbacksPageInputSchema>; // ../contract/src/analytics.trpc.ts:54
-type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:231
+type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:233
 ```
 
 ## Sockets

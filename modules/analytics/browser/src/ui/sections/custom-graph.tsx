@@ -83,7 +83,11 @@ import {
   widgetRefreshPaused,
 } from "../../model/dashboard-widget/widget-refresh-pause.ts";
 import { describeError } from "../../model/describe-error.ts";
-import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
+import {
+  monitorPeriodLabel,
+  summarizeMonitorSeries,
+  type MonitorSeriesSummary,
+} from "../../model/monitor-summary.ts";
 import { formatSeriesName } from "../../model/series-group-name.ts";
 import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
@@ -1463,6 +1467,31 @@ const fillEmptyData = (
   return filledData;
 };
 
+/** One charted series' headline value; named only when the card charts several. */
+function MonitorSeriesHeadline({
+  summary,
+  name,
+}: {
+  summary: MonitorSeriesSummary;
+  name?: string;
+}) {
+  return (
+    <HStack gap={2}>
+      <Text fontSize={name ? "lg" : "2xl"} fontWeight="bold">
+        {!summary.hasLoaded && <Skeleton width="56px" height="36px" />}
+        {summary.hasLoaded && !summary.hasData && "-"}
+        {summary.hasLoaded &&
+          summary.hasData &&
+          numeral(summary.summaryValue).format(summary.isPassRate ? "0%" : "0.[00]")}
+      </Text>
+      <Text fontSize="xs">
+        {name ? `${name} ` : ""}
+        {summary.hasData ? summary.scoreLabel : "No data yet"}
+      </Text>
+    </HStack>
+  );
+}
+
 function MonitorGraph({
   input,
   seriesByKey,
@@ -1498,15 +1527,15 @@ function MonitorGraph({
   formatDate: (date: string) => string;
 }) {
   const firstKey = Object.keys(seriesByKey)[0] ?? "";
-  const name = nameForSeries(firstKey);
-  const { isPassRate, summaryValue, hasData, hasLoaded, colorSet, scoreLabel, maxValue } =
-    summarizeMonitor({
-      seriesKey: firstKey,
-      data: currentAndPreviousData,
-      filledData: currentAndPreviousDataFilled,
-      summary: summaryTimeseries,
-      disabled: !!input.monitorGraph?.disabled,
-    });
+  const headlineKeys = sortedKeys.length > 0 ? sortedKeys : [firstKey];
+  const { series, colorSet, maxValue } = summarizeMonitorSeries({
+    seriesKeys: headlineKeys,
+    data: currentAndPreviousData,
+    filledData: currentAndPreviousDataFilled,
+    summary: summaryTimeseries,
+    disabled: !!input.monitorGraph?.disabled,
+    groupBy: input.groupBy,
+  });
   const gray400 = system.token.var("colors.fg.subtle");
 
   // Glow effect for dark mode based on colorSet
@@ -1546,19 +1575,25 @@ function MonitorGraph({
               Guardrail
             </Badge>
           )}
-          <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
-            {name}
-            {input.monitorGraph?.disabled && " (disabled)"}
-          </Text>
+          {series.length === 1 && (
+            <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
+              {nameForSeries(series[0]?.seriesKey ?? firstKey)}
+              {input.monitorGraph?.disabled && " (disabled)"}
+            </Text>
+          )}
+          {series.length > 1 && input.monitorGraph?.disabled && (
+            <Text fontSize="sm" fontWeight="medium" paddingBottom={1}>
+              (disabled)
+            </Text>
+          )}
         </HStack>
-        <HStack gap={2}>
-          <Text fontSize="2xl" fontWeight="bold">
-            {!hasLoaded && <Skeleton width="56px" height="36px" />}
-            {hasLoaded && !hasData && "-"}
-            {hasLoaded && hasData && numeral(summaryValue).format(isPassRate ? "0%" : "0.[00]")}
-          </Text>
-          <Text fontSize="xs">{hasData ? scoreLabel : "No data yet"}</Text>
-        </HStack>
+        {series.map((one) => (
+          <MonitorSeriesHeadline
+            key={one.seriesKey}
+            summary={one}
+            name={series.length > 1 ? nameForSeries(one.seriesKey) : undefined}
+          />
+        ))}
         <Text fontSize="xs">
           {filterParams.startDate &&
             filterParams.endDate &&

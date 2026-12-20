@@ -154,3 +154,65 @@ describe("given an SDK logs a batch of evaluation results", () => {
     });
   });
 });
+
+describe("given an SDK logs evaluation results for rows that produced traces", () => {
+  describe("when each evaluation names its own trace", () => {
+    /** @scenario "An SDK verdict is reported against the trace it names" */
+    it("reports each verdict with that trace id", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [{ index: 0, entry: { input: "hello" }, trace_id: "trace-row" }],
+          evaluations: [
+            {
+              evaluator: "toxicity",
+              index: 0,
+              status: "processed",
+              passed: true,
+              trace_id: "trace-own",
+            },
+          ],
+        },
+      });
+
+      expect(calls.find(([name]) => name === "reportEvaluation")?.[1]).toMatchObject({
+        evaluatorId: "toxicity",
+        traceId: "trace-own",
+      });
+    });
+  });
+
+  describe("when an older SDK leaves the trace to the dataset row", () => {
+    /** @scenario "An SDK verdict without a trace is reported against its dataset row's trace" */
+    it("reports each verdict with the trace of the row at its index and target", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [
+            { index: 0, target_id: "a", entry: {}, trace_id: "trace-0a" },
+            { index: 0, target_id: "b", entry: {}, trace_id: "trace-0b" },
+            { index: 1, target_id: "b", entry: {}, trace_id: "trace-1b" },
+          ],
+          evaluations: [
+            { evaluator: "exact", index: 0, target_id: "b", status: "processed", score: 1 },
+            { evaluator: "exact", index: 1, target_id: "b", status: "processed", score: 0 },
+            { evaluator: "exact", index: 2, status: "processed", score: 0 },
+          ],
+        },
+      });
+
+      const reported = calls
+        .filter(([name]) => name === "reportEvaluation")
+        .map(([, input]) => input.traceId);
+      expect(reported).toEqual(["trace-0b", "trace-1b", undefined]);
+    });
+  });
+});

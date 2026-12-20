@@ -14261,6 +14261,9 @@
                   "groupByKey": {
                     "type": "string"
                   },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
                   "timeScale": {
                     "anyOf": [
                       {
@@ -16887,6 +16890,9 @@
                   },
                   "groupByKey": {
                     "type": "string"
+                  },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
                   },
                   "timeScale": {
                     "anyOf": [
@@ -61441,6 +61447,12 @@
                           ]
                         },
                         "target_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "trace_id": {
                           "type": [
                             "string",
                             "null"

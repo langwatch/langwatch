@@ -7,9 +7,10 @@ import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { BarChart2 } from "lucide-react";
 import { Fragment, useCallback } from "react";
 
-import type { AnalyticsMonitorSummary } from "../../../behavior/analytics-api.ts";
 import { useProjectMonitors } from "../../../behavior/use-dashboards.ts";
+import { useFilterOptions } from "../../../behavior/use-filter-options.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { evaluatorCardsOf, type EvaluatorCard } from "../../../model/evaluator-cards.ts";
 import AnalyticsLayout from "../../../ui/sections/analytics-layout.tsx";
 import { CustomGraph, type CustomGraphInput } from "../../../ui/sections/custom-graph.tsx";
 import { FilterSidebar } from "../../../ui/sections/filter-sidebar.tsx";
@@ -60,7 +61,7 @@ const DisabledNote = () => (
 );
 
 const renderGridItems = (
-  checks: readonly AnalyticsMonitorSummary[],
+  checks: readonly EvaluatorCard[],
   onGraphClick: (params: {
     evaluatorId: string;
     groupKey?: string;
@@ -78,10 +79,9 @@ const renderGridItems = (
     let checksSummary: CustomGraphInput | Record<string, never>;
     let passRateTrend: CustomGraphInput | null = null;
     const [traceCheck] = findEvaluatorDefinitions(check.checkType);
+    const isVerdictCard = check.chart === "verdict";
 
-    const isCategoryEvaluator = check.checkType === "langevals/llm_category";
-
-    if (traceCheck?.isGuardrail) {
+    if (isVerdictCard) {
       // Boolean/guardrail evaluators: show pass/fail distribution
       // Filter to only show processed evaluations (exclude error, scheduled, etc.)
       checksSummary = {
@@ -157,7 +157,7 @@ const renderGridItems = (
         timeScale: ONE_DAY,
         height: 200,
       };
-    } else if (isCategoryEvaluator) {
+    } else if (check.chart === "label") {
       // Category evaluators: show category distribution
       // Filter to only show processed evaluations (exclude error, scheduled, etc.)
       checksSummary = {
@@ -253,6 +253,10 @@ const renderGridItems = (
       };
     }
 
+    // A monitor's cards count what its results list counts: its own online results only.
+    const scoped = (graph: CustomGraphInput): CustomGraphInput =>
+      check.isMonitor ? { ...graph, onlineResultsOnly: true } : graph;
+
     return (
       <Fragment key={check.id}>
         <GridItem colSpan={1} display="inline-grid">
@@ -263,13 +267,13 @@ const renderGridItems = (
             badge={!check.enabled && <DisabledNote />}
           >
             <CustomGraph
-              input={checksSummary as CustomGraphInput}
+              input={scoped(checksSummary as CustomGraphInput)}
               onDataPointClick={(params) => {
                 onGraphClick({
                   evaluatorId: check.id,
                   groupKey: params.groupKey,
                   checkType: check.checkType,
-                  isGuardrail: traceCheck?.isGuardrail ?? false,
+                  isGuardrail: isVerdictCard,
                 });
               }}
             />
@@ -293,7 +297,7 @@ const renderGridItems = (
             badge={!check.enabled && <DisabledNote />}
           >
             <CustomGraph
-              input={checksAverage as CustomGraphInput}
+              input={scoped(checksAverage as CustomGraphInput)}
               onDataPointClick={(params) => {
                 onGraphClick({
                   evaluatorId: check.id,
@@ -302,7 +306,7 @@ const renderGridItems = (
                   startDate: params.startDate,
                   endDate: params.endDate,
                   checkType: check.checkType,
-                  isGuardrail: traceCheck?.isGuardrail ?? false,
+                  isGuardrail: isVerdictCard,
                 });
               }}
             />
@@ -315,7 +319,7 @@ const renderGridItems = (
               icon={<BarChart2 color="var(--chakra-colors-orange-fg)" />}
               title={`${check.name} - Pass Rate Trend`}
             >
-              <CustomGraph input={passRateTrend} />
+              <CustomGraph input={scoped(passRateTrend)} />
             </Card>
           </GridItem>
         )}
@@ -396,9 +400,18 @@ function EvaluationsContent() {
   const isAggregate = isAggregateProjectKind(project?.kind);
   const checks = useProjectMonitors({ projectId: isAggregate ? "" : (project?.id ?? "") });
   const monitors = isAggregate ? [] : checks.data;
+  const evaluators = useFilterOptions({ field: "evaluations.evaluator_id" }).data?.options ?? [];
+  const withVerdicts =
+    useFilterOptions({ field: "evaluations.evaluator_id.has_passed" }).data?.options ?? [];
+  const withLabels =
+    useFilterOptions({ field: "evaluations.evaluator_id.has_label" }).data?.options ?? [];
+  // An aggregate's members run no monitor, so it shows only the cards over every evaluation.
+  const cards = isAggregate
+    ? []
+    : evaluatorCardsOf({ monitors: monitors ?? [], evaluators, withVerdicts, withLabels });
   const selectedEvaluationId = host.route().query.evaluationId;
-  const selectedEvaluation = monitors?.find((check) => check.id === selectedEvaluationId);
-  const visibleChecks = selectedEvaluation ? [selectedEvaluation] : (monitors ?? []);
+  const selectedEvaluation = cards.find((check) => check.id === selectedEvaluationId);
+  const visibleChecks = selectedEvaluation ? [selectedEvaluation] : cards;
   const showsOverallCards = (isAggregate || visibleChecks.length > 0) && !selectedEvaluation;
 
   const handleGraphClick = useCallback(
@@ -413,7 +426,7 @@ function EvaluationsContent() {
 
   return (
     <AnalyticsLayout tab="evaluations">
-      {monitors && monitors.length === 0 && !isAggregate && (
+      {monitors && monitors.length === 0 && cards.length === 0 && !isAggregate && (
         <Box marginBottom={6}>
           <Banner
             status="warning"

@@ -1,4 +1,8 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseColumns,
+  type ClickHouseClientResolver,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
@@ -58,7 +62,16 @@ function validateTimeZone(value: string): string {
   }
 }
 
-const queryForTimeZone = (timeZone: string): string => `
+/** Goose 00141's Origin, read as NULL while the tenant's target lacks it (NO-HOLDS). */
+const ORIGIN_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
+
+/**
+ * Only the online evaluation's own runs count, as its results list counts them (ADR-245): online
+ * or backfill, or one predating the origin column that is not a guardrail.
+ */
+const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
+
+const queryForTimeZone = ({ timeZone, origin }: { timeZone: string; origin: string }): string => `
   SELECT
     EvaluatorId,
     if(TraceOccurredAt >= {currentStart:DateTime64(3)}, 'current', 'previous') AS Period,
@@ -75,6 +88,8 @@ const queryForTimeZone = (timeZone: string): string => `
       evaluations.Score AS Score,
       evaluations.Passed AS Passed,
       evaluations.Label AS Label,
+      evaluations.IsGuardrail AS IsGuardrail,
+      evaluations.Origin AS Origin,
       traces.TraceOccurredAt AS TraceOccurredAt
     FROM (
       SELECT
@@ -96,24 +111,34 @@ const queryForTimeZone = (timeZone: string): string => `
         tupleElement(Latest, 3) AS Status,
         tupleElement(Latest, 4) AS Score,
         tupleElement(Latest, 5) AS Passed,
-        tupleElement(Latest, 6) AS Label
+        tupleElement(Latest, 6) AS Label,
+        tupleElement(Latest, 7) AS IsGuardrail,
+        tupleElement(Latest, 8) AS Origin
       FROM (
         SELECT
           TenantId,
           EvaluationId,
-          argMax(tuple(TraceId, EvaluatorId, Status, Score, Passed, Label), UpdatedAt) AS Latest
-        FROM evaluation_runs
-        WHERE TenantId = {tenantId:String}
-          AND EvaluatorId IN {evaluatorIds:Array(String)}
-          AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
-          AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
+          argMax(
+            tuple(TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin),
+            UpdatedAt
+          ) AS Latest
+        FROM (
+          SELECT
+            TenantId, EvaluationId, TraceId, EvaluatorId, Status, Score, Passed, Label,
+            IsGuardrail, UpdatedAt, ${origin}
+          FROM evaluation_runs
+          WHERE TenantId = {tenantId:String}
+            AND EvaluatorId IN {evaluatorIds:Array(String)}
+            AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
+            AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
+        ) AS evaluation_runs
         GROUP BY TenantId, EvaluationId
       )
     ) AS evaluations
       ON traces.TenantId = evaluations.TenantId
       AND traces.TraceId = evaluations.TraceId
   )
-  WHERE Status = 'processed'
+  WHERE Status = 'processed' AND ${ONLINE_ORIGINS}
   GROUP BY EvaluatorId, Period, Day
   ORDER BY EvaluatorId, Period, Day
 `;
@@ -236,6 +261,8 @@ const toLabelCounts = (
 
 type MonitorPerformanceClickHouseOptions = {
   resolveClient: EvaluationClickHouseResolver;
+  /** The client whose column list says whether the tenant's target has Origin yet. */
+  resolveQueryClient?: ClickHouseClientResolver;
   /** The organizations with a private ClickHouse; the shared one is always read too. */
   privateOrganizations?: () => readonly string[];
 };
@@ -252,6 +279,15 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     super();
   }
 
+  /** Origin, or its NULL default while the tenant's target lacks the column. */
+  private async originColumn({ tenantId }: { tenantId: string }): Promise<string> {
+    const input = { table: "evaluation_runs", columns: ORIGIN_COLUMN };
+    const { resolveQueryClient } = this.options;
+    const client = await resolveQueryClient?.(tenantId).catch(() => undefined);
+    if (!client) return ClickHouseColumns.named(input);
+    return client.columns({ tenantId }).select(input);
+  }
+
   async findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]> {
     if (input.evaluatorIds.length === 0) return [];
     EventUtils.validateTenantId(
@@ -261,7 +297,10 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     const client = await this.options.resolveClient(input.tenantId);
     try {
       const result = await client.query({
-        query: queryForTimeZone(input.timeZone),
+        query: queryForTimeZone({
+          timeZone: input.timeZone,
+          origin: await this.originColumn({ tenantId: input.tenantId }),
+        }),
         query_params: {
           tenantId: input.tenantId,
           evaluatorIds: input.evaluatorIds,

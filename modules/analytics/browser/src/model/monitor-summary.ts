@@ -16,6 +16,43 @@ export type MonitorSummary = {
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
+type MonitorSummaryInput = {
+  data: readonly MonitorRow[] | undefined;
+  filledData: readonly MonitorRow[] | undefined;
+  summary: { data: AnalyticsTimeseriesResult | undefined; isError: boolean };
+  disabled: boolean;
+  /** The chart's group-by; a grouped key reads `<group>><series>`. */
+  groupBy?: string;
+};
+
+/** One series' headline on a monitor card, under the key it is charted by. */
+export type MonitorSeriesSummary = MonitorSummary & { seriesKey: string };
+
+const HEALTH_ORDER: readonly RotatingColorSet[] = ["redTones", "orangeTones", "greenTones"];
+
+/**
+ * Every charted series (or group) headlined on its own, with the card coloured by the least
+ * healthy one and scaled to the largest, so a second series never borrows the first's value.
+ */
+export function summarizeMonitorSeries({
+  seriesKeys,
+  ...input
+}: MonitorSummaryInput & { seriesKeys: readonly string[] }): {
+  series: MonitorSeriesSummary[];
+  colorSet: RotatingColorSet;
+  maxValue: number;
+} {
+  const series = seriesKeys.map((seriesKey) => ({
+    ...summarizeMonitor({ ...input, seriesKey }),
+    seriesKey,
+  }));
+  const colorSet = input.disabled
+    ? "grayTones"
+    : (HEALTH_ORDER.find((tone) => series.some((one) => one.colorSet === tone)) ?? "greenTones");
+  const maxValue = series.length > 0 ? Math.max(...series.map((one) => one.maxValue)) : 1;
+  return { series, colorSet, maxValue };
+}
+
 /**
  * The monitor card's headline: the run-weighted full-period value, falling back to the
  * average of the real daily values only when the full-period read errored.
@@ -26,16 +63,11 @@ export function summarizeMonitor({
   filledData,
   summary,
   disabled,
-}: {
-  seriesKey: string;
-  data: readonly MonitorRow[] | undefined;
-  filledData: readonly MonitorRow[] | undefined;
-  summary: { data: AnalyticsTimeseriesResult | undefined; isError: boolean };
-  disabled: boolean;
-}): MonitorSummary {
+  groupBy,
+}: MonitorSummaryInput & { seriesKey: string }): MonitorSummary {
   const isPassRate = seriesKey.includes("pass_rate");
   const allValues = seriesValues(isPassRate ? filledData : data, seriesKey);
-  const summaryRaw = summary.data?.currentPeriod?.[0]?.[seriesKey];
+  const summaryRaw = fullPeriodValue({ summary: summary.data, seriesKey, groupBy });
   const fallbackValue = summary.isError ? average(seriesValues(data, seriesKey)) : undefined;
   const summaryValue = typeof summaryRaw === "number" ? summaryRaw : fallbackValue;
   const hasLoaded =
@@ -68,6 +100,24 @@ export function monitorPeriodLabel({
   const periodDays = Math.ceil((endDate - startDate) / DAY_MS);
   if (daysDiff <= 1) return `Last ${periodDays} days`;
   return `${format(startDate, "MMM d")} - ${format(endDate, "MMM d, yyyy")}`;
+}
+
+/** The series' value in the one full-period bucket, under its group when the chart is grouped. */
+function fullPeriodValue({
+  summary,
+  seriesKey,
+  groupBy,
+}: {
+  summary: AnalyticsTimeseriesResult | undefined;
+  seriesKey: string;
+  groupBy: string | undefined;
+}): unknown {
+  const bucket = summary?.currentPeriod?.[0];
+  const split = seriesKey.indexOf(">");
+  if (!groupBy || split < 0) return bucket?.[seriesKey];
+  const groups = bucket?.[groupBy];
+  if (typeof groups !== "object" || groups === null) return undefined;
+  return groups[seriesKey.slice(0, split)]?.[seriesKey.slice(split + 1)];
 }
 
 function seriesValues(rows: readonly MonitorRow[] | undefined, key: string): number[] | undefined {

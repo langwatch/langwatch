@@ -1,0 +1,69 @@
+Feature: Evaluation charts agree with the evaluation results lists
+  The analytics Evaluators tab and custom charts read evaluation_runs. A monitor's cards count
+  the same results its online evaluation results list counts, every evaluator with results gets
+  a card, and every result state keeps a bucket of its own when a chart groups by verdict.
+
+  @integration
+  Scenario: A monitor's charts count only its online evaluation's processed results
+    Given a monitor with 3 processed online results of which 2 passed
+    And 1 errored online result and 1 failed guardrail call filed under the monitor's id
+    When the monitor's result count and pass rate are read for online results only
+    Then the count is 3 and the pass rate is 2/3, as the results list shows
+    And grouped by verdict the monitor shows 2 passed and 1 failed, with no errored bucket
+
+  @integration
+  Scenario: An online evaluation's chart leaves out evaluate and guardrail calls under its id
+    Given an online evaluation with 2 passed online results
+    And a failed guardrail call and a failed evaluate call filed under the same evaluator id
+    When the Online Evaluations table reads that evaluation's pass rate trend
+    Then the pass rate is 100%, as its results list shows
+
+  @integration
+  Scenario: Grouping one evaluator by verdict keeps errored, processing and skipped results apart
+    Given an evaluator with a score-only, an errored, a still-processing and a skipped result
+    When its results are counted grouped by verdict
+    Then each lands in its own bucket: no verdict, errored, processing and skipped
+
+  @integration
+  Scenario: A processed result with an empty label is counted under no label
+    Given a category evaluator with one result labelled "positive" and one with an empty label
+    When its traces are counted grouped by label
+    Then the empty label is counted in the no label bucket, not dropped
+
+  @unit
+  Scenario: Grouping by verdict on the evaluation slim table keeps result states apart
+    Given a chart over every evaluator grouped by verdict, served by the slim table
+    When its query is built
+    Then errored, processing and skipped results each get their own bucket before any verdict
+
+  @unit
+  Scenario: A chart narrowed to one evaluator or to online results is read from evaluation_runs
+    Given an unkeyed evaluation series grouped by verdict with a groupByKey
+    Or a read of online results only
+    When the read is routed
+    Then it is served by evaluation_runs, the only table carrying the evaluator id and origin
+
+  @integration
+  Scenario: The Evaluators tab shows a card for every evaluator with results
+    Given a project with one monitor and results from an SDK evaluator that is no monitor
+    When the Evaluators tab is opened
+    Then the overall cards show, and each evaluator has its own card
+    And the monitor's card asks for its online results only, the SDK evaluator's card for all
+
+  @integration
+  Scenario: The Evaluators tab shows the overall cards for a project with results but no monitors
+    Given a project with SDK evaluation results and no monitors
+    When the Evaluators tab is opened
+    Then the overall cards and the SDK evaluator's card show
+
+  @unit
+  Scenario: Verdict and label buckets are named for what they hold
+    Given a chart grouped by verdict or by label
+    Then the errored, processing and skipped buckets read "Errored", "Processing" and "Skipped"
+    And a result with no label reads "No label"
+
+  @unit
+  Scenario: A monitor headline summarises every series it charts
+    Given a monitor chart with two series
+    When its headline is summarised
+    Then each series gets its own value, maximum and colour

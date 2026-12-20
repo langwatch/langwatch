@@ -110,13 +110,26 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
   }): ClickHouseAnalyticsRepository {
     return new ClickHouseAnalyticsRepository(
       new AuthorizedClickHouse({ resolveClient: () => Promise.resolve(options.clickhouse) }),
+      options.clickhouse,
     );
   }
 
   private readonly logger = createLogger("langwatch:analytics:timeseries-repository");
 
-  private constructor(private readonly authorized: AuthorizedClickHouse) {
+  private constructor(
+    private readonly authorized: AuthorizedClickHouse,
+    private readonly clickhouse: Pick<ClickHouseQueryClient, "columns">,
+  ) {
     super();
+  }
+
+  /** Whether the project's target has evaluation_runs.Origin (goose 00141) yet (NO-HOLDS). */
+  private async hasEvaluationOrigin({ projectId }: { projectId: string }): Promise<boolean> {
+    const missing = "CAST(NULL AS Nullable(String))";
+    const selected = await this.clickhouse
+      .columns({ tenantId: projectId })
+      .select({ table: "evaluation_runs", columns: { Origin: missing } });
+    return !selected.startsWith(missing);
   }
 
   tableFor(input: AnalyticsTimeseriesInput, scope?: AnalyticsTableReadScope): AnalyticsTable {
@@ -149,6 +162,10 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       traceIds: query.input.traceIds,
       negateFilters: query.input.negateFilters,
       excludeOrigins: query.input.excludeOrigins,
+      onlineResultsOnly: query.input.onlineResultsOnly,
+      evaluationOriginColumn: query.input.onlineResultsOnly
+        ? await this.hasEvaluationOrigin({ projectId })
+        : undefined,
       spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
     const built = build(builderInput);

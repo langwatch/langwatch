@@ -1,0 +1,262 @@
+import { randomUUID } from "node:crypto";
+
+/**
+ * Evaluation charts count what the results lists count: a monitor's own online results, and a
+ * bucket per result state when grouped by verdict or label.
+ * @see modules/analytics/specs/evaluation-charts-match-results.feature
+ * @integration
+ * @vitest-environment node
+ */
+import type { ClickHouseClient } from "@clickhouse/client";
+import {
+  buildSeriesName,
+  type AnalyticsSeries,
+  type AnalyticsTimeseriesInput,
+  type AnalyticsTimeseriesResult,
+} from "@langwatch/analytics-contract";
+import { fromDate } from "@langwatch/time";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  deleteMigratedTenantRows,
+  startMigratedClickHouse,
+} from "../../../__tests__/migrated-clickhouse.harness.ts";
+import { analyticsProof } from "../../__tests__/analytics-proof.fixture.ts";
+import { ClickHouseAnalyticsRepository } from "../clickhouse.analytics.repository.ts";
+import { clickHouseQueryClientOver } from "./support/clickhouse-query-client.support.ts";
+
+const tenantId = `test-eval-charts-${randomUUID()}`;
+const SEEDED_TABLES = ["trace_summaries", "evaluation_runs"] as const;
+
+const MONITOR_ID = `${tenantId}-monitor`;
+const SCORER_ID = `${tenantId}-scorer`;
+const LABELLER_ID = `${tenantId}-labeller`;
+const DAY = "2026-07-14";
+
+let client: ClickHouseClient;
+let repository: ClickHouseAnalyticsRepository;
+
+type Seeded = {
+  evaluatorId: string;
+  status: string;
+  passed?: number | null;
+  label?: string | null;
+  origin?: string | null;
+  isGuardrail?: number;
+};
+
+function traceSummaryRow(traceId: string): Record<string, unknown> {
+  const occurredAt = new Date(`${DAY}T12:00:00.000Z`);
+  return {
+    ProjectionId: `proj-${randomUUID()}`,
+    TenantId: tenantId,
+    TraceId: traceId,
+    Version: "v1",
+    Attributes: {},
+    OccurredAt: occurredAt,
+    CreatedAt: occurredAt,
+    UpdatedAt: occurredAt,
+    ComputedIOSchemaVersion: "",
+    ComputedInput: "in",
+    ComputedOutput: "out",
+    TotalDurationMs: 200,
+    SpanCount: 1,
+    ContainsErrorStatus: 0,
+    ContainsOKStatus: 1,
+    Models: ["gpt-5-mini"],
+    TotalCost: 0.01,
+    TokensEstimated: false,
+    TotalPromptTokenCount: 100,
+    TotalCompletionTokenCount: 50,
+    OutputFromRootSpan: 0,
+    OutputSpanEndTimeMs: 0,
+    BlockedByGuardrail: 0,
+  };
+}
+
+function evaluationRunRow(traceId: string, seeded: Seeded): Record<string, unknown> {
+  const at = new Date(`${DAY}T12:00:00.000Z`).toISOString();
+  return {
+    ProjectionId: `proj-${randomUUID()}`,
+    TenantId: tenantId,
+    EvaluationId: `eval-${randomUUID()}`,
+    Version: "1",
+    EvaluatorId: seeded.evaluatorId,
+    EvaluatorType: "langevals/llm_boolean",
+    TraceId: traceId,
+    Status: seeded.status,
+    Score: null,
+    Passed: seeded.passed ?? null,
+    Label: seeded.label ?? null,
+    IsGuardrail: seeded.isGuardrail ?? 0,
+    Origin: seeded.origin ?? null,
+    LastProcessedEventId: `evt-${randomUUID()}`,
+    ScheduledAt: at,
+    UpdatedAt: at,
+  };
+}
+
+const SEEDED: Seeded[] = [
+  { evaluatorId: MONITOR_ID, status: "processed", passed: 1, origin: "online" },
+  { evaluatorId: MONITOR_ID, status: "processed", passed: 1, origin: "online" },
+  { evaluatorId: MONITOR_ID, status: "processed", passed: 0, origin: "online" },
+  { evaluatorId: MONITOR_ID, status: "error", origin: "online" },
+  { evaluatorId: MONITOR_ID, status: "processed", passed: 0, origin: "evaluate", isGuardrail: 1 },
+  { evaluatorId: SCORER_ID, status: "processed" },
+  { evaluatorId: SCORER_ID, status: "error" },
+  { evaluatorId: SCORER_ID, status: "in_progress" },
+  { evaluatorId: SCORER_ID, status: "skipped" },
+  { evaluatorId: LABELLER_ID, status: "processed", label: "positive" },
+  { evaluatorId: LABELLER_ID, status: "processed", label: "" },
+];
+
+function read(
+  input: Partial<AnalyticsTimeseriesInput> & { series: AnalyticsSeries[] },
+): Promise<AnalyticsTimeseriesResult> {
+  return repository.runTimeseries({
+    table: "trace_summaries",
+    authorization: analyticsProof({ projectId: tenantId }),
+    input: {
+      projectId: tenantId,
+      startDate: new Date("2026-07-10T00:00:00.000Z").getTime(),
+      endDate: new Date("2026-07-17T00:00:00.000Z").getTime(),
+      filters: {},
+      timeScale: "full",
+      timeZone: "UTC",
+      ...input,
+    },
+    startDate: fromDate(new Date("2026-07-10T00:00:00.000Z")),
+    endDate: fromDate(new Date("2026-07-17T00:00:00.000Z")),
+    previousPeriodStartDate: fromDate(new Date("2026-07-03T00:00:00.000Z")),
+    adjustedTimeScale: "full",
+    maxResultRows: undefined,
+  });
+}
+
+/** Each group's value of the one series, from the single "full" bucket. */
+function groupsOf(
+  result: AnalyticsTimeseriesResult,
+  groupBy: string,
+  series: AnalyticsSeries,
+): Record<string, number> {
+  const groups = (result.currentPeriod[0]?.[groupBy] ?? {}) as Record<
+    string,
+    Record<string, number>
+  >;
+  const name = buildSeriesName(series, 0);
+  return Object.fromEntries(
+    Object.entries(groups)
+      .map(([key, values]) => [key, values[name] ?? 0] as const)
+      .filter(([, value]) => value > 0),
+  );
+}
+
+beforeAll(async () => {
+  client = (await startMigratedClickHouse()).client;
+  repository = ClickHouseAnalyticsRepository.create({
+    clickhouse: clickHouseQueryClientOver(client),
+  });
+  await deleteMigratedTenantRows({ client, tenantId, tables: SEEDED_TABLES });
+  const settings = { async_insert: 0, wait_for_async_insert: 0 } as const;
+  await client.insert({
+    table: "trace_summaries",
+    values: SEEDED.map((_, index) => traceSummaryRow(`${tenantId}-trace-${index}`)),
+    format: "JSONEachRow",
+    clickhouse_settings: settings,
+  });
+  await client.insert({
+    table: "evaluation_runs",
+    values: SEEDED.map((seeded, index) => evaluationRunRow(`${tenantId}-trace-${index}`, seeded)),
+    format: "JSONEachRow",
+    clickhouse_settings: settings,
+  });
+}, 300_000);
+
+afterAll(async () => {
+  await deleteMigratedTenantRows({ client, tenantId, tables: SEEDED_TABLES });
+});
+
+describe("given a monitor with online results, an error and a guardrail call under its id", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: MONITOR_ID,
+  };
+  const passRate: AnalyticsSeries = {
+    metric: "evaluations.evaluation_pass_rate",
+    aggregation: "avg",
+    key: MONITOR_ID,
+  };
+
+  describe("when its online results are read", () => {
+    /** @scenario "A monitor's charts count only its online evaluation's processed results" */
+    it("counts 3 results at a 2/3 pass rate, as the results list does", async () => {
+      const result = await read({ series: [count, passRate], onlineResultsOnly: true });
+
+      const bucket = result.currentPeriod[0];
+      expect(bucket?.[buildSeriesName(count, 0)]).toBe(3);
+      expect(bucket?.[buildSeriesName(passRate, 1)]).toBeCloseTo(2 / 3, 5);
+    });
+
+    /** @scenario "A monitor's charts count only its online evaluation's processed results" */
+    it("groups them into 2 passed and 1 failed, with no errored bucket", async () => {
+      const result = await read({
+        series: [count],
+        groupBy: "evaluations.evaluation_passed",
+        groupByKey: MONITOR_ID,
+        onlineResultsOnly: true,
+      });
+
+      expect(groupsOf(result, "evaluations.evaluation_passed", count)).toEqual({
+        passed: 2,
+        failed: 1,
+      });
+    });
+  });
+});
+
+describe("given an evaluator with a score-only, an errored, a processing and a skipped result", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: SCORER_ID,
+  };
+
+  describe("when its results are counted grouped by verdict", () => {
+    /** @scenario "Grouping one evaluator by verdict keeps errored, processing and skipped results apart" */
+    it("gives each state its own bucket", async () => {
+      const result = await read({
+        series: [count],
+        groupBy: "evaluations.evaluation_passed",
+        groupByKey: SCORER_ID,
+      });
+
+      expect(groupsOf(result, "evaluations.evaluation_passed", count)).toEqual({
+        unknown: 1,
+        error: 1,
+        processing: 1,
+        skipped: 1,
+      });
+    });
+  });
+});
+
+describe("given a category evaluator with a labelled and an empty-labelled result", () => {
+  const traces: AnalyticsSeries = { metric: "metadata.trace_id", aggregation: "cardinality" };
+
+  describe("when its traces are counted grouped by label", () => {
+    /** @scenario "A processed result with an empty label is counted under no label" */
+    it("counts the empty label in the no label bucket", async () => {
+      const result = await read({
+        series: [traces],
+        groupBy: "evaluations.evaluation_label",
+        groupByKey: LABELLER_ID,
+      });
+
+      expect(groupsOf(result, "evaluations.evaluation_label", traces)).toEqual({
+        positive: 1,
+        unknown: 1,
+      });
+    });
+  });
+});

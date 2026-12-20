@@ -45,3 +45,18 @@ Feature: Experiment records the SDK's batch result log
     Given the route that receives SDK batches has no project in reach when it reads the body
     Then it reads a body up to the largest limit an organization can be raised to
     And a body past that is refused as "evaluation_log_results_too_large"
+
+  @unit
+  Scenario: An SDK verdict is reported against the trace it names
+    Given an SDK logs an evaluation result that carries its own trace id
+    When the batch is recorded
+    Then the verdict is reported to evaluation with that trace id
+    So the result filters and plots with its trace
+
+  @unit
+  Scenario: An SDK verdict without a trace is reported against its dataset row's trace
+    Given an older SDK logs evaluation results with no trace id of their own
+    And the dataset rows at the same index and target carry trace ids
+    When the batch is recorded
+    Then each verdict is reported with the trace of its row
+    And a verdict with no matching row is reported with no trace
