@@ -17,6 +17,10 @@
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
     },
+    "./identifier-holdout": {
+      "types": "./dist/identifierHoldout.d.ts",
+      "default": "./src/identifierHoldout.ts"
+    },
     "./pii": {
       "types": "./dist/pii.d.ts",
       "default": "./src/pii.ts"
@@ -32,6 +36,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
+    "@langwatch/time": "workspace:*",
     "@noble/hashes": "catalog:",
     "libphonenumber-js": "catalog:"
   },

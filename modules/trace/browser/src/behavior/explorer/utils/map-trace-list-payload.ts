@@ -17,6 +17,7 @@ export function mapTraceListPayload(
     evaluations: (item.evaluations ?? []).map((e): TraceEvalResult => ({
       evaluatorId: e.evaluatorId,
       evaluatorName: e.evaluatorName,
+      evaluatorType: e.evaluatorType ?? null,
       status: e.status,
       score: e.score,
       passed: e.passed,

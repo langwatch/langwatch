@@ -1240,6 +1240,7 @@
             "pages": [
               "api-reference/evaluators-config/overview",
               "api-reference/evaluators-config/list-evaluators",
+              "api-reference/evaluators-config/list-evaluator-templates",
               "api-reference/evaluators-config/create-evaluators",
               "api-reference/evaluators-config/get-versions",
               "api-reference/evaluators-config/get-evaluators",
@@ -1348,7 +1349,9 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
               "api-reference/monitors/update-monitors",
               "api-reference/monitors/action-toggle",

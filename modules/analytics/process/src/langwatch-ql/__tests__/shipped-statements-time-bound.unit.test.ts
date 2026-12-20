@@ -152,6 +152,7 @@ describe("given the catalogue", () => {
       "coding_sessions",
       "coding_tool_results",
       "coding_trace_sessions",
+      "conversations",
       "dspy_optimizer_steps",
       "evaluation_metrics",
       "evaluations",

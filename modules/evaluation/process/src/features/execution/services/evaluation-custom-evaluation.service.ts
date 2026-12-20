@@ -12,7 +12,7 @@ import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.
 export const CODE_ENGINE_TIMEOUT_MS = 30_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
-  evaluators: Pick<EvaluatorApi, "executeCode">;
+  evaluators: Pick<EvaluatorApi, "executeCode" | "resolveWorkflowVersion">;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Reads release_online_evaluations_editor, which turns on the code engine's checks. */
   editorFlag?: Pick<EvaluationEditorFlagService, "isOn"> | undefined;
@@ -24,7 +24,9 @@ type CustomEvaluationParams = {
   data: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
-  /** The version a code evaluator runs; absent, its latest. */
+  /** The evaluator a workflow run belongs to; its version names the workflow version. */
+  evaluatorId?: string | null;
+  /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
@@ -94,6 +96,8 @@ export class EvaluationCustomEvaluationService {
     data,
     trace,
     workflowId,
+    evaluatorId,
+    evaluatorVersion,
     parentCausalityDepth,
     signal,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
@@ -114,9 +118,17 @@ export class EvaluationCustomEvaluationService {
     // sub-tree (not a separate orphan trace, which is the 2026-05-14
     // bug rchaves caught in prod).
     const parentTrace = extractParentTraceForNlpgo(trace);
+    // The workflow version the evaluator recorded, so a later publish does not change the run.
+    const pinned = await this.deps.evaluators.resolveWorkflowVersion({
+      projectId,
+      workflowId: resolvedWorkflowId,
+      ...(evaluatorId ? { evaluatorId } : {}),
+      ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+    });
 
     const response = await this.deps.workflowExecutor.run({
       workflowId: resolvedWorkflowId,
+      ...(pinned.kind === "pinned" ? { versionId: pinned.workflowVersionId } : {}),
       projectId,
       inputs: requestBody as Record<string, string>,
       causalityDepth: parentCausalityDepth,

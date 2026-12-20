@@ -15,3 +15,10 @@ Feature: An evaluation's inputs are read on the evaluations namespace
     Given an evaluation in a project with no stored inputs
     When the trace drawer asks evaluations for that evaluation's inputs
     Then it is answered with no inputs
+
+  @unit
+  Scenario: Inputs kept only as a preview are answered as that preview
+    Given an evaluation whose inputs were too large and whose offload failed or can no longer be read
+    When the trace drawer asks evaluations for that evaluation's inputs
+    Then it is answered with the bounded preview, marked as preview only
+    And never with the internal stored-object marker
