@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 /**
- * Why an evaluator could not produce a verdict, as a caller acts on it. The provider's own
- * message stays out of anything an end user reads: a gateway block reason carries only the
- * hint, and an evaluate answer carries the message with every key-shaped string redacted.
+ * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
+ * projection of `evaluatorFailureCauseSchema`, so its enum never grows under a generated SDK.
+ * The provider's own message stays out of anything an end user reads.
  */
 export const evaluatorFailureKindSchema = z.enum([
   "evaluator_credential_invalid",
@@ -15,7 +15,35 @@ export const evaluatorFailureKindSchema = z.enum([
 ]);
 export type EvaluatorFailureKind = z.infer<typeof evaluatorFailureKindSchema>;
 
+/**
+ * Every cause an evaluator failure is filed under, each with one plain hint. The one taxonomy
+ * every reader shares: stored error text, error codes, monitor auto-pause and the API's `kind`.
+ * Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+ */
+export const evaluatorFailureCauseSchema = z.enum([
+  "evaluator_credential_invalid",
+  "evaluator_model_disabled",
+  "evaluator_model_retired",
+  "evaluator_out_of_credit",
+  "evaluator_rate_limited",
+  "evaluator_input_too_large",
+  "evaluator_missing_field",
+  "evaluator_output_format",
+  "evaluator_no_verdict",
+  "evaluator_content_filtered",
+  "evaluator_timeout",
+  "evaluator_provider_unavailable",
+  "evaluator_internal_error",
+  "evaluator_not_found",
+  "evaluator_trace_not_evaluatable",
+  "evaluator_error",
+]);
+export type EvaluatorFailureCause = z.infer<typeof evaluatorFailureCauseSchema>;
+
 export type EvaluatorFailure = Readonly<{
+  /** The cause it is filed under. */
+  cause: EvaluatorFailureCause;
+  /** The cause as the evaluate API names it. */
   kind: EvaluatorFailureKind;
   /** What to do about it, safe to show anyone. */
   hint: string;
@@ -60,54 +88,215 @@ export function redactSecretFragments(text: string): string {
   );
 }
 
-const FAILURE_PATTERNS: readonly (readonly [EvaluatorFailureKind, RegExp])[] = [
-  [
-    "evaluator_credential_invalid",
-    /invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\b401\b|\b403\b/,
-  ],
-  ["evaluator_content_filtered", /content filter|content_filter|content management policy/],
-  ["evaluator_rate_limited", /rate limit|too many requests|quota|\b429\b/],
-  ["evaluator_timeout", /timed out|timeout|deadline exceeded/],
-  [
-    "evaluator_provider_unavailable",
-    /\b50[0234]\b|service unavailable|bad gateway|overloaded|connection refused|econnrefused|econnreset|socket hang up/,
-  ],
+type CauseRule = Readonly<{
+  cause: EvaluatorFailureCause;
+  kind: EvaluatorFailureKind;
+  /** RE2 and JavaScript alike, over the lowercased message; the first rule that matches wins. */
+  pattern: string;
+  hint: string;
+}>;
+
+const CAUSE_RULES: readonly CauseRule[] = [
+  {
+    cause: "evaluator_input_too_large",
+    kind: "evaluator_error",
+    pattern:
+      "input is too large|payload too large|entity too large|\\b413\\b|context length|context window|maximum context|too many tokens|prompt is too long|leaves no room",
+    hint: "The text sent to the evaluator is too large for its model. Map a shorter field, or pick a model with a larger context window.",
+  },
+  {
+    cause: "evaluator_missing_field",
+    kind: "evaluator_error",
+    pattern: " is required for .* evaluator|this trace has no |no content to evaluate",
+    hint: "A field the evaluator reads is empty or not mapped on this trace. Map it in the online evaluation, or leave it out of the evaluator.",
+  },
+  {
+    cause: "evaluator_output_format",
+    kind: "evaluator_error",
+    pattern: "input should be a valid string|str type expected|string_type",
+    hint: "The evaluator expects text, but the mapped field holds structured data (a JSON object or list). Map a text field, or one value inside it.",
+  },
+  {
+    cause: "evaluator_no_verdict",
+    kind: "evaluator_error",
+    pattern: "no verdict|without calling the|did not return a verdict",
+    hint: "The judge model answered without a verdict. Pick a model that supports tool calls, or simplify the judge's prompt.",
+  },
+  {
+    cause: "evaluator_not_found",
+    kind: "evaluator_error",
+    pattern: "evaluator[^.]* not found",
+    hint: "The evaluator this online evaluation uses no longer exists. Pick another evaluator.",
+  },
+  {
+    cause: "evaluator_trace_not_evaluatable",
+    kind: "evaluator_error",
+    pattern: "is not evaluatable",
+    hint: "This trace has nothing the evaluator can read.",
+  },
+  {
+    cause: "evaluator_out_of_credit",
+    kind: "evaluator_error",
+    pattern:
+      "insufficient_quota|exceeded your current quota|credit balance|credits? (?:are )?(?:exhausted|required)|credits_(?:exhausted|required)|budget (?:exceeded|exhausted)|budget_exceeded|payment required|\\b402\\b",
+    hint: "The evaluator's model provider account is out of credit or over its budget. Add credit or raise the budget with the provider.",
+  },
+  {
+    cause: "evaluator_model_disabled",
+    kind: "evaluator_error",
+    pattern:
+      "provider \\S+ is not (?:configured|enabled)|is configured but disabled|no model configured|not in the models list|model provider is disabled|not enabled for this project",
+    hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
+  },
+  {
+    cause: "evaluator_model_retired",
+    kind: "evaluator_error",
+    pattern:
+      "deprecated|does not exist|model_not_found|end of its life|decommissioned|no longer (?:available|supported)|notfounderror|model[^.]{0,60} not found",
+    hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
+  },
+  {
+    cause: "evaluator_credential_invalid",
+    kind: "evaluator_credential_invalid",
+    pattern:
+      "invalid api key|incorrect api key|api key (?:not found|not set|is missing|missing|expired|is not valid|not valid|invalid)|api_key_invalid|no api key|missing api key|invalid[_ ]?(?:x-)?api[_ -]?key|unauthori[sz]ed|authentication|permission denied|access denied|invalid subscription key|credentials? (?:not found|missing|invalid|expired)|could not load credentials|\\b401\\b|\\b403\\b",
+    hint: "The evaluator's model provider rejected its credentials. Check the provider's API key in Settings > Model Providers.",
+  },
+  {
+    cause: "evaluator_content_filtered",
+    kind: "evaluator_content_filtered",
+    pattern: "content filter|content_filter|content management policy",
+    hint: "The evaluator's model provider refused the content with its content filter.",
+  },
+  {
+    cause: "evaluator_rate_limited",
+    kind: "evaluator_rate_limited",
+    pattern: "rate limit|too many requests|quota|\\b429\\b",
+    hint: "The evaluator's model provider is rate limiting this project. Try again shortly, or raise the provider's limits.",
+  },
+  {
+    cause: "evaluator_timeout",
+    kind: "evaluator_timeout",
+    pattern: "timed out|timeout|deadline exceeded",
+    hint: "The evaluator did not answer in time. Try again, or use a faster model.",
+  },
+  {
+    cause: "evaluator_provider_unavailable",
+    kind: "evaluator_provider_unavailable",
+    pattern:
+      "\\b50[234]\\b|service unavailable|bad gateway|overloaded|connection refused|econnrefused|econnreset|socket hang up|could not be reached|cannot be reached",
+    hint: "The evaluator's model provider is unavailable. Try again shortly.",
+  },
+  {
+    cause: "evaluator_internal_error",
+    kind: "evaluator_error",
+    pattern: "\\b500\\b|internal server error|unexpected response: invalid results",
+    hint: "The evaluator failed on our side. Nothing in this project needs to change.",
+  },
 ];
 
-const HINTS: Record<EvaluatorFailureKind, string> = {
-  evaluator_credential_invalid:
-    "The evaluator's model provider rejected its credentials. Check the provider's API key in Settings > Model Providers.",
-  evaluator_timeout: "The evaluator did not answer in time. Try again, or use a faster model.",
-  evaluator_rate_limited:
-    "The evaluator's model provider is rate limiting this project. Try again shortly, or raise the provider's limits.",
-  evaluator_content_filtered:
-    "The evaluator's model provider refused the content with its content filter.",
-  evaluator_provider_unavailable:
-    "The evaluator's model provider is unavailable. Try again shortly.",
-  evaluator_error: "The evaluator returned an error.",
-};
+const FALLBACK_HINT = "The evaluator returned an error.";
+const PLAIN_LINE_MAX_LENGTH = 200;
+/** The log reference a judge failure ends with, kept so support can find the log line. */
+const REFERENCE_SUFFIX = /\(reference [A-Za-z0-9_]+\)$/;
+
+function escapedForPattern(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Each rule matches its own hint first, so a stored hint reads back as its cause. */
+const COMPILED_RULES = CAUSE_RULES.map((rule) => ({
+  ...rule,
+  regex: new RegExp(`${escapedForPattern(rule.hint.toLowerCase())}|${rule.pattern}`),
+}));
+
+/** Each cause with the RE2 pattern a stored message is matched with, in matching order. */
+export const EVALUATOR_FAILURE_CAUSE_PATTERNS: readonly (readonly [
+  cause: EvaluatorFailureCause,
+  pattern: string,
+])[] = COMPILED_RULES.map(({ cause, regex }) => [cause, regex.source] as const);
+
+/** The plain sentence a cause is shown as, safe for anyone to read. */
+export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
+  return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
+}
+
+/** A JSON error's `message` (or `error.message`, or a list's first entry's); "" if none. */
+function jsonMessageOf(text: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return "";
+  }
+  const first: unknown = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (typeof first !== "object" || first === null) return "";
+  const inner: unknown =
+    "error" in first && typeof first.error === "object" && first.error !== null
+      ? first.error
+      : first;
+  if (typeof inner !== "object" || inner === null) return "";
+  let message: unknown = "message" in inner ? inner.message : undefined;
+  if (message === undefined && "msg" in inner) message = inner.msg;
+  return typeof message === "string" ? message.trim() : "";
+}
+
+/** Text with key text redacted and every address and internal host name left out. */
+export function scrubbedErrorText(text: string): string {
+  return redactSecretFragments(text)
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, "[address]")
+    .replace(
+      /\b[\w-]+(?:\.[\w-]+)*\.(?:svc|internal|local|localhost|cluster)(?::\d+)?\b/gi,
+      "[host]",
+    );
+}
+
+/** One readable line of a raw message: a JSON error's message, else its first line, scrubbed. */
+export function plainErrorLineOf(details: string | null | undefined): string {
+  const trimmed = (details ?? "").trim();
+  let line = trimmed.split(/\r?\n/).find((candidate) => candidate.trim()) ?? "";
+  const jsonStart = trimmed.search(/[[{]/);
+  if (jsonStart >= 0) {
+    const inner = jsonMessageOf(trimmed.slice(jsonStart));
+    if (inner) line = `${trimmed.slice(0, jsonStart).trim()} ${inner}`.trim();
+  }
+  const plain = scrubbedErrorText(line).replace(/\s+/g, " ").trim();
+  return plain.length <= PLAIN_LINE_MAX_LENGTH
+    ? plain
+    : `${plain.slice(0, PLAIN_LINE_MAX_LENGTH - 3)}...`;
+}
 
 /** The named failure an evaluator's error message reads as, with its message made safe. */
 export function evaluatorFailureOf(details: string | null | undefined): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
   const lowered = message.toLowerCase();
-  const kind =
-    FAILURE_PATTERNS.find(([, pattern]) => pattern.test(lowered))?.[0] ?? "evaluator_error";
+  const rule = COMPILED_RULES.find(({ regex }) => regex.test(lowered));
+  if (!rule) {
+    return {
+      cause: "evaluator_error",
+      kind: "evaluator_error",
+      hint: FALLBACK_HINT,
+      message: message || FALLBACK_HINT,
+    };
+  }
 
-  return { kind, hint: HINTS[kind], message: message || HINTS.evaluator_error };
-}
-
-/** The text an evaluator error is stored and shown as: a named kind's hint, then the message. */
-export function evaluatorErrorTextOf(details: string | null | undefined): string {
-  const { kind, hint, message } = evaluatorFailureOf(details);
-  if (kind === "evaluator_error" || message.startsWith(hint)) return message;
-
-  return `${hint} ${message}`;
+  return { cause: rule.cause, kind: rule.kind, hint: rule.hint, message: message || rule.hint };
 }
 
 /**
- * An evaluator's result as returned or stored: an error carries its hint and no key text in its
- * details or traceback, a skip's reason has none either; a verdict's explanation is left alone.
+ * The text an evaluator error is stored and shown as: a named cause's plain hint, else one plain
+ * line of the evaluator's own message. Never the raw exception; applying it twice changes nothing.
+ */
+export function evaluatorErrorTextOf(details: string | null | undefined): string {
+  const { cause, hint } = evaluatorFailureOf(details);
+  const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
+  if (cause !== "evaluator_error") return reference ? `${hint} ${reference}` : hint;
+  return plainErrorLineOf(details) || FALLBACK_HINT;
+}
+
+/**
+ * An evaluator's result as returned or stored: an error carries its plain text and a scrubbed
+ * traceback, a skip's reason has no key text; a verdict's explanation is left alone.
  */
 export function safeEvaluatorResult<
   Result extends { status: string; details?: string | null; traceback?: string[] },
@@ -116,7 +305,7 @@ export function safeEvaluatorResult<
     return {
       ...result,
       details: evaluatorErrorTextOf(result.details),
-      ...(result.traceback && { traceback: result.traceback.map(redactSecretFragments) }),
+      ...(result.traceback && { traceback: result.traceback.map(scrubbedErrorText) }),
     };
   }
   if (result.status === "skipped") {
@@ -164,7 +353,7 @@ export function safeEvaluatorDetails<T extends string | null>({
   return (status === "skipped" ? redactSecretFragments(details) : details) as T;
 }
 
-/** An evaluator error as stored: its safe text with the hint, or absent when there is none. */
+/** An evaluator error as stored: its plain text, or absent when there is none. */
 export function safeEvaluatorError<T extends string | null>(error: T): T {
   return (error === null ? error : evaluatorErrorTextOf(error)) as T;
 }

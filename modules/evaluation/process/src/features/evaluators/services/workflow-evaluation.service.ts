@@ -1,3 +1,4 @@
+import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
   type SingleEvaluationResult,
@@ -50,15 +51,15 @@ export class WorkflowEvaluationService {
       );
 
       return this.normalize(response);
-    } catch {
+    } catch (error) {
+      // Only the named cause leaves the caught error: this result is served back to the
+      // browser, and its message or stack can carry absolute server paths.
+      const failure = evaluatorFailureOf(error instanceof Error ? error.message : String(error));
       return {
         status: "error",
         result: singleEvaluationResultSchema.parse({
           status: "error",
-          // No message and no stack off the caught error: this result is
-          // served back to the browser, and a Node stack carries absolute
-          // server paths.
-          details: "Workflow execution failed",
+          details: failure.cause === "evaluator_error" ? "Workflow execution failed" : failure.hint,
           error_type: "WORKFLOW_ERROR",
           traceback: [],
         }),

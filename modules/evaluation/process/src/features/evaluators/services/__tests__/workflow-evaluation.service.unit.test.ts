@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -81,6 +82,27 @@ describe("WorkflowEvaluationService.run", () => {
           traceback: [],
         });
       });
+    });
+  });
+
+  describe("given the workflow fails because its model provider refused the key", () => {
+    /** @scenario "Each failure cause lands in its own category with a plain message" */
+    it("reports the cause's plain sentence and none of the caught text", async () => {
+      const workflows = stubWorkflows(() =>
+        Promise.reject(new Error("Error code: 401 - Incorrect API key provided: sk-ab**yz")),
+      );
+
+      const outcome = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(outcome.result).toMatchObject({
+        status: "error",
+        details: evaluatorFailureHintOf("evaluator_credential_invalid"),
+      });
+      expect(JSON.stringify(outcome)).not.toContain("sk-ab");
     });
   });
 

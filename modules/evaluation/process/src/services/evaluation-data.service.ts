@@ -14,6 +14,7 @@ import {
   type TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
 import {
+  EvaluatorMissingFieldError,
   EvaluatorNotFoundError,
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
@@ -62,6 +63,28 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
  */
 function placeholdersOf(values: Record<string, unknown> | undefined) {
   return values ? { placeholders: values } : {};
+}
+
+/** Text that holds nothing: a mapping serialises an empty list or object as JSON. */
+const EMPTY_TEXTS: ReadonlySet<string> = new Set(["", "[]", "{}", "null"]);
+
+function isEmptyValue(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value === "string") return EMPTY_TEXTS.has(value.trim());
+  return Array.isArray(value) && value.length === 0;
+}
+
+/** The required or mapped fields this trace has no value for. */
+function emptyReadFieldsOf({
+  required,
+  mapped,
+  data,
+}: {
+  required: readonly string[];
+  mapped: readonly string[];
+  data: Record<string, unknown>;
+}): string[] {
+  return [...required, ...mapped].filter((field) => isEmptyValue(data[field]));
 }
 
 export class EvaluationDataService {
@@ -157,6 +180,23 @@ export class EvaluationDataService {
 
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+    // A required field nothing maps fails every trace alike: a setup error the user can see.
+    const mapped = Object.keys(mappings.mapping);
+    const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
+    if (unmapped) {
+      throw new EvaluatorConfigError(
+        `${unmapped} is required for ${evaluator.name} evaluator, map it in the online evaluation`,
+        { meta: { evaluatorType, field: unmapped } },
+      );
+    }
+    // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
+    // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+    const [empty] = emptyReadFieldsOf({
+      required: evaluator.requiredFields,
+      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) => fields.includes(field)),
+      data: filtered,
+    });
+    if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
 
     return { type: "default", data: filtered, ...placeholdersOf(params.upstream) };
   }
@@ -252,7 +292,7 @@ export class EvaluationDataService {
   }): Promise<Record<string, unknown>> {
     const threadId = trace.metadata?.thread_id;
     if (!threadId) {
-      throw new EvaluatorConfigError("Trace does not have a thread_id for thread-based evaluation");
+      throw new EvaluatorMissingFieldError("thread_id", "conversation-level", { onTrace: true });
     }
 
     const threadTraces = await this.deps.traces.readThreadsTraces({

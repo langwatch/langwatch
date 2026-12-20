@@ -161,7 +161,9 @@ export class MonitorErrorRateService {
         : {}),
       now,
     });
-    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) return;
+    if (outcome !== "error" || !isMonitorErrorRateExceeded({ ...counts, error: run.error })) {
+      return;
+    }
     if (!(await this.deps.counts.claimReport(key))) return;
 
     try {

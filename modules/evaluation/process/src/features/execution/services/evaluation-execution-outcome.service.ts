@@ -3,6 +3,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
   evaluatorErrorTextOf,
+  scrubbedErrorText,
   type EvaluationAttemptFailedEvent,
   type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
@@ -61,6 +62,22 @@ function isEvaluatorUnavailable(error: HandledError): boolean {
 
 function isCustomerFixable(error: unknown): error is HandledError {
   return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
+}
+
+/**
+ * A refusal of the project's own setup (no provider, a disabled model): every trace fails the
+ * same way until someone fixes it, so it is an error the user sees and that can pause the
+ * monitor, never a silent skip. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+ */
+const SETUP_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "evaluator_config_error",
+  "model_not_configured",
+  "model_provider_disabled",
+  "model_provider_unavailable",
+]);
+
+function isSetupFailure(error: HandledError): boolean {
+  return SETUP_FAILURE_CODES.has(error.code);
 }
 
 export class EvaluationExecutionOutcomeService {
@@ -386,7 +403,7 @@ export class EvaluationExecutionOutcomeService {
       threadId: data.threadId,
       judged: false,
     });
-    if (isCustomerFixable(error)) {
+    if (isCustomerFixable(error) && !isSetupFailure(error)) {
       this.deps.logger.info(
         { ...error.meta, ...failure },
         "Customer-fixable evaluator failure — skipping evaluation",
@@ -401,12 +418,20 @@ export class EvaluationExecutionOutcomeService {
     }
 
     const message = error instanceof Error ? error.message : String(error);
-    this.deps.logger.error(failure, "Evaluation execution failed");
+    if (HandledError.isHandled(error) && isSetupFailure(error)) {
+      this.deps.logger.info(
+        { ...error.meta, ...failure },
+        "The project's setup refused the evaluation",
+      );
+    } else {
+      this.deps.logger.error(failure, "Evaluation execution failed");
+    }
 
+    // The stack names our own files; the log line keeps it, the stored run keeps the message.
     return this.deps.reportedEvents.emit(data, {
       status: "error",
       error: message,
-      errorDetails: error instanceof Error ? (error.stack ?? null) : null,
+      errorDetails: scrubbedErrorText(message),
       evaluatorVersion,
       ...(columns ? { columns } : {}),
     });

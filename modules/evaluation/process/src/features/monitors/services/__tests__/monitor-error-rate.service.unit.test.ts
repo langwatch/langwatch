@@ -119,9 +119,44 @@ describe("MonitorErrorRateService", () => {
           windowMs: 60 * 60 * 1000,
           runs: 50,
           errors: 45,
-          topError: expect.stringContaining("Evaluator timed out"),
+          topError: expect.stringContaining("did not answer in time"),
         }),
       ]);
+    });
+  });
+
+  describe("when a quiet monitor's provider refuses its key on every run", () => {
+    const REFUSED: EvaluationExecutionResult = {
+      status: "error",
+      error: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+      details: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+    };
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("records the fact on the tenth refused run, naming the cause", async () => {
+      const { settle, reported } = harness();
+
+      await settle(REFUSED, 9);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("rejected its credentials"),
+        }),
+      ]);
+    });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the errors are passing ones", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 20);
+
+      expect(reported).toEqual([]);
     });
   });
 
@@ -206,7 +241,7 @@ describe("MonitorErrorRateService", () => {
           type: "lw.evaluation.reported",
           data: expect.objectContaining({
             status: "error",
-            error: expect.stringContaining("Evaluator timed out"),
+            error: expect.stringContaining("did not answer in time"),
           }),
         }),
       ]);
