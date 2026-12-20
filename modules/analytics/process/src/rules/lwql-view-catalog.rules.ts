@@ -3443,6 +3443,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       CostUsd: { access: { allOf: ["cost:view"] } },
       JudgeInputTokens: "omit",
       JudgeCacheReadTokens: "omit",
+      BatchPeriodEnd: "omit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },

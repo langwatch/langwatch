@@ -304,6 +304,32 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then only the trace monitor is among them
 
   @integration
+  Scenario: The batch clock lists only enabled per-message batch evaluations with a query
+    Given batch monitors that are on, off, moved to trace level, or saved without a query
+    When the batch clock lists the batch evaluations across projects
+    Then only the one that is on, at batch level, with a query and a schedule is listed
+    And the list comes in id order, a page after a given id at a time
+
+  @integration
+  Scenario: The batch clock pages past a schedule this release cannot read
+    Given a batch monitor whose stored schedule has a shape a later release wrote
+    And a batch monitor with a schedule this release reads, listed after it
+    When the batch clock lists one batch evaluation after the id before them both
+    Then it gets the readable one, so a skipped schedule never leaves a page short and ends the paging
+
+  @unit
+  Scenario: A batch statement reads FROM traces or FROM conversations and is bound to its window
+    When a batch monitor is saved with a statement that leaves out a period parameter or TraceId
+    Then the save is refused with batch_query_needs_period or query_trace_id_missing
+    And a batch statement over conversations that outputs TraceId and ConversationId is accepted
+
+  @unit
+  Scenario: A batch statement bounds its window in the WHERE
+    When a batch monitor is saved with the period end only in the SELECT, inside an OR, with the bounds on the wrong sides, or with each bound on a different column
+    Then the save is refused with batch_query_needs_period
+    And a statement whose WHERE ANDs one column at or after the period start, minus 28 days for a baseline, and the same column before the period end is accepted
+
+  @integration
   Scenario: A batch online evaluation never runs as a guardrail
     Given a batch monitor stored as an enabled guardrail
     When the guardrails of its evaluator are read

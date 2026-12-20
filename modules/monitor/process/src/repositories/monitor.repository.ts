@@ -1,5 +1,6 @@
 import type {
   EnabledGuardrailMonitor,
+  MonitorBatchSchedule,
   Monitor,
   MonitorCreateInput,
   MonitorEnabledGuardrailInput,
@@ -20,6 +21,8 @@ import type { Instant } from "@langwatch/time";
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
+  /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
+  findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
@@ -70,6 +73,8 @@ export interface MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;
+      /** False clears the system-created mark, when the write repurposed the evaluation. */
+      systemCreated?: false;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

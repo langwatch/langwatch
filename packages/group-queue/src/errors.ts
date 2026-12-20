@@ -69,14 +69,48 @@ export class QueueStagingClosedError extends GroupQueueError {
   }
 }
 
+/** How long a send refused over its tenant's backlog bound waits before it is offered again. */
+export const TENANT_BACKLOG_RETRY_AFTER_MS = 30_000;
+
+/**
+ * A send refused because it would open a new group for a tenant whose parked groups reached the
+ * backlog bound. Nothing was staged: the caller keeps the work, handing it to a slower lane.
+ */
+export class TenantBacklogFullError extends GroupQueueError {
+  constructor({
+    queueName,
+    operation,
+  }: {
+    queueName: string;
+    operation: "send" | "sendBatch" | "sendEach";
+  }) {
+    super({
+      queueName,
+      operation,
+      message: "Cannot open a new group: the tenant's parked backlog on this queue is full",
+      retryAfterMs: TENANT_BACKLOG_RETRY_AFTER_MS,
+    });
+    this.name = "TenantBacklogFullError";
+  }
+}
+
 /** Causes followed before giving up, so a cyclic chain cannot spin. */
 const MAX_CAUSE_DEPTH = 8;
 
 /** By name, not class, so a second copy of this package still recognises it; also as a cause. */
 export function isQueueStagingClosed(error: unknown): boolean {
+  return isNamedInCauses({ error, name: "QueueStagingClosedError" });
+}
+
+/** A send refused over its tenant's backlog bound, by name like {@link isQueueStagingClosed}. */
+export function isTenantBacklogFull(error: unknown): boolean {
+  return isNamedInCauses({ error, name: "TenantBacklogFullError" });
+}
+
+function isNamedInCauses({ error, name }: { error: unknown; name: string }): boolean {
   let current = error;
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth += 1) {
-    if (current.name === "QueueStagingClosedError") return true;
+    if (current.name === name) return true;
     current = current.cause;
   }
   return false;

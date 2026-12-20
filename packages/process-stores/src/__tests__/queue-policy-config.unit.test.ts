@@ -18,6 +18,7 @@ const settingsFor = (environment: Record<string, string | undefined>) => {
     queueConcurrency: config.queueConcurrency,
     queueTenantCap: config.queueTenantCap,
     queueGlobalBudget: config.queueGlobalBudget,
+    queueTenantBacklogBound: config.queueTenantBacklogBound,
   };
 };
 
@@ -59,6 +60,18 @@ describe("queue policy settings", () => {
     it("passes the kill switch through", () => {
       expect(policyFor({ LANGWATCH_DISPATCH_TENANT_CAP: "0" })).toEqual({
         tenantConcurrencyCap: 0,
+      });
+    });
+  });
+
+  describe("given a tenant backlog bound", () => {
+    /** @scenario "The backlog bound is an operator setting, on by default" */
+    it("hands the queue the configured bound, and 0 as the kill switch", () => {
+      expect(policyFor({ LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND: "5000" })).toEqual({
+        tenantBacklogBound: 5000,
+      });
+      expect(policyFor({ LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND: "0" })).toEqual({
+        tenantBacklogBound: 0,
       });
     });
   });

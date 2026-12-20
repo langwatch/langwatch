@@ -6,6 +6,8 @@ import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-co
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
+
 /** Every procedure here answers about one project. */
 const evaluationProjectScopeSchemaDefinition = z.object({ projectId: z.string() });
 export interface EvaluationProjectScopeSchema extends Named<
@@ -28,10 +30,16 @@ export interface EvaluationInputsInputSchema extends Named<
 export const evaluationInputsInputSchema: EvaluationInputsInputSchema =
   evaluationInputsInputSchemaDefinition;
 
-/** What an evaluation was run over, offloaded inputs resolved; null when none are stored. */
-const evaluationInputsSchemaDefinition = z.record(z.string(), z.unknown()).nullable();
+/**
+ * What an evaluation was run over, offloaded inputs resolved; their preview when only the preview
+ * was kept; null when none are stored.
+ */
+const evaluationInputsSchemaDefinition = z
+  .union([evaluationInputsPreviewSchema, z.record(z.string(), z.unknown())])
+  .nullable();
 export interface EvaluationInputsSchema extends Named<typeof evaluationInputsSchemaDefinition> {}
 export const evaluationInputsSchema: EvaluationInputsSchema = evaluationInputsSchemaDefinition;
+export type EvaluationInputs = z.infer<typeof evaluationInputsSchema>;
 
 /**
  * A run's field mappings, with no vocabulary attached: which sources a mapping
@@ -106,7 +114,8 @@ export const ONLINE_EVALUATION_TEST_MAX_TRACES = 10;
 
 /**
  * An unsaved online evaluation, as the editor holds it: the query (its aliased selections are
- * the variables) and the evaluator it would run. A batch draft cannot be tested yet.
+ * the variables) and the evaluator it would run. A batch draft reads its schedule's latest
+ * closed window (ADR-261).
  */
 const onlineEvaluationDraftSchemaDefinition = z
   .object({
@@ -120,6 +129,15 @@ const onlineEvaluationDraftSchemaDefinition = z
     workflowId: z.string().nullable().optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
+    schedule: z
+      .object({
+        cron: z.string().trim().min(1).max(200),
+        timezone: z.string().min(1).max(100),
+        windowDays: z.number().int().min(1).max(90).optional(),
+      })
+      .nullable()
+      .optional(),
   })
   .strict();
 
@@ -154,6 +172,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     projectId: z.string().min(1),
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
+    schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
   })
   .strict();
@@ -194,6 +213,8 @@ export type OnlineEvaluationTestPreview = z.infer<typeof onlineEvaluationTestPre
 /** One trace the draft ran on: its variables and the verdict, never reported. */
 const onlineEvaluationTestTraceSchema = z.object({
   traceId: z.string(),
+  /** At conversation level, the conversation the judged trace ends. */
+  conversationId: z.string().optional(),
   variables: z.record(z.string(), z.unknown()),
   status: z.enum(["processed", "skipped", "error"]),
   passed: z.boolean().nullable(),
@@ -227,7 +248,7 @@ export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResu
  */
 export const ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS = 800;
 
-/** The engines a draft can name, as the evaluator engine union names them. */
+/** The engines a draft is priced as: the evaluator engine kinds, and PII detection on its model. */
 export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "llm_judge",
   "decision",
@@ -235,6 +256,7 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "code",
   "query",
   "specialised",
+  "pii",
 ] as const;
 
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */

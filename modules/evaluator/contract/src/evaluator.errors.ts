@@ -112,6 +112,38 @@ export class EvaluatorWorkflowVersionRequiredError extends HandledError {
   }
 }
 
+/** A workflow evaluator was asked to run a published workflow version its workflow lacks. */
+export class EvaluatorWorkflowNotPublishedError extends HandledError {
+  declare readonly code: "evaluator_workflow_not_published";
+
+  constructor(input: { evaluatorId: string; workflowId: string }) {
+    super("evaluator_workflow_not_published", "This evaluator's workflow is not published", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { evaluatorId: input.evaluatorId, workflowId: input.workflowId },
+    });
+    this.name = "EvaluatorWorkflowNotPublishedError";
+  }
+}
+
+/** A workflow evaluator was asked to run a workflow version other than the one published now. */
+export class EvaluatorWorkflowVersionNotPublishedError extends HandledError {
+  declare readonly code: "evaluator_workflow_version_not_published";
+
+  constructor(input: { evaluatorId: string; workflowVersionId: string }) {
+    super(
+      "evaluator_workflow_version_not_published",
+      "This workflow version is not the one the workflow publishes",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { evaluatorId: input.evaluatorId, workflowVersionId: input.workflowVersionId },
+      },
+    );
+    this.name = "EvaluatorWorkflowVersionNotPublishedError";
+  }
+}
+
 /**
  * A second evaluator attached to a workflow that already has one: 400,
  * not the 409 `EvaluatorWorkflowAlreadyAssignedError` uses — the status
@@ -238,5 +270,27 @@ export class EvaluatorDeployedLabelProtectedError extends HandledError {
       { httpStatus: 403, fault: "customer", meta: { evaluatorId, labels } },
     );
     this.name = "EvaluatorDeployedLabelProtectedError";
+  }
+}
+
+/** A template id no shipped evaluator template carries. ADR-265. */
+export class EvaluatorTemplateNotFoundError extends NotFoundError {
+  declare readonly code: "evaluator_template_not_found";
+  constructor(templateId: string) {
+    super("evaluator_template_not_found", { resource: "EvaluatorTemplate", id: templateId });
+    this.name = "EvaluatorTemplateNotFoundError";
+  }
+}
+
+/** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
+export class EvaluatorIdTakenError extends HandledError {
+  declare readonly code: "evaluator_id_taken";
+  constructor(id: string) {
+    super("evaluator_id_taken", "Another evaluator already holds this id.", {
+      httpStatus: 409,
+      meta: { id },
+      fault: "customer",
+    });
+    this.name = "EvaluatorIdTakenError";
   }
 }

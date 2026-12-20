@@ -262,6 +262,9 @@ describe("bucketLabelOf", () => {
 describe("engineBadgeOf and levelNameOf", () => {
   it("names a legacy check type's engine and the editor's levels", () => {
     expect(engineBadgeOf({ checkType: "presidio/pii_detection", evaluator: null })?.name).toBe(
+      "PII detection",
+    );
+    expect(engineBadgeOf({ checkType: "azure/content_safety", evaluator: null })?.name).toBe(
       "Specialised model",
     );
     expect(
@@ -276,6 +279,9 @@ describe("engineBadgeOf and levelNameOf", () => {
         },
       })?.name,
     ).toBe("Decision model");
+    expect(engineBadgeOf({ checkType: "langwatch/topic_clustering", evaluator: null })?.name).toBe(
+      "Topic clustering",
+    );
     expect(levelNameOf("thread")).toBe("Conversation");
     expect(levelNameOf("trace")).toBe("Trace");
   });

@@ -1,10 +1,14 @@
 import type { LangevalsPayloadStaging } from "../channels/langevals.channel.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analytics-fold-cache.repository.ts";
+import type { EvaluationBatchTallyRepository } from "./evaluation-batch-tally.repository.ts";
+import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
 import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
+import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
+import type { EvaluationStuckRunRepository } from "./evaluation-stuck-run.repository.ts";
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
 import type { MonitorPerformanceRepository } from "./monitor-performance.repository.ts";
@@ -27,12 +31,20 @@ export interface EvaluationRepositories {
   readonly dailySpend: EvaluationDailySpendRepository;
   /** The traces each micro-batch online evaluation waits to check, for up to a day (ADR-246). */
   readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
+  /** Each batch-level evaluation's windows (ADR-261). */
+  readonly batchWindows: EvaluationBatchWindowRepository;
+  /** Each batch window's judged, capped and failed items, for 90 days (ADR-261). */
+  readonly batchTallies: EvaluationBatchTallyRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */
   readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   /** The online evaluations list and Results tab read over the runs (ADR-245). */
   readonly onlineResults: OnlineEvaluationResultsRepository;
+  /** Stored runs whose error texts may hold a key, for the redaction step. */
+  readonly storedErrors: EvaluationStoredErrorRepository;
+  /** Runs left scheduled or in progress with no change, across tenants, for the stuck-run sweep. */
+  readonly stuckRuns: EvaluationStuckRunRepository;
   readonly inputs: EvaluationInputRepository;
   /** Parks an oversized langevals body in object storage while its call is in flight. */
   readonly langevalsStaging: LangevalsPayloadStaging;
