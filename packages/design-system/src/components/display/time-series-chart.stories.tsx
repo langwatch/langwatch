@@ -64,6 +64,17 @@ export const Default: Story = {
   },
 };
 
+/** A screen that opens what sits behind a moment: the plot reads as clickable. */
+export const Clickable: Story = {
+  args: {
+    label: "Requests per day",
+    series: [REQUESTS],
+    formatValue: requests,
+    formatTick: requestTick,
+    onPointClick: () => undefined,
+  },
+};
+
 /** Money on the axis and in the reading; the unit travels in the formatter. */
 export const Cost: Story = {
   args: { label: "Cost per day", series: [COST], formatValue: dollars },

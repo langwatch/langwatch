@@ -24,6 +24,12 @@ Feature: Time series chart
     Then a reading shows that day, the series name and its value in the formatted unit
 
   @integration
+  Scenario: Clicking a moment hands it to the screen
+    Given a drawn chart whose screen opens what sits behind a moment
+    When the reader clicks the third day
+    Then the screen is told the third moment was picked
+
+  @integration
   Scenario: A chart with no points keeps its box and says so
     Given a series with no points
     When the chart is drawn

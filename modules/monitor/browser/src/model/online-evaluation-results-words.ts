@@ -35,6 +35,8 @@ export type OnlineEvaluationSummaryRow = {
   autoPausedReason: string | null;
   executionMode: string;
   createdByName: string | null;
+  /** Epoch milliseconds; null when the list did not carry it. */
+  createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
 };

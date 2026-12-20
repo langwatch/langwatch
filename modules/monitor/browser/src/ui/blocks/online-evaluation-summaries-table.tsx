@@ -1,6 +1,6 @@
 /**
- * The online evaluations list while the editor is on: each evaluation's engine, level, last seven
- * days, runs, cost a day and status, and a click through to its Results tab.
+ * The online evaluations list while the editor is on: each evaluation's creator, engine, level,
+ * last seven days, runs and last run, cost a day and status, and a link to its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -19,6 +19,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { createdWordsOf, lastRunWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
   engineBadgeOf,
@@ -108,6 +109,26 @@ function WeekCell({
   );
 }
 
+function CreatedWords({ row }: { row: OnlineEvaluationSummaryRow }) {
+  const words = createdWordsOf({ createdByName: row.createdByName, createdAt: row.createdAt });
+  if (!words) return null;
+  return (
+    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-created-${row.id}`}>
+      {words}
+    </Text>
+  );
+}
+
+function LastRunWords({ row }: { row: OnlineEvaluationSummaryRow }) {
+  const words = lastRunWordsOf(row.summary?.lastRunAt);
+  if (!words) return null;
+  return (
+    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-last-run-${row.id}`}>
+      {words}
+    </Text>
+  );
+}
+
 function StatusCell({
   row,
   canManage,
@@ -181,11 +202,7 @@ export const OnlineEvaluationSummariesTable = ({
                     Guardrail
                   </Badge>
                 )}
-                {row.createdByName && (
-                  <Text textStyle="xs" color="fg.muted">
-                    {`Created by ${row.createdByName}`}
-                  </Text>
-                )}
+                <CreatedWords row={row} />
               </HStack>
             </VStack>
           </ListTable.Cell>
@@ -220,6 +237,7 @@ export const OnlineEvaluationSummariesTable = ({
                 {summariesState === "failed" ? "" : formatCount(row.summary?.totals.runs ?? 0)}
               </Text>
             )}
+            {summariesState === "ready" && <LastRunWords row={row} />}
           </ListTable.Cell>
           <ListTable.Cell>
             {summariesState === "loading" && <Skeleton height="14px" width="48px" />}

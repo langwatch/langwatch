@@ -57,6 +57,8 @@ export interface TimeSeriesChartProps {
   emptyDescription?: string;
   /** Dashed lines at moments of the x axis, each tagged: where a new version started. */
   markers?: readonly TimeSeriesMarker[];
+  /** Called with the clicked moment's index in the longest series; the plot reads as clickable. */
+  onPointClick?: (args: { index: number }) => void;
   "data-testid"?: string;
 }
 
@@ -192,6 +194,7 @@ export function TimeSeriesChart({
   height = 220,
   emptyDescription,
   markers = [],
+  onPointClick,
   "data-testid": testId,
 }: TimeSeriesChartProps) {
   const key = useId().replaceAll(":", "");
@@ -223,6 +226,12 @@ export function TimeSeriesChart({
             data={rows}
             accessibilityLayer={false}
             margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+            style={onPointClick ? { cursor: "pointer" } : undefined}
+            onClick={(state) => {
+              const index = state?.activeIndex;
+              if (!onPointClick || index === null || index === undefined) return;
+              onPointClick({ index: Number(index) });
+            }}
           >
             <defs>
               <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">

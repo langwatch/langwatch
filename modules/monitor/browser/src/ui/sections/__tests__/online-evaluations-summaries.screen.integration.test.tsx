@@ -198,6 +198,36 @@ describe("given the online evaluations editor is on", () => {
       });
     });
 
+    /** @scenario Each row names who created the evaluation, when, and when it last ran */
+    it("names the creator, the creation day and the last run", () => {
+      state.monitors = [
+        monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: new Date(2026, 11, 3, 12) }),
+      ];
+      state.summaries = [summary({ lastRunAt: Date.now() - 2 * 60 * 60 * 1000 })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created by Ana on 3 Dec 2026",
+      );
+      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
+        /^Last ran (about )?2 hours ago$/,
+      );
+    });
+
+    /** @scenario An evaluation without a recorded creator still says when it was created */
+    it("says when it was created and shows no last run", () => {
+      state.monitors = [monitor({ createdBy: null, createdAt: "2026-12-03T12:00:00.000Z" })];
+      state.summaries = [summary({ lastRunAt: null })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created 3 Dec 2026",
+      );
+      expect(within(row).queryByTestId("monitor-last-run-mon_judge")).toBeNull();
+    });
+
     /** @scenario A scored evaluation shows its mean score and a category evaluation its leading label */
     it("reads a mean score and a leading label", () => {
       state.monitors = [

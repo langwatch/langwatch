@@ -43,6 +43,13 @@ Feature: Online evaluation results in the list and the Results tab
       Then its cost per day is 0.5 US dollars, not a seventh of it
 
     @unit
+    Scenario: The list says when each evaluation last ran
+      Given an evaluation whose newest run this week was yesterday
+      And an evaluation without a run this week
+      When the viewer opens the online evaluations list
+      Then the first's last run is yesterday's run and the second has none
+
+    @unit
     Scenario: A new evaluation's first hour is not multiplied into a day
       Given an evaluation created an hour ago that ran 10 times
       When the viewer opens the online evaluations list
