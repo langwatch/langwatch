@@ -363,9 +363,11 @@ def _prepare_data(
 
 
 class _EvaluateRequestEncoder(SerializableWithStringFallback):
-    """Sends numpy scalars and arrays as plain numbers and lists."""
+    """Sends pandas NA/NaT as null and numpy values as plain numbers and lists."""
 
     def default(self, o: Any) -> Any:
+        if builtins.type(o).__name__ in ("NAType", "NaTType"):
+            return None
         if hasattr(o, "dtype") and hasattr(o, "tolist"):
             return self.encode_safe(o.tolist())
         return super().default(o)

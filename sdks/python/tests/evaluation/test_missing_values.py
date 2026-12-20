@@ -4,6 +4,7 @@ import json
 
 import httpx
 import numpy as np
+import pandas as pd
 
 from langwatch.evaluation import _prepare_data, evaluate
 
@@ -23,12 +24,16 @@ class TestMissingValues:
                 "output": float("nan"),
                 "contexts": ["a", float("nan")],
                 "expected_contexts": [None, "b"],
+                "expected_output": pd.NA,
+                "contexts_seen_at": pd.NaT,
             }
         )
 
         assert body["data"]["output"] is None
         assert body["data"]["contexts"] == ["a", ""]
         assert body["data"]["expected_contexts"] == ["", "b"]
+        assert body["data"]["expected_output"] is None
+        assert body["data"]["contexts_seen_at"] is None
 
     # @scenario "Numpy and other non-JSON values are sent as their JSON form"
     def test_sends_numpy_and_unknown_values_as_json(self):
