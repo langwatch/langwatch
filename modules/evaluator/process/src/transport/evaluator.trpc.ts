@@ -103,8 +103,9 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
     }),
   )
 
+  // Moving the pin is an edit, and an update that changes workflowId moves it too.
   .procedure("useWorkflowVersion")
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:update")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().useWorkflowVersion({
       id: input.id,

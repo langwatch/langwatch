@@ -495,7 +495,7 @@ Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator
 | `evaluators.listTemplates`         | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`            | inline                            |
 | `evaluators.create`                | mutation | Permission `evaluations:create` | `evaluatorApiCreateInputSchema`             | `evaluatorSchema`                 |
 | `evaluators.update`                | mutation | Permission `evaluations:update` | `evaluatorApiUpdateInputSchema`             | `evaluatorSchema`                 |
-| `evaluators.useWorkflowVersion`    | mutation | Permission `evaluations:manage` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
+| `evaluators.useWorkflowVersion`    | mutation | Permission `evaluations:update` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
 | `evaluators.getRelatedEntities`    | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorRelatedEntitiesSchema`  |
 | `evaluators.listByWorkflow`        | query    | Permission `workflows:view`     | `evaluatorApiWorkflowInputSchema`           | inline                            |
 | `evaluators.cascadeArchive`        | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorCascadeArchiveSchema`   |
