@@ -404,8 +404,11 @@ class SettlementEvaluations extends AutomationSettlementEvaluationRepository {
 class SettlementWriter extends AutomationPersistActionRepository {
   readonly labelWrites: Record<string, unknown>[] = [];
   readonly annotationWrites: Record<string, unknown>[] = [];
-  readonly datasetWrites: { datasetRecords: { id: string }[]; matchesLooseNames?: boolean }[] =
-    [];
+  readonly datasetWrites: {
+    datasetRecords: { id: string }[];
+    matchesLooseNames?: boolean;
+    redelivered?: boolean;
+  }[] = [];
   readonly errors = new Map<string, unknown>();
 
   async addToAnnotationQueue(input: Record<string, unknown>): Promise<void> {
@@ -419,6 +422,7 @@ class SettlementWriter extends AutomationPersistActionRepository {
   async addToDataset(input: {
     datasetRecords: { id: string }[];
     matchesLooseNames?: boolean;
+    redelivered?: boolean;
   }): Promise<void> {
     const recordId = input.datasetRecords[0]?.id ?? "";
     const errorEntry = [...this.errors].find(([traceId]) => recordId.includes(traceId));

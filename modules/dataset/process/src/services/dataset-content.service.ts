@@ -329,6 +329,9 @@ export class DatasetContentService implements DatasetContent {
       entries,
       forcedIds,
       storage,
+      skipIfHeld: input.skipExistingIds
+        ? input.entries.flatMap((entry) => (entry.id === undefined ? [] : [entry.id]))
+        : [],
     });
     return entries.map((entry, index) => toDatasetRecord({ id: forcedIds[index], entry }, dataset));
   }

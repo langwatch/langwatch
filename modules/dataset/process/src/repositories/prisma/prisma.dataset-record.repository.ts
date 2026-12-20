@@ -10,6 +10,7 @@ import { skipTenantCheck } from "@langwatch/prisma-client";
 import { type Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { prismaTables } from "@langwatch/prisma-client/ownership";
 
+import { assertNoneHeldElsewhere } from "../../rules/dataset-record-ids.rules.ts";
 import { lockedView } from "../../rules/dataset-record-lock.rules.ts";
 import type {
   DatasetRecordRepository,
@@ -151,6 +152,7 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`dataset:${input.datasetId}`}, 0
     datasetId: string;
     projectId: string;
     entries: (DatasetRecordInput & { id: string })[];
+    skipExisting?: boolean;
   }): Promise<DatasetRecord[]> {
     await this.database.datasetRecord.createMany({
       data: input.entries.map(({ id, ...entry }) => ({
@@ -159,6 +161,7 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`dataset:${input.datasetId}`}, 0
         projectId: input.projectId,
         entry: entry as Prisma.InputJsonValue,
       })),
+      skipDuplicates: input.skipExisting ?? false,
     });
     const rows = await this.database.$queryRaw<unknown[]>`
       SELECT "id", "datasetId", "projectId", "entry", "createdAt", "updatedAt"
@@ -168,7 +171,9 @@ SELECT pg_advisory_xact_lock(hashtextextended(${`dataset:${input.datasetId}`}, 0
          AND "id" = ANY(${input.entries.map((entry) => entry.id)}::text[])
        ORDER BY "createdAt" ASC, "id" COLLATE "C" ASC
     `;
-    return rows.map(toDatasetRecord);
+    const records = rows.map(toDatasetRecord);
+    if (input.skipExisting) assertNoneHeldElsewhere({ entries: input.entries, records });
+    return records;
   }
 
   async update(input: {

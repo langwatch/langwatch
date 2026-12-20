@@ -263,3 +263,43 @@ Feature: Shared Dataset service
     When records are added without ids
     Then each record returned carries the id it was stored under
     And those ids update and delete the stored records
+
+  Rule: A redelivered write that skips existing ids adds each row once
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in the record table
+      Given a dataset in the record table that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in chunks
+      Given a dataset stored in chunks that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A retried add that skips existing ids keeps one copy of each row in a single legacy file
+      Given a dataset kept as one legacy file that already holds rows "rec-a" and "rec-b"
+      When rows "rec-a", "rec-b" and "rec-c" are added again with skipExistingIds
+      Then the dataset holds each row once, "rec-a" and "rec-b" as first stored
+
+    @unit
+    Scenario: A chunked dataset finds a retried row after other rows were appended
+      Given a dataset stored in chunks that holds "rec-a" and gained rows after it
+      When "rec-a" is added again with skipExistingIds, once the scan before the lock is out of date
+      Then the dataset still holds one "rec-a"
+
+    @integration
+    Scenario: A retried add that skips existing ids raises no unique violation in Postgres
+      Given a dataset in the record table that holds row "rec-a"
+      When rows "rec-a" and "rec-b" are written again with skipExistingIds
+      Then the write succeeds and both rows read back once
+      And without skipExistingIds the same write fails on the unique id
+
+    @integration
+    Scenario: A skipped id another dataset holds refuses the write
+      Given row "rec-a" belongs to another dataset
+      When rows "rec-a" and "rec-b" are written with skipExistingIds
+      Then the write fails with code dataset_record_id_taken
+      And "rec-b" is not written either

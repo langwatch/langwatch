@@ -30,6 +30,7 @@ import type { DatasetSingleFileRepository } from "../repositories/dataset-single
 import type { DatasetRow } from "../repositories/dataset.repository.ts";
 import { mapPreviousColumnsToNewColumns } from "../rules/dataset-chunk-lines.rules.ts";
 import { assertColumnsCurrent } from "../rules/dataset-columns.rules.ts";
+import { withoutHeldIds } from "../rules/dataset-record-ids.rules.ts";
 import {
   matchesDatasetSearch,
   refuseSearchScan,
@@ -191,7 +192,11 @@ export class DatasetSingleFileService implements Omit<
       id: id ?? this.generateId(),
       entry,
     }));
-    await this.appendRecords({ dataset, records: added });
+    await this.appendRecords({
+      dataset,
+      records: added,
+      skipExistingIds: input.input.skipExistingIds ?? false,
+    });
     return added.map((record) =>
       this.toDatasetRecord({ id: record.id, entry: sanitizedEntry(record.entry) }, dataset),
     );
@@ -201,6 +206,8 @@ export class DatasetSingleFileService implements Omit<
   async appendRecords(input: {
     dataset: DatasetRef;
     records: readonly { id: string; entry: Record<string, unknown> }[];
+    /** A record whose id the file already holds is kept as stored, not appended again. */
+    skipExistingIds?: boolean;
   }): Promise<void> {
     const { dataset } = input;
     const added = input.records.map((record) => ({
@@ -208,7 +215,14 @@ export class DatasetSingleFileService implements Omit<
       entry: sanitizedEntry(record.entry),
     }));
     await this.rewrite(dataset, (records, now) => ({
-      records: appendSingleFileRecords({ ...keyOf(dataset), records, added, now }),
+      records: appendSingleFileRecords({
+        ...keyOf(dataset),
+        records,
+        added: input.skipExistingIds
+          ? withoutHeldIds({ entries: added, held: idsOf(records) })
+          : added,
+        now,
+      }),
       answer: undefined,
     }));
   }
@@ -347,4 +361,8 @@ function pageOf(input: {
     data: records.slice((page - 1) * limit, page * limit),
     pagination: { page, limit, total, totalPages: total === 0 ? 0 : Math.ceil(total / limit) },
   };
+}
+
+function idsOf(records: readonly SingleFileRecord[]): ReadonlySet<string> {
+  return new Set(records.flatMap((record) => (record.id === undefined ? [] : [record.id])));
 }
