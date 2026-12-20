@@ -34,7 +34,7 @@ export const formatMetricValue = ({
   value: number;
 }): string => {
   if (kind === "passRate") return `${Math.round(value * 100)}%`;
-  if (kind === "cost") return formatCost(value);
+  if (kind === "cost") return value === 0 ? "$0" : formatCost(value);
   if (kind === "duration") return formatLatency(value);
   return roundScore(value);
 };
@@ -61,7 +61,7 @@ const DotStrip = ({ metric }: { metric: MetricDistribution }) => {
           {formatMetricValue({ kind: metric.kind, value: low })}
         </Text>
       </VStack>
-      <svg width={STRIP_WIDTH} height={STRIP_HEIGHT}>
+      <svg width={STRIP_WIDTH} height={STRIP_HEIGHT} style={{ flexShrink: 0 }}>
         <title>{label}</title>
         <line x1={0} x2={0} y1={PAD_Y} y2={STRIP_HEIGHT - PAD_Y} stroke={AXIS_COLOR} />
         {metric.points.map((point, index) => (
@@ -99,7 +99,8 @@ const MetricColumn = ({ metric }: { metric: MetricDistribution }) => (
   <VStack
     align="stretch"
     gap={1}
-    width={`${STRIP_WIDTH + 36}px`}
+    minWidth={`${STRIP_WIDTH + 36}px`}
+    maxWidth={`${STRIP_WIDTH + 72}px`}
     flexShrink={0}
     data-testid={`single-run-metric-${metric.id}`}
   >
