@@ -87,6 +87,29 @@ class TestToLitellmCostMap:
         assert "cache_read_input_token_cost" not in cost_map["acme/priced"]
 
     # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_negative_rate_in_a_long_context_tier(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/tiered": model(
+                    "acme/tiered",
+                    1e-7,
+                    5e-7,
+                    tiers=[
+                        {
+                            "promptTokensAbove": 100000,
+                            "inputCostPerToken": -1,
+                            "outputCostPerToken": 2.5e-6,
+                        }
+                    ],
+                )
+            }
+        )
+
+        entry = cost_map["acme/tiered"]
+        assert "input_cost_per_token_above_100000_tokens" not in entry
+        assert entry["output_cost_per_token_above_100000_tokens"] == 2.5e-6
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
     def test_the_app_catalog_registers_no_negative_rate(self, monkeypatch):
         monkeypatch.delenv(PRICING_DIR_ENV, raising=False)
         directory = pricing_dir()
