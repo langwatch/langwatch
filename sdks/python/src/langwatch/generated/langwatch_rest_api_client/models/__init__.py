@@ -11625,6 +11625,7 @@ from .rerun_run_plan_response_200_items_item_target_scenario_mappings_additional
     RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .rerun_run_plan_response_200_items_item_target_type import RerunRunPlanResponse200ItemsItemTargetType
+from .rerun_run_plan_response_200_shadowed_evaluators_item import RerunRunPlanResponse200ShadowedEvaluatorsItem
 from .rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 from .rerun_run_plan_response_404 import RerunRunPlanResponse404
 from .revoke_api_key_response_200 import RevokeApiKeyResponse200
@@ -11698,6 +11699,7 @@ from .run_run_plan_response_200_items_item_target_scenario_mappings_additional_p
     RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_run_plan_response_200_items_item_target_type import RunRunPlanResponse200ItemsItemTargetType
+from .run_run_plan_response_200_shadowed_evaluators_item import RunRunPlanResponse200ShadowedEvaluatorsItem
 from .run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 from .run_test_suite_body import RunTestSuiteBody
 from .run_test_suite_body_parameters import RunTestSuiteBodyParameters
@@ -11736,6 +11738,7 @@ from .run_test_suite_response_200_items_item_target_scenario_mappings_additional
     RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_test_suite_response_200_items_item_target_type import RunTestSuiteResponse200ItemsItemTargetType
+from .run_test_suite_response_200_shadowed_evaluators_item import RunTestSuiteResponse200ShadowedEvaluatorsItem
 from .run_test_suite_response_200_skipped_archived import RunTestSuiteResponse200SkippedArchived
 from .run_test_suite_response_404 import RunTestSuiteResponse404
 from .sample_instant_eval_run_response_200 import SampleInstantEvalRunResponse200
@@ -18243,6 +18246,7 @@ __all__ = (
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RerunRunPlanResponse200ItemsItemTargetType",
+    "RerunRunPlanResponse200ShadowedEvaluatorsItem",
     "RerunRunPlanResponse200SkippedArchived",
     "RerunRunPlanResponse404",
     "RevokeApiKeyResponse200",
@@ -18292,6 +18296,7 @@ __all__ = (
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunRunPlanResponse200ItemsItemTargetType",
+    "RunRunPlanResponse200ShadowedEvaluatorsItem",
     "RunRunPlanResponse200SkippedArchived",
     "RunTestSuiteBody",
     "RunTestSuiteBodyParameters",
@@ -18312,6 +18317,7 @@ __all__ = (
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunTestSuiteResponse200ItemsItemTargetType",
+    "RunTestSuiteResponse200ShadowedEvaluatorsItem",
     "RunTestSuiteResponse200SkippedArchived",
     "RunTestSuiteResponse404",
     "SampleInstantEvalRunResponse200",
