@@ -208,7 +208,7 @@ update(input: EvaluatorUpdateInput): Promise<Evaluator>;
 
 #### `useWorkflowVersion`
 
-Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a later publish leaves it there (ADR-267). Refused when the workflow publishes none, or another version than the one named.
+Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a later publish leaves it there (ADR-268). Refused when the workflow publishes none, or another version than the one named.
 
 ```typescript
 useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller }): Promise<Evaluator>;
@@ -216,7 +216,7 @@ useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?
 
 #### `followLatestWorkflowVersion`
 
-Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-267).
+Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-268).
 
 ```typescript
 followLatestWorkflowVersion(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
