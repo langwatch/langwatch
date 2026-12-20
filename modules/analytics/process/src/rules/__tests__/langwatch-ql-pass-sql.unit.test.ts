@@ -389,3 +389,75 @@ describe("given a page pass over conversations", () => {
     });
   });
 });
+
+describe("given a keys pass in spread order", () => {
+  const spread = ({
+    keyColumns,
+    after,
+    sql = SQL,
+  }: {
+    keyColumns: readonly LangWatchQLPassKeyColumn[];
+    after?: { traceId: string; spanId: string | null };
+    sql?: string;
+  }) =>
+    langWatchQLPassSql({
+      sql,
+      pass: { kind: "keys", keyColumns, limit: 501, order: "spread", ...(after ? { after } : {}) },
+    });
+
+  describe("when the first page is composed", () => {
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("orders by the trace id's hash, then the id, and bounds the page", () => {
+      const { sql } = spread({ keyColumns: [] });
+
+      expect(sql).toContain("ORDER BY (cityHash64(q.TraceId), q.TraceId)\nLIMIT 501");
+    });
+  });
+
+  describe("when a later page is composed", () => {
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("starts after the cursor's place in the same hashed order", () => {
+      const pass = spread({ keyColumns: [], after: { traceId: "t0", spanId: null } });
+      const cursor = `{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`;
+
+      expect(pass.sql).toContain(
+        `WHERE (cityHash64(q.TraceId), q.TraceId) > (cityHash64(${cursor}), ${cursor})`,
+      );
+      expect(pass.parameters).toEqual({ [LWQL_PASS_AFTER_TRACE_PARAMETER]: "t0" });
+    });
+
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("hashes the trace and span pair on both sides when the rows are spans", () => {
+      const pass = spread({
+        keyColumns: ["SpanId"],
+        after: { traceId: "t0", spanId: "s0" },
+        sql: SPAN_SQL,
+      });
+      const trace = `{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`;
+      const span = `{${LWQL_PASS_AFTER_SPAN_PARAMETER}:String}`;
+
+      expect(pass.sql).toContain(
+        "WHERE (cityHash64(q.TraceId, q.SpanId), q.TraceId, q.SpanId) > " +
+          `(cityHash64(${trace}, ${span}), ${trace}, ${span})`,
+      );
+      expect(pass.sql).toContain("ORDER BY (cityHash64(q.TraceId, q.SpanId), q.TraceId, q.SpanId)");
+    });
+
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("keeps the hashed order in both steps of a two-step read", () => {
+      const pass = {
+        kind: "keys",
+        keyColumns: ["ConversationId"],
+        limit: 501,
+        order: "spread",
+      } as const;
+
+      expect(langWatchQLPassRowIdsSql({ sql: SQL, pass }).sql).toContain(
+        "ORDER BY (cityHash64(k.TraceId), k.TraceId)",
+      );
+      expect(langWatchQLPassKeysOfTracesSql({ sql: SQL, pass, traceIds: ["t1"] }).sql).toContain(
+        "ORDER BY (cityHash64(q.TraceId), q.TraceId)",
+      );
+    });
+  });
+});

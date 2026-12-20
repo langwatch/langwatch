@@ -1,42 +1,65 @@
 /**
- * The level settings: the level picker and, for a conversation, when it ends. Plain words shows
- * them in the level token's popover, Variables as its Level and Ends when rows.
+ * The level settings: the level picker and, for a conversation, when it ends, for a batch, when it
+ * runs and what it judges. Plain words shows them in the level token's popover, Variables as rows.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
+ * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import { Text, VStack } from "@langwatch/design-system/primitives";
+import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
 
+import { scheduleOf, type BatchSchedule } from "../../model/online-evaluation-batch.ts";
 import {
   DEFAULT_END_RULE,
   type EndRuleDraft,
   type EndRuleIssues,
 } from "../../model/online-evaluation-end-rule.ts";
-import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+import type { EditorLevel, LevelChoice } from "../../model/online-evaluation-query-words.ts";
+import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
 
 /** The level and its settings as the form holds them. */
 export type LevelSettingsValue = Readonly<{
+  /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
-  onLevelChange: (level: EditorLevel) => void;
+  isBatch: boolean;
+  onLevelChange: (choice: LevelChoice) => void;
   endRule: EndRuleDraft;
   onEndRuleChange: (endRule: EndRuleDraft) => void;
   endRuleIssues?: EndRuleIssues | undefined;
+  schedule: BatchSchedule;
+  onPeriodChange: (period: MonitorBatchPeriod) => void;
+  onBatchItemChange: (item: EditorLevel) => void;
 }>;
 
 /** With no level settings handed in, the statement is a trace's and the level stays put. */
 export const TRACE_LEVEL: LevelSettingsValue = {
   level: "trace",
+  isBatch: false,
   onLevelChange: () => {},
   endRule: DEFAULT_END_RULE,
   onEndRuleChange: () => {},
+  schedule: scheduleOf({ period: "daily", timezone: "UTC" }),
+  onPeriodChange: () => {},
+  onBatchItemChange: () => {},
 };
 
-/** The level popover's body: the picker, then when a conversation ends. */
+/** The picker's choice for these settings. */
+export function levelChoiceOf(settings: LevelSettingsValue): LevelChoice {
+  return settings.isBatch ? "batch" : settings.level;
+}
+
+/** Whether these settings judge each conversation once it ends. */
+export function isConversationLevel(settings: LevelSettingsValue): boolean {
+  return !settings.isBatch && settings.level === "conversation";
+}
+
+/** The level popover's body: the picker, then when a conversation ends or when a batch runs. */
 export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
   return (
     <VStack align="stretch" gap={3} width="360px" data-testid="level-settings">
-      <LevelPicker level={settings.level} onChange={settings.onLevelChange} />
-      {settings.level === "conversation" && (
+      <LevelPicker level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
+      {isConversationLevel(settings) && (
         <VStack align="stretch" gap={2}>
           <Text textStyle="xs" color="fg.subtle">
             Judged once, when the conversation ends. It ends when
@@ -47,6 +70,14 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
             issues={settings.endRuleIssues}
           />
         </VStack>
+      )}
+      {settings.isBatch && (
+        <BatchControls
+          schedule={settings.schedule}
+          item={settings.level}
+          onPeriodChange={settings.onPeriodChange}
+          onItemChange={settings.onBatchItemChange}
+        />
       )}
     </VStack>
   );

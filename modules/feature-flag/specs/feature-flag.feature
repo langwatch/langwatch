@@ -204,6 +204,13 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       And an env override for the flag still wins
 
     @unit
+    Scenario: A caller that retries can tell an unreadable flag from an off one
+      Given the operator store cannot be read
+      When a caller asks for the flag's state instead of whether it is enabled
+      Then the state is unreadable, never the registry default
+      And an env override for the flag still answers on or off
+
+    @unit
     Scenario: A malformed stored rules payload is ignored
       Given a flag's stored rules payload does not parse
       When a caller resolves the flag

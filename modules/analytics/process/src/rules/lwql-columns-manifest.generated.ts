@@ -422,6 +422,7 @@ export interface LwqlClickHouseRows {
     readonly CostUsd: "Nullable(Float64)";
     readonly JudgeInputTokens: "Nullable(UInt64)";
     readonly JudgeCacheReadTokens: "Nullable(UInt64)";
+    readonly BatchPeriodEnd: "Nullable(DateTime64(3))";
   };
   readonly evaluation_runs_by_trace_id_index: {
     readonly TenantId: "String";

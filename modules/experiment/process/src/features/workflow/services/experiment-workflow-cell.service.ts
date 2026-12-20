@@ -4,6 +4,7 @@
  * name, and node costs are summed. Column evaluators are graded afterwards, if a result came back.
  */
 
+import { redactedErrorOf } from "@langwatch/evaluation-contract";
 import {
   UNNAMED_FAILURE,
   type EvaluationV3Event,
@@ -418,7 +419,7 @@ export class ExperimentWorkflowCellService {
       }
     } catch (error) {
       logger.error(
-        { error, rowIndex: cell.rowIndex, targetId: cell.targetId },
+        { error: redactedErrorOf(error), rowIndex: cell.rowIndex, targetId: cell.targetId },
         "Workflow cell execution failed",
       );
       yield mapThrownErrorEvent({ error, rowIndex: cell.rowIndex, targetId: cell.targetId });

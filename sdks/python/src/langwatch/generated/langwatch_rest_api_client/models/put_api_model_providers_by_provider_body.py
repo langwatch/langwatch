@@ -35,6 +35,7 @@ class PutApiModelProvidersByProviderBody:
         custom_models (list[PutApiModelProvidersByProviderBodyCustomModelsType0Item] | list[str] | Unset):
         custom_embeddings_models (list[PutApiModelProvidersByProviderBodyCustomEmbeddingsModelsType0Item] | list[str] |
             Unset):
+        cleared_secrets (list[str] | Unset):
         extra_headers (list[PutApiModelProvidersByProviderBodyExtraHeadersItem] | Unset):
         default_model (str | Unset):
     """
@@ -45,6 +46,7 @@ class PutApiModelProvidersByProviderBody:
     custom_embeddings_models: (
         list[PutApiModelProvidersByProviderBodyCustomEmbeddingsModelsType0Item] | list[str] | Unset
     ) = UNSET
+    cleared_secrets: list[str] | Unset = UNSET
     extra_headers: list[PutApiModelProvidersByProviderBodyExtraHeadersItem] | Unset = UNSET
     default_model: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -80,6 +82,10 @@ class PutApiModelProvidersByProviderBody:
         else:
             custom_embeddings_models = self.custom_embeddings_models
 
+        cleared_secrets: list[str] | Unset = UNSET
+        if not isinstance(self.cleared_secrets, Unset):
+            cleared_secrets = self.cleared_secrets
+
         extra_headers: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.extra_headers, Unset):
             extra_headers = []
@@ -102,6 +108,8 @@ class PutApiModelProvidersByProviderBody:
             field_dict["customModels"] = custom_models
         if custom_embeddings_models is not UNSET:
             field_dict["customEmbeddingsModels"] = custom_embeddings_models
+        if cleared_secrets is not UNSET:
+            field_dict["clearedSecrets"] = cleared_secrets
         if extra_headers is not UNSET:
             field_dict["extraHeaders"] = extra_headers
         if default_model is not UNSET:
@@ -192,6 +200,8 @@ class PutApiModelProvidersByProviderBody:
 
         custom_embeddings_models = _parse_custom_embeddings_models(d.pop("customEmbeddingsModels", UNSET))
 
+        cleared_secrets = cast(list[str], d.pop("clearedSecrets", UNSET))
+
         _extra_headers = d.pop("extraHeaders", UNSET)
         extra_headers: list[PutApiModelProvidersByProviderBodyExtraHeadersItem] | Unset = UNSET
         if _extra_headers is not UNSET:
@@ -210,6 +220,7 @@ class PutApiModelProvidersByProviderBody:
             custom_keys=custom_keys,
             custom_models=custom_models,
             custom_embeddings_models=custom_embeddings_models,
+            cleared_secrets=cleared_secrets,
             extra_headers=extra_headers,
             default_model=default_model,
         )

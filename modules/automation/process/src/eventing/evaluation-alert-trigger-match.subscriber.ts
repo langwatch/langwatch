@@ -240,6 +240,8 @@ export async function handleEvaluationAlertTriggerMatch(
   const now = nowInstant().epochMilliseconds;
   if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
+  // A result written for history starts no automation, and adds or removes no label.
+  if (evaluation.row?.origin === "backfill") return;
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;

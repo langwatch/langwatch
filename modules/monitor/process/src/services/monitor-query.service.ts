@@ -33,6 +33,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
+  batchStatementIssues,
   conversationStatementIssues,
   endConditionIssues,
   endConditionStatement,
@@ -307,6 +308,7 @@ export class MonitorQueryService {
         isDeterministic: input.isDeterministic,
       }),
       ...conversationStatementIssues({ level: state.level, selections: statement.selections }),
+      ...batchStatementIssues({ level: state.level, description: statement }),
     ];
     return refused.length > 0
       ? { issues: refused }

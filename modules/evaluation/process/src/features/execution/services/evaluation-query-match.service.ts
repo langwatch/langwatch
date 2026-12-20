@@ -5,6 +5,7 @@ import { monitorRunsAfterOf, type MonitorWithEvaluator } from "@langwatch/monito
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { BATCH_SKIP } from "../../../rules/evaluation-batch.rules.ts";
 import {
   asConversationEnd,
   conversationEndCheckOf,
@@ -93,18 +94,10 @@ export class EvaluationQueryMatchService {
     /** The command's flag read, shared with its sampling decision; else read here. */
     microbatchFlag?: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    const { data, monitor } = input;
+    const { data, monitor, judgedBy = monitor } = input;
     const flag = input.microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId });
-    if (data.microbatch && data.conversation?.stage === "ended") {
-      return this.decideConversationEnd({ data, monitor, flag });
-    }
-    if (data.microbatch) {
-      return this.decideMicrobatchMatch({
-        data,
-        monitor,
-        judgedBy: input.judgedBy ?? monitor,
-        flag,
-      });
+    if (data.batch || data.microbatch) {
+      return this.decideCarried({ data, monitor, judgedBy, flag });
     }
     if (awaitsUpstream(monitor) && (await flag.isOn())) {
       return { kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream };
@@ -238,6 +231,47 @@ export class EvaluationQueryMatchService {
         return answer;
       },
     };
+  }
+
+  /** A run carrying what decides it: a batch item, a conversation end or a micro-batch match. */
+  private decideCarried({
+    data,
+    monitor,
+    judgedBy,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+    judgedBy: MonitorWithEvaluator;
+    flag: MicrobatchFlagRead;
+  }): Promise<EvaluationQueryMatch> {
+    if (data.batch) return this.decideBatchItem({ data, monitor, judgedBy });
+    if (data.conversation?.stage === "ended") {
+      return this.decideConversationEnd({ data, monitor, flag });
+    }
+    return this.decideMicrobatchMatch({ data, monitor, judgedBy, flag });
+  }
+
+  /**
+   * A batch window's item: judged with the variables its page pass read, unless the monitor as
+   * saved now left batch level or the editor flag is off (ADR-261).
+   */
+  private async decideBatchItem({
+    data,
+    monitor,
+    judgedBy,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+    judgedBy: MonitorWithEvaluator;
+  }): Promise<EvaluationQueryMatch> {
+    const { microbatch } = data;
+    const runs =
+      monitor.level === "batch" && !!monitor.query && (await this.editorFlag.isOn(data.tenantId));
+    if (!microbatch || !runs) return { kind: "unmatched", reason: BATCH_SKIP.moved };
+    if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
+    const variables = microbatch.variables ?? (runsQueryEngine(judgedBy) ? {} : null);
+    return { kind: "matched", mappings: null, variables };
   }
 
   /**

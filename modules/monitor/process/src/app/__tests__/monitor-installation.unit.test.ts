@@ -51,6 +51,11 @@ function process(role: "api" | "worker") {
         token: EvaluatorApi,
         instance: createApiFixture<EvaluatorApi>({
           getById: async ({ id, projectId }) => evaluatorRow({ id, projectId }),
+          findByIdWithFields: async ({ id, projectId }) => ({
+            ...evaluatorRow({ id, projectId }),
+            fields: [],
+            outputFields: [],
+          }),
         }),
       }),
       testPeer({
