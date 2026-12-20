@@ -25,7 +25,7 @@ function deliverLarge(
 ): Promise<void> {
   return SlackWebhookDeliveryChannel.create(() => ({ send })).deliver({
     triggerWebhook: WEBHOOK,
-    triggerData: Array.from({ length: 10 }, (_, index) => ({
+    triggerData: Array.from({ length: 12 }, (_, index) => ({
       traceId: `trace-${index}`,
       input,
       output: LARGE,
@@ -89,7 +89,8 @@ describe("Slack default message for large traces", () => {
 
       const text = sent[0] && "text" in sent[0] ? (sent[0].text ?? "") : "";
       expect(text.length).toBeLessThanOrEqual(39_000);
-      expect(text).toMatch(/…and \d+ more traces$/);
+      const [, left] = /…and (\d+) more traces$/.exec(text) ?? [];
+      expect(Number(left) + (text.match(/\|trace-\d+>/g) ?? []).length).toBe(12);
       expect(text).toContain("|trace-0>");
     });
   });

@@ -216,10 +216,19 @@ function formatTraceLinks({
 }
 
 /** Drops whole traces from the end, so no link is cut, until the text fits Slack's limit. */
-function fitWholeTraces({ header, traceLinks }: { header: string; traceLinks: string[] }): string {
+function fitWholeTraces({
+  header,
+  traceLinks,
+  total,
+}: {
+  header: string;
+  traceLinks: string[];
+  /** Every trace that matched, the ones past the listed ten included. */
+  total: number;
+}): string {
   let text = header;
   for (const [index, link] of traceLinks.entries()) {
-    const left = traceLinks.length - index;
+    const left = total - index;
     if (text.length + link.length > MAX_TEXT_CHARS - 100) {
       return `${text}\n…and ${left} more ${left === 1 ? "trace" : "traces"}`;
     }
@@ -268,7 +277,7 @@ async function deliverSlackWebhook(
 
   try {
     await transport.send({
-      text: fitWholeTraces({ header, traceLinks }),
+      text: fitWholeTraces({ header, traceLinks, total: triggerData.length }),
       username: "LangWatch",
       icon_emoji: ":robot_face:",
     });
