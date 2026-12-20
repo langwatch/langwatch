@@ -74,6 +74,37 @@ class TestToLitellmCostMap:
 
         assert list(cost_map) == ["acme/embed"]
 
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_router_priced_at_minus_one(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/router": model("acme/router", -1, -1),
+                "acme/priced": model("acme/priced", 0.001, 0.002, inputCacheReadPerToken=-1),
+            }
+        )
+
+        assert list(cost_map) == ["acme/priced"]
+        assert "cache_read_input_token_cost" not in cost_map["acme/priced"]
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_the_app_catalog_registers_no_negative_rate(self, monkeypatch):
+        monkeypatch.delenv(PRICING_DIR_ENV, raising=False)
+        directory = pricing_dir()
+        assert directory is not None, "the app catalog should be found in a checkout"
+        catalog = load_catalog(directory)
+        assert catalog["nvidia/switchyard"]["pricing"]["inputCostPerToken"] < 0
+
+        cost_map = to_litellm_cost_map(catalog)
+
+        assert "nvidia/switchyard" not in cost_map
+        negative = [
+            f"{model_id}.{field}"
+            for model_id, entry in cost_map.items()
+            for field, rate in entry.items()
+            if isinstance(rate, (int, float)) and rate < 0
+        ]
+        assert negative == []
+
 
 class TestRegisterLangwatchModelPricing:
     # @scenario "LangEvals prices model calls from the LangWatch model catalog"
