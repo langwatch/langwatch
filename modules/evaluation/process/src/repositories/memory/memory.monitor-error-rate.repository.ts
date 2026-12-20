@@ -11,6 +11,7 @@ import type {
 type RevisionState = {
   runs: Map<number, number>;
   errors: Map<number, number>;
+  setupErrors: Map<number, number>;
   messages: Map<number, Map<string, number>>;
   reported: boolean;
 };
@@ -35,6 +36,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     input: MonitorRevisionKey & {
       outcome: "processed" | "error";
       errorMessage?: string;
+      isSetupError?: boolean;
       now: number;
     },
   ): Promise<MonitorErrorRateCounts> {
@@ -45,6 +47,9 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     state.runs.set(newest, (state.runs.get(newest) ?? 0) + 1);
     if (input.outcome === "error") {
       state.errors.set(newest, (state.errors.get(newest) ?? 0) + 1);
+      if (input.isSetupError) {
+        state.setupErrors.set(newest, (state.setupErrors.get(newest) ?? 0) + 1);
+      }
       if (input.errorMessage) {
         const tallies = state.messages.get(newest) ?? new Map<string, number>();
         tallies.set(input.errorMessage, (tallies.get(input.errorMessage) ?? 0) + 1);
@@ -53,7 +58,11 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     }
     const sum = (counts: Map<number, number>) =>
       buckets.reduce((total, bucket) => total + (counts.get(bucket) ?? 0), 0);
-    return { runs: sum(state.runs), errors: sum(state.errors) };
+    return {
+      runs: sum(state.runs),
+      errors: sum(state.errors),
+      setupErrors: sum(state.setupErrors),
+    };
   }
 
   async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
@@ -117,7 +126,13 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     const key = keyOf(input);
     let state = this.#revisions.get(key);
     if (!state) {
-      state = { runs: new Map(), errors: new Map(), messages: new Map(), reported: false };
+      state = {
+        runs: new Map(),
+        errors: new Map(),
+        setupErrors: new Map(),
+        messages: new Map(),
+        reported: false,
+      };
       this.#revisions.set(key, state);
     }
     return state;

@@ -16317,6 +16317,36 @@ func (e PostApiDatasetEvaluate200JSONResponseBody2ErrorType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiDatasetEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorError               PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiDatasetEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiDatasetEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiDatasetEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiDatasetEvaluate200JSONResponseBody2KindEvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiDatasetEvaluate200JSONResponseBody2Status.
 const (
 	PostApiDatasetEvaluate200JSONResponseBody2StatusError PostApiDatasetEvaluate200JSONResponseBody2Status = "error"
@@ -17259,6 +17289,36 @@ func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType) Vali
 	}
 }
 
+// Defines values for PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError               PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status.
 const (
 	PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2StatusError PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status = "error"
@@ -17319,6 +17379,36 @@ func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorT
 	}
 }
 
+// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorError               PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2KindEvaluatorTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status.
 const (
 	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2StatusError PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status = "error"
@@ -17349,6 +17439,195 @@ func (e PostApiEvaluatorsJSONBodyType) Valid() bool {
 	case PostApiEvaluatorsJSONBodyTypeEvaluator:
 		return true
 	case PostApiEvaluatorsJSONBodyTypeWorkflow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine.
+const (
+	LlmJudge GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine) Valid() bool {
+	switch e {
+	case LlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeCategory GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "category"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypePassFail GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "pass_fail"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeScore    GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeCategory:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypePassFail:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine.
+const (
+	Decision GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine = "decision"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine) Valid() bool {
+	switch e {
+	case Decision:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeCategory GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "category"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypePassFail GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "pass_fail"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeScore    GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeCategory:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypePassFail:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge2EngineCode GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine = "code"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge2EngineCode:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine.
+const (
+	Query GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine = "query"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine) Valid() bool {
+	switch e {
+	case Query:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeMatched GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType = "matched"
+	GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeScore   GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeMatched:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultTypeScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyLevel.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyLevelConversation GetApiEvaluatorsTemplates200JSONResponseBodyLevel = "conversation"
+	GetApiEvaluatorsTemplates200JSONResponseBodyLevelTrace        GetApiEvaluatorsTemplates200JSONResponseBodyLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyLevel enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyLevel) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyLevelConversation:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodySpanKind.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodySpanKindTool GetApiEvaluatorsTemplates200JSONResponseBodySpanKind = "tool"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodySpanKind enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodySpanKind) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodySpanKindTool:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiEvaluatorsTemplates200JSONResponseBodyUseCases.
+const (
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding    GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "coding"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot   GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "copilot"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "financial"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "knowledge"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "sales"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport   GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "support"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice     GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "voice"
+	GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesWorkflow  GetApiEvaluatorsTemplates200JSONResponseBodyUseCases = "workflow"
+)
+
+// Valid indicates whether the value is a known member of the GetApiEvaluatorsTemplates200JSONResponseBodyUseCases enum.
+func (e GetApiEvaluatorsTemplates200JSONResponseBodyUseCases) Valid() bool {
+	switch e {
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCoding:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesCopilot:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesFinancial:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesKnowledge:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSales:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesSupport:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesVoice:
+		return true
+	case GetApiEvaluatorsTemplates200JSONResponseBodyUseCasesWorkflow:
 		return true
 	default:
 		return false
@@ -24246,6 +24525,36 @@ const (
 func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType) Valid() bool {
 	switch e {
 	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorTypeEVALUATORERROR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind.
+const (
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered     PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_content_filtered"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid   PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_credential_invalid"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError               PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_error"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_provider_unavailable"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited         PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_rate_limited"
+	PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout             PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind = "evaluator_timeout"
+)
+
+// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind enum.
+func (e PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind) Valid() bool {
+	switch e {
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorContentFiltered:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorCredentialInvalid:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorError:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorProviderUnavailable:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorRateLimited:
+		return true
+	case PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2KindEvaluatorTimeout:
 		return true
 	default:
 		return false
@@ -39059,13 +39368,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Role4) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Role5.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Role5Tool PostApiScenarioEventsJSONBody2Messages2Role5 = "tool"
+	Tool PostApiScenarioEventsJSONBody2Messages2Role5 = "tool"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Role5 enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Role5) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Role5Tool:
+	case Tool:
 		return true
 	default:
 		return false
@@ -43086,6 +43395,30 @@ func (e GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType) Valid() boo
 	}
 }
 
+// Defines values for GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case GetApiTriggers200JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiTriggers200JSONResponseBodyValueAlert0Operator.
 const (
 	GetApiTriggers200JSONResponseBodyValueAlert0OperatorEq  GetApiTriggers200JSONResponseBodyValueAlert0Operator = "eq"
@@ -43347,6 +43680,30 @@ func (e PostApiTriggersJSONBody0TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody0TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody0ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody0ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricJudged       PostApiTriggersJSONBody0ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody0ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody0ValueAlertBatchMetricStopped      PostApiTriggersJSONBody0ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody0ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody0ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody0ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -43632,6 +43989,30 @@ func (e PostApiTriggersJSONBody1TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody1TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody1ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody1ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricJudged       PostApiTriggersJSONBody1ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody1ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody1ValueAlertBatchMetricStopped      PostApiTriggersJSONBody1ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody1ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody1ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody1ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -43926,6 +44307,30 @@ func (e PostApiTriggersJSONBody2TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody2ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody2ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricJudged       PostApiTriggersJSONBody2ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody2ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody2ValueAlertBatchMetricStopped      PostApiTriggersJSONBody2ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody2ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody2ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody2ValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody2ValueAlertOperator.
 const (
 	PostApiTriggersJSONBody2ValueAlertOperatorEq  PostApiTriggersJSONBody2ValueAlertOperator = "eq"
@@ -44187,6 +44592,30 @@ func (e PostApiTriggersJSONBody3TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody3TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody3TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody3ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody3ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricJudged       PostApiTriggersJSONBody3ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody3ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody3ValueAlertBatchMetricStopped      PostApiTriggersJSONBody3ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody3ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody3ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody3ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -44460,6 +44889,30 @@ func (e PostApiTriggersJSONBody4TemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersJSONBody4ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody4ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricJudged       PostApiTriggersJSONBody4ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody4ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody4ValueAlertBatchMetricStopped      PostApiTriggersJSONBody4ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody4ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody4ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody4ValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersJSONBody4ValueAlertOperator.
 const (
 	PostApiTriggersJSONBody4ValueAlertOperatorEq  PostApiTriggersJSONBody4ValueAlertOperator = "eq"
@@ -44721,6 +45174,30 @@ func (e PostApiTriggersJSONBody5TemplatesSlackTemplateType) Valid() bool {
 	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PostApiTriggersJSONBody5TemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersJSONBody5ValueAlertBatchMetric.
+const (
+	PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore PostApiTriggersJSONBody5ValueAlertBatchMetric = "average_score"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricJudged       PostApiTriggersJSONBody5ValueAlertBatchMetric = "judged"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate     PostApiTriggersJSONBody5ValueAlertBatchMetric = "pass_rate"
+	PostApiTriggersJSONBody5ValueAlertBatchMetricStopped      PostApiTriggersJSONBody5ValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersJSONBody5ValueAlertBatchMetric enum.
+func (e PostApiTriggersJSONBody5ValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricAverageScore:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricJudged:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricPassRate:
+		return true
+	case PostApiTriggersJSONBody5ValueAlertBatchMetricStopped:
 		return true
 	default:
 		return false
@@ -45006,6 +45483,30 @@ func (e PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType) Valid() bo
 	}
 }
 
+// Defines values for PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PostApiTriggers201JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggers201JSONResponseBodyValueAlert0Operator.
 const (
 	PostApiTriggers201JSONResponseBodyValueAlert0OperatorEq  PostApiTriggers201JSONResponseBodyValueAlert0Operator = "eq"
@@ -45279,6 +45780,30 @@ func (e GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid()
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
@@ -45606,6 +46131,30 @@ func (e PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType) Valid() bool {
 	}
 }
 
+// Defines values for PatchApiTriggersByIdJSONBodyValueAlertBatchMetric.
+const (
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "average_score"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged       PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "judged"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate     PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "pass_rate"
+	PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped      PatchApiTriggersByIdJSONBodyValueAlertBatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersByIdJSONBodyValueAlertBatchMetric enum.
+func (e PatchApiTriggersByIdJSONBodyValueAlertBatchMetric) Valid() bool {
+	switch e {
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricAverageScore:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricJudged:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricPassRate:
+		return true
+	case PatchApiTriggersByIdJSONBodyValueAlertBatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatchApiTriggersByIdJSONBodyValueAlertOperator.
 const (
 	PatchApiTriggersByIdJSONBodyValueAlertOperatorEq  PatchApiTriggersByIdJSONBodyValueAlertOperator = "eq"
@@ -45879,6 +46428,30 @@ func (e PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType) Valid
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeBlockKit:
 		return true
 	case PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged       PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate     PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped      PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetricStopped:
 		return true
 	default:
 		return false
@@ -46164,6 +46737,30 @@ func (e PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType)
 	}
 }
 
+// Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricJudged:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricPassRate:
+		return true
+	case PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetricStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator.
 const (
 	PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0OperatorEq  PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator = "eq"
@@ -46437,6 +47034,30 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) 
 	case BlockKit:
 		return true
 	case String:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric.
+const (
+	AverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	Judged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	Stopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric enum.
+func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
+	switch e {
+	case AverageScore:
+		return true
+	case Judged:
+		return true
+	case PassRate:
+		return true
+	case Stopped:
 		return true
 	default:
 		return false
@@ -54984,14 +55605,16 @@ type CallConnectedAgent200JSONResponseBody_State struct {
 // PostApiAnalyticsJSONBody defines parameters for PostApiAnalytics.
 type PostApiAnalyticsJSONBody struct {
 	// EndDate Epoch milliseconds, or an ISO 8601 date string.
-	EndDate        PostApiAnalyticsJSONBody_EndDate  `json:"endDate"`
-	ExcludeOrigins *[]string                         `json:"excludeOrigins,omitempty"`
-	Filters        *PostApiAnalyticsJSONBody_Filters `json:"filters,omitempty"`
-	GroupBy        *string                           `json:"groupBy,omitempty"`
-	GroupByKey     *string                           `json:"groupByKey,omitempty"`
-	NegateFilters  *bool                             `json:"negateFilters,omitempty"`
-	Query          *string                           `json:"query,omitempty"`
-	Series         []struct {
+	EndDate               PostApiAnalyticsJSONBody_EndDate  `json:"endDate"`
+	ExcludeOrigins        *[]string                         `json:"excludeOrigins,omitempty"`
+	Filters               *PostApiAnalyticsJSONBody_Filters `json:"filters,omitempty"`
+	GroupBy               *string                           `json:"groupBy,omitempty"`
+	GroupByKey            *string                           `json:"groupByKey,omitempty"`
+	LatestPerConversation *bool                             `json:"latestPerConversation,omitempty"`
+	NegateFilters         *bool                             `json:"negateFilters,omitempty"`
+	OnlineResultsOnly     *bool                             `json:"onlineResultsOnly,omitempty"`
+	Query                 *string                           `json:"query,omitempty"`
+	Series                []struct {
 		Aggregation PostApiAnalyticsJSONBodySeriesAggregation `json:"aggregation"`
 		AsPercent   *bool                                     `json:"asPercent,omitempty"`
 		Filters     *PostApiAnalyticsJSONBody_Series_Filters  `json:"filters,omitempty"`
@@ -55953,14 +56576,16 @@ type PatchApiV1AnalyticsReportsByReportIdJSONBody struct {
 // PostApiAnalyticsTimeseriesJSONBody defines parameters for PostApiAnalyticsTimeseries.
 type PostApiAnalyticsTimeseriesJSONBody struct {
 	// EndDate Epoch milliseconds, or an ISO 8601 date string.
-	EndDate        PostApiAnalyticsTimeseriesJSONBody_EndDate  `json:"endDate"`
-	ExcludeOrigins *[]string                                   `json:"excludeOrigins,omitempty"`
-	Filters        *PostApiAnalyticsTimeseriesJSONBody_Filters `json:"filters,omitempty"`
-	GroupBy        *string                                     `json:"groupBy,omitempty"`
-	GroupByKey     *string                                     `json:"groupByKey,omitempty"`
-	NegateFilters  *bool                                       `json:"negateFilters,omitempty"`
-	Query          *string                                     `json:"query,omitempty"`
-	Series         []struct {
+	EndDate               PostApiAnalyticsTimeseriesJSONBody_EndDate  `json:"endDate"`
+	ExcludeOrigins        *[]string                                   `json:"excludeOrigins,omitempty"`
+	Filters               *PostApiAnalyticsTimeseriesJSONBody_Filters `json:"filters,omitempty"`
+	GroupBy               *string                                     `json:"groupBy,omitempty"`
+	GroupByKey            *string                                     `json:"groupByKey,omitempty"`
+	LatestPerConversation *bool                                       `json:"latestPerConversation,omitempty"`
+	NegateFilters         *bool                                       `json:"negateFilters,omitempty"`
+	OnlineResultsOnly     *bool                                       `json:"onlineResultsOnly,omitempty"`
+	Query                 *string                                     `json:"query,omitempty"`
+	Series                []struct {
 		Aggregation PostApiAnalyticsTimeseriesJSONBodySeriesAggregation `json:"aggregation"`
 		AsPercent   *bool                                               `json:"asPercent,omitempty"`
 		Filters     *PostApiAnalyticsTimeseriesJSONBody_Series_Filters  `json:"filters,omitempty"`
@@ -58246,10 +58871,17 @@ type PostApiDatasetEvaluate200JSONResponseBody1Status string
 
 // PostApiDatasetEvaluate200JSONResponseBody2 defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiDatasetEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiDatasetEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                            `json:"passed,omitempty"`
@@ -58258,6 +58890,9 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 
 // PostApiDatasetEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiDatasetEvaluate200JSONResponseBody2Kind defines parameters for PostApiDatasetEvaluate.
+type PostApiDatasetEvaluate200JSONResponseBody2Kind string
 
 // PostApiDatasetEvaluate200JSONResponseBody2Status defines parameters for PostApiDatasetEvaluate.
 type PostApiDatasetEvaluate200JSONResponseBody2Status string
@@ -58499,6 +59134,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody struct {
 		Score     *float32                                                     `json:"score,omitempty"`
 		Status    PostApiEvaluationsBatchLogResultsJSONBody_Evaluations_Status `json:"status"`
 		TargetId  *string                                                      `json:"target_id,omitempty"`
+		TraceId   *string                                                      `json:"trace_id,omitempty"`
 	} `json:"evaluations,omitempty"`
 	Expected *struct {
 		Dataset     int `json:"dataset"`
@@ -58649,10 +59285,17 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                           `json:"passed,omitempty"`
@@ -58661,6 +59304,9 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
+type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Kind string
 
 // PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status string
@@ -58741,10 +59387,17 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status st
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                                    `json:"passed,omitempty"`
@@ -58753,6 +59406,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
+type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Kind string
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status string
@@ -58837,6 +59493,80 @@ type PostApiEvaluators200JSONResponseBodyVersion0 = int
 type PostApiEvaluators200JSONResponseBody_Version struct {
 	union json.RawMessage
 }
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0 struct {
+	Categories *[]struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"categories,omitempty"`
+	Engine     GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine     `json:"engine"`
+	FailOn     *[]string                                                    `json:"failOn,omitempty"`
+	Prompt     string                                                       `json:"prompt"`
+	ResultType GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge0ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1 struct {
+	Categories *[]struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"categories,omitempty"`
+	Engine     GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine     `json:"engine"`
+	FailOn     *[]string                                                    `json:"failOn,omitempty"`
+	Prompt     string                                                       `json:"prompt"`
+	Reasons    *[]string                                                    `json:"reasons,omitempty"`
+	ResultType GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge1ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge2 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge2 struct {
+	Code   string                                                   `json:"code"`
+	Engine GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine `json:"engine"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge2Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3 defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3 struct {
+	Column      string                                                       `json:"column"`
+	Engine      GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine     `json:"engine"`
+	FailOnMatch bool                                                         `json:"failOnMatch"`
+	ResultType  GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType `json:"resultType"`
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3Engine string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyJudge3ResultType string
+
+// GetApiEvaluatorsTemplates200JSONResponseBody_Judge defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBody_Judge struct {
+	union json.RawMessage
+}
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyLevel defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyLevel string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodySpanKind defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodySpanKind string
+
+// GetApiEvaluatorsTemplates200JSONResponseBodyUseCases defines parameters for GetApiEvaluatorsTemplates.
+type GetApiEvaluatorsTemplates200JSONResponseBodyUseCases string
 
 // DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved defines parameters for DeleteApiEvaluatorsLabel.
 type DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved bool
@@ -60784,10 +61514,17 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
+	// Details The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted
 	Details string `json:"details"`
 
 	// ErrorType Constant: the evaluator's own type is not exposed
 	ErrorType PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType `json:"error_type"`
+
+	// Hint What to do about it
+	Hint *string `json:"hint,omitempty"`
+
+	// Kind Why the evaluator could not run, as a stable code
+	Kind *PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind `json:"kind,omitempty"`
 
 	// Passed Always true in guardrail mode, so a failure does not block
 	Passed *bool                                                          `json:"passed,omitempty"`
@@ -60796,6 +61533,9 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2ErrorType string
+
+// PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
+type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Kind string
 
 // PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status string
@@ -61896,14 +62636,16 @@ type GetApiModelProvidersOrganization200JSONResponseBodyProvidersCustomModelsSup
 
 // PutApiModelProvidersOrganizationByProviderJSONBody defines parameters for PutApiModelProvidersOrganizationByProvider.
 type PutApiModelProvidersOrganizationByProviderJSONBody struct {
+	ClearedSecrets         *[]string                                                                  `json:"clearedSecrets,omitempty"`
 	CustomEmbeddingsModels *PutApiModelProvidersOrganizationByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
 	CustomKeys             *map[string]interface{}                                                    `json:"customKeys,omitempty"`
 	CustomModels           *PutApiModelProvidersOrganizationByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
 	DefaultModel           *string                                                                    `json:"defaultModel,omitempty"`
 	Enabled                bool                                                                       `json:"enabled"`
 	ExtraHeaders           *[]struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key       string  `json:"key"`
+		StoredKey *string `json:"storedKey,omitempty"`
+		Value     *string `json:"value,omitempty"`
 	} `json:"extraHeaders,omitempty"`
 	Id *string `json:"id,omitempty"`
 }
@@ -61982,14 +62724,16 @@ type PutApiModelProvidersOrganizationByProvider200JSONResponseBodyCustomModelsSu
 
 // PutApiModelProvidersByProviderJSONBody defines parameters for PutApiModelProvidersByProvider.
 type PutApiModelProvidersByProviderJSONBody struct {
+	ClearedSecrets         *[]string                                                      `json:"clearedSecrets,omitempty"`
 	CustomEmbeddingsModels *PutApiModelProvidersByProviderJSONBody_CustomEmbeddingsModels `json:"customEmbeddingsModels,omitempty"`
 	CustomKeys             *map[string]interface{}                                        `json:"customKeys,omitempty"`
 	CustomModels           *PutApiModelProvidersByProviderJSONBody_CustomModels           `json:"customModels,omitempty"`
 	DefaultModel           *string                                                        `json:"defaultModel,omitempty"`
 	Enabled                bool                                                           `json:"enabled"`
 	ExtraHeaders           *[]struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
+		Key       string  `json:"key"`
+		StoredKey *string `json:"storedKey,omitempty"`
+		Value     *string `json:"value,omitempty"`
 	} `json:"extraHeaders,omitempty"`
 }
 
@@ -62226,7 +62970,7 @@ type PostApiMonitorsJSONBody_Query struct {
 type PostApiMonitorsJSONBodySchedule0 struct {
 	Cron       string `json:"cron"`
 	Timezone   string `json:"timezone"`
-	WindowDays int    `json:"windowDays"`
+	WindowDays *int   `json:"windowDays,omitempty"`
 }
 
 // PostApiMonitorsJSONBody_Schedule defines parameters for PostApiMonitors.
@@ -62313,6 +63057,18 @@ type PostApiMonitors201JSONResponseBodyQuery0 = string
 // PostApiMonitors201JSONResponseBody_Query defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBody_Query struct {
 	union json.RawMessage
+}
+
+// PostApiMonitorsTemplatesApplyJSONBody defines parameters for PostApiMonitorsTemplatesApply.
+type PostApiMonitorsTemplatesApplyJSONBody struct {
+	Models *struct {
+		Decision *string `json:"decision,omitempty"`
+		LlmJudge *string `json:"llmJudge,omitempty"`
+	} `json:"models,omitempty"`
+	Templates []struct {
+		Span       *string `json:"span,omitempty"`
+		TemplateId string  `json:"templateId"`
+	} `json:"templates"`
 }
 
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
@@ -62475,7 +63231,7 @@ type PatchApiMonitorsByIdJSONBody_Query struct {
 type PatchApiMonitorsByIdJSONBodySchedule0 struct {
 	Cron       string `json:"cron"`
 	Timezone   string `json:"timezone"`
-	WindowDays int    `json:"windowDays"`
+	WindowDays *int   `json:"windowDays,omitempty"`
 }
 
 // PatchApiMonitorsByIdJSONBody_Schedule defines parameters for PatchApiMonitorsById.
@@ -68787,9 +69543,10 @@ type GetApiTracesFacets200JSONResponseBody0Facets0 struct {
 				Count float32 `json:"count"`
 				Value string  `json:"value"`
 			} `json:"labelValues,omitempty"`
-			PassedCount float32  `json:"passedCount"`
-			ScoreMax    *float32 `json:"scoreMax"`
-			ScoreMin    *float32 `json:"scoreMin"`
+			PassedCount  float32  `json:"passedCount"`
+			ScoreMax     *float32 `json:"scoreMax"`
+			ScoreMin     *float32 `json:"scoreMin"`
+			SkippedCount *float32 `json:"skippedCount,omitempty"`
 		} `json:"aggregates,omitempty"`
 		Count        float32 `json:"count"`
 		EventMetrics *[]struct {
@@ -70004,10 +70761,15 @@ type GetApiTriggers200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggers200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -70016,9 +70778,12 @@ type GetApiTriggers200JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggers.
+type GetApiTriggers200JSONResponseBodyValueAlert0BatchMetric string
 
 // GetApiTriggers200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggers.
 type GetApiTriggers200JSONResponseBodyValueAlert0Operator string
@@ -70090,10 +70855,15 @@ type PostApiTriggersJSONBody0 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody0ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -70102,8 +70872,8 @@ type PostApiTriggersJSONBody0 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -70200,6 +70970,9 @@ type PostApiTriggersJSONBody_0_Report_Source struct {
 // PostApiTriggersJSONBody0TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody0ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody0ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody0ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody0ValueAlertOperator string
 
@@ -70260,10 +71033,15 @@ type PostApiTriggersJSONBody1 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody1ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -70272,8 +71050,8 @@ type PostApiTriggersJSONBody1 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -70388,6 +71166,9 @@ type PostApiTriggersJSONBody_1_Report_Source struct {
 // PostApiTriggersJSONBody1TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody1ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody1ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody1ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody1ValueAlertOperator string
 
@@ -70448,10 +71229,15 @@ type PostApiTriggersJSONBody2 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody2ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -70460,8 +71246,8 @@ type PostApiTriggersJSONBody2 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -70576,6 +71362,9 @@ type PostApiTriggersJSONBody_2_Report_Source struct {
 // PostApiTriggersJSONBody2TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody2ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody2ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody2ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody2ValueAlertOperator string
 
@@ -70636,10 +71425,15 @@ type PostApiTriggersJSONBody3 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody3ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -70648,8 +71442,8 @@ type PostApiTriggersJSONBody3 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -70755,6 +71549,9 @@ type PostApiTriggersJSONBody_3_Report_Source struct {
 // PostApiTriggersJSONBody3TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody3ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody3ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody3ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody3ValueAlertOperator string
 
@@ -70815,10 +71612,15 @@ type PostApiTriggersJSONBody4 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody4ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -70827,8 +71629,8 @@ type PostApiTriggersJSONBody4 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -70928,6 +71730,9 @@ type PostApiTriggersJSONBody_4_Report_Source struct {
 // PostApiTriggersJSONBody4TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4TemplatesSlackTemplateType string
 
+// PostApiTriggersJSONBody4ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody4ValueAlertBatchMetric string
+
 // PostApiTriggersJSONBody4ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody4ValueAlertOperator string
 
@@ -70988,10 +71793,15 @@ type PostApiTriggersJSONBody5 struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PostApiTriggersJSONBody5ValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -71000,8 +71810,8 @@ type PostApiTriggersJSONBody5 struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -71100,6 +71910,9 @@ type PostApiTriggersJSONBody_5_Report_Source struct {
 
 // PostApiTriggersJSONBody5TemplatesSlackTemplateType defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5TemplatesSlackTemplateType string
+
+// PostApiTriggersJSONBody5ValueAlertBatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggersJSONBody5ValueAlertBatchMetric string
 
 // PostApiTriggersJSONBody5ValueAlertOperator defines parameters for PostApiTriggers.
 type PostApiTriggersJSONBody5ValueAlertOperator string
@@ -71206,10 +72019,15 @@ type PostApiTriggers201JSONResponseBodyTemplatesSlackTemplateType string
 
 // PostApiTriggers201JSONResponseBodyValueAlert0 defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -71218,9 +72036,12 @@ type PostApiTriggers201JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggers.
+type PostApiTriggers201JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggers201JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggers.
 type PostApiTriggers201JSONResponseBodyValueAlert0Operator string
@@ -71332,10 +72153,15 @@ type GetApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // GetApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -71344,9 +72170,12 @@ type GetApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for GetApiTriggersById.
+type GetApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
 
 // GetApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyValueAlert0Operator string
@@ -71414,10 +72243,15 @@ type PatchApiTriggersByIdJSONBody struct {
 
 	// ValueAlert The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`.
 	ValueAlert *struct {
-		// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+		// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+		Batch *struct {
+			Metric PatchApiTriggersByIdJSONBodyValueAlertBatchMetric `json:"metric"`
+		} `json:"batch,omitempty"`
+
+		// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 		CooldownMinutes *int `json:"cooldownMinutes,omitempty"`
 
-		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+		// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 		MinResults *int `json:"minResults,omitempty"`
 
 		// Operator How the value compares to the threshold.
@@ -71426,8 +72260,8 @@ type PatchApiTriggersByIdJSONBody struct {
 		// Threshold The line the value is compared to.
 		Threshold float32 `json:"threshold"`
 
-		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-		TimePeriod int `json:"timePeriod"`
+		// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+		TimePeriod *int `json:"timePeriod,omitempty"`
 	} `json:"valueAlert,omitempty"`
 }
 
@@ -71615,6 +72449,9 @@ type PatchApiTriggersByIdJSONBody_Report_Source struct {
 // PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyTemplatesSlackTemplateType string
 
+// PatchApiTriggersByIdJSONBodyValueAlertBatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersByIdJSONBodyValueAlertBatchMetric string
+
 // PatchApiTriggersByIdJSONBodyValueAlertOperator defines parameters for PatchApiTriggersById.
 type PatchApiTriggersByIdJSONBodyValueAlertOperator string
 
@@ -71720,10 +72557,15 @@ type PatchApiTriggersById200JSONResponseBodyTemplatesSlackTemplateType string
 
 // PatchApiTriggersById200JSONResponseBodyValueAlert0 defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -71732,9 +72574,12 @@ type PatchApiTriggersById200JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric defines parameters for PatchApiTriggersById.
+type PatchApiTriggersById200JSONResponseBodyValueAlert0BatchMetric string
 
 // PatchApiTriggersById200JSONResponseBodyValueAlert0Operator defines parameters for PatchApiTriggersById.
 type PatchApiTriggersById200JSONResponseBodyValueAlert0Operator string
@@ -71846,10 +72691,15 @@ type PostApiTriggersByIdDisable200JSONResponseBodyTemplatesSlackTemplateType str
 
 // PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -71858,9 +72708,12 @@ type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdDisable.
+type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdDisable.
 type PostApiTriggersByIdDisable200JSONResponseBodyValueAlert0Operator string
@@ -71972,10 +72825,15 @@ type PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType stri
 
 // PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
-	// CooldownMinutes Minutes after an incident resolves before the same group can fire again.
+	// Batch Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%).
+	Batch *struct {
+		Metric PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric `json:"metric"`
+	} `json:"batch,omitempty"`
+
+	// CooldownMinutes Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
 	CooldownMinutes int `json:"cooldownMinutes"`
 
-	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is.
+	// MinResults When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
 	MinResults int `json:"minResults"`
 
 	// Operator How the value compares to the threshold.
@@ -71984,9 +72842,12 @@ type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0 struct {
 	// Threshold The line the value is compared to.
 	Threshold float32 `json:"threshold"`
 
-	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute.
-	TimePeriod int `json:"timePeriod"`
+	// TimePeriod The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch.
+	TimePeriod *int `json:"timePeriod,omitempty"`
 }
+
+// PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric defines parameters for PostApiTriggersByIdEnable.
+type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric string
 
 // PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator defines parameters for PostApiTriggersByIdEnable.
 type PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0Operator string
@@ -72866,6 +73727,9 @@ type PutApiModelProvidersByProviderJSONRequestBody PutApiModelProvidersByProvide
 
 // PostApiMonitorsJSONRequestBody defines body for PostApiMonitors for application/json ContentType.
 type PostApiMonitorsJSONRequestBody PostApiMonitorsJSONBody
+
+// PostApiMonitorsTemplatesApplyJSONRequestBody defines body for PostApiMonitorsTemplatesApply for application/json ContentType.
+type PostApiMonitorsTemplatesApplyJSONRequestBody PostApiMonitorsTemplatesApplyJSONBody
 
 // PatchApiMonitorsByIdJSONRequestBody defines body for PatchApiMonitorsById for application/json ContentType.
 type PatchApiMonitorsByIdJSONRequestBody PatchApiMonitorsByIdJSONBody
@@ -120731,6 +121595,120 @@ func (t *PostApiEvaluators200JSONResponseBody_Version) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge0() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge0, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge0(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge0 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge0
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge0(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge1() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge1, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge1(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge1 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge1
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge1(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge2() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge2, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge2(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge2 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge2
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge2(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 returns the union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as a GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) AsGetApiEvaluatorsTemplates200JSONResponseBodyJudge3() (GetApiEvaluatorsTemplates200JSONResponseBodyJudge3, error) {
+	var body GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 overwrites any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge as the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) FromGetApiEvaluatorsTemplates200JSONResponseBodyJudge3(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge3 performs a merge with any union data inside the GetApiEvaluatorsTemplates200JSONResponseBody_Judge, using the provided GetApiEvaluatorsTemplates200JSONResponseBodyJudge3
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MergeGetApiEvaluatorsTemplates200JSONResponseBodyJudge3(v GetApiEvaluatorsTemplates200JSONResponseBodyJudge3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiEvaluatorsTemplates200JSONResponseBody_Judge) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
 func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0, error) {
 	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
@@ -154341,6 +155319,9 @@ type ClientInterface interface {
 
 	PostApiEvaluators(ctx context.Context, body PostApiEvaluatorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiEvaluatorsTemplates request
+	GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteApiEvaluatorsLabel request
 	DeleteApiEvaluatorsLabel(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -154775,6 +155756,14 @@ type ClientInterface interface {
 	PostApiMonitorsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsTemplateSpanNames request
+	GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiMonitorsTemplatesApplyWithBody request with any body
+	PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteApiMonitorsById request
 	DeleteApiMonitorsById(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -158434,6 +159423,18 @@ func (c *Client) PostApiEvaluators(ctx context.Context, body PostApiEvaluatorsJS
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiEvaluatorsTemplatesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) DeleteApiEvaluatorsLabel(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteApiEvaluatorsLabelRequest(c.Server, evaluatorId, label)
 	if err != nil {
@@ -160344,6 +161345,42 @@ func (c *Client) PostApiMonitorsWithBody(ctx context.Context, contentType string
 
 func (c *Client) PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiMonitorsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsTemplateSpanNamesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTemplatesApplyRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTemplatesApplyRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -171264,6 +172301,33 @@ func NewPostApiEvaluatorsRequestWithBody(server string, contentType string, body
 	return req, nil
 }
 
+// NewGetApiEvaluatorsTemplatesRequest generates requests for GetApiEvaluatorsTemplates
+func NewGetApiEvaluatorsTemplatesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/evaluators/templates")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewDeleteApiEvaluatorsLabelRequest generates requests for DeleteApiEvaluatorsLabel
 func NewDeleteApiEvaluatorsLabelRequest(server string, evaluatorId string, label string) (*http.Request, error) {
 	var err error
@@ -176608,6 +177672,73 @@ func NewPostApiMonitorsRequestWithBody(server string, contentType string, body i
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/monitors")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetApiMonitorsTemplateSpanNamesRequest generates requests for GetApiMonitorsTemplateSpanNames
+func NewGetApiMonitorsTemplateSpanNamesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/template-span-names")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPostApiMonitorsTemplatesApplyRequest calls the generic PostApiMonitorsTemplatesApply builder with application/json body
+func NewPostApiMonitorsTemplatesApplyRequest(server string, body PostApiMonitorsTemplatesApplyJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsTemplatesApplyRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsTemplatesApplyRequestWithBody generates requests for PostApiMonitorsTemplatesApply with any type of body
+func NewPostApiMonitorsTemplatesApplyRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/templates/apply")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -185240,6 +186371,9 @@ type ClientWithResponsesInterface interface {
 
 	PostApiEvaluatorsWithResponse(ctx context.Context, body PostApiEvaluatorsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsResponse, error)
 
+	// GetApiEvaluatorsTemplatesWithResponse request
+	GetApiEvaluatorsTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsTemplatesResponse, error)
+
 	// DeleteApiEvaluatorsLabelWithResponse request
 	DeleteApiEvaluatorsLabelWithResponse(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*DeleteApiEvaluatorsLabelResponse, error)
 
@@ -185674,6 +186808,14 @@ type ClientWithResponsesInterface interface {
 	PostApiMonitorsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsResponse, error)
 
 	PostApiMonitorsWithResponse(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsResponse, error)
+
+	// GetApiMonitorsTemplateSpanNamesWithResponse request
+	GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error)
+
+	// PostApiMonitorsTemplatesApplyWithBodyWithResponse request with any body
+	PostApiMonitorsTemplatesApplyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
+
+	PostApiMonitorsTemplatesApplyWithResponse(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
 
 	// DeleteApiMonitorsByIdWithResponse request
 	DeleteApiMonitorsByIdWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteApiMonitorsByIdResponse, error)
@@ -197556,6 +198698,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -197566,6 +198711,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -198458,6 +199606,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -198468,6 +199619,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -198567,6 +199721,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -198577,6 +199734,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -198587,6 +199747,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -198597,6 +199760,22 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -198637,6 +199816,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -198647,6 +199829,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -198657,6 +199842,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -198667,6 +199855,22 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -198832,6 +200036,50 @@ func (r PostApiEvaluatorsResponse) ContentType() string {
 	return ""
 }
 
+type GetApiEvaluatorsTemplatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]struct {
+		Id       string                                             `json:"id"`
+		Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+		Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+		Name     string                                             `json:"name"`
+		Query    string                                             `json:"query"`
+		Question string                                             `json:"question"`
+		Security bool                                               `json:"security"`
+		Span     *struct {
+			Example string                                               `json:"example"`
+			Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
+		} `json:"span"`
+		UseCases []GetApiEvaluatorsTemplates200JSONResponseBodyUseCases `json:"useCases"`
+		Version  int                                                    `json:"version"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiEvaluatorsTemplatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiEvaluatorsTemplatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiEvaluatorsTemplatesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteApiEvaluatorsLabelResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -198921,19 +200169,20 @@ type GetApiEvaluatorsVersionsResponse struct {
 				Id    string  `json:"id"`
 				Name  *string `json:"name"`
 			} `json:"author"`
-			AuthorId      *string                                                    `json:"authorId"`
-			AuthorKind    *GetApiEvaluatorsVersions200JSONResponseBodyDataAuthorKind `json:"authorKind"`
-			CommitMessage *string                                                    `json:"commitMessage"`
-			Config        map[string]interface{}                                     `json:"config"`
-			CreatedAt     time.Time                                                  `json:"createdAt"`
-			EvaluatorId   string                                                     `json:"evaluatorId"`
-			Id            string                                                     `json:"id"`
-			Labels        []string                                                   `json:"labels"`
-			Name          string                                                     `json:"name"`
-			ProjectId     string                                                     `json:"projectId"`
-			Type          GetApiEvaluatorsVersions200JSONResponseBodyDataType        `json:"type"`
-			Version       int                                                        `json:"version"`
-			WorkflowId    *string                                                    `json:"workflowId"`
+			AuthorId          *string                                                    `json:"authorId"`
+			AuthorKind        *GetApiEvaluatorsVersions200JSONResponseBodyDataAuthorKind `json:"authorKind"`
+			CommitMessage     *string                                                    `json:"commitMessage"`
+			Config            map[string]interface{}                                     `json:"config"`
+			CreatedAt         time.Time                                                  `json:"createdAt"`
+			EvaluatorId       string                                                     `json:"evaluatorId"`
+			Id                string                                                     `json:"id"`
+			Labels            []string                                                   `json:"labels"`
+			Name              string                                                     `json:"name"`
+			ProjectId         string                                                     `json:"projectId"`
+			Type              GetApiEvaluatorsVersions200JSONResponseBodyDataType        `json:"type"`
+			Version           int                                                        `json:"version"`
+			WorkflowId        *string                                                    `json:"workflowId"`
+			WorkflowVersionId *string                                                    `json:"workflowVersionId,omitempty"`
 		} `json:"data"`
 		Labels []struct {
 			Label   string `json:"label"`
@@ -205589,6 +206838,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -205599,6 +206851,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -205609,6 +206864,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -205619,6 +206877,22 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -207619,7 +208893,7 @@ type GetApiMonitorsResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207700,7 +208974,7 @@ type PostApiMonitorsResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207729,6 +209003,78 @@ func (r PostApiMonitorsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiMonitorsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsTemplateSpanNamesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Names []struct {
+			Count float32 `json:"count"`
+			Name  string  `json:"name"`
+		} `json:"names"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsTemplateSpanNamesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsTemplateSpanNamesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsTemplateSpanNamesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiMonitorsTemplatesApplyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *struct {
+		Created []struct {
+			EvaluatorId string `json:"evaluatorId"`
+			MonitorId   string `json:"monitorId"`
+			Name        string `json:"name"`
+			TemplateId  string `json:"templateId"`
+		} `json:"created"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsTemplatesApplyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsTemplatesApplyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsTemplatesApplyResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -207818,7 +209164,7 @@ type GetApiMonitorsByIdResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -207903,7 +209249,7 @@ type PatchApiMonitorsByIdResponse struct {
 		Schedule *struct {
 			Cron       string `json:"cron"`
 			Timezone   string `json:"timezone"`
-			WindowDays int    `json:"windowDays"`
+			WindowDays *int   `json:"windowDays,omitempty"`
 		} `json:"schedule,omitempty"`
 		Slug              string   `json:"slug"`
 		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -213539,6 +214885,15 @@ type RunRunPlanResponse struct {
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
 
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
+
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
 			// Scenarios Scenarios left out because they are archived.
@@ -213768,6 +215123,15 @@ type RerunRunPlanResponse struct {
 
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
+
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
 
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
@@ -217198,6 +218562,15 @@ type RunTestSuiteResponse struct {
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
 
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
+
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
 			// Scenarios Scenarios left out because they are archived.
@@ -217604,7 +218977,7 @@ type GetApiTriggersResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -217681,7 +219054,7 @@ type PostApiTriggersResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -217795,7 +219168,7 @@ type GetApiTriggersByIdResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -217876,7 +219249,7 @@ type PatchApiTriggersByIdResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -217957,7 +219330,7 @@ type PostApiTriggersByIdDisableResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -218038,7 +219411,7 @@ type PostApiTriggersByIdEnableResponse struct {
 		Name                string  `json:"name"`
 		NotificationCadence *string `json:"notificationCadence"`
 
-		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+		// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 		PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 		PlatformUrl          string `json:"platformUrl"`
 
@@ -221161,6 +222534,15 @@ func (c *ClientWithResponses) PostApiEvaluatorsWithResponse(ctx context.Context,
 	return ParsePostApiEvaluatorsResponse(rsp)
 }
 
+// GetApiEvaluatorsTemplatesWithResponse request returning *GetApiEvaluatorsTemplatesResponse
+func (c *ClientWithResponses) GetApiEvaluatorsTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsTemplatesResponse, error) {
+	rsp, err := c.GetApiEvaluatorsTemplates(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiEvaluatorsTemplatesResponse(rsp)
+}
+
 // DeleteApiEvaluatorsLabelWithResponse request returning *DeleteApiEvaluatorsLabelResponse
 func (c *ClientWithResponses) DeleteApiEvaluatorsLabelWithResponse(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*DeleteApiEvaluatorsLabelResponse, error) {
 	rsp, err := c.DeleteApiEvaluatorsLabel(ctx, evaluatorId, label, reqEditors...)
@@ -222554,6 +223936,32 @@ func (c *ClientWithResponses) PostApiMonitorsWithResponse(ctx context.Context, b
 		return nil, err
 	}
 	return ParsePostApiMonitorsResponse(rsp)
+}
+
+// GetApiMonitorsTemplateSpanNamesWithResponse request returning *GetApiMonitorsTemplateSpanNamesResponse
+func (c *ClientWithResponses) GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
+	rsp, err := c.GetApiMonitorsTemplateSpanNames(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsTemplateSpanNamesResponse(rsp)
+}
+
+// PostApiMonitorsTemplatesApplyWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsTemplatesApplyResponse
+func (c *ClientWithResponses) PostApiMonitorsTemplatesApplyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	rsp, err := c.PostApiMonitorsTemplatesApplyWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTemplatesApplyResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsTemplatesApplyWithResponse(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	rsp, err := c.PostApiMonitorsTemplatesApply(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTemplatesApplyResponse(rsp)
 }
 
 // DeleteApiMonitorsByIdWithResponse request returning *DeleteApiMonitorsByIdResponse
@@ -237415,6 +238823,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -237431,6 +238842,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238248,6 +239662,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238264,6 +239681,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238361,6 +239781,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238377,6 +239800,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238393,6 +239819,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238409,11 +239838,33 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -238454,6 +239905,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238470,6 +239924,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238486,6 +239943,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238502,11 +239962,33 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -238646,6 +240128,46 @@ func ParsePostApiEvaluatorsResponse(rsp *http.Response) (*PostApiEvaluatorsRespo
 	return response, nil
 }
 
+// ParseGetApiEvaluatorsTemplatesResponse parses an HTTP response from a GetApiEvaluatorsTemplatesWithResponse call
+func ParseGetApiEvaluatorsTemplatesResponse(rsp *http.Response) (*GetApiEvaluatorsTemplatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiEvaluatorsTemplatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []struct {
+			Id       string                                             `json:"id"`
+			Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+			Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+			Name     string                                             `json:"name"`
+			Query    string                                             `json:"query"`
+			Question string                                             `json:"question"`
+			Security bool                                               `json:"security"`
+			Span     *struct {
+				Example string                                               `json:"example"`
+				Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
+			} `json:"span"`
+			UseCases []GetApiEvaluatorsTemplates200JSONResponseBodyUseCases `json:"useCases"`
+			Version  int                                                    `json:"version"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseDeleteApiEvaluatorsLabelResponse parses an HTTP response from a DeleteApiEvaluatorsLabelWithResponse call
 func ParseDeleteApiEvaluatorsLabelResponse(rsp *http.Response) (*DeleteApiEvaluatorsLabelResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -238757,19 +240279,20 @@ func ParseGetApiEvaluatorsVersionsResponse(rsp *http.Response) (*GetApiEvaluator
 					Id    string  `json:"id"`
 					Name  *string `json:"name"`
 				} `json:"author"`
-				AuthorId      *string                                                    `json:"authorId"`
-				AuthorKind    *GetApiEvaluatorsVersions200JSONResponseBodyDataAuthorKind `json:"authorKind"`
-				CommitMessage *string                                                    `json:"commitMessage"`
-				Config        map[string]interface{}                                     `json:"config"`
-				CreatedAt     time.Time                                                  `json:"createdAt"`
-				EvaluatorId   string                                                     `json:"evaluatorId"`
-				Id            string                                                     `json:"id"`
-				Labels        []string                                                   `json:"labels"`
-				Name          string                                                     `json:"name"`
-				ProjectId     string                                                     `json:"projectId"`
-				Type          GetApiEvaluatorsVersions200JSONResponseBodyDataType        `json:"type"`
-				Version       int                                                        `json:"version"`
-				WorkflowId    *string                                                    `json:"workflowId"`
+				AuthorId          *string                                                    `json:"authorId"`
+				AuthorKind        *GetApiEvaluatorsVersions200JSONResponseBodyDataAuthorKind `json:"authorKind"`
+				CommitMessage     *string                                                    `json:"commitMessage"`
+				Config            map[string]interface{}                                     `json:"config"`
+				CreatedAt         time.Time                                                  `json:"createdAt"`
+				EvaluatorId       string                                                     `json:"evaluatorId"`
+				Id                string                                                     `json:"id"`
+				Labels            []string                                                   `json:"labels"`
+				Name              string                                                     `json:"name"`
+				ProjectId         string                                                     `json:"projectId"`
+				Type              GetApiEvaluatorsVersions200JSONResponseBodyDataType        `json:"type"`
+				Version           int                                                        `json:"version"`
+				WorkflowId        *string                                                    `json:"workflowId"`
+				WorkflowVersionId *string                                                    `json:"workflowVersionId,omitempty"`
 			} `json:"data"`
 			Labels []struct {
 				Label   string `json:"label"`
@@ -246201,6 +247724,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -246217,6 +247743,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -246233,6 +247762,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -246249,11 +247781,33 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -248334,7 +249888,7 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248411,7 +249965,7 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248419,6 +249973,70 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsTemplateSpanNamesResponse parses an HTTP response from a GetApiMonitorsTemplateSpanNamesWithResponse call
+func ParseGetApiMonitorsTemplateSpanNamesResponse(rsp *http.Response) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsTemplateSpanNamesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Names []struct {
+				Count float32 `json:"count"`
+				Name  string  `json:"name"`
+			} `json:"names"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiMonitorsTemplatesApplyResponse parses an HTTP response from a PostApiMonitorsTemplatesApplyWithResponse call
+func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMonitorsTemplatesApplyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsTemplatesApplyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest struct {
+			Created []struct {
+				EvaluatorId string `json:"evaluatorId"`
+				MonitorId   string `json:"monitorId"`
+				Name        string `json:"name"`
+				TemplateId  string `json:"templateId"`
+			} `json:"created"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -248527,7 +250145,7 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -248614,7 +250232,7 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 			Schedule *struct {
 				Cron       string `json:"cron"`
 				Timezone   string `json:"timezone"`
-				WindowDays int    `json:"windowDays"`
+				WindowDays *int   `json:"windowDays,omitempty"`
 			} `json:"schedule,omitempty"`
 			Slug              string   `json:"slug"`
 			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
@@ -254903,6 +256521,15 @@ func ParseRunRunPlanResponse(rsp *http.Response) (*RunRunPlanResponse, error) {
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
 
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
+
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
 				// Scenarios Scenarios left out because they are archived.
@@ -255132,6 +256759,15 @@ func ParseRerunRunPlanResponse(rsp *http.Response) (*RerunRunPlanResponse, error
 
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
+
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
 
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
@@ -258476,6 +260112,15 @@ func ParseRunTestSuiteResponse(rsp *http.Response) (*RunTestSuiteResponse, error
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
 
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
+
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
 				// Scenarios Scenarios left out because they are archived.
@@ -259006,7 +260651,7 @@ func ParseGetApiTriggersResponse(rsp *http.Response) (*GetApiTriggersResponse, e
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259079,7 +260724,7 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259191,7 +260836,7 @@ func ParseGetApiTriggersByIdResponse(rsp *http.Response) (*GetApiTriggersByIdRes
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259274,7 +260919,7 @@ func ParsePatchApiTriggersByIdResponse(rsp *http.Response) (*PatchApiTriggersByI
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259357,7 +261002,7 @@ func ParsePostApiTriggersByIdDisableResponse(rsp *http.Response) (*PostApiTrigge
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 
@@ -259440,7 +261085,7 @@ func ParsePostApiTriggersByIdEnableResponse(rsp *http.Response) (*PostApiTrigger
 			Name                string  `json:"name"`
 			NotificationCadence *string `json:"notificationCadence"`
 
-			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+			// PausedWithEvaluation True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written.
 			PausedWithEvaluation bool   `json:"pausedWithEvaluation"`
 			PlatformUrl          string `json:"platformUrl"`
 

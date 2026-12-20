@@ -191,6 +191,24 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when another project's evaluator holds the id a create names", () => {
+    /** @scenario "An older evaluator holding the move's derived id moves it to the next id" */
+    it("refuses the create as evaluator_id_taken and leaves the other row as it was", async () => {
+      const other = await backend.repository().create({
+        id: backend.id("held"),
+        projectId: backend.otherProjectId(),
+        name: "Exact match",
+        type: "evaluator",
+        config: { evaluatorType: "langevals/exact_match" },
+      });
+
+      await expect(create({ id: other.id })).rejects.toMatchObject({ code: "evaluator_id_taken" });
+      await expect(
+        backend.repository().findById({ id: other.id, projectId: backend.otherProjectId() }),
+      ).resolves.toMatchObject({ projectId: backend.otherProjectId(), name: "Exact match" });
+    });
+  });
+
   describe("when another project holds an evaluator of the same slug", () => {
     it("never answers with the other project's row", async () => {
       const other = await backend.repository().create({

@@ -1,10 +1,11 @@
-import type {
-  TraceCanonicalisationService,
-  TraceSummaryData,
-  Event,
-  Span,
-  Trace,
-  TraceMetadata,
+import {
+  ORIGIN_FALLBACK_ATTRIBUTE,
+  type TraceCanonicalisationService,
+  type TraceSummaryData,
+  type Event,
+  type Span,
+  type Trace,
+  type TraceMetadata,
 } from "@langwatch/trace-contract";
 
 import {
@@ -122,6 +123,7 @@ function assignCustomMetadata({
     "langwatch.prompt_version_ids",
     // Fold-internal bookkeeping for the metadata.model stamp; not user metadata.
     "langwatch.reserved.model_metadata_stamped",
+    ORIGIN_FALLBACK_ATTRIBUTE,
     ...parsedArrayKeys,
   ]);
 

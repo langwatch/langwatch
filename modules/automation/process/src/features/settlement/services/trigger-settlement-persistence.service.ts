@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { type TriggerSummary, UNCLAIMED_TRIGGER_ACTIONS } from "@langwatch/automation-contract";
-import { DispatchError, pMapLimited } from "@langwatch/eventing";
+import { DispatchError, isCapacityRefusal, pMapLimited } from "@langwatch/eventing";
 import { refusesRetry } from "@langwatch/group-queue";
 import { createLogger, createWarnThrottle } from "@langwatch/observability";
 
@@ -46,6 +46,10 @@ type PersistPage = {
   confirmedByMicrobatch: ReadonlySet<string>;
   /** The digest of the query each trace was checked against. */
   checkedQueries: Readonly<Record<string, string>>;
+  /** When each trace id last fired, for fires older than the reuse window. */
+  lapsedFires: ReadonlyMap<string, number>;
+  /** A delivery after the first: a write may already have landed without its claim. */
+  redelivered: boolean;
 };
 
 export class TriggerSettlementPersistenceService {
@@ -66,6 +70,7 @@ export class TriggerSettlementPersistenceService {
     traceIds: string[];
     confirmedTraceIds?: readonly string[];
     checkedQueries?: Readonly<Record<string, string>>;
+    redelivered?: boolean;
   }): Promise<void> {
     const trigger = await this.tryGetTrigger(input);
     if (!trigger) {
@@ -103,6 +108,8 @@ export class TriggerSettlementPersistenceService {
       retryableFailures: [],
       confirmedByMicrobatch: new Set(input.confirmedTraceIds ?? []),
       checkedQueries: input.checkedQueries ?? {},
+      lapsedFires: await this.lapsedFiresOf({ trigger, projectId: input.projectId, remaining }),
+      redelivered: input.redelivered ?? false,
     };
 
     await pMapLimited({
@@ -134,6 +141,20 @@ export class TriggerSettlementPersistenceService {
     });
 
     return input.uniqueTraceIds.filter((traceId) => !alreadySent.has(traceId));
+  }
+
+  /** A reused trace id writes rows of its own, never ones an earlier fire already added. */
+  private async lapsedFiresOf(input: {
+    trigger: TriggerSummary;
+    projectId: string;
+    remaining: string[];
+  }): Promise<ReadonlyMap<string, number>> {
+    if (UNCLAIMED_TRIGGER_ACTIONS.has(input.trigger.action)) return new Map();
+    return this.composition.automation.findLapsedSends({
+      triggerId: input.trigger.id,
+      traceIds: input.remaining,
+      projectId: input.projectId,
+    });
   }
 
   private async tryGetTrigger(input: {
@@ -196,6 +217,8 @@ export class TriggerSettlementPersistenceService {
       tenantId: page.projectId,
       project: page.project,
       occurredAtMs: foldState.occurredAt,
+      lapsedFireAtMs: page.lapsedFires.get(traceId),
+      redelivered: page.redelivered,
     });
     if (!unclaimed) await this.claimDispatch(page, traceId);
   }
@@ -333,7 +356,10 @@ export class TriggerSettlementPersistenceService {
       );
     }
 
-    const representative = page.retryableFailures[0];
+    // An ordinary failure spends the page's attempt; only a page refused for capacity alone waits.
+    const representative =
+      page.retryableFailures.find((failure) => !isCapacityRefusal(failure)) ??
+      page.retryableFailures[0];
     logger.warn(
       {
         projectId: page.projectId,

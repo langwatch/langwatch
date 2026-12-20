@@ -6,6 +6,9 @@ from typing import Any, Literal, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
+)
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2")
@@ -17,13 +20,19 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2:
     Attributes:
         status (Literal['error']):
         error_type (Literal['EVALUATOR_ERROR']): Constant: the evaluator's own type is not exposed
-        details (str):
+        details (str): The evaluator's message, with known provider key formats and the value after an api key, access
+            key, secret, token or password label redacted
+        kind (PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind | Unset): Why the evaluator could not
+            run, as a stable code
+        hint (str | Unset): What to do about it
         passed (bool | Unset): Always true in guardrail mode, so a failure does not block
     """
 
     status: Literal["error"]
     error_type: Literal["EVALUATOR_ERROR"]
     details: str
+    kind: PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind | Unset = UNSET
+    hint: str | Unset = UNSET
     passed: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -33,6 +42,12 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2:
         error_type = self.error_type
 
         details = self.details
+
+        kind: str | Unset = UNSET
+        if not isinstance(self.kind, Unset):
+            kind = self.kind.value
+
+        hint = self.hint
 
         passed = self.passed
 
@@ -45,6 +60,10 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2:
                 "details": details,
             }
         )
+        if kind is not UNSET:
+            field_dict["kind"] = kind
+        if hint is not UNSET:
+            field_dict["hint"] = hint
         if passed is not UNSET:
             field_dict["passed"] = passed
 
@@ -63,12 +82,23 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2:
 
         details = d.pop("details")
 
+        _kind = d.pop("kind", UNSET)
+        kind: PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind | Unset
+        if isinstance(_kind, Unset):
+            kind = UNSET
+        else:
+            kind = PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind(_kind)
+
+        hint = d.pop("hint", UNSET)
+
         passed = d.pop("passed", UNSET)
 
         post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2 = cls(
             status=status,
             error_type=error_type,
             details=details,
+            kind=kind,
+            hint=hint,
             passed=passed,
         )
 

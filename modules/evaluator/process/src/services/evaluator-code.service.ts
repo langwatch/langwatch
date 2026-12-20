@@ -1,12 +1,15 @@
 import {
+  CODE_EVALUATOR_CHECK_PREFIX,
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  evaluatorFailureLogFieldsOf,
   type CodeEvaluatorConfig,
   type CodeEvaluatorExecutionInput,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type WorkflowApi,
   type Code,
@@ -27,6 +30,8 @@ import {
   missingCodeVariablesOf,
 } from "../rules/evaluator-code-engine.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
+
+const defaultLogger = createLogger("langwatch:evaluators:code");
 
 const outputFields: Field[] = codeEvaluatorOutputFields.map((field) => ({
   ...field,
@@ -56,8 +61,9 @@ export class EvaluatorCodeService {
     workflows: WorkflowApi;
     codeExecution: EvaluatorCodeExecution;
     generateId: (kind: string) => string;
+    logger?: Pick<Logger, "warn" | "error">;
   }): EvaluatorCodeService {
-    return new EvaluatorCodeService(options);
+    return new EvaluatorCodeService({ logger: defaultLogger, ...options });
   }
 
   private constructor(
@@ -66,6 +72,7 @@ export class EvaluatorCodeService {
       workflows: WorkflowApi;
       codeExecution: EvaluatorCodeExecution;
       generateId: (kind: string) => string;
+      logger: Pick<Logger, "warn" | "error">;
     },
   ) {}
 
@@ -105,6 +112,7 @@ export class EvaluatorCodeService {
         status: "processed",
       };
     } catch (error) {
+      this.logFailure({ input, error });
       return {
         status: "error",
         details: error instanceof Error ? error.message : String(error),
@@ -112,6 +120,25 @@ export class EvaluatorCodeService {
         traceback: [error instanceof Error ? (error.stack ?? "") : ""],
       };
     }
+  }
+
+  /** A run that threw: at error, unless its caller had already stopped waiting. */
+  private logFailure({
+    input,
+    error,
+  }: {
+    input: CodeEvaluatorExecutionInput;
+    error: unknown;
+  }): void {
+    const fields = evaluatorFailureLogFieldsOf({
+      error,
+      projectId: input.projectId,
+      evaluatorId: input.evaluatorId,
+      evaluatorType: `${CODE_EVALUATOR_CHECK_PREFIX}${input.evaluatorId}`,
+      engine: { kind: "code" },
+    });
+    const level = input.signal?.aborted ? "warn" : "error";
+    this.options.logger[level](fields, "Code evaluator run failed");
   }
 
   /** The code's one-node graph run in the engine's sandbox, its declared variables as inputs. */
@@ -158,6 +185,7 @@ export class EvaluatorCodeService {
       event: enriched,
       causalityDepth: input.parentCausalityDepth ?? 0,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
     });
   }
 
