@@ -23,11 +23,17 @@ export function parseTraceQuerySyntax(query: string): LiqeQuery {
   return parseWithApostrophes(query);
 }
 
-/** A private-use character absent from `query`, standing in for an in-word apostrophe. */
+/** A private-use character absent from `query`, also as a `\uXXXX` escape liqe would decode. */
 function standInFor(query: string): string {
+  const lowered = query.toLowerCase();
   let code = 0xe000;
-  while (query.includes(String.fromCharCode(code))) code += 1;
+  while (isTaken({ query, lowered, code })) code += 1;
   return String.fromCharCode(code);
+}
+
+function isTaken({ query, lowered, code }: { query: string; lowered: string; code: number }) {
+  if (query.includes(String.fromCharCode(code))) return true;
+  return lowered.includes(`\\u${code.toString(16)}`);
 }
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
@@ -99,7 +105,20 @@ function restoreMasked<T>({
 }
 
 /** Characters before a `/` that make it the opening of a regex, not part of a value. */
-const REGEX_OPENERS = new Set(["", " ", "\t", "\n", "(", ":", "<", ">", "="]);
+const REGEX_OPENERS = new Set(["", "(", ":", "<", ">", "="]);
+/** What liqe lets follow a regex's closing `/`: its flags, then a break, a `)` or the end. */
+const REGEX_CLOSE = /^\/[dgimsuy]*(?:[\s)]|$)/;
+
+function opensTerm(ch: string): boolean {
+  return REGEX_OPENERS.has(ch) || /\s/.test(ch);
+}
+
+/** Whether the `/` at `index` opens a regex: at a term's start, also after a unary `-`. */
+function opensRegex({ text, index }: { text: string; index: number }): boolean {
+  const before = text.charAt(index - 1);
+  if (opensTerm(before)) return true;
+  return before === "-" && opensTerm(text.charAt(index - 2));
+}
 
 type SlashScan = { quoteChar: string; inRegex: boolean };
 
@@ -119,14 +138,15 @@ function scanSlashChar({
   if (ch === "\\" && (state.quoteChar || state.inRegex)) {
     return { written: ch + text.charAt(index + 1), read: 2, state };
   }
-  if (!state.quoteChar && ch === "/") {
-    const isRegexEdge = state.inRegex || REGEX_OPENERS.has(text.charAt(index - 1));
-    if (!isRegexEdge) return { written: standIn, read: 1, state };
-    return { written: ch, read: 1, state: { ...state, inRegex: !state.inRegex } };
+  if (state.inRegex) {
+    const closes = ch === "/" && REGEX_CLOSE.test(text.slice(index));
+    return { written: ch, read: 1, state: closes ? { ...state, inRegex: false } : state };
   }
-  const quoteChar = state.inRegex
-    ? state.quoteChar
-    : nextQuoteChar({ ch, quoteChar: state.quoteChar });
+  if (!state.quoteChar && ch === "/") {
+    if (!opensRegex({ text, index })) return { written: standIn, read: 1, state };
+    return { written: ch, read: 1, state: { ...state, inRegex: true } };
+  }
+  const quoteChar = nextQuoteChar({ ch, quoteChar: state.quoteChar });
   return { written: ch, read: 1, state: { ...state, quoteChar } };
 }
 
