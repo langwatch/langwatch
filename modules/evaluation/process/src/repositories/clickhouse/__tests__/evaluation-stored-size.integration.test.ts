@@ -21,6 +21,7 @@ import { EvaluationStoredSizeService } from "../../../services/evaluation-stored
 import { ClickHouseEvaluationStoredSizeRepository } from "../clickhouse.evaluation-stored-size.repository.ts";
 
 const tenantId = `${randomUUID()}-stored-size`;
+const OLD_AT = Date.now() - 21 * 86_400_000;
 
 /** Goose 00032's statement, applied again after the old part is written, as production saw it. */
 const ADD_SIZE_COLUMN = `
@@ -122,7 +123,8 @@ beforeAll(async () => {
   await ch.insert({
     table: "evaluation_runs",
     format: "JSONEachRow",
-    values: [run({ id: "old-1", atMs: Date.now() }), run({ id: "old-2", atMs: Date.now() })],
+    // Three weeks back, so no merge with the newer part stores the column before the step runs.
+    values: [run({ id: "old-1", atMs: OLD_AT }), run({ id: "old-2", atMs: OLD_AT })],
   });
   await ch.command({ query: ADD_SIZE_COLUMN });
   await ch.insert({
@@ -153,7 +155,6 @@ describe("given evaluation_runs parts written before `_size_bytes` existed", () 
     }).storeEvaluationRunSizes({
       dryRun: false,
       signal: AbortSignal.timeout(120_000),
-      done: [],
       onTargetDone: async () => {},
     });
 

@@ -59,17 +59,14 @@ export const evaluationProcessModule: PublishedProcessModule<
       description:
         "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
       needsOldWritersGone: false,
-      run: ({ checkpoint, dryRun, signal }) => {
-        const resumed = checkpoint.resumeFrom?.done;
-        return EvaluationStoredSizeService.create({
+      run: ({ checkpoint, dryRun, signal }) =>
+        EvaluationStoredSizeService.create({
           sizes: repositories.storedSizes,
         }).storeEvaluationRunSizes({
           dryRun,
           signal,
-          done: Array.isArray(resumed) ? resumed.filter((name) => typeof name === "string") : [],
           onTargetDone: (progress) => checkpoint.save({ report: progress }),
-        });
-      },
+        }),
     }),
   ])
   .withIdIndexes(EVALUATION_ID_INDEXES, {

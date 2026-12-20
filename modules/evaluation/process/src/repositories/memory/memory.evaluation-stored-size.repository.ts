@@ -18,6 +18,7 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
   readonly #partsWithout = new Map<string, number>();
   readonly #materialisations = new Map<string, SizeMaterialisation[]>();
   readonly #readsUntilDone = new Map<string, number>();
+  readonly #endsUnstored = new Set<string>();
   #nextId = 1;
 
   private constructor() {}
@@ -29,15 +30,21 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
 
   /**
    * Records a materialisation ClickHouse already lists on a target; tests call it. A running one
-   * given `finishesAfterReads` reads as done, every size stored, after that many reads.
+   * given `finishesAfterReads` reads as done after that many reads; `storesSizes: false` makes it
+   * end with every part still unstored, as a killed mutation would.
    */
   recordMaterialisation(
-    input: ClickHouseTarget & { materialisation: SizeMaterialisation; finishesAfterReads?: number },
+    input: ClickHouseTarget & {
+      materialisation: SizeMaterialisation;
+      finishesAfterReads?: number;
+      storesSizes?: boolean;
+    },
   ): void {
     const key = keyOf(input);
     if (input.finishesAfterReads !== undefined) {
       this.#readsUntilDone.set(key, input.finishesAfterReads);
     }
+    if (input.storesSizes === false) this.#endsUnstored.add(key);
     this.#materialisations.set(key, [
       input.materialisation,
       ...(this.#materialisations.get(key) ?? []),
@@ -80,7 +87,7 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
     const [latest, ...older] = this.#materialisations.get(key) ?? [];
     if (latest)
       this.#materialisations.set(key, [{ ...latest, isDone: true, partsToDo: 0 }, ...older]);
-    this.#partsWithout.set(key, 0);
+    if (!this.#endsUnstored.delete(key)) this.#partsWithout.set(key, 0);
   }
 }
 

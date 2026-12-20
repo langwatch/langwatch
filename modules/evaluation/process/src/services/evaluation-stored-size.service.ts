@@ -37,29 +37,39 @@ export class EvaluationStoredSizeService {
     return new EvaluationStoredSizeService(sizes, pollIntervalMs);
   }
 
+  /**
+   * Every target is read again on each run, never skipped from a checkpoint, so a target rebound
+   * to another server is checked where it now lives. One target failing does not stop the rest;
+   * the run fails after them, naming each.
+   */
   async storeEvaluationRunSizes({
     dryRun,
     signal,
-    done: alreadyDone,
     onTargetDone,
   }: {
     dryRun: boolean;
     signal: AbortSignal;
-    done: readonly string[];
     onTargetDone: (progress: StoredSizeProgress) => Promise<void>;
   }): Promise<StoredSizeProgress> {
-    const done = [...alreadyDone];
+    const done: string[] = [];
     const wouldStart: string[] = [];
+    const failures: string[] = [];
     for (const target of this.sizes.targets()) {
       const name = target.organizationId ?? SHARED_TARGET;
-      if (done.includes(name)) continue;
       if (signal.aborted) break;
-      const finished = await this.storeOnTarget({ target, dryRun, signal, wouldStart, name });
+      let finished: "done" | "aborted" | "dry-run";
+      try {
+        finished = await this.storeOnTarget({ target, dryRun, signal, wouldStart, name });
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+        continue;
+      }
       if (finished === "aborted") break;
       if (finished === "dry-run") continue;
       done.push(name);
       await onTargetDone({ done, wouldStart });
     }
+    if (failures.length > 0) throw new Error(failures.join(" "));
     return { done, wouldStart };
   }
 
@@ -87,7 +97,11 @@ export class EvaluationStoredSizeService {
       return "dry-run";
     }
     if (!running) await this.sizes.startSizeMaterialisation(target);
-    return (await this.finished({ target, name, signal })) ? "done" : "aborted";
+    if (!(await this.finished({ target, name, signal }))) return "aborted";
+    // A finished, killed or pruned mutation proves nothing alone: the parts decide.
+    const left = await this.sizes.countPartsWithoutStoredSizes(target);
+    if (left > 0) throw partsStillUnstored({ name, parts: left });
+    return "done";
   }
 
   /** Polls the newest materialisation until it is done, from a second doubling to the interval. */
@@ -110,6 +124,13 @@ export class EvaluationStoredSizeService {
     }
     return false;
   }
+}
+
+function partsStillUnstored({ name, parts }: { name: string; parts: number }): Error {
+  return new Error(
+    `On the ${name} target, ${parts} evaluation_runs parts still do not store their size after ` +
+      "the materialisation ended (it may have been killed). Retry this step to start another.",
+  );
 }
 
 function failedMaterialisation({

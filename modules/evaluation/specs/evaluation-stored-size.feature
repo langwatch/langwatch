@@ -44,3 +44,23 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
     Given ClickHouse reports the materialisation of evaluation run sizes as failed
     When the step runs
     Then the step fails naming the target, the mutation and the reason
+
+  @unit
+  Scenario: A materialisation that ends with parts still unstored fails the step
+    Given a materialisation of evaluation run sizes ends, for example killed, with parts still unstored
+    When the step runs
+    Then the step fails naming the target and how many parts are left
+    And that target is not saved as done
+
+  @unit
+  Scenario: One failing target does not stop the others
+    Given the materialisation fails on a private dataplane but not on the shared target
+    When the step runs
+    Then the shared target is stored and saved as done
+    And the step fails naming the private dataplane
+
+  @unit
+  Scenario: Every target is checked again on each run
+    Given a target saved as done by an earlier run now has parts without stored sizes
+    When the step runs again
+    Then it starts a materialisation on that target

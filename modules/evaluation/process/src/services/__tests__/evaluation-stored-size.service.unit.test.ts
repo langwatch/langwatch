@@ -1,7 +1,7 @@
 /**
  * @see modules/evaluation/specs/evaluation-stored-size.feature
  */
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryEvaluationStoredSizeRepository } from "../../repositories/memory/memory.evaluation-stored-size.repository.ts";
 import {
@@ -14,11 +14,10 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
   sizes.privateOrganizations = privateOrganizations;
   const saved: StoredSizeProgress[] = [];
   const service = EvaluationStoredSizeService.create({ sizes, pollIntervalMs: 0 });
-  const run = ({ dryRun = false, done = [] }: { dryRun?: boolean; done?: string[] } = {}) =>
+  const run = ({ dryRun = false }: { dryRun?: boolean } = {}) =>
     service.storeEvaluationRunSizes({
       dryRun,
       signal: new AbortController().signal,
-      done,
       onTargetDone: async (progress) => void saved.push({ ...progress, done: [...progress.done] }),
     });
   return { sizes, saved, run };
@@ -26,12 +25,15 @@ function harness({ privateOrganizations = [] }: { privateOrganizations?: string[
 
 describe("EvaluationStoredSizeService", () => {
   describe("given parts without stored sizes on the shared target and a private dataplane", () => {
-    /** @scenario "The step starts one materialisation per ClickHouse target and waits for it" */
-    it("starts one materialisation on each target and saves after each", async () => {
-      const { sizes, saved, run } = harness({ privateOrganizations: ["org-private"] });
+    let { sizes, saved, run } = harness();
+    beforeEach(() => {
+      ({ sizes, saved, run } = harness({ privateOrganizations: ["org-private"] }));
       sizes.setPartsWithoutStoredSizes({ parts: 3 });
       sizes.setPartsWithoutStoredSizes({ organizationId: "org-private", parts: 2 });
+    });
 
+    /** @scenario "The step starts one materialisation per ClickHouse target and waits for it" */
+    it("starts one materialisation on each target and saves after each", async () => {
       const report = await run();
 
       expect(report.done).toEqual(["shared", "org-private"]);
@@ -46,18 +48,37 @@ describe("EvaluationStoredSizeService", () => {
       expect(await sizes.countPartsWithoutStoredSizes({})).toBe(0);
     });
 
-    /** @scenario "The step starts one materialisation per ClickHouse target and waits for it" */
-    it("resumes from its checkpoint without materialising a finished target again", async () => {
-      const { sizes, run } = harness({ privateOrganizations: ["org-private"] });
-      sizes.setPartsWithoutStoredSizes({ parts: 3 });
-      sizes.setPartsWithoutStoredSizes({ organizationId: "org-private", parts: 2 });
+    /** @scenario "One failing target does not stop the others" */
+    it("stores the shared target and fails naming the private dataplane", async () => {
+      sizes.recordMaterialisation({
+        organizationId: "org-private",
+        materialisation: {
+          mutationId: "mutation_3.txt",
+          isDone: false,
+          partsToDo: 2,
+          latestFailReason: "Memory limit exceeded",
+        },
+      });
 
-      await run({ done: ["shared"] });
+      await expect(run()).rejects.toThrow(/org-private.*mutation_3\.txt/);
 
-      expect(await sizes.findSizeMaterialisations({})).toEqual([]);
-      expect(await sizes.findSizeMaterialisations({ organizationId: "org-private" })).toHaveLength(
-        1,
-      );
+      expect(saved.map((progress) => progress.done)).toEqual([["shared"]]);
+      expect(await sizes.countPartsWithoutStoredSizes({})).toBe(0);
+    });
+  });
+
+  describe("given a target an earlier run saved as done", () => {
+    /** @scenario "Every target is checked again on each run" */
+    it("starts a materialisation once it has parts without stored sizes again", async () => {
+      const { sizes, run } = harness();
+      await run();
+      sizes.setPartsWithoutStoredSizes({ parts: 2 });
+
+      const report = await run();
+
+      expect(report.done).toEqual(["shared"]);
+      expect(await sizes.findSizeMaterialisations({})).toHaveLength(1);
+      expect(await sizes.countPartsWithoutStoredSizes({})).toBe(0);
     });
   });
 
@@ -108,6 +129,27 @@ describe("EvaluationStoredSizeService", () => {
       expect(await sizes.findSizeMaterialisations({})).toEqual([
         { ...running, isDone: true, partsToDo: 0 },
       ]);
+    });
+  });
+
+  describe("given the materialisation ends with parts still unstored", () => {
+    /** @scenario "A materialisation that ends with parts still unstored fails the step" */
+    it("fails naming the target and the parts left, and saves nothing", async () => {
+      const { sizes, saved, run } = harness();
+      sizes.setPartsWithoutStoredSizes({ parts: 4 });
+      sizes.recordMaterialisation({
+        materialisation: {
+          mutationId: "mutation_5.txt",
+          isDone: false,
+          partsToDo: 4,
+          latestFailReason: "",
+        },
+        finishesAfterReads: 1,
+        storesSizes: false,
+      });
+
+      await expect(run()).rejects.toThrow(/shared target, 4 evaluation_runs parts/);
+      expect(saved).toEqual([]);
     });
   });
 

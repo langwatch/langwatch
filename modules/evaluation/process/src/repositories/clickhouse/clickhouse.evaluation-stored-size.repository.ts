@@ -82,6 +82,7 @@ export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStore
         WHERE database = currentDatabase()
           AND table = {table:String}
           AND has(extractAll(command, 'MATERIALIZE COLUMN ([A-Za-z0-9_]+)'), {column:String})
+          AND position(command, 'IN PARTITION') = 0
         ORDER BY create_time DESC
       `,
       params: { table: TABLE, column: SIZE_COLUMN },
