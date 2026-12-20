@@ -9,6 +9,15 @@ export {
   type PreconditionFieldMatcher,
   type PreconditionTraceData,
 } from "./analytics.precondition-matchers.ts";
+export {
+  matchesPreconditions,
+  PRECONDITION_FIELD_RULES,
+  PRECONDITION_OFFERED_FIELDS,
+  PRECONDITION_RULES,
+  preconditionsReadEvents,
+  type PreconditionCondition,
+  type PreconditionRule,
+} from "./analytics.precondition-rules.ts";
 export * from "./analytics.api.ts";
 export * from "./analytics.trpc.ts";
 export * from "./analytics.input-schemas.ts";

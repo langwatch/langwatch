@@ -252,6 +252,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
     },
     evaluations: {
+      availableEvaluators: {
+        useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
+      },
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       previewOnlineEvaluationTest: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),

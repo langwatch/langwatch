@@ -55,8 +55,11 @@ export const prismaTableCatalogue = {
   "PlatformToolPolicy": "PlatformToolPolicy",
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
+  "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
   "Cost": "Cost",
   "Topic": "Topic",
+  "EvaluationTopic": "EvaluationTopic",
+  "TopicDefaultEvaluation": "TopicDefaultEvaluation",
   "Dataset": "Dataset",
   "DatasetRecord": "DatasetRecord",
   "DatasetVersion": "DatasetVersion",
@@ -1178,7 +1181,23 @@ export const prismaModelFieldCatalogue = {
     "schedule",
     "dailyCapUsd",
     "cappedUntil",
-    "matchPlan"
+    "matchPlan",
+    "systemCreated",
+    "batchStartsAt"
+  ],
+  "OnlineEvaluationBatchWindow": [
+    "id",
+    "projectId",
+    "monitorId",
+    "periodStart",
+    "periodEnd",
+    "status",
+    "matched",
+    "sent",
+    "error",
+    "startedAt",
+    "finishedAt",
+    "reportedAt"
   ],
   "Cost": [
     "id",
@@ -1207,6 +1226,27 @@ export const prismaModelFieldCatalogue = {
     "p95Distance",
     "automaticallyGenerated",
     "lastEventId",
+    "createdAt",
+    "updatedAt"
+  ],
+  "EvaluationTopic": [
+    "id",
+    "projectId",
+    "monitorId",
+    "name",
+    "centroid",
+    "p95Distance",
+    "embeddingsModel",
+    "createdAt"
+  ],
+  "TopicDefaultEvaluation": [
+    "projectId",
+    "evaluatorId",
+    "monitorId",
+    "monitorCreated",
+    "backfillAfter",
+    "movedAt",
+    "version",
     "createdAt",
     "updatedAt"
   ],
@@ -1914,6 +1954,7 @@ export const prismaModelFieldCatalogue = {
     "resolvedAt",
     "openIncidentKey",
     "groupKey",
+    "sendPendingAt",
     "createdAt",
     "updatedAt"
   ],
@@ -2385,9 +2426,12 @@ export const prismaModelFieldCatalogue = {
     "engine",
     "workflowId",
     "workflow",
+    "workflowVersionId",
     "copiedFromEvaluatorId",
     "copiedFrom",
     "copiedEvaluators",
+    "templateId",
+    "templateVersion",
     "monitors",
     "gatewayGuardrails",
     "archivedAt",
@@ -2406,6 +2450,7 @@ export const prismaModelFieldCatalogue = {
     "config",
     "engine",
     "workflowId",
+    "workflowVersionId",
     "commitMessage",
     "authorId",
     "authorKind",
@@ -4326,6 +4371,7 @@ export const prismaRelationCatalogue = {
     "experiment": "Experiment",
     "evaluator": "Evaluator"
   },
+  "OnlineEvaluationBatchWindow": {},
   "Cost": {
     "project": "Project"
   },
@@ -4334,6 +4380,8 @@ export const prismaRelationCatalogue = {
     "parent": "Topic",
     "subtopics": "Topic"
   },
+  "EvaluationTopic": {},
+  "TopicDefaultEvaluation": {},
   "Dataset": {
     "project": "Project",
     "datasetRecords": "DatasetRecord",
