@@ -322,6 +322,29 @@ describe("parse operator matrix", () => {
       expect(() => parse("user:foo+a@bar.com")).toThrow(ParseError);
     });
 
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it.each([
+      ["evaluator:langevals/llm_boolean", "langevals/llm_boolean"],
+      ["model:openai/gpt-5", "openai/gpt-5"],
+      ["evaluator:ragas/faithfulness/v2", "ragas/faithfulness/v2"],
+    ])("reads `%s` as one value", (query, expected) => {
+      const tag = parseLiteralTag(query);
+      expect(tag.expression.value).toBe(expected);
+      expect(tag.location).toEqual({ start: 0, end: query.length });
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("keeps a slashed value as one term next to another", () => {
+      const ast = parse("evaluator:langevals/llm_boolean AND evaluatorVerdict:fail");
+      expect(ast.type).toBe("LogicalExpression");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("still reads a value opened with a slash as a regex", () => {
+      const tag = parse("traceName:/check/") as TagToken;
+      expect(tag.expression.type).toBe("RegexExpression");
+    });
+
     it("accepts `.` and `_` in field names (e.g. attribute paths)", () => {
       const tag = parseLiteralTag("attribute.langwatch.user_id:abc");
       expect(tag.field.type).toBe("Field");
