@@ -11,7 +11,6 @@ import {
   type JudgePromptCacheTtl,
   type JudgeUsage,
   type ModelCostRate,
-  pickModelMetadata,
   pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
@@ -141,9 +140,9 @@ export function judgePromptOf({
 }
 
 /**
- * The media kinds the messages carry that the catalogue says the model cannot read. A model the
- * catalogue does not list, or an Azure deployment whose chosen name proves no model, is not
- * refused here: the provider answers for it.
+ * The media kinds the messages carry that the catalogue says the model cannot read, read from the
+ * served model's entry (an Azure deployment counts as the OpenAI model it is named after, as for
+ * temperature). A model the catalogue does not list is not refused here: the provider answers.
  */
 export function unreadableMediaKindsOf({
   model,
@@ -152,9 +151,7 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = model.startsWith("azure/")
-    ? pickModelMetadata(model)
-    : pickServedModelMetadata(model);
+  const metadata = pickServedModelMetadata(model);
   if (!metadata) return [];
   const carried = new Set(
     messages.flatMap((message) =>

@@ -500,8 +500,6 @@ export class ModelProviderModule implements ModelProviderApi {
     dependencies: ModelProviderSetup["dependencies"];
     infrastructure: ModelProviderInfrastructure;
     executionProxyBaseUrl?: string;
-    /** The secret the execution proxy requires on every call; absent, none is sent. */
-    nlpInternalSecret?: string;
     platformChain?: PlatformProviderChainService;
     privateEndpointsSigningKey?: string;
   }): ModelProviderModule {
@@ -511,7 +509,7 @@ export class ModelProviderModule implements ModelProviderApi {
       infrastructure: setup.infrastructure,
       executionProxyBaseUrl:
         setup.executionProxyBaseUrl ?? "http://nlp-engine-not-configured.invalid",
-      nlpInternalSecret: setup.nlpInternalSecret,
+      nlpInternalSecret: void 0,
       privateEndpointsSigningKey: setup.privateEndpointsSigningKey,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
       environment: {},

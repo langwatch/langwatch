@@ -13,6 +13,7 @@ import { MATRIX_PROMPT, MATRIX_TRACES, type MatrixTrace } from "./provider-matri
 import {
   MATRIX_PROJECT_ID,
   MatrixLedger,
+  modelsOverFailLimit,
   matrixJudge,
   matrixRowsOf,
   outcomeOf,
@@ -90,13 +91,10 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       environment: env,
       env: { LANGWATCH_NLP_INTERNAL_SECRET: nlpInternalSecret },
     });
-    ctx = await matrixJudge({
-      executionProxyBaseUrl: `${nlpgo.baseUrl}/go/proxy/v1`,
-      nlpInternalSecret,
-      rows,
-    });
+    ctx = await matrixJudge({ nlpServiceUrl: nlpgo.baseUrl, nlpInternalSecret, rows });
   }, 600_000);
   afterAll(async () => {
+    await ctx?.stop();
     await nlpgo?.stop();
     console.log(
       `matrix spend ${ledger.spentUsd.toFixed(4)} USD; missing ${JSON.stringify(missing)}`,
@@ -175,6 +173,9 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       console.log(JSON.stringify(sample));
     }
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
+    expect(
+      modelsOverFailLimit({ samples: ledger.samples, cell: (name) => name === "llm_judge.smoke" }),
+    ).toEqual([]);
   }, 600_000);
 
   it("judges every result type on every configured model", async () => {
@@ -188,6 +189,12 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       console.log(`judged ${model}; spend ${ledger.spentUsd.toFixed(4)} USD`);
     }
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
+    expect(
+      modelsOverFailLimit({
+        samples: ledger.samples,
+        cell: (name) => name.startsWith("llm_judge.") && name !== "llm_judge.smoke",
+      }),
+    ).toEqual([]);
   }, 1_800_000);
 
   /** Measures one model-provider call that is not a judge run, recording its outcome. */
@@ -253,6 +260,12 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       }
     }
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
+    expect(
+      modelsOverFailLimit({
+        samples: ledger.samples,
+        cell: (name) => name === "topic_clustering.naming",
+      }),
+    ).toEqual([]);
   }, 600_000);
 
   it("embeds texts the way topic clustering does on every embeddings model", async () => {
@@ -284,6 +297,12 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       }
     }
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
+    expect(
+      modelsOverFailLimit({
+        samples: ledger.samples,
+        cell: (name) => name === "topic_clustering.embeddings",
+      }),
+    ).toEqual([]);
   }, 600_000);
 
   it("reruns the 30 traces five times on every flip-rate model", async () => {
@@ -298,5 +317,8 @@ describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
       console.log(`flip run ${model}; spend ${ledger.spentUsd.toFixed(4)} USD`);
     }
     expect(ledger.spentUsd).toBeLessThan(CAP_USD);
+    expect(
+      modelsOverFailLimit({ samples: ledger.samples, cell: (name) => name === "flip_rate" }),
+    ).toEqual([]);
   }, 1_800_000);
 });

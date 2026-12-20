@@ -147,7 +147,8 @@ export function pickModelMetadata(modelId: string): ModelMetadata | null {
 
 /**
  * The catalogue entry of the model a served id runs: the id itself, else the model behind a
- * Bedrock inference profile, else the OpenAI model an Azure deployment of the same name serves.
+ * Bedrock inference profile, else the OpenAI model an Azure deployment is named after (the Azure
+ * convention; the deployment name is trusted for every judge decision).
  */
 export function pickServedModelMetadata(modelId: string): ModelMetadata | null {
   const own = pickModelMetadata(modelId);

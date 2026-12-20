@@ -261,7 +261,7 @@ export const bedrockCatalogueIdsOf = (model: string): string[] => {
   const normalized = normalizeBedrockModelId(model);
   const versioned = unwrapBedrockModelId({ model, keepVersion: true });
   const candidates = [normalized, normalized.replace(/-\d{8}$/, ""), versioned];
-  return [...new Set(candidates)].filter((candidate) => candidate !== model);
+  return [...new Set(candidates)];
 };
 
 /**

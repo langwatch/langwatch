@@ -141,21 +141,22 @@
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
-    },
-    {
-      "path": "../../model-provider/process/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/api-key-contract",
         "@langwatch/clickhouse-migrations",
         "@langwatch/data-privacy-process",
+        "@langwatch/enterprise-managed-provider-contract",
         "@langwatch/evaluator-process",
+        "@langwatch/model-provider-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
         "@langwatch/project-contract",
+        "@langwatch/secret-contract",
         "@langwatch/user-contract"
       ]
     }

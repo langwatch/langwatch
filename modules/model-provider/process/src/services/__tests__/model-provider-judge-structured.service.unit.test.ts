@@ -210,24 +210,26 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(provider.doGenerateCalls).toHaveLength(0);
   });
 
-  /** @scenario "Media sent to an Azure deployment is left to the provider" */
-  it("sends an image to an Azure deployment even when its name is a text-only catalogue model", async () => {
-    const { judge, provider } = harness({ model: "azure/gpt-4" });
+  /** @scenario "Media sent to a Bedrock profile of a text-only model is refused before the call" */
+  it("refuses an image for a Bedrock profile of a text-only model without calling the provider", async () => {
+    const model = "bedrock/eu.amazon.nova-micro-v1:0";
+    const { judge, provider } = harness({ model });
 
-    await judge({
-      ...request,
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "Is this screenshot an error page?" },
-            { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
-          ],
-        },
-      ],
-    });
-
-    expect(provider.doGenerateCalls).toHaveLength(1);
+    await expect(
+      judge({
+        ...request,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Is this screenshot an error page?" },
+              { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "model_input_unsupported", meta: { model, kinds: ["image"] } });
+    expect(provider.doGenerateCalls).toHaveLength(0);
   });
 
   /** @scenario "Audio the model call cannot carry is refused before the call" */

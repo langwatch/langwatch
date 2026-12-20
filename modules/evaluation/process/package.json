@@ -75,11 +75,14 @@
     "zod-validation-error": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/data-privacy-process": "workspace:*",
+    "@langwatch/enterprise-managed-provider-contract": "workspace:*",
     "@langwatch/evaluator-process": "workspace:*",
     "@langwatch/model-provider-process": "workspace:*",
     "@langwatch/monitor-process": "workspace:*",
+    "@langwatch/secret-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",

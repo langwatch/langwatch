@@ -5,6 +5,10 @@
  */
 import { appendFileSync } from "node:fs";
 
+import type {
+  InstantEvalOwnDecisionModel,
+  InstantEvalQuestion,
+} from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import { HttpInstantEvalDecisionModelChannel } from "../channels/http/http.instant-eval-decision-model.channel.ts";
@@ -12,54 +16,56 @@ import { HttpInstantEvalDecisionModelChannel } from "../channels/http/http.insta
 const env = process.env;
 const enabled = env.EVALUATION_PROVIDER_MATRIX === "1";
 
+/** A decision model as the channel takes it, with the registry provider whose key it uses. */
+type MatrixDecisionModel = InstantEvalOwnDecisionModel & { provider: string };
+
 /** The model-provider catalogue's entries for the decision models measured (ADR-182). */
-const DECISION_ENTRIES = [
+const DECISION_ENTRIES: readonly Omit<MatrixDecisionModel, "apiKey">[] = [
   {
-    id: "typesafe/decisions:jev-1.14.0",
+    model: "typesafe/decisions:jev-1.14.0",
     provider: "typesafe",
     wire: "jev",
     providerModel: "jev-1.14.0",
     endpoint: "https://api.typesafe.ai/v1/systemone",
   },
   {
-    id: "openai/decisions:gpt-6-luna",
+    model: "openai/decisions:gpt-6-luna",
     provider: "openai",
     wire: "openai_decisions",
     providerModel: "gpt-6-luna",
     endpoint: "https://api.openai.com/v1/decisions",
   },
   {
-    id: "azure/decisions:gpt-6-luna",
+    model: "azure/decisions:gpt-6-luna",
     provider: "azure",
     wire: "openai_decisions",
     providerModel: "gpt-6-luna",
     endpoint: "https://{resource}.openai.azure.com/openai/v1/decisions",
     authHeader: "api_key",
   },
-] as const;
+];
 
 /**
  * The catalogue entries measured, each with the key and endpoint the environment gives it, and
  * the variables missing for the ones left out.
  */
 function decisionModelsOf() {
-  const entry = (id: string) => DECISION_ENTRIES.find((model) => model.id === id)!;
-  const models = [];
+  const entry = (model: string) => DECISION_ENTRIES.find((each) => each.model === model)!;
+  const models: MatrixDecisionModel[] = [];
   const missing: Record<string, string> = {};
   if (env.MATRIX_JEV_API_KEY) {
     const jev = entry("typesafe/decisions:jev-1.14.0");
-    models.push({ ...jev, model: jev.id, apiKey: env.MATRIX_JEV_API_KEY });
+    models.push({ ...jev, apiKey: env.MATRIX_JEV_API_KEY });
   } else missing["typesafe/decisions:jev-1.14.0"] = "MATRIX_JEV_API_KEY";
   if (env.MATRIX_OPENAI_DECISIONS_KEY) {
     const openai = entry("openai/decisions:gpt-6-luna");
-    models.push({ ...openai, model: openai.id, apiKey: env.MATRIX_OPENAI_DECISIONS_KEY });
+    models.push({ ...openai, apiKey: env.MATRIX_OPENAI_DECISIONS_KEY });
   } else missing["openai/decisions:gpt-6-luna"] = "MATRIX_OPENAI_DECISIONS_KEY";
   if (env.MATRIX_AZURE_OPENAI_API_KEY && env.MATRIX_AZURE_OPENAI_ENDPOINT) {
     const azure = entry("azure/decisions:gpt-6-luna");
     const resource = new URL(env.MATRIX_AZURE_OPENAI_ENDPOINT).hostname.split(".")[0]!;
     models.push({
       ...azure,
-      model: azure.id,
       providerModel: env.MATRIX_AZURE_DECISIONS_DEPLOYMENT ?? azure.providerModel,
       endpoint: azure.endpoint.replace("{resource}", resource),
       apiKey: env.MATRIX_AZURE_OPENAI_API_KEY,
@@ -106,7 +112,7 @@ const QUESTIONS = {
       ],
     },
   ],
-} as const;
+} satisfies Record<string, readonly InstantEvalQuestion[]>;
 
 /** One classification, measured: its verdicts or the reason it was skipped, and its wall time. */
 async function classifyOnce({
@@ -117,8 +123,8 @@ async function classifyOnce({
   base,
 }: {
   channel: HttpInstantEvalDecisionModelChannel;
-  decisionModel: ReturnType<typeof decisionModelsOf>["models"][number];
-  questions: (typeof QUESTIONS)[keyof typeof QUESTIONS];
+  decisionModel: MatrixDecisionModel;
+  questions: readonly InstantEvalQuestion[];
   text: string;
   base: Record<string, unknown>;
 }): Promise<Record<string, unknown>> {
@@ -126,8 +132,8 @@ async function classifyOnce({
   try {
     const answer = await channel.classify({
       text,
-      questions: questions as never,
-      decisionModel: decisionModel as never,
+      questions,
+      decisionModel,
       isBilledToLangWatch: false,
     });
     const skipped = answer.skippedReason;
@@ -153,6 +159,25 @@ async function classifyOnce({
       costUsd: null,
     };
   }
+}
+
+/** The share of a model's classifications that may fail before the run fails. */
+const FAIL_SHARE_LIMIT = 0.2;
+
+/** The models whose failed classifications, rate limits and skips left out, pass the limit. */
+function modelsOverFailLimit(samples: readonly Record<string, unknown>[]): string[] {
+  const byModel = new Map<string, { calls: number; failed: number }>();
+  for (const sample of samples) {
+    if (sample.status === "skip" || sample.errorCode === "classifier_rate_limited") continue;
+    const model = String(sample.model);
+    const tally = byModel.get(model) ?? { calls: 0, failed: 0 };
+    tally.calls += 1;
+    if (sample.status === "fail") tally.failed += 1;
+    byModel.set(model, tally);
+  }
+  return [...byModel]
+    .filter(([, tally]) => tally.failed / tally.calls > FAIL_SHARE_LIMIT)
+    .map(([model, tally]) => `${model}: ${tally.failed}/${tally.calls} failed`);
 }
 
 describe.skipIf(!enabled)("the decision model provider matrix", () => {
@@ -200,5 +225,6 @@ describe.skipIf(!enabled)("the decision model provider matrix", () => {
     console.log(JSON.stringify(Object.fromEntries(tally)));
     const attempts = models.length * 3 * TEXTS.length * 2;
     expect(samples).toHaveLength(attempts + Object.keys(missing).length);
+    expect(modelsOverFailLimit(samples)).toEqual([]);
   }, 600_000);
 });

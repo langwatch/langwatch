@@ -20,7 +20,9 @@ func embeddingParamsOf(t *testing.T, provider bfschemas.ModelProvider, model, bo
 	return req.Params.ExtraParams
 }
 
-// Bedrock refuses a Cohere embed call whose input_type is empty, and the OpenAI wire has none.
+// Spec: specs/ai-gateway/bedrock-cohere-embedding-input-type.feature
+//
+// @scenario "A Bedrock Cohere embedding call with no input type is sent as search_document"
 func TestBedrockCohereEmbeddingsDefaultToDocumentInputType(t *testing.T) {
 	body := `{"model":"bedrock/cohere.embed-multilingual-v3","input":["a","b"],"encoding_format":"float"}`
 	params := embeddingParamsOf(t, bfschemas.Bedrock, "cohere.embed-multilingual-v3", body)
@@ -29,6 +31,9 @@ func TestBedrockCohereEmbeddingsDefaultToDocumentInputType(t *testing.T) {
 	}
 }
 
+// Spec: specs/ai-gateway/bedrock-cohere-embedding-input-type.feature
+//
+// @scenario "A Bedrock Cohere embedding call keeps the caller's input type"
 func TestBedrockCohereEmbeddingsKeepTheCallersInputType(t *testing.T) {
 	body := `{"model":"bedrock/eu.cohere.embed-v4:0","input":["a"],"input_type":"search_query"}`
 	params := embeddingParamsOf(t, bfschemas.Bedrock, "eu.cohere.embed-v4:0", body)
@@ -37,6 +42,9 @@ func TestBedrockCohereEmbeddingsKeepTheCallersInputType(t *testing.T) {
 	}
 }
 
+// Spec: specs/ai-gateway/bedrock-cohere-embedding-input-type.feature
+//
+// @scenario "Other embedding models get no input type"
 func TestOtherEmbeddingsGetNoInputType(t *testing.T) {
 	body := `{"model":"bedrock/amazon.titan-embed-text-v2:0","input":["a"]}`
 	if _, ok := embeddingParamsOf(t, bfschemas.Bedrock, "amazon.titan-embed-text-v2:0", body)["input_type"]; ok {

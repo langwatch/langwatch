@@ -7,23 +7,24 @@ import { writeFileSync, appendFileSync } from "node:fs";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import {
-  modelProviderOverExecutionProxy,
-  type ModelProviderTestRow,
-} from "@langwatch/model-provider-process/testing";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
+import {
+  MATRIX_ORGANIZATION_ID,
+  modelProviderOverNlpgo,
+  type MatrixProviderRow,
+} from "./provider-matrix.model-provider.ts";
 
 export const MATRIX_PROJECT_ID = "project-matrix";
 
 /** The provider rows the environment holds credentials for; a provider with none is absent. */
 export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>): {
-  rows: ModelProviderTestRow[];
+  rows: MatrixProviderRow[];
   missing: Record<string, string>;
 } {
-  const rows: ModelProviderTestRow[] = [];
+  const rows: MatrixProviderRow[] = [];
   const missing: Record<string, string> = {};
   if (env.MATRIX_AWS_ACCESS_KEY_ID && env.MATRIX_AWS_SECRET_ACCESS_KEY) {
     rows.push({
@@ -56,28 +57,30 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
 
 /** The online path's judge over a real model-provider application, its flag on. */
 export async function matrixJudge({
-  executionProxyBaseUrl,
+  nlpServiceUrl,
   nlpInternalSecret,
   rows,
 }: {
-  executionProxyBaseUrl: string;
+  nlpServiceUrl: string;
   nlpInternalSecret: string;
-  rows: readonly ModelProviderTestRow[];
-}): Promise<{ judge: EvaluationLlmJudgeService; models: ModelProviderApi }> {
-  const models = await modelProviderOverExecutionProxy({
-    executionProxyBaseUrl,
-    nlpInternalSecret,
-    rows,
-  });
+  rows: readonly MatrixProviderRow[];
+}): Promise<{
+  judge: EvaluationLlmJudgeService;
+  models: ModelProviderApi;
+  stop: () => Promise<void>;
+}> {
+  const { models, stop } = await modelProviderOverNlpgo({ nlpServiceUrl, nlpInternalSecret, rows });
   const judge = EvaluationLlmJudgeService.create({
     models,
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    projects: createApiFixture<ProjectApi>({
+      findOrganizationId: async () => MATRIX_ORGANIZATION_ID,
+    }),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
   });
-  return { judge, models };
+  return { judge, models, stop };
 }
 
 /** One measured call: its outcome, wall time and the cost our own path priced. */
@@ -132,6 +135,7 @@ export function outcomeOf(
 export class MatrixLedger {
   private spent = 0;
   private reserved = 0;
+  readonly samples: MatrixSample[] = [];
   constructor(
     private readonly path: string | undefined,
     private readonly capUsd: number,
@@ -142,6 +146,7 @@ export class MatrixLedger {
   record(sample: MatrixSample, { reservedUsd = 0 }: { reservedUsd?: number } = {}): void {
     this.reserved -= reservedUsd;
     this.spent += sample.costUsd ?? 0;
+    this.samples.push(sample);
     if (this.path) appendFileSync(this.path, `${JSON.stringify(sample)}\n`);
   }
   get spentUsd(): number {
@@ -153,6 +158,40 @@ export class MatrixLedger {
     this.reserved += estimateUsd;
     return true;
   }
+}
+
+/** The share of a model's calls in one cell that may fail before the run fails. */
+export const MATRIX_FAIL_SHARE_LIMIT = 0.2;
+
+/** A provider's quota answer: a limit of the credential, not of the code under test. */
+function isRateLimited(sample: MatrixSample): boolean {
+  return /rate.?limit|\b429\b|exceeded/i.test(
+    `${sample.errorCode ?? ""} ${sample.errorMessage ?? ""}`,
+  );
+}
+
+/**
+ * The models whose failed calls in `cell`, rate limits left out, pass the stated share. A
+ * provider limit expected for one credential (a Marketplace 403) still shows here, by design.
+ */
+export function modelsOverFailLimit({
+  samples,
+  cell,
+}: {
+  samples: readonly MatrixSample[];
+  cell: (name: string) => boolean;
+}): string[] {
+  const byModel = new Map<string, { calls: number; failed: number }>();
+  for (const sample of samples) {
+    if (!cell(sample.cell) || sample.status === "skip" || isRateLimited(sample)) continue;
+    const tally = byModel.get(sample.model) ?? { calls: 0, failed: 0 };
+    tally.calls += 1;
+    if (sample.status === "fail") tally.failed += 1;
+    byModel.set(sample.model, tally);
+  }
+  return [...byModel]
+    .filter(([, tally]) => tally.failed / tally.calls > MATRIX_FAIL_SHARE_LIMIT)
+    .map(([model, tally]) => `${model}: ${tally.failed}/${tally.calls} failed`);
 }
 
 /** Errors thrown out of a call: their stable code and first line. */

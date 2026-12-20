@@ -112,10 +112,11 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
 
   @unit
-  Scenario: Media sent to an Azure deployment is left to the provider
-    Given a judge model named by an Azure deployment, whose name the customer chose
+  Scenario: Media sent to a Bedrock profile of a text-only model is refused before the call
+    Given a judge model named by a Bedrock inference profile of a model the catalogue lists as text only
     When the messages carry an image
-    Then the call reaches the provider, since the deployment name does not prove which model serves it
+    Then the judge refuses with model_input_unsupported naming the image
+    And the provider is never called
 
   @unit
   Scenario: A Nova judge on Bedrock is priced from the catalogue
