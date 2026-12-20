@@ -40,3 +40,10 @@ Feature: Each experiment result row shows what it cost, evaluations included
     When the results are sorted by cost, ascending
     Then the 0.011 row comes before the 0.022 row
     And the row with no reported cost comes last
+
+  @unit @regression
+  Scenario: The column's total cost adds up the row costs it shows
+    Given one row whose target cost 0.002 and whose evaluation cost 0.003
+    And another whose target reported no cost and whose evaluation cost 0.001
+    When the target column's totals are computed
+    Then its total cost is 0.006, the sum of the two row badges
