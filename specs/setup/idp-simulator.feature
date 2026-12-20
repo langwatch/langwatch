@@ -575,3 +575,36 @@ Feature: Local IdP simulator (idpsim)
     Given a tenant's Signing tab shows a typed clock skew and a chosen break
     When the tenant is reset and read again
     Then the skew input and the break select show the tenant's own values
+
+  # --- Sign in with Claude -----------------------------------------------
+
+  @unit
+  Scenario: The simulator's Claude publishes a login-only discovery document
+    When a client fetches /t/<n>/social/claude/.well-known/openid-configuration
+    Then it lists ES256, PKCE S256, client_secret_post and pairwise subjects
+    And it names no userinfo endpoint
+
+  @unit
+  Scenario: The simulator's Claude signs ID tokens with ES256 and Claude's claims
+    When a client completes the code flow with PKCE and client_secret_post
+    Then the ID token verifies with ES256 against the published JWKS
+    And it carries iss, aud, a pairwise sub, nonce, auth_time, amr, jti and a ten-minute expiry
+    And every redirect names the issuer in iss
+
+  @unit
+  Scenario: The simulator's Claude refuses what Anthropic refuses
+    When the token request has a wrong verifier, Basic credentials or a used code
+    Then it is refused
+
+  @unit
+  Scenario: The simulator's Claude leaves email_verified out for an unverified address
+    Given a user marked unverified
+    When they sign in through the simulator's Claude
+    Then the ID token has no email_verified claim
+
+  @unit
+  Scenario: The simulator's Claude answers access_denied where Anthropic would
+    Given an app in testing, an Enterprise user or a person who declines
+    When they sign in through the simulator's Claude
+    Then the redirect carries error access_denied and the issuer
+
