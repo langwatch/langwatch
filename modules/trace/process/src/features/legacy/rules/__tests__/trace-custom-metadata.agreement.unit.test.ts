@@ -1,0 +1,51 @@
+/**
+ * @vitest-environment node
+ * The custom metadata the run matches against equals what a stored trace's metadata shows.
+ * @see specs/monitors/online-evaluation-preconditions.feature
+ */
+import { customMetadataOfTraceMetadata, customTraceMetadataOf } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import { mapAttributesToMetadata } from "../trace-legacy-summary-mapping.rules.ts";
+
+const FOLDED: Record<string, Record<string, string>> = {
+  "metadata keys": { "metadata.plan": "pro", "metadata.region": "eu" },
+  "a bare resource attribute": { plan: "pro", "deployment.zone": "a" },
+  "reserved fields beside custom ones": {
+    "gen_ai.conversation.id": "thread-1",
+    "langwatch.user_id": "user-1",
+    "langwatch.customer_id": "customer-1",
+    "langwatch.labels": '["beta"]',
+    "langwatch.prompt_ids": '["prompt-1"]',
+    "langwatch.origin": "application",
+    "langwatch.reserved.log_record_count": "3",
+    "sdk.name": "langwatch",
+    "telemetry.sdk.language": "python",
+    "langgraph.thread_id": "graph-1",
+    "metadata.models": '["gpt-5"]',
+    "metadata.thread_id": "thread-2",
+    "metadata.sdk_version": "1.0.0",
+    "metadata.plan": "pro",
+  },
+  "one key in two spellings": { "metadata.plan": "pro", plan: "free" },
+};
+
+describe("custom trace metadata", () => {
+  describe.each(Object.entries(FOLDED))("given a trace that folded %s", (_, attributes) => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("reads the same custom metadata from the attributes as from the stored metadata", () => {
+      const stored = mapAttributesToMetadata(attributes, "topic-1", "subtopic-1");
+
+      expect(customTraceMetadataOf(attributes)).toEqual(customMetadataOfTraceMetadata(stored));
+    });
+  });
+
+  describe("given reserved fields beside one custom key", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("keeps only the custom key", () => {
+      expect(customTraceMetadataOf(FOLDED["reserved fields beside custom ones"] ?? {})).toEqual({
+        plan: "pro",
+      });
+    });
+  });
+});

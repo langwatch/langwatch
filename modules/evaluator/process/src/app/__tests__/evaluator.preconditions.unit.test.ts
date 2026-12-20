@@ -5,11 +5,16 @@ import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
 
-function trace(input: { traceId: string; input?: string; expectedOutput?: string }): Trace {
+function trace(input: {
+  traceId: string;
+  input?: string;
+  expectedOutput?: string;
+  metadata?: Trace["metadata"];
+}): Trace {
   return {
     trace_id: input.traceId,
     project_id: "project-1",
-    metadata: {},
+    metadata: input.metadata ?? {},
     timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
     input: input.input === undefined ? undefined : { value: input.input },
     expected_output:
@@ -39,6 +44,25 @@ describe("EvaluatorModule.findTraceIdsPassingPreconditions", () => {
       });
 
       expect(ids).toEqual(["t-refund"]);
+    });
+  });
+
+  describe("given a precondition on a metadata key", () => {
+    /** @scenario "A metadata key decides the preview and the run the same way" */
+    it("passes the trace whose stored metadata shows that key and value", async () => {
+      const { app } = createEvaluatorTestApp();
+
+      const ids = await app.findTraceIdsPassingPreconditions({
+        evaluatorType: "custom/refunds",
+        preconditions: [{ field: "metadata.value", key: "plan", rule: "is", value: "pro" }],
+        traces: [
+          trace({ traceId: "t-pro", metadata: { user_id: "u-1", plan: "pro" } }),
+          trace({ traceId: "t-free", metadata: { plan: "free" } }),
+          trace({ traceId: "t-none", metadata: { user_id: "pro" } }),
+        ],
+      });
+
+      expect(ids).toEqual(["t-pro"]);
     });
   });
 

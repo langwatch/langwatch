@@ -155,6 +155,20 @@ Feature: Online Evaluation Preconditions Renewal
     When a trace arrives with no "environment" metadata
     Then the precondition fails
 
+  @unit
+  Scenario: A metadata key decides the preview and the run the same way
+    Given a precondition: metadata.value key="plan" is "pro"
+    And a stored trace whose metadata shows plan "pro", sent as metadata or as a resource attribute
+    When Try it out checks a sample of that trace
+    Then the sample passes
+    When the trace settles and the online evaluation is offered it
+    Then the online evaluation runs on it
+
+  @unit
+  Scenario: The run reads a trace's custom metadata the way the trace's metadata shows it
+    Given the attributes a trace folded
+    Then the custom metadata the run matches holds the same keys and values as the trace's own metadata, without its reserved fields
+
   @unit @unimplemented
   Scenario: Nested key filter - metadata.value with contains rule
     Given a precondition: metadata.value key="deployment_tag" contains "canary"
@@ -260,7 +274,7 @@ Feature: Online Evaluation Preconditions Renewal
   # Event Sourcing Pipeline Data Flow
   # ────────────────────────────────────────────
 
-  @unit @unimplemented
+  @unit
   Scenario: Evaluation trigger passes all trace attributes for precondition matching
     Given a trace arrives via event sourcing
     Then the executeEvaluation command includes all trace summary data needed for precondition evaluation
