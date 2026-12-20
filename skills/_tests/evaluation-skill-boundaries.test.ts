@@ -30,6 +30,14 @@ describe("evaluation skill boundaries", () => {
     expect(source).toMatch(/single input and output[^.\n]*experiment[^.\n]*not a scenario/i);
   });
 
+  /** @scenario Record each evaluator result once */
+  it("says evaluate already records the result, so it is not logged again", () => {
+    const source = readSkill("experiments");
+
+    expect(source).toMatch(/`experiment\.evaluate` runs the evaluator and records its result/);
+    expect(source).toMatch(/Do not follow `experiment\.evaluate` with `experiment\.log`/);
+  });
+
   /** @scenario Use the online evaluations skill for production monitoring and enforcement */
   it("keeps online evaluations focused on production traffic", () => {
     const source = readSkill("online-evaluations");
