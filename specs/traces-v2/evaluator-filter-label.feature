@@ -118,6 +118,14 @@ Rule: Emitted label values are clickable filters
     Then each label value renders as a clickable row with its count
     And picking a label adds an evaluatorLabel filter scoped to that evaluator
 
+  @integration
+  Scenario: A topic evaluation's topic is a filter value
+    Given a project with two topic clustering evaluations, the default one and a second one
+    And the second one put trace A under "Billing and refunds"
+    And the default one put trace B under "Billing and refunds"
+    When the explorer filters by the second evaluation and the topic "Billing and refunds"
+    Then only trace A matches
+
 Rule: The Evaluator Verdict facet reads like the drilldown
   The standalone Evaluator Verdict section sits directly above the evaluator
   drilldown, showing the same words — Pass, Fail, Error. It had no colour or
