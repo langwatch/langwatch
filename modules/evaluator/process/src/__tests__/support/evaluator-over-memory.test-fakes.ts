@@ -28,7 +28,12 @@ function unreachable(what: string): () => never {
 /** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
 export function evaluatorOverMemory({
   workflows = {},
-}: { workflows?: Partial<WorkflowApi> } = {}): EvaluatorApi {
+  enabledFlags = [],
+}: {
+  workflows?: Partial<WorkflowApi>;
+  /** The feature flags on for every project, release_online_evaluations_editor among them. */
+  enabledFlags?: readonly string[];
+} = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
     archiveLinkedWorkflow: unreachable("a linked workflow"),
@@ -63,7 +68,9 @@ export function evaluatorOverMemory({
           findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async ({ organizationId }) => [organizationId],
         }),
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+        flags: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (flagKey) => enabledFlags.includes(flagKey),
+        }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({
             planSource: "free",

@@ -27,6 +27,40 @@ function valueWords(value: unknown): string {
   return value === null || value === undefined ? "empty" : JSON.stringify(value);
 }
 
+/** The turn count the conversation transcript states in its header ("- **Turns:** 3"). */
+function turnsOf(variables: Readonly<Record<string, unknown>>): number | undefined {
+  for (const value of Object.values(variables)) {
+    if (typeof value !== "string") continue;
+    const turns = /\*\*Turns:\*\*\s*(\d+)/.exec(value)?.[1];
+    if (turns !== undefined) return Number(turns);
+  }
+  return undefined;
+}
+
+/**
+ * A conversation row names its conversation and turns; the transcript stays in the opened row.
+ * Under it, the short id of the trace it ends and the values that are not text.
+ */
+function conversationLinesOf({
+  conversationId,
+  traceId,
+  variables,
+}: {
+  conversationId: string;
+  traceId: string;
+  variables: Readonly<Record<string, unknown>>;
+}): TestRowLines {
+  const turns = turnsOf(variables);
+  const turnWords = turns === undefined ? [] : [`${turns} ${turns === 1 ? "turn" : "turns"}`];
+  const readout = Object.entries(variables)
+    .filter(([name, value]) => textOf(value) === undefined && name !== "ConversationId")
+    .map(([name, value]) => `${name} ${valueWords(value)}`);
+  return {
+    title: [`Conversation ${conversationId}`, ...turnWords].join(" · "),
+    subtitle: [`trace ${shortIdOf(traceId)}`, ...readout].join(" · "),
+  };
+}
+
 /**
  * The first two text variables, as the trace's input and output usually are; under a single
  * text, the short id and the other values: "trace 7f3a91c2 · tokens 48,210". A trace with no
@@ -34,11 +68,17 @@ function valueWords(value: unknown): string {
  */
 export function testRowLinesOf({
   traceId,
+  conversationId,
   variables,
 }: {
   traceId: string;
+  /** At conversation level, the conversation the row's trace ends. */
+  conversationId?: string | undefined;
   variables: Readonly<Record<string, unknown>>;
 }): TestRowLines {
+  if (conversationId !== undefined) {
+    return conversationLinesOf({ conversationId, traceId, variables });
+  }
   const entries = Object.entries(variables);
   const texts = entries.flatMap(([, value]) => textOf(value) ?? []);
   const readout = entries

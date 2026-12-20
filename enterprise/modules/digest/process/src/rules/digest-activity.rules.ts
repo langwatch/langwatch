@@ -5,7 +5,10 @@ import {
   normalizeMetricName,
   type SpanFactsContribution,
 } from "@langwatch/coding-agent-contract";
-import type { EvaluationLifecycleCompletedEventData } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationLifecycleCompletedEventData,
+  EvaluationReportedEventData,
+} from "@langwatch/evaluation-contract";
 import type { SimulationRunFinishedEventData } from "@langwatch/scenario-contract";
 
 import type { ProjectFact, UserActivity } from "../eventing/digest-activity.events.ts";
@@ -26,6 +29,27 @@ const outcomeOf = ({ passed, failed }: { passed: boolean; failed: boolean }): Ou
 export function evaluationFact(data: EvaluationLifecycleCompletedEventData): ProjectFact {
   const outcome = outcomeOf({ passed: data.passed === true, failed: data.passed === false });
   return { kind: "evaluation", evaluatorType: data.evaluatorType ?? null, outcome };
+}
+
+/** A reported evaluation as the settled fact digest counts: its project is the event's tenant. */
+export function settledEvaluationOf({
+  data,
+  tenantId,
+  occurredAt,
+}: {
+  data: Pick<EvaluationReportedEventData, "evaluationId" | "evaluatorType" | "score" | "passed">;
+  tenantId: string;
+  occurredAt: number;
+}): EvaluationLifecycleCompletedEventData {
+  return {
+    tenantId,
+    projectId: tenantId,
+    occurredAt,
+    evaluationId: data.evaluationId,
+    evaluatorType: data.evaluatorType,
+    score: data.score,
+    passed: data.passed,
+  };
 }
 
 export function scenarioFact(data: SimulationRunFinishedEventData): ProjectFact {
