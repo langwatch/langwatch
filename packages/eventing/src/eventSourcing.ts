@@ -48,9 +48,13 @@ import {
   ValidationError,
 } from "./services/errorHandling.ts";
 import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+} from "./services/handoff/commandHandoff.ts";
+import {
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
-  handoffPayloadSchema,
+  handoffPipelineSchema,
 } from "./services/handoff/failedHandoff.ts";
 import { JOB_ROUTING_FIELD, type JobTenants, readJobRouting } from "./services/queues/jobLane.ts";
 import type { JobRegistryEntry } from "./services/queues/queueManager.ts";
@@ -651,8 +655,8 @@ export class EventSourcing {
   }
 
   /**
-   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox
-   * worker serves every pipeline, hosted when the first one registers.
+   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox worker
+   * per hand-off outbox serves every pipeline, hosted when the first one registers.
    */
   private hostHandoffRedrive({
     pipelineName,
@@ -665,7 +669,7 @@ export class EventSourcing {
     this.handoffRedrives.set(pipelineName, redeliver);
     if (this.handoffRedrives.size > 1) return;
     const route: IntentHandler = async ({ message }) => {
-      const { pipeline } = handoffPayloadSchema.parse(message.payload);
+      const { pipeline } = handoffPipelineSchema.parse(message.payload);
       const redrive = this.handoffRedrives.get(pipeline);
       if (!redrive) {
         throw new DispatchError({
@@ -678,6 +682,10 @@ export class EventSourcing {
     this.processRuntime.hostOutbox({
       processName: HANDOFF_PROCESS_NAME,
       handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, route])),
+    });
+    this.processRuntime.hostOutbox({
+      processName: COMMAND_HANDOFF_PROCESS_NAME,
+      handlers: { [HANDOFF_COMMAND_INTENT]: route },
     });
   }
 

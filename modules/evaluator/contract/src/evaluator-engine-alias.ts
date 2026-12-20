@@ -14,6 +14,7 @@ import {
   type EvaluatorJudgeResultType,
   QUERY_EVALUATOR_TYPE,
   queryEngineOfSettings,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
@@ -88,6 +89,9 @@ export function deriveEvaluatorEngine({
   const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
   if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
     return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
+  }
+  if (type === "evaluator" && evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
   }
   if (
     type !== "evaluator" ||
@@ -251,6 +255,18 @@ export function evaluatorRunsQueryEngine(
 ): boolean {
   const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
   return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/** Whether an evaluator version runs topic clustering, which only a batch window runs (ADR-262). */
+export function evaluatorRunsTopicClustering(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return (
+    reading.kind === "engine" &&
+    reading.engine.kind === "specialised" &&
+    reading.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  );
 }
 
 /**

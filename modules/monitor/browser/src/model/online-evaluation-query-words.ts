@@ -5,6 +5,8 @@
  */
 import type { MonitorConditionKind, MonitorMatchPlan } from "@langwatch/monitor-contract";
 
+import { isPeriodCondition, periodConditionsOf } from "./online-evaluation-batch.ts";
+
 /** One top-level AND condition of the WHERE, as source text, with its vocabulary kind. */
 export type QueryCondition = Readonly<{ text: string; kind: MonitorConditionKind }>;
 
@@ -17,8 +19,11 @@ export type QueryParts = Readonly<{
   variables: readonly QueryVariable[];
 }>;
 
-/** The levels the editor writes; batch level is not offered yet. */
+/** What one judged item is: a trace or a conversation. A batch judges one of them too. */
 export type EditorLevel = "trace" | "conversation";
+
+/** The level picker's choice: a trace, a conversation, or a batch of either. */
+export type LevelChoice = EditorLevel | "batch";
 
 /**
  * Which conditions a form offers: on a trace, on a conversation (the `conversations` view), or
@@ -617,13 +622,15 @@ export function expressionOf({ text, name }: { text: string; name: string }): st
   return text.replace(alias, "").trim();
 }
 
-/** The parts of a statement as describe planned it. */
+/** The parts of a statement as describe planned it; a batch's window bounds are not parts. */
 export function partsFromPlan(plan: MonitorMatchPlan): QueryParts {
   return {
-    conditions: plan.conditions.map((condition) => ({
-      text: condition.text,
-      kind: condition.kind,
-    })),
+    conditions: plan.conditions
+      .filter((condition) => !isPeriodCondition(condition.text))
+      .map((condition) => ({
+        text: condition.text,
+        kind: condition.kind,
+      })),
     variables: plan.variables.map((variable) => ({
       name: variable.name,
       expression: expressionOf({ text: variable.text, name: variable.name }),
@@ -651,15 +658,17 @@ export function printsBack({
   statement,
   parts,
   level = "trace",
+  isBatch = false,
 }: {
   statement: string;
   parts: QueryParts;
   level?: EditorLevel;
+  isBatch?: boolean;
 }) {
   const typed = comparable(statement);
   const printed = [
-    printStatement(parts, level),
-    printLines({ parts, level, wrap: (text) => text.trim() }),
+    printStatement(parts, level, { isBatch }),
+    printLines({ parts, level, isBatch, wrap: (text) => text.trim() }),
   ];
   return printed.some((candidate) => comparable(candidate) === typed);
 }
@@ -731,19 +740,26 @@ function andSafe(text: string): string {
 
 /**
  * The statement the parts print to: TraceId first, each variable aliased, conditions ANDed. A
- * conversation-level one reads the `conversations` view and outputs ConversationId (ADR-260).
+ * conversation-level one reads the `conversations` view and outputs ConversationId (ADR-260); a
+ * batch's WHERE starts with its window's bounds (ADR-261).
  */
-export function printStatement(parts: QueryParts, level: EditorLevel = "trace"): string {
-  return printLines({ parts, level, wrap: andSafe });
+export function printStatement(
+  parts: QueryParts,
+  level: EditorLevel = "trace",
+  { isBatch = false }: { isBatch?: boolean } = {},
+): string {
+  return printLines({ parts, level, isBatch, wrap: andSafe });
 }
 
 function printLines({
   parts,
   level,
+  isBatch,
   wrap,
 }: {
   parts: QueryParts;
   level: EditorLevel;
+  isBatch: boolean;
   wrap: (text: string) => string;
 }) {
   const isConversation = level === "conversation";
@@ -754,8 +770,12 @@ function printLines({
   ];
   const view = isConversation ? "conversations" : "traces";
   const lines = [`SELECT ${selections.join(",\n  ")}`, `FROM ${view}`];
-  parts.conditions.forEach((condition, index) => {
-    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${wrap(condition.text)}`);
+  const conditions = [
+    ...(isBatch ? periodConditionsOf(level) : []),
+    ...parts.conditions.map((condition) => wrap(condition.text)),
+  ];
+  conditions.forEach((text, index) => {
+    lines.push(`${index === 0 ? "WHERE" : "  AND"} ${text}`);
   });
   return lines.join("\n");
 }
@@ -801,6 +821,22 @@ export function partsForLevel({
     conditions,
     variables: variables.length > 0 ? variables : defaultPartsFor(level).variables,
   };
+}
+
+/**
+ * The parts a level change keeps: every one when the item stays (only batching changes), else
+ * the ones the other item can read.
+ */
+export function partsAcrossLevels({
+  parts,
+  from,
+  to,
+}: {
+  parts: QueryParts;
+  from: EditorLevel;
+  to: EditorLevel;
+}): QueryParts {
+  return from === to ? parts : partsForLevel({ parts, level: to });
 }
 
 /** The parts with one condition put at `index`, or added at the end when `index` is absent. */

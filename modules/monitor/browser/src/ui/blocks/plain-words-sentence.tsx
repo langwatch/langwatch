@@ -8,6 +8,7 @@ import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/pri
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { periodNounOf } from "../../model/online-evaluation-batch.ts";
 import {
   canHoldQueryResult,
   missingQueryResultWords,
@@ -29,7 +30,12 @@ import {
 } from "../../model/online-evaluation-query-words.ts";
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
-import { LevelSettings, TRACE_LEVEL, type LevelSettingsValue } from "./level-settings.tsx";
+import {
+  isConversationLevel,
+  LevelSettings,
+  TRACE_LEVEL,
+  type LevelSettingsValue,
+} from "./level-settings.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
 
 function separatorBefore({ index, count }: { index: number; count: number }): string {
@@ -123,7 +129,7 @@ function LevelToken({
           aria-describedby={issueId}
           data-testid="plain-level"
         >
-          {settings.level}
+          {levelTokenWordsOf(settings)}
         </SentenceToken>
       </Popover.Trigger>
       <Popover.Content width="auto" aria-label="Evaluation level">
@@ -135,9 +141,17 @@ function LevelToken({
   );
 }
 
+/** The level token's words: "trace", "conversation", or a batch's "day's traces". */
+function levelTokenWordsOf(settings: LevelSettingsValue): string {
+  if (!settings.isBatch) return settings.level;
+  const items = settings.level === "conversation" ? "conversations" : "traces";
+  return `${periodNounOf(settings.schedule)}'s ${items}`;
+}
+
 /** The end rule issues, for the closed level token to show; the open settings mark their fields. */
-function closedEndRuleIssueOf({ level, endRuleIssues }: LevelSettingsValue): string | undefined {
-  if (level !== "conversation" || !endRuleIssues) return undefined;
+function closedEndRuleIssueOf(settings: LevelSettingsValue): string | undefined {
+  const { endRuleIssues } = settings;
+  if (!isConversationLevel(settings) || !endRuleIssues) return undefined;
   const { rule, quietMinutes, alsoEndsWhen } = endRuleIssues;
   const messages = [rule, quietMinutes, alsoEndsWhen].filter(Boolean);
   return messages.length > 0 ? messages.join(" ") : undefined;
@@ -233,7 +247,7 @@ export function PlainWordsSentence({
       color="fg.muted"
       data-testid="plain-words-sentence"
     >
-      Every {level === "conversation" && "ended "}
+      Every {isConversationLevel(levelSettings) && "ended "}
       <LevelToken
         settings={levelSettings}
         isOpen={isLevelOpen}

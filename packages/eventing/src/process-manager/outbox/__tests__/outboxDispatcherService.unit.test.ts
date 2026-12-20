@@ -151,6 +151,8 @@ async function redeliveryDelay({
     store,
     handlers: { "worker-dispatch": handler },
     random,
+    // A frozen clock, so no real time passes between the lease and the failure.
+    clock: () => T0,
   });
   await dispatcher.runOnce({ now: T0 });
   for (const offset of probes) {
@@ -325,6 +327,20 @@ describe("OutboxDispatcherService", () => {
           probes: [6_999, 7_874, 7_875],
         });
         expect(delay).toBe(7_875);
+      });
+
+      it("waits the longer of a rate limit's Retry-After and its capacity wait, and keeps the attempt", async () => {
+        const delay = await redeliveryDelay({
+          store,
+          random: () => 0,
+          error: Object.assign(new Error("HTTP 429"), {
+            retryable: true,
+            rateLimited: true,
+            retryAfterMs: 90_000,
+          }),
+          probes: [89_999, 90_000],
+        });
+        expect(delay).toBe(90_000);
       });
 
       /** @scenario "Retries are spread out" */
@@ -1192,6 +1208,42 @@ describe("OutboxDispatcherService", () => {
         // lag on every redelivery and never crossed maxAttempts.
         expect(message.attempt).toBe(2);
         expect(observeDispatchLag).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe("given a delivery ClickHouse refused for want of a statement slot", () => {
+    beforeEach(commitStartedTurn);
+
+    describe("when the refunded message is leased again after its wait", () => {
+      /** @scenario "A capacity wait never reads as outbox lag" */
+      it("observes lag from when the message fell due again, not from its commit", async () => {
+        class Overloaded extends HandledError {
+          constructor() {
+            super("clickhouse_overloaded", "Too many queries in flight", {
+              httpStatus: 503,
+              fault: "platform",
+              retryable: true,
+            });
+          }
+        }
+        const handler = vi
+          .fn()
+          .mockRejectedValueOnce(new Overloaded())
+          .mockResolvedValueOnce(undefined);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          clock: () => 0,
+          random: () => 0,
+        });
+        await dispatcher.runOnce({ now: T0 + 1 });
+        const [refunded] = await store.findMessagesByRef({ ref: pilotRef });
+        expect(refunded!.attempts).toBe(0);
+
+        await dispatcher.runOnce({ now: refunded!.nextAttemptAt + 50 });
+
+        expect(observeDispatchLag).toHaveBeenLastCalledWith(expect.objectContaining({ lagMs: 50 }));
       });
     });
   });

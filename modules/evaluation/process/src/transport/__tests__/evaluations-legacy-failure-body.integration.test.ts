@@ -98,6 +98,7 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
     /** @scenario "An evaluate request that fails validation answers 400 with the sentence" */
     it("answers 400 with the validation sentence under error", async () => {
       loggerSpies.error.mockClear();
+      loggerSpies.warn.mockClear();
 
       const response = await sendBody("/api/evaluations/langevals/valid_format/evaluate", {
         settings: {},
@@ -107,7 +108,11 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
       const body = (await response.json()) as { error?: unknown };
       expect(typeof body.error).toBe("string");
       expect(body.error).toContain("data");
-      expect(loggerSpies.error).toHaveBeenCalledTimes(1);
+      expect(loggerSpies.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ zodIssues: expect.anything() }),
+        expect.any(String),
+      );
+      expect(loggerSpies.error).not.toHaveBeenCalled();
     });
   });
 });

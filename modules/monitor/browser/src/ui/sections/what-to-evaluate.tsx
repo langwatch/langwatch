@@ -14,9 +14,11 @@ import { useState } from "react";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { periodConditionsOf } from "../../model/online-evaluation-batch.ts";
 import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { queryLineRoles, type QueryLineRole } from "../../model/online-evaluation-query-roles.ts";
+import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -53,6 +55,16 @@ function MicrobatchNotice() {
   );
 }
 
+/** What the empty Query tab suggests writing at the level picked. */
+function emptyHintOf({ level, isBatch }: { level: EditorLevel; isBatch: boolean }): string {
+  const isConversation = level === "conversation";
+  const items = isConversation ? "conversations" : "traces";
+  const select = isConversation ? "SELECT TraceId, ConversationId" : "SELECT TraceId";
+  const where = isBatch ? ` WHERE ${periodConditionsOf(level).join(" AND ")}` : "";
+  const window = isBatch ? " in the window" : "";
+  return `Write a statement over ${items}${window}, such as ${select} FROM ${items}${where}.`;
+}
+
 export function WhatToEvaluateSection({
   what,
   reading,
@@ -74,10 +86,14 @@ export function WhatToEvaluateSection({
   const lineTone = toneLines(what.statement);
   const levelSettings: LevelSettingsValue = {
     level: what.level,
+    isBatch: what.isBatch,
     onLevelChange: what.setLevel,
     endRule: what.endRule,
     onEndRuleChange: what.setEndRule,
     endRuleIssues: endRuleIssues ?? what.endRuleIssues,
+    schedule: what.schedule,
+    onPeriodChange: what.setBatchPeriod,
+    onBatchItemChange: what.setBatchItem,
   };
 
   return (
@@ -92,10 +108,7 @@ export function WhatToEvaluateSection({
         statement: what.statement,
         onChange: what.writeStatement,
         lineTone,
-        emptyHint:
-          what.level === "conversation"
-            ? "Write a statement over conversations, such as SELECT TraceId, ConversationId FROM conversations."
-            : "Write a statement over traces, such as SELECT TraceId FROM traces.",
+        emptyHint: emptyHintOf({ level: what.level, isBatch: what.isBatch }),
       }}
       panes={{
         plain: (

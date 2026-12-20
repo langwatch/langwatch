@@ -1,6 +1,7 @@
 import {
   findModelProviderDefinition,
   ModelProviderCredentialsRequiredError,
+  ModelProviderCredentialsUnreadableError,
   ModelProviderInvalidError,
   type ModelProvider,
   type ModelProviderWriteInput,
@@ -9,6 +10,7 @@ import {
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
 import { isUnpinnableBoundEndpoint } from "../rules/private-endpoint-providers.rules.ts";
+import { isGivenValue, resolveProviderSecrets } from "../rules/provider-secrets.rules.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -49,34 +51,8 @@ export class ModelProviderCredentialWriteService {
     if (!usable) throw new ModelProviderCredentialsRequiredError({ provider: provider.provider });
   }
 
-  headersForWrite({
-    input,
-    existing,
-  }: {
-    input: ModelProviderWriteInput;
-    existing: ModelProvider | null;
-  }): { key: string; value: string }[] {
-    const policy = this.options.credentialPolicy;
-    const endpointMoved = policy.endpointMoved({
-      incoming:
-        input.customKeys === undefined
-          ? null
-          : policy.normalizeKeys(input.provider, input.customKeys),
-      stored: existing?.customKeys ?? null,
-    });
-    if (input.extraHeaders === undefined) {
-      return endpointMoved ? [] : (existing?.extraHeaders ?? []);
-    }
-
-    return policy.mergeHeaders({
-      incoming: input.extraHeaders ?? [],
-      stored: existing?.extraHeaders ?? [],
-      endpointMoved,
-    });
-  }
-
-  /** The keys a write stores, merged with the stored ones; the endpoint checked over bindings. */
-  async keysForWrite({
+  /** The keys and headers a write stores: the secrets rule, then the provider's schema. */
+  async credentialsForWrite({
     input,
     existing,
     privateEndpoints,
@@ -84,33 +60,35 @@ export class ModelProviderCredentialWriteService {
     input: ModelProviderWriteInput;
     existing: ModelProvider | null;
     privateEndpoints: readonly PrivateEndpointBindingWire[];
-  }): Promise<{ customKeys: Record<string, unknown> | null }> {
-    if (input.customKeys === undefined) {
+  }): Promise<{
+    customKeys: Record<string, unknown> | null;
+    extraHeaders: { key: string; value: string }[];
+  }> {
+    const keysUnchanged = input.customKeys === undefined && !input.clearedSecrets?.length;
+    const unreadable = Boolean(
+      existing &&
+      !keysUnchanged &&
+      existing.customKeys === null &&
+      (await this.options.repository.hasStoredCredentials(existing.id)),
+    );
+    const resolved = resolveProviderSecrets({
+      write: input,
+      stored: existing
+        ? { customKeys: existing.customKeys, extraHeaders: existing.extraHeaders, unreadable }
+        : null,
+    });
+    if (keysUnchanged) {
       this.assertRetainedEndpointPinnable({ provider: input.provider, existing, privateEndpoints });
-      return { customKeys: existing?.customKeys ?? null };
+      return resolved;
     }
 
-    const normalized = this.options.credentialPolicy.normalizeKeys(
-      input.provider,
-      input.customKeys,
-    );
-    const storedCredentialsAreUnreadable =
-      existing &&
-      existing.customKeys === null &&
-      (await this.options.repository.hasStoredCredentials(existing.id));
-    this.options.credentialPolicy.assertCredentialsCanBeSaved({
-      provider: input.provider,
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-      storedCredentialsUnreadable: Boolean(storedCredentialsAreUnreadable),
-    });
-
-    const merged = this.options.credentialPolicy.merge({
-      incoming: normalized,
-      stored: existing?.customKeys ?? null,
-    });
-    await this.options.catalog.assertEndpointAllowed(input.provider, merged, privateEndpoints);
-    return { customKeys: merged };
+    const customKeys =
+      this.options.credentialPolicy.normalizeKeys(input.provider, resolved.customKeys) ?? {};
+    if (unreadable && !Object.values(customKeys).some(isGivenValue)) {
+      throw new ModelProviderCredentialsUnreadableError(input.provider);
+    }
+    await this.options.catalog.assertEndpointAllowed(input.provider, customKeys, privateEndpoints);
+    return { customKeys, extraHeaders: resolved.extraHeaders };
   }
 
   /** A kept Azure or Bedrock endpoint whose host was bound since is refused, as a new one is. */

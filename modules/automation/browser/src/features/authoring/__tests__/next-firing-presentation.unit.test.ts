@@ -13,4 +13,15 @@ describe("describeNextFiring", () => {
       expect(presentation.at).toBeUndefined();
     });
   });
+
+  describe("given a batch alert", () => {
+    /** @scenario "The view of a batch alert says it is checked when a batch settles" */
+    it("says it is checked when a batch settles, never on a timer", () => {
+      const presentation = describeNextFiring({ kind: "batch" });
+
+      expect(presentation.summary).toBe("Checks each time a batch of this evaluation settles");
+      expect(presentation.summary).not.toMatch(/every/);
+      expect(presentation.at).toBeUndefined();
+    });
+  });
 });

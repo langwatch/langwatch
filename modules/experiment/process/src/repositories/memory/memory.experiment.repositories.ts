@@ -14,6 +14,7 @@ import { MemoryExperimentRunFoldRepository } from "./memory.experiment-run-fold.
 import { MemoryExperimentRunSizeRepository } from "./memory.experiment-run-size.repository.ts";
 import { MemoryExperimentRunStateRepository } from "./memory.experiment-run-state.repository.ts";
 import { MemoryExperimentRunRepository } from "./memory.experiment-run.repository.ts";
+import { MemoryExperimentStoredErrorRepository } from "./memory.experiment-stored-error.repository.ts";
 import { MemoryExperimentRepository } from "./memory.experiment.repository.ts";
 
 /** People are written by the user module; with no writer here, no author id has a name. */
@@ -90,6 +91,7 @@ export class MemoryExperimentRepositories {
       experiments: MemoryExperimentRepository.create(),
       runHistory,
       runSizes: MemoryExperimentRunSizeRepository.create(),
+      storedErrors: MemoryExperimentStoredErrorRepository.create(),
       dspySteps: MemoryExperimentDspyRepository.create(),
       people: MemoryExperimentPeopleRepository.create(),
       resultFeedback: MemoryExperimentResultFeedbackRepository.create(),
