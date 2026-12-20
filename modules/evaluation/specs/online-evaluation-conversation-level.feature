@@ -171,6 +171,13 @@ Feature: A conversation-level online evaluation is judged once per end
     And the cost of both runs counts
 
   @unit
+  Scenario: A thread-level evaluation without a query counts the latest result of each conversation too
+    Given a thread-level evaluation saved before conversation-level queries, with no query
+    When its results are read
+    Then each conversation counts once, by its latest run
+    And a trace-level evaluation keeps counting every run
+
+  @unit
   Scenario: A stored conversation-level query over traces judges nothing until saved again
     Given a conversation-level evaluation saved with a query FROM traces
     When a trace of its conversation settles

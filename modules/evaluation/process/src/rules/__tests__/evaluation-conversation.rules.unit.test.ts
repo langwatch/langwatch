@@ -4,7 +4,18 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { readsConversationsView } from "../evaluation-conversation.rules.ts";
+import {
+  countsLatestPerConversation,
+  readsConversationsView,
+} from "../evaluation-conversation.rules.ts";
+
+describe("countsLatestPerConversation", () => {
+  /** @scenario "A thread-level evaluation without a query counts the latest result of each conversation too" */
+  it("counts the latest run per conversation at thread level, whether or not it has a query", () => {
+    expect(countsLatestPerConversation({ level: "thread" })).toBe(true);
+    expect(countsLatestPerConversation({ level: "trace" })).toBe(false);
+  });
+});
 
 describe("readsConversationsView", () => {
   /** @scenario "A stored conversation-level query over traces judges nothing until saved again" */
