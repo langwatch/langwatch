@@ -198,6 +198,10 @@
       "types": "./dist/components/brand/enterprise-badge.d.ts",
       "default": "./src/components/brand/enterprise-badge.tsx"
     },
+    "./claude-button": {
+      "types": "./dist/components/brand/claude-button.d.ts",
+      "default": "./src/components/brand/claude-button.tsx"
+    },
     "./access-state": {
       "types": "./dist/components/states/access-state.d.ts",
       "default": "./src/components/states/access-state.tsx"

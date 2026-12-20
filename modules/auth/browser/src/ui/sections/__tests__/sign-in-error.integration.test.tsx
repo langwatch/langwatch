@@ -340,6 +340,30 @@ describe("given an identity provider that refused the person", () => {
   );
 });
 
+describe("given a Claude sign-in that did not finish", () => {
+  /** @scenario "Claude's access_denied says the sign-in didn't complete" */
+  it("says it didn't complete, never that the person declined or their company refused", () => {
+    renderError("claude_sign_in_incomplete", { trace: "ref_1" });
+
+    expect(screen.getByText("Your Claude sign-in didn't complete")).toBeTruthy();
+    expect(screen.getByTestId("claude-refusal").textContent).toContain("Claude Enterprise");
+    expect(document.body.textContent).not.toMatch(/declined|IT team/);
+    expect(screen.getByRole("link", { name: "Sign in another way" })).toBeTruthy();
+  });
+});
+
+describe("given a Claude address Claude did not vouch for", () => {
+  /** @scenario "A sign-up from an address Claude did not vouch for is refused" */
+  it("says Claude didn't confirm it and points at another way in", () => {
+    expect(signInErrorMayCross("claude_address_unverified")).toBe(true);
+
+    renderError("claude_address_unverified", {});
+
+    expect(screen.getByText("Claude didn't confirm your email")).toBeTruthy();
+    expect(screen.getByTestId("claude-refusal").textContent).toContain("another way");
+  });
+});
+
 describe("given an organization that is out of seats for the refused person", () => {
   /** @scenario "A refused person the organization would hold for a seat sees the seat-limit screen first" */
   /** @scenario "The screen never names the organization or any person" */

@@ -155,6 +155,46 @@ sign-in, compare the two issuers it lists. A guest user's token can carry
 their home tenant. Set the issuer on the connection to the app's tenant
 issuer.
 
+## Sign in with Claude
+
+People with a Claude account can sign in, or link Claude to their LangWatch
+account from settings, with Anthropic's
+[Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+It is a social sign-in method like Google and GitHub, not a connection, and is
+offered wherever those are.
+
+1. In Claude Console, create a sign-in OAuth app as a confidential client that
+   uses a client secret. Its name may not start with "Claude".
+2. Add this redirect URI:
+
+   ```text
+   https://<your LangWatch host>/api/auth/callback/claude
+   ```
+
+3. Set `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` on the app and the
+   workers, with `AUTH_PROVIDER` set to a provider other than `email`, and
+   restart. The "Continue with Claude" button then appears on the sign-in
+   screen, and "Link your Claude account" in settings.
+4. Until Anthropic approves the app, only its test users (at most 10) can sign
+   in; everyone else is told the Claude sign-in didn't complete.
+
+Keep one Claude OAuth app for the life of the installation. Claude gives each
+app a different user id for the same person, so after a switch to a new app
+each person is linked again only by a verified email address.
+
+Only an address Claude has verified signs anybody in. People whose Claude
+address is not verified, and members of a Claude Enterprise organization that
+does not allow Sign in with Claude, sign in another way.
+
+Give every account another way in: with Claude turned off, a person who only ever signed in with
+Claude gets back in by resetting a password to their address, or with another
+social method that holds the same verified address. An installation with
+neither has no way back for them.
+
+Anthropic's Linked Identity Terms ask you to show a privacy policy that covers
+sign-in data before an account is created, and to delete that data within 30
+days of an account closing.
+
 ## Existing email and password accounts
 
 On a self-hosted installation, a sign-in through a connection links to an

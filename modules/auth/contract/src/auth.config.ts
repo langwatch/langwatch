@@ -40,6 +40,7 @@ export const socialProviderBases = Config.define((c) => ({
   github: c.env("GITHUB_SIGN_IN_BASE", optionalBaseUrl),
   gitlab: c.env("GITLAB_SIGN_IN_BASE", optionalBaseUrl),
   microsoft: c.env("MICROSOFT_SIGN_IN_BASE", optionalBaseUrl),
+  claude: c.env("CLAUDE_SIGN_IN_BASE", optionalBaseUrl),
 }));
 
 export type SocialProviderBases = ConfigOf<typeof socialProviderBases>;
@@ -164,6 +165,7 @@ function federatedProvidersOf({
     providers.githubClientId && "github",
     providers.gitlabClientId && "gitlab",
     providers.azureAdClientId && providers.azureAdTenantId && "azure-ad",
+    providers.claudeClientId && "claude",
   ].filter((id): id is string => !!id);
   return Array.from(new Set([...named, ...social]));
 }

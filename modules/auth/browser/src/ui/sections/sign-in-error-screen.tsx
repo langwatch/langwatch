@@ -9,7 +9,12 @@ import { hardNavigate } from "../../behavior/browser-navigation.ts";
 import { UI_SIGN_OUT_PATH } from "../../behavior/ui-session-client.ts";
 import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
-import { describeProviderRefusal, SEAT_LIMIT_REFUSAL } from "../../model/refused-sign-in-copy.ts";
+import {
+  CLAUDE_ADDRESS_UNVERIFIED,
+  CLAUDE_SIGN_IN_INCOMPLETE,
+  describeProviderRefusal,
+  SEAT_LIMIT_REFUSAL,
+} from "../../model/refused-sign-in-copy.ts";
 import {
   bounceConnectionFrom,
   cutoverSignInRefusal,
@@ -42,6 +47,12 @@ function admittedCopyFor(code: string): { title: string; description: string } |
   return { title: explained.title, description: explained.description };
 }
 
+/** The Claude refusals, each with its own words (ADR-268 decision 8). */
+const CLAUDE_REFUSALS: Readonly<Record<string, typeof CLAUDE_SIGN_IN_INCOMPLETE>> = {
+  claude_sign_in_incomplete: CLAUDE_SIGN_IN_INCOMPLETE,
+  claude_address_unverified: CLAUDE_ADDRESS_UNVERIFIED,
+};
+
 /**
  * Friendly heading for known error codes. An unknown code gets generic copy,
  * never itself: `?error=` is caller-controlled, and echoing it made this
@@ -66,6 +77,9 @@ const errorTitle = (error: string, idp: string | null): string => {
       return describeProviderRefusal(idp).title;
     case "seat_limit_reached":
       return SEAT_LIMIT_REFUSAL.title;
+    case "claude_sign_in_incomplete":
+    case "claude_address_unverified":
+      return CLAUDE_REFUSALS[error]?.title ?? "Something went wrong signing you in";
     default:
       return (
         cutoverSignInRefusal(error)?.title ??
@@ -348,6 +362,18 @@ function SignInErrorDescription({
         </Text>
         <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
           <Link href="/auth/signin">Back to sign in</Link>
+        </Button>
+      </VStack>
+    );
+  }
+
+  const claudeRefusal = Object.hasOwn(CLAUDE_REFUSALS, error) ? CLAUDE_REFUSALS[error] : undefined;
+  if (claudeRefusal) {
+    return (
+      <VStack gap={4} align="stretch">
+        <Text data-testid="claude-refusal">{claudeRefusal.body}</Text>
+        <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
+          <Link href="/auth/signin">Sign in another way</Link>
         </Button>
       </VStack>
     );

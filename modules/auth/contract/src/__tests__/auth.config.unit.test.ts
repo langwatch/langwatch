@@ -131,6 +131,20 @@ describe("auth server configuration", () => {
       await expect(providers({ GOOGLE_CLIENT_ID: "g" })).resolves.toEqual([]);
     });
 
+    /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+    it("offers Claude last among the social providers once its id is set", async () => {
+      await expect(
+        providers({
+          AUTH_PROVIDER: "google",
+          GOOGLE_CLIENT_ID: "g",
+          CLAUDE_CLIENT_ID: "c",
+          AZURE_AD_CLIENT_ID: "m",
+          AZURE_AD_TENANT_ID: "t",
+        }),
+      ).resolves.toEqual(["google", "azure-ad", "claude"]);
+      await expect(providers({ CLAUDE_CLIENT_ID: "c" })).resolves.toEqual([]);
+    });
+
     /** @scenario "Cloud's Connect buttons offer the native providers, never Auth0" */
     it("leaves Auth0 out on cloud, and keeps it on a self-hosted install", async () => {
       const cloud = { IS_SAAS: "true", AUTH_PROVIDER: "auth0", GOOGLE_CLIENT_ID: "g" };
