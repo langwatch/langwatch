@@ -1259,8 +1259,8 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
 
   /**
    * The threads' newest traces, newest first, from the summaries' keys. A trace belongs to the
-   * thread its latest summary version names; under a byte budget each thread keeps the newest
-   * traces whose stored spans fit, weighed before any span is read.
+   * thread its latest version among those naming an asked thread carries; under a byte budget
+   * each thread keeps the newest traces whose stored spans fit, weighed before any span is read.
    */
   private async newestThreadTraces({
     reader,
