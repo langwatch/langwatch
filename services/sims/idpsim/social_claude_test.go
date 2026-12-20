@@ -226,6 +226,19 @@ func TestClaudeAuthorizeWithoutClientOrRedirectIsAPage(t *testing.T) {
 	}
 }
 
+func TestClaudeAuthorizeToAnUnregisteredRedirectIsAPage(t *testing.T) {
+	s := newTestServer(t, 1)
+	app := registerApp(t, s, 1, `{"name":"LangWatch","redirectUris":["`+claudeRedirect+`"]}`)
+	q := claudeAuthorizeQuery("admin@acme1.test", func(q url.Values) {
+		q.Set("client_id", app["clientId"].(string))
+		q.Set("redirect_uri", "https://elsewhere.example/cb")
+	})
+	rec := do(s, httptest.NewRequest(http.MethodGet, claudeBase+"/oauth/authorize?"+q.Encode(), nil))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Empty(t, rec.Header().Get("Location"), "never bounced to an address the client did not register")
+	assert.Contains(t, rec.Body.String(), "idpsim console", "the refusal is the console's page")
+}
+
 // @scenario "The simulator's Claude refuses what Anthropic refuses"
 func TestClaudeTokenRefusals(t *testing.T) {
 	s := newTestServer(t, 1)

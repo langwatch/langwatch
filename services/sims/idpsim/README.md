@@ -201,9 +201,10 @@ Claude is login-only OpenID Connect, and stricter than the others:
   `userinfo_endpoint`.
 - Authorize needs `response_type=code`, `client_id`, `redirect_uri`, a `scope`
   with `openid`, `state` and an `S256` `code_challenge`; `nonce` is echoed. With
-  no `client_id` or `redirect_uri` it answers a 400 page; any other fault goes
-  back as `error` + `error_description`. Every redirect back, success or error,
-  carries `iss=<b>` (RFC 9207).
+  no `client_id` or `redirect_uri`, or a registered client's `redirect_uri` it
+  did not register, it answers a 400 page; any other fault goes back as
+  `error` + `error_description`. Every redirect back, success or error, carries
+  `iss=<b>` (RFC 9207).
 - Token takes the client id and secret in the form body; an
   `Authorization: Basic` header is refused with `invalid_client` (401). It
   needs `redirect_uri` (matching) and `code_verifier`; a wrong verifier, a reused

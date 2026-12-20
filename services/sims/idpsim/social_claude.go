@@ -136,8 +136,9 @@ func claudeAuthorizeProblem(req authorizeRequest) claudeError {
 }
 
 // handleClaudeAuthorize is the authorization endpoint: a missing client or
-// redirect address is a page (nowhere safe to send it), a malformed request
-// goes back as an error, and a sound one meets the picker or its login_hint.
+// redirect address, or one the client did not register, is a page (nowhere
+// safe to send it), a malformed request goes back as an error, and a sound one
+// meets the picker or its login_hint.
 func (s *Server) handleClaudeAuthorize(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.tenantFor(r)
 	if !ok {
