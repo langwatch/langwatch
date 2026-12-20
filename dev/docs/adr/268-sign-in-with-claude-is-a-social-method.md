@@ -48,14 +48,17 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
    secret is what every other provider here takes, and what a self-hoster can register), and a
    public client.
 3. **Only a verified address signs in.** An ID token whose `email_verified` is absent, or whose
-   `email` is not plain ASCII, is refused on sign-up, sign-in and link alike. Anthropic compares
-   addresses by ASCII case only; refusing anything else keeps a look-alike address from matching an
-   existing account, and refusing unverified addresses keeps an unverified Claude sign-up from
-   holding an address its real owner later needs. A verified address links to an existing account
-   through better-auth's implicit linking, which also needs that account's own address verified.
-   An unverified address cannot be linked from settings either: better-auth links only an
-   address the provider verified. Rejects a "log in once to prove it" flow: such a person signs
-   in another way.
+   `email` is not plain ASCII, never creates an account and never links one. A returning sign-in is
+   matched on the pairwise `sub` already linked, never on the address, so it goes through. Anthropic
+   compares addresses by ASCII case only; refusing anything else keeps a look-alike address from
+   matching an existing account, and refusing unverified addresses keeps an unverified Claude
+   sign-up from holding an address its real owner later needs. A verified address links to an
+   existing account through better-auth's implicit linking, which also needs that account's own
+   address verified. An unverified address cannot be linked from settings either: better-auth links
+   only an address the provider verified. Claude has no client-side token flow, so an ID token
+   posted straight to `/sign-in/social` or `/link-social` is refused before better-auth reads it:
+   that route would skip the callback's checks. Rejects a "log in once to prove it" flow: such a
+   person signs in another way.
 4. **The callback must carry `iss`.** better-auth compares `iss` only when present; Anthropic
    requires it present. A Claude callback without `iss` is refused before the code is exchanged.
 5. **The account key is the pairwise `sub`.** Each OAuth app sees a different `sub`, so a deployment
@@ -78,9 +81,11 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
    one. A deployment with neither passwords nor another social method has no way back for a
    Claude-only person: that limit is the operator's, and the docs say so.
 10. **Local and test runs reach Claude through idpsim.** `CLAUDE_SIGN_IN_BASE` swaps the discovery
-    URL for `<base>/.well-known/openid-configuration`; haven's `+idp` overlay sets it, and idpsim
-    serves Claude's discovery, ES256 JWKS, authorize (with `iss`), token (PKCE S256,
-    `client_secret_post`), pairwise `sub`, `email_verified` true or absent, and `access_denied`.
+    URL for `<base>/.well-known/openid-configuration` outside production (it replaces Claude's trust
+    root, so production ignores it and logs a warning); haven's `+idp` overlay sets it, and idpsim
+    (langwatch/langwatch#10804, which lands with this) serves Claude's discovery, ES256 JWKS,
+    authorize (with `iss`), token (PKCE S256, `client_secret_post`), pairwise `sub`,
+    `email_verified` true or absent, and `access_denied`.
 
 ## Constants
 
@@ -100,7 +105,7 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
 | Invariant            | Meaning                                                                   | How it holds                                                                 |
 | -------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | One list             | Every surface reads Claude off `findConfiguredSocialProviders`            | rail, Connect list, guards and mounts derive from it; unit tests per surface |
-| Unset is invisible   | Without both id and secret nothing mounts and no button shows             | provider-list unit test                                                      |
+| Unset is invisible   | Without both id and secret nothing mounts and no button shows             | provider-list unit test; settings reads the mounted list                     |
 | Verified only        | No account is created or linked from an unverified or non-ASCII address   | mapping unit test + idpsim proof                                             |
 | Claimed domains hold | A Claude press at a proved domain is bounced or refused like Google       | native-social-at-a-claimed-domain scenarios with `claude`                    |
 | `iss` present        | A callback without `iss` is refused                                       | hook unit test                                                               |
@@ -164,3 +169,7 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
   source; a cross-vendor judge on lockout narrowed recovery to decision 9. Forks took the
   recommended option under the owner's standing rule ("build it": don't stop for picks).
   Captain: the product owner, by that rule.
+- v2 (2026-12-20): review of langwatch/langwatch#10805. Decision 3 also refuses a Claude ID token
+  posted to `/sign-in/social` or `/link-social`; decision 10 ignores `CLAUDE_SIGN_IN_BASE` in
+  production; settings offers Claude only once it is mounted; decision 3 says a returning sign-in
+  is matched on the linked `sub`. Captain: the product owner, by the standing rule.

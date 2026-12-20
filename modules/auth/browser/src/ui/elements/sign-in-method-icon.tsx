@@ -1,4 +1,4 @@
-import { ClaudeMark } from "@langwatch/design-system/claude-button";
+import { ClaudeMark } from "@langwatch/design-system/claude-mark";
 import { Box } from "@langwatch/design-system/primitives";
 import type { SignInMethod } from "@langwatch/identity-contract";
 import { Fingerprint, KeyRound, Mail } from "lucide-react";

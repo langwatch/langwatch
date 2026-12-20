@@ -22,7 +22,7 @@ export function describeProviderRefusal(idp: string | null | undefined): SignInR
 /** Claude's `access_denied`: it did not complete, which is all the code says (ADR-268). */
 export const CLAUDE_SIGN_IN_INCOMPLETE: SignInRefusalCopy = {
   title: "Your Claude sign-in didn't complete",
-  body: "Claude didn't finish signing you in, so nothing changed here. This also happens when your Claude account belongs to a Claude Enterprise organization, or when Sign in with Claude isn't open to your account yet. Sign in another way.",
+  body: "Claude didn't finish signing you in, so nothing changed here. This also happens when your Claude account belongs to a Claude Enterprise organization, or when Sign in with Claude isn't open to your account yet.",
 };
 
 /** A Claude address Claude did not vouch for: no account is made from it (ADR-268). */

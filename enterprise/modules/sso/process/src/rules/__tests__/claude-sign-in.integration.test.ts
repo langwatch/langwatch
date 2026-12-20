@@ -173,6 +173,7 @@ const buildHarness = ({ existingUser }: { existingUser?: Person } = {}) => {
     baseURL: BASE_URL,
     secret: "test-secret-test-secret-test-secret",
     database: memoryAdapter(db),
+    emailAndPassword: { enabled: true },
     account: { accountLinking: { enabled: true } },
     plugins: [
       genericOAuth({
@@ -230,6 +231,53 @@ const signInWith = async ({
   );
   return { authorization, response };
 };
+
+/** Signs a password account up for `email`, then links Claude to it the way settings does. */
+const linkWith = async ({
+  auth,
+  email,
+  person,
+}: {
+  auth: ReturnType<typeof buildHarness>["auth"];
+  email: string;
+  person: Person;
+}) => {
+  const signedUp = await auth.handler(
+    new Request(`${BASE_URL}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: "a-long-password-1", name: "Sam" }),
+    }),
+  );
+  const sessionCookie = cookiesOf(signedUp);
+  const started = await auth.handler(
+    new Request(`${BASE_URL}/api/auth/link-social`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: sessionCookie },
+      body: JSON.stringify({ provider: "claude", disableRedirect: true }),
+    }),
+  );
+  const authorization = new URL(authorizationResponseSchema.parse(await started.json()).url);
+  const code = `code-${randomUUID()}`;
+  codes.set(code, {
+    nonce: authorization.searchParams.get("nonce") ?? "",
+    challenge: authorization.searchParams.get("code_challenge") ?? "",
+    person,
+    variant: "valid",
+  });
+  const callback = new URL(`${BASE_URL}/api/auth/callback/claude`);
+  callback.searchParams.set("code", code);
+  callback.searchParams.set("state", authorization.searchParams.get("state") ?? "");
+  callback.searchParams.set("iss", issuer);
+  const cookie = [sessionCookie, cookiesOf(started)].join("; ");
+  return auth.handler(new Request(callback, { headers: { cookie }, redirect: "manual" }));
+};
+
+const cookiesOf = (response: Response): string =>
+  response.headers
+    .getSetCookie()
+    .map((value) => value.split(";", 1)[0])
+    .join("; ");
 
 beforeAll(startIdentityProvider);
 
@@ -340,6 +388,37 @@ describe("the Claude provider this deployment builds", () => {
       expect(db.account).toEqual([
         expect.objectContaining({ providerId: "claude", userId: "user_existing" }),
       ]);
+    });
+  });
+
+  describe("when settings links Claude to a signed-in account", () => {
+    const claudeAccounts = (db: ReturnType<typeof buildHarness>["db"]) =>
+      (db.account ?? []).filter((account) => account.providerId === "claude");
+
+    it("links an address Claude vouched for", async () => {
+      const { auth, db } = buildHarness();
+
+      const response = await linkWith({ auth, email: "sam@acme.test", person: VERIFIED });
+
+      expect(response.headers.get("location")).not.toContain("error=");
+      expect(claudeAccounts(db)).toHaveLength(1);
+    });
+
+    /** @scenario "A sign-up from an address Claude did not vouch for is refused" */
+    it.each([
+      ["an address Claude did not vouch for", { email: "sam@acme.test", emailVerified: false }],
+      [
+        "an address that is not plain ASCII",
+        { email: "\u{212a}im@acme.test", emailVerified: true },
+      ],
+    ])("refuses %s and writes no Claude account", async (_name, person) => {
+      const { auth, db } = buildHarness();
+      const email = person.email === "sam@acme.test" ? "sam@acme.test" : "kim@acme.test";
+
+      const response = await linkWith({ auth, email, person });
+
+      expect(response.headers.get("location")).toContain("error=unable_to_link_account");
+      expect(claudeAccounts(db)).toHaveLength(0);
     });
   });
 

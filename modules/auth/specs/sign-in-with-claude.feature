@@ -40,6 +40,7 @@ Feature: Sign in with Claude
       Then Claude's discovery document is read from that base
       And every other provider is unchanged
       And with no base set, Anthropic's own discovery document is read
+      And a production deployment ignores the base and reads Anthropic's own
 
   Rule: Only an address Claude vouched for signs anybody in
 
@@ -89,6 +90,12 @@ Feature: Sign in with Claude
       Then it is refused with claude_address_unverified
       And the error screen says Claude didn't confirm the address and points at another way in
       And linking Claude from settings with that address is refused too
+
+    @integration
+    Scenario: A Claude ID token handed to better-auth directly is refused
+      Given a request posts a Claude ID token to the social sign-in or link route
+      When it arrives
+      Then it is refused before any account is read or written
 
   Rule: Claude's refusals and buttons say what Anthropic allows
 

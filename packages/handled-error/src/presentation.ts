@@ -3129,6 +3129,11 @@ const presentations = {
         : "It only takes effect at organization scope. Bind it there instead.";
     },
   },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
+  },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
     describe: () =>

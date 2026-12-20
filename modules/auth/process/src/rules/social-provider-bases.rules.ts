@@ -42,16 +42,19 @@ export function withSocialProviderBases({
 
 /**
  * Claude mounts through genericOAuth, so its base swaps the discovery document, from which every
- * endpoint and the JWKS are read; any other config is unchanged (ADR-268 decision 10).
+ * endpoint and the JWKS are read; any other config is unchanged. The base replaces Claude's trust
+ * root, so production never honours it (ADR-268 decision 10).
  */
 export function withGenericOAuthBases({
   configs,
   bases,
+  isProduction,
 }: {
   configs: readonly GenericOAuthConfig[];
   bases: Partial<SocialProviderBases>;
+  isProduction: boolean;
 }): GenericOAuthConfig[] {
-  const claude = trimSocialBase(bases.claude);
+  const claude = isProduction ? "" : trimSocialBase(bases.claude);
   return configs.map((config) =>
     claude && config.providerId === "claude"
       ? { ...config, discoveryUrl: `${claude}/.well-known/openid-configuration` }

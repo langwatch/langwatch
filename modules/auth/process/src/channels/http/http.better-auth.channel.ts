@@ -38,6 +38,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { findRegisteredRefusals } from "../../rules/better-auth-error-code.rules.ts";
 import { isClaudeCallbackWithoutIssuer } from "../../rules/claude-callback-issuer.rules.ts";
+import { isClaudeIdTokenRequest } from "../../rules/claude-id-token-route.rules.ts";
 import { getAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
 import {
   ID_TOKEN_MAX_AGE_SECONDS,
@@ -48,6 +49,7 @@ import {
   isLockoutCountedPath,
 } from "../../rules/sign-in-identifier-hash.rules.ts";
 import {
+  trimSocialBase,
   withGenericOAuthBases,
   withSocialProviderBases,
 } from "../../rules/social-provider-bases.rules.ts";
@@ -429,6 +431,22 @@ export function refuseClaudeCallbackWithoutIssuer({
   throw redirect(`${errorPageUrl}?error=issuer_missing`);
 }
 
+/** A Claude ID token posted straight to better-auth goes no further (ADR-268 decision 3). */
+export function refuseClaudeIdTokenRequest({
+  pathname,
+  body,
+}: {
+  pathname: string;
+  body: unknown;
+}): void {
+  if (!isClaudeIdTokenRequest({ pathname, body })) return;
+  logger.warn({ path: pathname }, "Refused a Claude ID token posted outside the callback");
+  throw APIError.from("BAD_REQUEST", {
+    code: "CLAUDE_ID_TOKEN_UNSUPPORTED",
+    message: "Sign in with Claude completes only through Claude's own redirect.",
+  });
+}
+
 function createBeforeRequestHook({
   federation,
   shadow,
@@ -455,6 +473,7 @@ function createBeforeRequestHook({
       redirect: (target) => ctx.redirect(target),
       errorPageUrl,
     });
+    refuseClaudeIdTokenRequest({ pathname, body: ctx.body });
     await refuseLockedOutAddress({ pathname, body: ctx.body, signInLockout });
     refuseDirectEmailSignUp(pathname);
     refuseDirectTwoStepDisable(pathname);
@@ -1006,9 +1025,14 @@ function genericOAuthPlugins(
   deployment: BetterAuthDeploymentConfiguration,
 ): NonNullable<BetterAuthOptions["plugins"]> {
   if (deployment.genericOAuthConfigs.length === 0) return [];
+  const bases = deployment.socialProviderBases ?? {};
+  if (deployment.isProduction && trimSocialBase(bases.claude)) {
+    logger.warn("CLAUDE_SIGN_IN_BASE is ignored in production: Claude reads Anthropic's discovery");
+  }
   const config = withGenericOAuthBases({
     configs: deployment.genericOAuthConfigs,
-    bases: deployment.socialProviderBases ?? {},
+    bases,
+    isProduction: deployment.isProduction,
   });
   return [resilientGenericOAuth({ config })];
 }

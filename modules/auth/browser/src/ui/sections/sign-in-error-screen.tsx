@@ -212,11 +212,14 @@ function SignInErrorDescription({
   callbackUrl,
   governingConnection,
   idp,
+  signedIn,
 }: {
   error: string;
   callbackUrl: string | undefined;
   governingConnection: string | null;
   idp: string | null;
+  /** A refused link lands here with a live session: its way on is back to Settings. */
+  signedIn: boolean;
 }) {
   if (governingConnection) {
     return (
@@ -373,7 +376,11 @@ function SignInErrorDescription({
       <VStack gap={4} align="stretch">
         <Text data-testid="claude-refusal">{claudeRefusal.body}</Text>
         <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
-          <Link href="/auth/signin">Sign in another way</Link>
+          {signedIn ? (
+            <Link href="/settings/security">Back to Settings</Link>
+          ) : (
+            <Link href="/auth/signin">Sign in another way</Link>
+          )}
         </Button>
       </VStack>
     );
@@ -440,6 +447,7 @@ export function SignInError({ error: rawError }: { error: string }) {
   // The handle on a cause we deliberately did not name, so the person has something to quote.
   const trace = query?.get("trace") ?? null;
   const idp = query?.get("idp") ?? null;
+  const { data: session } = useSession();
 
   return (
     <AuthCard title={errorTitle(error, idp)}>
@@ -448,6 +456,7 @@ export function SignInError({ error: rawError }: { error: string }) {
         callbackUrl={callbackUrl}
         governingConnection={governingConnection}
         idp={idp}
+        signedIn={session !== null}
       />
       {trace && (
         <Text textStyle="monoSm" color="fg.subtle" data-testid="sign-in-error-trace">
