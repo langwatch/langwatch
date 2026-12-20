@@ -1,7 +1,7 @@
 /**
  * The one statement behind What to evaluate (Query text, Plain words and Variables parts, the
- * describeQuery parse after a pause), the level it runs at and when a conversation ends.
- * ADR-235, ADR-260.
+ * describeQuery parse after a pause), the level it runs at, when a conversation ends and when a
+ * batch runs. ADR-235, ADR-260, ADR-261.
  */
 import {
   useLwqlStatementParse,
@@ -12,10 +12,19 @@ import {
 import {
   monitorQueryLevelOf,
   monitorRunsAfterOf,
+  type MonitorBatchPeriod,
   type MonitorQueryDescription,
+  type MonitorQueryLevel,
 } from "@langwatch/monitor-contract";
 import { useRef, useState } from "react";
 
+import {
+  batchItemOf,
+  batchScheduleOf,
+  scheduleOf,
+  viewerTimeZone,
+  type BatchSchedule,
+} from "../model/online-evaluation-batch.ts";
 import {
   DEFAULT_END_RULE,
   endRuleDraftOf,
@@ -27,11 +36,12 @@ import {
 } from "../model/online-evaluation-end-rule.ts";
 import {
   defaultPartsFor,
-  partsForLevel,
+  partsAcrossLevels,
   partsFromPlan,
   printStatement,
   printsBack,
   type EditorLevel,
+  type LevelChoice,
   type QueryParts,
 } from "../model/online-evaluation-query-words.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -48,10 +58,10 @@ type MonitorParse = Readonly<{
   runsAfter: readonly string[];
 }>;
 
-function initialFor(level: EditorLevel) {
+function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }) {
   const parts = defaultPartsFor(level);
   return {
-    statement: printStatement(parts, level),
+    statement: printStatement(parts, level, { isBatch }),
     parsed: {
       parts,
       isMicrobatch: false,
@@ -89,9 +99,19 @@ export type WhatToEvaluate = Readonly<{
   deterministicIssues: readonly string[];
   /** The evaluations the last statement that parsed runs after, as the server reads it. */
   runsAfter: readonly string[];
-  /** The level the statement is written for: a trace or a conversation. */
+  /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
-  setLevel: (level: EditorLevel) => void;
+  /** Whether the evaluation judges batches on a schedule rather than each item as it arrives. */
+  isBatch: boolean;
+  /** The level a save writes and the server reads. */
+  savedLevel: MonitorQueryLevel;
+  /** Picks a trace, a conversation or a batch; a batch keeps the item it had. */
+  setLevel: (choice: LevelChoice) => void;
+  /** At batch level, what one judged item is. */
+  setBatchItem: (item: EditorLevel) => void;
+  /** When a batch runs; read only at batch level. */
+  schedule: BatchSchedule;
+  setBatchPeriod: (period: MonitorBatchPeriod) => void;
   /** When a conversation ends; read only at conversation level. */
   endRule: EndRuleDraft;
   setEndRule: (endRule: EndRuleDraft) => void;
@@ -123,14 +143,16 @@ function translateDescribeAnswer(
 function useMonitorDescribe({
   projectId,
   level,
+  schedule,
   query,
 }: {
   projectId: string;
-  level: EditorLevel;
+  level: MonitorQueryLevel;
+  schedule: BatchSchedule | null;
   query: string;
 }): LwqlDescribeResult<MonitorParse> {
   const describe = monitorApi.monitors.describeQuery.useQuery(
-    { projectId, level, query },
+    { projectId, level, query, ...(schedule ? { schedule } : {}) },
     { enabled: query.length > 0 },
   );
   return {
@@ -154,7 +176,7 @@ function useEndConditionIssue({
   endRule,
 }: {
   projectId: string;
-  level: EditorLevel;
+  level: MonitorQueryLevel;
   statement: string;
   endRule: EndRuleDraft;
 }): EndRuleIssues {
@@ -172,11 +194,89 @@ function useEndConditionIssue({
   return issue ? endRuleIssueOf(issue) : {};
 }
 
+/** The item level and whether it is judged in batches. */
+type HeldLevel = Readonly<{ level: EditorLevel; isBatch: boolean }>;
+
+function levelKeyOf({ level, isBatch }: HeldLevel): string {
+  return `${isBatch ? "batch:" : ""}${level}`;
+}
+
+/** What a pick in the level picker holds: a batch keeps the item it had. */
+function heldLevelOf({ choice, level }: { choice: LevelChoice; level: EditorLevel }): HeldLevel {
+  return choice === "batch" ? { level, isBatch: true } : { level: choice, isBatch: false };
+}
+
+function endRuleDraftOrDefault(stored: unknown): EndRuleDraft {
+  return stored === undefined || stored === null ? DEFAULT_END_RULE : endRuleDraftOf(stored);
+}
+
+/** The level a stored evaluation opens at; a batch's item is the view its statement reads. */
+function initialHeldLevelOf({
+  initialLevel,
+  initialStatement,
+}: {
+  initialLevel: string | undefined;
+  initialStatement: string | undefined;
+}): HeldLevel {
+  const stored = monitorQueryLevelOf(initialLevel ?? "trace");
+  if (stored === "batch") return { level: batchItemOf(initialStatement), isBatch: true };
+  return { level: stored === "conversation" ? "conversation" : "trace", isBatch: false };
+}
+
+/** The level, whether it is a batch and the batch's schedule, as the editor holds them. */
+function useLevelState({
+  initialLevel,
+  initialStatement,
+  initialSchedule,
+}: {
+  initialLevel: string | undefined;
+  initialStatement: string | undefined;
+  initialSchedule: unknown;
+}) {
+  const [held, set] = useState<HeldLevel>(() =>
+    initialHeldLevelOf({ initialLevel, initialStatement }),
+  );
+  const [schedule, setSchedule] = useState<BatchSchedule>(() =>
+    batchScheduleOf({ stored: initialSchedule, timezone: viewerTimeZone() }),
+  );
+  const savedLevel: MonitorQueryLevel = held.isBatch ? "batch" : held.level;
+  return {
+    ...held,
+    savedLevel,
+    schedule,
+    /** The schedule describe reads: only a batch's. */
+    sentSchedule: held.isBatch ? schedule : null,
+    set,
+    setPeriod: (period: MonitorBatchPeriod) =>
+      setSchedule(scheduleOf({ period, timezone: schedule.timezone })),
+  };
+}
+
+/** The statement a level change prints: the parts the new level keeps, or its default ones. */
+function reprintedFor({
+  statement,
+  from,
+  next,
+}: {
+  statement: Readonly<{ isEditableInWords: boolean; parsed: MonitorParse }>;
+  from: EditorLevel;
+  next: HeldLevel;
+}) {
+  const parts = statement.isEditableInWords
+    ? partsAcrossLevels({ parts: statement.parsed.parts, from, to: next.level })
+    : defaultPartsFor(next.level);
+  return {
+    parsed: { ...statement.parsed, parts },
+    statement: printStatement(parts, next.level, { isBatch: next.isBatch }),
+  };
+}
+
 export function useWhatToEvaluate({
   projectId,
   initialStatement,
   initialLevel,
   initialEndRule,
+  initialSchedule,
 }: {
   projectId: string;
   /** The saved statement an edit starts from; absent, a new evaluation's default. */
@@ -185,49 +285,40 @@ export function useWhatToEvaluate({
   initialLevel?: string | undefined;
   /** The end rule as stored. */
   initialEndRule?: unknown;
+  /** The batch schedule as stored. */
+  initialSchedule?: unknown;
 }): WhatToEvaluate {
-  const [level, setLevelState] = useState<EditorLevel>(() =>
-    monitorQueryLevelOf(initialLevel ?? "trace") === "conversation" ? "conversation" : "trace",
-  );
-  const [endRule, setEndRule] = useState<EndRuleDraft>(() =>
-    initialEndRule === undefined || initialEndRule === null
-      ? DEFAULT_END_RULE
-      : endRuleDraftOf(initialEndRule),
-  );
+  const held = useLevelState({ initialLevel, initialStatement, initialSchedule });
+  const { level, isBatch, schedule, savedLevel } = held;
+  const [endRule, setEndRule] = useState<EndRuleDraft>(() => endRuleDraftOrDefault(initialEndRule));
   // Switching back to a level brings back the statement it had, as written.
-  const remembered = useRef<Partial<Record<EditorLevel, string>>>({});
-  const useDescribe = (query: string) => useMonitorDescribe({ projectId, level, query });
+  const remembered = useRef<Partial<Record<string, string>>>({});
+  const useDescribe = (query: string) =>
+    useMonitorDescribe({ projectId, level: savedLevel, schedule: held.sentSchedule, query });
   const statement = useLwqlStatementParse<MonitorParse>({
     initialStatement,
-    initial: initialFor(level),
+    initial: initialFor({ level, isBatch }),
     undrawn: UNDRAWN,
     useDescribe,
     printsBack: ({ statement: text, parsed }) =>
-      printsBack({ statement: text, parts: parsed.parts, level }),
+      printsBack({ statement: text, parts: parsed.parts, level, isBatch }),
   });
   const endConditionIssue = useEndConditionIssue({
     projectId,
-    level,
+    level: savedLevel,
     statement: statement.statement,
     endRule,
   });
 
-  const setLevel = (next: EditorLevel) => {
-    if (next === level) return;
-    remembered.current[level] = statement.statement;
-    setLevelState(next);
-    const kept = remembered.current[next];
-    if (kept !== undefined) {
-      statement.writeStatement(kept);
-      return;
-    }
-    const parts = statement.isEditableInWords
-      ? partsForLevel({ parts: statement.parsed.parts, level: next })
-      : defaultPartsFor(next);
-    statement.editParsed({
-      parsed: { ...statement.parsed, parts },
-      statement: printStatement(parts, next),
-    });
+  const switchTo = (next: HeldLevel) => {
+    const fromKey = levelKeyOf({ level, isBatch });
+    const toKey = levelKeyOf(next);
+    if (fromKey === toKey) return;
+    remembered.current[fromKey] = statement.statement;
+    held.set(next);
+    const kept = remembered.current[toKey];
+    if (kept !== undefined) statement.writeStatement(kept);
+    else statement.editParsed(reprintedFor({ statement, from: level, next }));
   };
 
   return {
@@ -241,7 +332,12 @@ export function useWhatToEvaluate({
     deterministicIssues: statement.accepted.deterministicIssues,
     runsAfter: statement.accepted.runsAfter,
     level,
-    setLevel,
+    isBatch,
+    savedLevel,
+    setLevel: (choice) => switchTo(heldLevelOf({ choice, level })),
+    setBatchItem: (item) => switchTo({ level: item, isBatch: true }),
+    schedule,
+    setBatchPeriod: held.setPeriod,
     endRule,
     setEndRule,
     endRuleIssues: { ...endConditionIssue, ...definedOf(endRuleIssuesOf(endRule)) },
@@ -249,7 +345,7 @@ export function useWhatToEvaluate({
     editParts: (parts) =>
       statement.editParsed({
         parsed: { ...statement.parsed, parts },
-        statement: printStatement(parts, level),
+        statement: printStatement(parts, level, { isBatch }),
       }),
     retry: statement.retry,
   };

@@ -49,11 +49,15 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
+import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
+
+type MonitorUpdateWrite = MonitorUpdateInput &
+  Pick<Parameters<MonitorRepository["update"]>[0], "matchPlan" | "cappedUntil" | "systemCreated">;
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
-  evaluators: Pick<EvaluatorApi, "getById" | "findById" | "atLabelOrLatest">;
+  evaluators: Pick<EvaluatorApi, "getById" | "findById" | "findByIdWithFields" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
   generateId: () => string;
@@ -246,17 +250,15 @@ export class MonitorService {
     ...input
   }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
-
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
-
     const evaluator = await this.options.evaluators.getById({
       id: parsed.evaluatorId,
       projectId: parsed.projectId,
     });
     await this.assertParametersWillRun({ evaluator, parameters: parsed.parameters });
-
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
-    const id = this.options.generateId();
+    const id = parsed.id ?? this.options.generateId();
 
     return this.options.repository.create({
       ...parsed,
@@ -272,27 +274,25 @@ export class MonitorService {
   async update({
     matchPlan,
     cappedUntil,
+    systemCreated,
     ...input
-  }: MonitorUpdateInput & {
-    matchPlan?: MonitorMatchPlan | null;
-    cappedUntil?: null;
-  }): Promise<Monitor> {
+  }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
-
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-
     if (parsed.evaluatorId !== undefined) {
       await this.options.evaluators.getById({
         id: parsed.evaluatorId,
         projectId: parsed.projectId,
       });
     }
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
     return this.options.repository.update({
       ...parsed,
       ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
+      ...(systemCreated === undefined ? {} : { systemCreated }),
       slug: slugifyMonitorName(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });

@@ -60,6 +60,29 @@ export const findEvaluatorDefinitions = (evaluatorType: string): EvaluatorDefini
  */
 export const PII_DETECTION_EVALUATOR = "presidio/pii_detection";
 
+const isSwitchMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A saved PII check's entity switches read for today: a kind it does not name takes the catalogue
+ * default (on for every national ID), and a check saved before the br_cpf switch existed holds
+ * in_aadhaar off as that time's default, not a choice, so it reads as on.
+ * @see modules/evaluation/specs/pii-evaluator-on-model.feature
+ */
+export function piiEntitySwitchesOf(saved: unknown): Record<string, boolean> {
+  const catalogue = AVAILABLE_EVALUATORS[PII_DETECTION_EVALUATOR]?.settings?.entities?.default;
+  const given = isSwitchMap(saved) ? saved : {};
+  const switches: Record<string, boolean> = {};
+  for (const [key, value] of Object.entries(isSwitchMap(catalogue) ? catalogue : {})) {
+    switches[key] = value === true;
+  }
+  for (const [key, value] of Object.entries(given)) {
+    if (typeof value === "boolean") switches[key] = value;
+  }
+  if (!("br_cpf" in given) && given.in_aadhaar === false) switches.in_aadhaar = true;
+  return switches;
+}
+
 /**
  * The prompt-driven LLM judges: they answer a free-form question about the
  * content, so by default they read the whole trace or thread, tool calls and

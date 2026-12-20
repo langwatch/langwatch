@@ -63,4 +63,17 @@ describe("EvaluationReportedEventService", () => {
       expect(event!.occurredAt).toBe(RUN_TIME);
     });
   });
+
+  describe("given a run of an evaluation the system created", () => {
+    /** @scenario "Results of the online evaluation the move created are not billed" */
+    it("marks the reported result as system-created, and leaves other results unmarked", async () => {
+      const [marked] = await service.emit(command({ systemCreated: true }), {
+        status: "processed",
+      });
+      const [plain] = await service.emit(command(), { status: "processed" });
+
+      expect(marked!.data).toMatchObject({ systemCreated: true });
+      expect(plain!.data).not.toHaveProperty("systemCreated");
+    });
+  });
 });

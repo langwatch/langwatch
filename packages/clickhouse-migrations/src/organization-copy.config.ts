@@ -1,19 +1,22 @@
 /**
  * Where an organization copy reads and writes, from the task's environment: the shared server
- * (`CLICKHOUSE_URL`) and the organization's staged or live route. Errors name variables, never
- * their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
+ * (`CLICKHOUSE_URL`) and the organization's staged, live or retired route. Errors name variables,
+ * never their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import {
+  parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
+  RETIRED_ROUTE_ENV_PREFIX,
   STAGED_ROUTE_ENV_PREFIX,
+  type RoutingTable,
 } from "@langwatch/clickhouse-client";
 
 import type { CopySourceAccess } from "./organization-copy.report.ts";
 
-/** `host:port` the target server dials for the shared server's native protocol. */
+/** `host:port` the target server dials for the source server's native protocol. */
 export const COPY_SOURCE_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_SOURCE_ADDRESS";
 
 export interface OrganizationCopyEndpoints {
@@ -25,6 +28,25 @@ export interface OrganizationCopyEndpoints {
   /** The variable the target came from, by name. */
   readonly targetVariable: string;
   readonly targetStaged: boolean;
+  readonly access: CopySourceAccess;
+}
+
+/** Where a copy back to shared reads and writes: the organization's own server, then shared. */
+export interface OrganizationCopyBackEndpoints {
+  /** The organization's own server's HTTP URL, with its database. */
+  readonly sourceUrl: string;
+  readonly sourceDatabase: string;
+  /** The variable the source came from, by name. */
+  readonly sourceVariable: string;
+  /**
+   * True once the live route is gone and only the retired variable names the server: shared
+   * takes the organization's writes again.
+   */
+  readonly sourceRetired: boolean;
+  /** The shared server's HTTP URL, with its database. */
+  readonly targetUrl: string;
+  readonly targetDatabase: string;
+  /** How shared dials the organization's server: that server's URL credentials, never shared's. */
   readonly access: CopySourceAccess;
 }
 
@@ -50,54 +72,114 @@ function parsed({ value, variable }: { value: string; variable: string }): URL {
   }
 }
 
-/** The organization's route under `label`, staged first; both at once is refused. */
-function targetOf({
-  source,
+/** One family of route variables; `first` tells which of the two a found route came from. */
+interface RouteFamily {
+  readonly table: RoutingTable;
+  readonly prefix: string;
+  readonly first: boolean;
+}
+
+/**
+ * The organization's route under `label` in either of two families. Both at once is refused, and
+ * so is any entry for the organization under another label, a malformed one included: the stores
+ * route by that entry, so a route under `label` is not the one they use.
+ */
+function routeOf({
+  families,
   organizationId,
   label,
+  bothSet,
 }: {
-  source: Record<string, string | undefined>;
+  families: readonly [RouteFamily, RouteFamily];
   organizationId: string;
   label: string;
-}): { url: string; variable: string; staged: boolean } {
-  const families = [
-    { table: parseStagedRoutingTable(source), prefix: STAGED_ROUTE_ENV_PREFIX, staged: true },
-    { table: parseRoutingTable(source), prefix: PRIVATE_ROUTE_ENV_PREFIX, staged: false },
-  ];
-  const found = families.flatMap(({ table, prefix, staged }) => {
+  /** What the operator does when both families name the organization. */
+  bothSet: string;
+}): { url: string; variable: string; first: boolean } {
+  const named = families.flatMap(({ table, prefix, first }) =>
+    [table.variables?.get(organizationId), table.malformed?.get(organizationId)].flatMap(
+      (variable) =>
+        variable === undefined
+          ? []
+          : [{ variable, first, ...privateRouteNameOf({ prefix, variable }) }],
+    ),
+  );
+  const elsewhere = named.find((entry) => entry.label !== label);
+  if (elsewhere !== undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${elsewhere.variable} names ${organizationId} under the label "${elsewhere.label}", not "${label}"`,
+    );
+  }
+  // A malformed entry still names the organization, so it counts as set beside the other family.
+  const [one, two] = [named.find((entry) => entry.first), named.find((entry) => !entry.first)];
+  if (one !== undefined && two !== undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `Both ${one.variable} and ${two.variable} are set: ${bothSet}`,
+    );
+  }
+  const found = families.flatMap(({ table, prefix, first }) => {
     const variable = table.variables?.get(organizationId);
     const url = table.routes.get(organizationId);
     if (variable === undefined || url === undefined) return [];
     const named = privateRouteNameOf({ prefix, variable }).label;
-    return named === label ? [{ url, variable, staged }] : [];
+    return named === label ? [{ url, variable, first }] : [];
   });
   const [only, other] = found;
   if (only === undefined) {
-    throw new OrganizationCopyConfigurationError(
-      `Neither ${STAGED_ROUTE_ENV_PREFIX}${label}__${organizationId} nor ${PRIVATE_ROUTE_ENV_PREFIX}${label}__${organizationId} is set to a URL`,
-    );
+    const [one, two] = families.map(({ prefix }) => `${prefix}${label}__${organizationId}`);
+    throw new OrganizationCopyConfigurationError(`Neither ${one} nor ${two} is set to a URL`);
   }
   if (other !== undefined) {
     throw new OrganizationCopyConfigurationError(
-      `Both ${only.variable} and ${other.variable} are set: remove the staged one once the route is live`,
+      `Both ${only.variable} and ${other.variable} are set: ${bothSet}`,
     );
   }
   return only;
 }
 
 /**
- * The same database on the same host, whatever the protocol or port: `http://shared:8123/lw` and
- * `https://shared:8443/lw` are two interfaces to one database. The task also compares the two
- * servers' ids before it writes, for a host known by two names.
+ * The same database at the same host and port. Two ports on one host can be two servers, and two
+ * interfaces to one server (8123 and 8443) are caught by the task, which compares the servers' ids
+ * before it writes.
  */
 function sameServer({ left, right }: { left: URL; right: URL }): boolean {
-  return left.hostname === right.hostname && left.pathname === right.pathname;
+  return left.host === right.host && left.pathname === right.pathname;
+}
+
+/** The shared server's URL, refused when unset. */
+function sharedOf({ source }: { source: Record<string, string | undefined> }): URL {
+  const value = source.CLICKHOUSE_URL;
+  if (value === undefined || value.trim() === "") {
+    throw new OrganizationCopyConfigurationError("CLICKHOUSE_URL is not set");
+  }
+  return parsed({ value, variable: "CLICKHOUSE_URL" });
 }
 
 /**
- * The source access the target dials: the shared URL's credentials, its host on the native port
+ * How the target dials the source server: its URL's credentials, its host on the native port
  * (9440 over TLS, 9000 in the clear) unless `CLICKHOUSE_COPY_SOURCE_ADDRESS` names another.
  */
+function accessOf({
+  source,
+  server,
+  password,
+}: {
+  source: Record<string, string | undefined>;
+  server: URL;
+  /** Used when the URL carries no password. */
+  password: string | undefined;
+}): CopySourceAccess {
+  const secure = server.protocol === "https:";
+  return {
+    address:
+      source[COPY_SOURCE_ADDRESS_VARIABLE]?.trim() || `${server.hostname}:${secure ? 9440 : 9000}`,
+    secure,
+    user: decodeURIComponent(server.username) || "default",
+    password: decodeURIComponent(server.password) || (password ?? ""),
+  };
+}
+
+/** The shared server as the source and the organization's staged or live route as the target. */
 export function resolveOrganizationCopyEndpoints({
   source,
   organizationId,
@@ -110,31 +192,65 @@ export function resolveOrganizationCopyEndpoints({
   /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
   sharedPassword?: string | undefined;
 }): OrganizationCopyEndpoints {
-  const sharedValue = source.CLICKHOUSE_URL;
-  if (sharedValue === undefined || sharedValue.trim() === "") {
-    throw new OrganizationCopyConfigurationError("CLICKHOUSE_URL is not set");
-  }
-  const shared = parsed({ value: sharedValue, variable: "CLICKHOUSE_URL" });
-  const target = targetOf({ source, organizationId, label });
+  const shared = sharedOf({ source });
+  const target = routeOf({
+    families: [
+      { table: parseStagedRoutingTable(source), prefix: STAGED_ROUTE_ENV_PREFIX, first: true },
+      { table: parseRoutingTable(source), prefix: PRIVATE_ROUTE_ENV_PREFIX, first: false },
+    ],
+    organizationId,
+    label,
+    bothSet: "remove the staged one once the route is live",
+  });
   const targetUrl = parsed({ value: target.url, variable: target.variable });
   if (sameServer({ left: shared, right: targetUrl })) {
     throw new OrganizationCopyConfigurationError(`${target.variable} names the shared server`);
   }
-  const secure = shared.protocol === "https:";
-  const address =
-    source[COPY_SOURCE_ADDRESS_VARIABLE]?.trim() || `${shared.hostname}:${secure ? 9440 : 9000}`;
   return {
     sourceUrl: shared.toString(),
     sourceDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
     targetUrl: targetUrl.toString(),
     targetDatabase: databaseOf({ url: targetUrl, variable: target.variable }),
     targetVariable: target.variable,
-    targetStaged: target.staged,
-    access: {
-      address,
-      secure,
-      user: decodeURIComponent(shared.username) || "default",
-      password: decodeURIComponent(shared.password) || (sharedPassword ?? ""),
-    },
+    targetStaged: target.first,
+    access: accessOf({ source, server: shared, password: sharedPassword }),
+  };
+}
+
+/**
+ * The organization's live route before the flip back, or its retired route after it, as the
+ * source, and shared as the target. Both at once, neither, or a source that is shared is refused.
+ */
+export function resolveOrganizationCopyBackEndpoints({
+  source,
+  organizationId,
+  label,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  label: string;
+}): OrganizationCopyBackEndpoints {
+  const shared = sharedOf({ source });
+  const route = routeOf({
+    families: [
+      { table: parseRoutingTable(source), prefix: PRIVATE_ROUTE_ENV_PREFIX, first: true },
+      { table: parseRetiredRoutingTable(source), prefix: RETIRED_ROUTE_ENV_PREFIX, first: false },
+    ],
+    organizationId,
+    label,
+    bothSet: "rename the live one to the retired one when the route flips back",
+  });
+  const sourceUrl = parsed({ value: route.url, variable: route.variable });
+  if (sameServer({ left: shared, right: sourceUrl })) {
+    throw new OrganizationCopyConfigurationError(`${route.variable} names the shared server`);
+  }
+  return {
+    sourceUrl: sourceUrl.toString(),
+    sourceDatabase: databaseOf({ url: sourceUrl, variable: route.variable }),
+    sourceVariable: route.variable,
+    sourceRetired: !route.first,
+    targetUrl: shared.toString(),
+    targetDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
+    access: accessOf({ source, server: sourceUrl, password: undefined }),
   };
 }

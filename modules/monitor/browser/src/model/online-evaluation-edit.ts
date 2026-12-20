@@ -4,7 +4,6 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import {
-  monitorQueryLevelOf,
   structuredMonitorPreconditionsSchema,
   type MonitorWithEvaluator,
   type StructuredMonitorPreconditionsSchema,
@@ -25,6 +24,7 @@ export type SavedMonitor = Pick<
   | "checkType"
   | "query"
   | "endRule"
+  | "schedule"
   | "level"
   | "executionMode"
   | "evaluatorId"
@@ -75,9 +75,6 @@ export function editReadingOf(monitor: SavedMonitor): EditReading {
       kind: "not_here",
       reason: "It was set up before online evaluations had a query. Edit it in the drawer.",
     };
-  }
-  if (monitorQueryLevelOf(monitor.level) === "batch") {
-    return { kind: "not_here", reason: "It judges batches. Edit it in the drawer." };
   }
   if (monitor.executionMode !== "ON_MESSAGE") {
     return { kind: "not_here", reason: "It is a guardrail. Edit it in the drawer." };

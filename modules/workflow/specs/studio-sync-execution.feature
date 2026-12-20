@@ -1,0 +1,37 @@
+Feature: A peer's synchronous Studio event runs on the project's engine with a deadline
+
+  A code evaluator runs its one-node graph through this call. A call to an
+  engine that never answers would hold the evaluation forever, and a refusal
+  that names nothing leaves the cause unknown.
+
+  @unit
+  Scenario: A synchronous Studio event carries a deadline when its caller names none
+    Given a peer runs a Studio event on the project's engine without a deadline
+    When the event is dispatched
+    Then the engine call carries the default deadline
+
+  @unit
+  Scenario: A caller's own deadline and cancellation reach the engine call
+    Given a peer runs a Studio event with its own deadline and cancellation
+    When the event is dispatched
+    Then the engine call carries that deadline and that cancellation
+
+  @integration
+  Scenario: An engine that does not answer in time ends the run as timed out
+    Given the project's engine does not answer before the deadline
+    When the event is dispatched
+    Then the run is refused as workflow_execution_timed_out, never answered as a success
+    And the line logged names the project, the origin and the deadline
+
+  @unit
+  Scenario: An engine that cannot start logs the runtime's error type
+    Given the project's function fails at start with Runtime.InvalidEntrypoint
+    When the event is dispatched
+    Then the run is refused as workflow_execution_failed
+    And the line logged names the project, the upstream status and the error type Runtime.InvalidEntrypoint
+
+  @integration
+  Scenario: An engine 4xx or 5xx answer is a failure, never a success
+    Given the project's engine answers HTTP 500 with the status in the Lambda prelude
+    When the event is dispatched
+    Then the run is refused as workflow_execution_failed

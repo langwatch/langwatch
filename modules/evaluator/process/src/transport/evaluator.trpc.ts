@@ -59,6 +59,10 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       (await app.evaluators().findBySlug({ slug: input.slug, projectId: input.projectId })) ?? null,
   )
 
+  .procedure("listTemplates")
+  .withPermission("evaluations:view")
+  .handle(({ app, input }) => app.evaluators().listTemplates({ projectId: input.projectId }))
+
   .procedure("create")
   .spends()
   .runsCode()
@@ -74,6 +78,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
       ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.template !== void 0 && { template: input.template }),
     }),
   )
 
@@ -95,6 +100,17 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
         ...(input.config !== void 0 && { config: input.config }),
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       },
+    }),
+  )
+
+  .procedure("useWorkflowVersion")
+  .withPermission("evaluations:manage")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().useWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+      caller: evaluatorCallerOf({ actor }),
     }),
   )
 
