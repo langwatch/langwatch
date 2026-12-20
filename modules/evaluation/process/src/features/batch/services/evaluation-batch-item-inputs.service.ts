@@ -16,6 +16,15 @@ const logger = createLogger("langwatch:evaluation:batch-item-inputs");
 
 type InputResolution = Pick<EvaluationInputsOffloadService, "resolveInputs">;
 
+/** Stored inputs as readers resolve them; `throw` makes a failed batch read retryable. */
+export type StoredInputsResolution = {
+  resolveInputs(input: {
+    tenantId: string;
+    inputs: Record<string, unknown>;
+    onReadFailure?: "preview" | "throw";
+  }): Promise<Record<string, unknown>>;
+};
+
 type EvaluationBatchItemInputsDeps = Readonly<{
   /** How every other stored inputs payload resolves: inline, or the stored object. */
   stored: InputResolution;
@@ -37,7 +46,7 @@ type EvaluationBatchItemInputsDeps = Readonly<{
  * over the item's window; when that read cannot run, the marker and its preview are kept.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
-export class EvaluationBatchItemInputsService implements InputResolution {
+export class EvaluationBatchItemInputsService implements StoredInputsResolution {
   static create(deps: EvaluationBatchItemInputsDeps): EvaluationBatchItemInputsService {
     return new EvaluationBatchItemInputsService(deps);
   }
@@ -51,13 +60,17 @@ export class EvaluationBatchItemInputsService implements InputResolution {
   async resolveInputs(input: {
     tenantId: string;
     inputs: Record<string, unknown>;
+    onReadFailure?: "preview" | "throw";
   }): Promise<Record<string, unknown>> {
     const stored = storedInputsKindOf(input.inputs);
-    if (stored.kind === "other") return this.deps.stored.resolveInputs(input);
+    if (stored.kind === "other") {
+      return this.deps.stored.resolveInputs({ tenantId: input.tenantId, inputs: input.inputs });
+    }
     const { source } = stored;
     try {
       return (await this.readAgain({ tenantId: input.tenantId, source })) ?? input.inputs;
     } catch (error) {
+      if (input.onReadFailure === "throw") throw error;
       logger.warn(
         {
           tenantId: input.tenantId,

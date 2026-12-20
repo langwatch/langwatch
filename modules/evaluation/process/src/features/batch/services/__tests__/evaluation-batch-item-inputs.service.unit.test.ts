@@ -313,6 +313,40 @@ describe("reading a batch item's inputs again", () => {
         preview: { previewOnly: true, preview: '{"question":"the full q"}', truncated: false },
       });
     });
+
+    /** @scenario "A dataset row from a batch result waits for its inputs instead of writing none" */
+    it("throws for a job when the LangWatchQL limit refuses, so it retries", async () => {
+      const marker = await batchMarker();
+      rateLimited = true;
+
+      await expect(
+        service().resolveInputs({ tenantId: PROJECT, inputs: marker, onReadFailure: "throw" }),
+      ).rejects.toThrow(LangWatchQLRateLimitedError);
+    });
+
+    /** @scenario "A dataset row from a batch result waits for its inputs instead of writing none" */
+    it("throws for a job when the read fails, so it retries", async () => {
+      const marker = await batchMarker();
+      hydrateFails = true;
+
+      await expect(
+        service().resolveInputs({ tenantId: PROJECT, inputs: marker, onReadFailure: "throw" }),
+      ).rejects.toThrow("ClickHouse is down");
+    });
+
+    /** @scenario "A dataset row from a batch result waits for its inputs instead of writing none" */
+    it("answers the marker for a job when the evaluation was deleted, as inputs that are gone", async () => {
+      const marker = await batchMarker();
+      monitor = null;
+
+      expect(
+        await service().resolveInputs({
+          tenantId: PROJECT,
+          inputs: marker,
+          onReadFailure: "throw",
+        }),
+      ).toEqual(marker);
+    });
   });
 });
 

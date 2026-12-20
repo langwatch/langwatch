@@ -34,6 +34,10 @@ periodEndMs }` and the preview is the first 16 KiB of the serialized inputs. The
    `AnalyticsApi`, and answers the plan's variables. Any other stored inputs resolve as before.
 3. **When the read cannot run.** A deleted evaluation, a statement with no variables, a refusal by
    the LangWatchQL limit or a failed read answers the marker, which readers show as its preview.
+   `resolveRunInputs` serves jobs (an automation adding the result to a dataset), so there a
+   refusal or a failed read throws and the job is retried; no row is written without its
+   variables. A deleted evaluation or a vanished item still answers no inputs, as an object that
+   is gone does.
 4. **Trace and conversation levels keep today's limits.** Their inputs are what the judge saw.
 
 ## Rationale / Trade-offs

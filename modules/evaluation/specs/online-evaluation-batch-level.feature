@@ -268,6 +268,13 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then the preview is answered, marked as preview only
 
   @unit
+  Scenario: A dataset row from a batch result waits for its inputs instead of writing none
+    Given an automation adds a batch result to a dataset with its variables
+    When reading the result's inputs again is refused by the LangWatchQL limit or fails
+    Then the read throws, so the job is retried and no row is written without its variables
+    And when the evaluation was deleted, the row gets no variables, as for inputs that are gone
+
+  @unit
   Scenario: The previous release reads a batch item's stored inputs as a preview
     Given a batch item's run stored only its preview
     When a release from before the change reads its inputs

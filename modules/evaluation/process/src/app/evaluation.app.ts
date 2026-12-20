@@ -78,7 +78,10 @@ import { createTraceCollectorEvaluationReport } from "../eventing/trace-collecto
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
-import { EvaluationBatchItemInputsService } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
+import {
+  EvaluationBatchItemInputsService,
+  type StoredInputsResolution,
+} from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
@@ -148,7 +151,7 @@ import { EvaluationService } from "../services/evaluation.service.ts";
 export type EvaluationInfrastructure = Readonly<{
   retention: EvaluationRetentionLookup;
   execution: Pick<EvaluationExecutionService, "execute">;
-  inputResolution: Pick<EvaluationInputsOffloadService, "resolveInputs">;
+  inputResolution: StoredInputsResolution;
   environment: Pick<EvaluatorEnvironmentService, "read">;
   customEvaluators: EvaluationCustomEvaluators;
   rescore: EvaluationRescore;
