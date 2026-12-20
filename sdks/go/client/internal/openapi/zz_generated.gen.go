@@ -189068,6 +189068,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -189078,6 +189081,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -189970,6 +189976,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -189980,6 +189989,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -190079,6 +190091,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -190089,6 +190104,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -190099,6 +190117,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -190109,6 +190130,22 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -190149,6 +190186,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -190159,6 +190199,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -190169,6 +190212,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -190179,6 +190225,22 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -197047,6 +197109,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -197057,6 +197122,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -197067,6 +197135,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -197077,6 +197148,22 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -228259,6 +228346,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -228275,6 +228365,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229092,6 +229185,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229108,6 +229204,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229205,6 +229304,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229221,6 +229323,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229237,6 +229342,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229253,11 +229361,33 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -229298,6 +229428,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229314,6 +229447,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229330,6 +229466,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -229346,11 +229485,33 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -236995,6 +237156,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -237011,6 +237175,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -237027,6 +237194,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -237043,11 +237213,33 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported

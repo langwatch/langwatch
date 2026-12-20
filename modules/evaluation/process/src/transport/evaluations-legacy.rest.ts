@@ -55,6 +55,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
+import { FeatureApiUnavailableError } from "@langwatch/process";
 import { nowInstant } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -87,6 +88,8 @@ const DEFAULT_MODEL = "openai/gpt-5";
 const DEFAULT_EMBEDDINGS_MODEL = "openai/text-embedding-3-small";
 
 const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
+
+const EVALUATION_REQUEST_ABORTED = "evaluation_request_aborted";
 
 /**
  * Every door here writes its own response: the bodies are the ones released
@@ -149,6 +152,11 @@ const EVALUATE_RESPONSES = {
   },
   404: {
     description: "No evaluator answers to that id",
+    content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
+  },
+  499: {
+    description:
+      "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateErrorSchema) } },
   },
 } as const;
@@ -241,6 +249,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: false,
+          signal: request.signal,
         }),
     }),
   )
@@ -282,6 +291,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: `${evaluator}/${subpath}`,
           asGuardrail: false,
+          signal: request.signal,
         }),
     }),
   )
@@ -317,6 +327,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: true,
+          signal: request.signal,
         }),
     }),
   )
@@ -404,12 +415,15 @@ async function handleEvaluatorCall({
   projectId,
   evaluatorSlug,
   asGuardrail,
+  signal,
 }: {
   app: EvaluationApi;
   body: Record<string, unknown>;
   projectId: string;
   evaluatorSlug: string;
   asGuardrail: boolean;
+  /** The request's own signal: the shutdown drain aborts it when it cuts the response. */
+  signal: AbortSignal;
 }): Promise<LegacyAnswer> {
   const saved = evaluatorSlug.startsWith("evaluators/")
     ? await resolveSavedEvaluator(app, projectId, evaluatorSlug)
@@ -492,6 +506,7 @@ async function handleEvaluatorCall({
     saved,
     monitor,
     isGuardrail,
+    signal,
   });
 }
 
@@ -692,6 +707,7 @@ async function runAndReport({
   saved,
   monitor,
   isGuardrail,
+  signal,
 }: {
   app: EvaluationApi;
   projectId: string;
@@ -702,6 +718,7 @@ async function runAndReport({
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
+  signal: AbortSignal;
 }): Promise<LegacyAnswer> {
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
   const evaluatorId =
@@ -719,35 +736,34 @@ async function runAndReport({
       data,
       settings,
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
+      signal,
     });
 
-  let result: SingleEvaluationResult;
-  let costId: string | undefined;
+  const ran = await settledRun({
+    runEval,
+    signal,
+    failed: (error) => {
+      logger.error({ err: error, projectId }, "error running evaluation");
 
-  try {
-    result = await runEval();
+      return internalErrorResult(detailOf(error));
+    },
+  });
+  if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
 
-    if (timedOut(result)) result = await runEval();
+  const costed = await withRecordedCost({
+    app,
+    projectId,
+    result: ran,
+    costType: isGuardrail ? "GUARDRAIL" : "TRACE_CHECK",
+    costName: evaluatorName ?? monitor?.name ?? checkType,
+    referenceId: evaluatorName ?? monitor?.id ?? checkType,
+    traceId: params.trace_id,
+  });
+  const costId = costed.costId;
+  const result = costed.result;
 
-    if ("cost" in result && result.cost) {
-      const cost = await app.recordEvaluationCost({
-        id: generate(COST_KSUID_PREFIX).toString(),
-        projectId,
-        costType: isGuardrail ? "GUARDRAIL" : "TRACE_CHECK",
-        costName: evaluatorName ?? monitor?.name ?? checkType,
-        referenceType: "CHECK",
-        referenceId: evaluatorName ?? monitor?.id ?? checkType,
-        amount: result.cost.amount,
-        currency: result.cost.currency,
-        extraInfo: { trace_id: params.trace_id },
-      });
-
-      costId = cost.id;
-    }
-  } catch (error) {
-    logger.error({ err: error, projectId }, "error running evaluation");
-    result = internalErrorResult(detailOf(error));
-  }
+  // Its peers may be closed by now; recording no verdict keeps the evaluation retryable.
+  if (result.status === "error" && signal.aborted) return stoppedAnswer({ projectId, checkType });
 
   await reportVerdict({
     app,
@@ -764,6 +780,68 @@ async function runAndReport({
   });
 
   return answer(publishedResult({ result, isGuardrail }), 200);
+}
+
+const STOPPED = Symbol("the request ended before the run finished");
+
+/** The run, retried once on a timeout, or STOPPED when the request was cut under it. */
+async function settledRun({
+  runEval,
+  signal,
+  failed,
+}: {
+  runEval: () => Promise<SingleEvaluationResult>;
+  signal: AbortSignal;
+  failed: (error: unknown) => SingleEvaluationResult;
+}): Promise<SingleEvaluationResult | typeof STOPPED> {
+  try {
+    const first = await runEval();
+
+    return timedOut(first) && !signal.aborted ? await runEval() : first;
+  } catch (error) {
+    return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
+  }
+}
+
+/** The result with its cost recorded, or an internal error when the cost could not be. */
+async function withRecordedCost({
+  app,
+  projectId,
+  result,
+  costType,
+  costName,
+  referenceId,
+  traceId,
+}: {
+  app: EvaluationApi;
+  projectId: string;
+  result: SingleEvaluationResult;
+  costType: "GUARDRAIL" | "TRACE_CHECK";
+  costName: string;
+  referenceId: string;
+  traceId: string | null | undefined;
+}): Promise<{ result: SingleEvaluationResult; costId: string | undefined }> {
+  if (!("cost" in result && result.cost)) return { result, costId: undefined };
+
+  try {
+    const cost = await app.recordEvaluationCost({
+      id: generate(COST_KSUID_PREFIX).toString(),
+      projectId,
+      costType,
+      costName,
+      referenceType: "CHECK",
+      referenceId,
+      amount: result.cost.amount,
+      currency: result.cost.currency,
+      extraInfo: { trace_id: traceId },
+    });
+
+    return { result, costId: cost.id };
+  } catch (error) {
+    logger.error({ err: error, projectId }, "error running evaluation");
+
+    return { result: internalErrorResult(detailOf(error)), costId: undefined };
+  }
 }
 
 /** The verdict, on the pipeline every other evaluation travels on. */
@@ -940,6 +1018,33 @@ function logInvalid({
       projectId,
     },
     message,
+  );
+}
+
+/** A run that failed because its request was cut, or because the process closed under it. */
+function stoppedByCut({ signal, error }: { signal: AbortSignal; error: unknown }): boolean {
+  return (
+    signal.aborted || (error instanceof FeatureApiUnavailableError && error.phase === "closed")
+  );
+}
+
+/** A cut run: one warning, and a retryable 4xx so the request log does not page anyone. */
+function stoppedAnswer({
+  projectId,
+  checkType,
+}: {
+  projectId: string;
+  checkType: string;
+}): LegacyAnswer {
+  logger.warn({ projectId, checkType }, "evaluation stopped: its request ended before it finished");
+
+  return answer(
+    {
+      error: "The evaluation stopped before it finished. Send it again.",
+      kind: EVALUATION_REQUEST_ABORTED,
+      retryable: true,
+    },
+    499,
   );
 }
 
