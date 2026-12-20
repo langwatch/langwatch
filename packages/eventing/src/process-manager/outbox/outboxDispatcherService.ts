@@ -31,6 +31,7 @@ import type {
   OutboxMessageIdentity,
   ProcessStore,
 } from "../stores/processStore.types.ts";
+import { capacityRefusalOf, capacityWaitMs } from "./capacityWait.ts";
 import { runDeliveryMarkingProgress } from "./deliveryProgress.ts";
 
 /** What an intent handler receives: identity + payload, never store rows. */
@@ -95,6 +96,8 @@ export interface OutboxDispatcherServiceOptions {
    * and lag math. Injectable so fake-timer tests control both.
    */
   clock?: () => number;
+  /** A draw in `[0, 1)` for the jitter of a capacity wait; injectable for tests. */
+  random?: () => number;
   tracer?: Tracer;
   logger?: Logger;
 }
@@ -215,6 +218,7 @@ export class OutboxDispatcherService {
   private readonly handlers: Record<string, IntentHandler>;
   private readonly maxAttempts: number;
   private readonly retryDelayMs: (params: { attempt: number }) => number;
+  private readonly random: () => number;
   private readonly leaseDurationMs: number;
   private readonly leaseRenewalIntervalMs: number;
   private readonly maxSilenceMs: number;
@@ -232,6 +236,7 @@ export class OutboxDispatcherService {
     this.handlers = options.handlers;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+    this.random = options.random ?? Math.random;
     this.leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
     this.leaseRenewalIntervalMs = Math.max(
       1,
@@ -325,7 +330,7 @@ export class OutboxDispatcherService {
       return;
     }
 
-    await this.dispatchOne({ message, now, report });
+    await this.dispatchOne({ message, now, leaseStartedAt, report });
   }
 
   /** Retire a message whose leases kept lapsing, without running its handler. */
@@ -493,9 +498,10 @@ export class OutboxDispatcherService {
   private async dispatchOne(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    leaseStartedAt: number;
     report: DispatchReport;
   }): Promise<void> {
-    const { message, now, report } = params;
+    const { message, now, leaseStartedAt, report } = params;
     // Leasing already incremented `attempts`, so the leased record carries
     // this delivery's 1-based attempt number.
     const attempt = message.attempts;
@@ -523,6 +529,7 @@ export class OutboxDispatcherService {
         this.dispatchWithinSpan({
           message,
           now,
+          leaseStartedAt,
           report,
           attempt,
           identity,
@@ -534,6 +541,7 @@ export class OutboxDispatcherService {
   private async dispatchWithinSpan({
     message,
     now,
+    leaseStartedAt,
     report,
     attempt,
     identity,
@@ -541,6 +549,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** The drain's clock reading when `now` was taken, so a refusal's wait counts earlier work. */
+    leaseStartedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -550,10 +560,11 @@ export class OutboxDispatcherService {
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
+    // A refunded capacity wait re-leases at attempt 1, so lag counts from when it last fell due.
     if (attempt === 1) {
       observeEsProcessOutboxDispatchLag({
         processName: message.processName,
-        lagMs: now - message.createdAt,
+        lagMs: now - Math.max(message.createdAt, message.nextAttemptAt),
       });
     }
     try {
@@ -620,6 +631,7 @@ export class OutboxDispatcherService {
       await this.handleDispatchFailure({
         message,
         now,
+        failedAt: now + Math.max(0, this.clock() - leaseStartedAt),
         report,
         attempt,
         identity,
@@ -801,6 +813,7 @@ export class OutboxDispatcherService {
   private async handleDispatchFailure({
     message,
     now,
+    failedAt,
     report,
     attempt,
     identity,
@@ -810,6 +823,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** When the handler failed, on the drain's logical clock: a capacity wait starts here. */
+    failedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -823,14 +838,26 @@ export class OutboxDispatcherService {
       message: errorMessage,
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
-    const dead = attempt >= this.maxAttempts || isOutboxRetryRefused(error);
-    const retryDelayMs = Math.max(this.retryDelayMs({ attempt }), retryAfterMsOf(error) ?? 0);
+    // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
+    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
+    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    const refusal = capacityRefusalOf(error);
+    const capacityWait = refusal !== undefined;
+    const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
+    const retryDelayMs = Math.max(
+      this.retryDelayMs({ attempt }),
+      retryAfterMsOf(error) ?? 0,
+      refusal === undefined
+        ? 0
+        : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
+    );
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: now + retryDelayMs,
+      nextAttemptAt: (capacityWait ? failedAt : now) + retryDelayMs,
       dead,
+      refundAttempt: capacityWait,
     });
     if (!applied) {
       this.countFenced({
@@ -847,6 +874,8 @@ export class OutboxDispatcherService {
       intentType: message.intentType,
       status: dead ? "dead" : "retried",
     });
+    // A capacity wait is no failed delivery: its history row would grow with every look.
+    if (capacityWait) return;
     const attemptRetryAfterMs = retryAfterMsOf(error);
     const attemptDiagnostic = toAttemptDiagnostic(error);
     await this.recordAttemptBestEffort({

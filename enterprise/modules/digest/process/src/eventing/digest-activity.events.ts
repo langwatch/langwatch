@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /** The digest's own facts: bounded numbers and ids an owner's event contributed to a week. */
-import { EventSchema } from "@langwatch/eventing";
+import { type Event, EventSchema } from "@langwatch/eventing";
 import { z } from "zod";
 
 export const DIGEST_PIPELINE_NAME = "digest" as const;
@@ -13,6 +13,12 @@ export const RECORD_USER_ACTIVITY_COMMAND_TYPE = "lw.digest.record_user_activity
 
 /** A burst of one week's facts drains as one batched append (ADR-056's coalescing). */
 export const DIGEST_ACTIVITY_COALESCE_MAX_BATCH = 256;
+
+/** One project's backed-up evaluations drain as one batch (ADR-066); an idle one is a batch of one. */
+export const DIGEST_EVALUATIONS_PER_PROJECT = {
+  groupKeyFn: (event: Event): string => `digest-evaluations:${event.tenantId}`,
+  coalesceMaxBatch: DIGEST_ACTIVITY_COALESCE_MAX_BATCH,
+};
 
 const outcomeSchema = z.enum(["passed", "failed", "other"]);
 

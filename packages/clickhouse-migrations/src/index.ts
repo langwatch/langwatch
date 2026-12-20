@@ -48,9 +48,13 @@ export type {
 export {
   COPY_SOURCE_ADDRESS_VARIABLE,
   OrganizationCopyConfigurationError,
+  resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
 } from "./organization-copy.config.ts";
-export type { OrganizationCopyEndpoints } from "./organization-copy.config.ts";
+export type {
+  OrganizationCopyBackEndpoints,
+  OrganizationCopyEndpoints,
+} from "./organization-copy.config.ts";
 export { planOrganizationCopy } from "./organization-copy.plan.ts";
 export type { CopyCatalogueTable, TableCopyPlan } from "./organization-copy.plan.ts";
 

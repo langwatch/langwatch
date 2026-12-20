@@ -5,6 +5,7 @@
  * @see langwatch#6397
  */
 
+import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
 
@@ -77,14 +78,14 @@ async function runWith(error: Error) {
 describe("ExecuteEvaluationCommand, given a recovered model naming an unconfigured provider", () => {
   describe("when the provider is not configured", () => {
     /** @scenario A recovered model naming an unconfigured provider degrades rather than erroring */
-    /** @scenario "Online evaluation reports a skipped run when its provider is not configured" */
-    it("reports the evaluation as skipped rather than errored", async () => {
+    /** @scenario "Online evaluation reports a setup error when its provider is not configured" */
+    it("reports the evaluation as an error filed under its setup cause", async () => {
       const data = await runWith(
         new EvaluatorConfigError("Provider unconfigured-provider is not configured"),
       );
 
-      expect(data.status).toBe("skipped");
-      expect(data.status).not.toBe("error");
+      expect(data.status).toBe("error");
+      expect(evaluatorFailureOf(data.error).cause).toBe("evaluator_model_disabled");
     });
 
     it("carries the reason so the customer can act on it", async () => {
@@ -92,7 +93,7 @@ describe("ExecuteEvaluationCommand, given a recovered model naming an unconfigur
         new EvaluatorConfigError("Provider unconfigured-provider is not configured"),
       );
 
-      expect(data.details).toContain("not configured");
+      expect(data.error).toContain("Settings > Model Providers");
     });
 
     it("does not throw out of the command, so the trace is not retried forever", async () => {

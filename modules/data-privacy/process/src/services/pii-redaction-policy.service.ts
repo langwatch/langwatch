@@ -57,7 +57,12 @@ export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
   | { kind: "native"; policy: ResolvedDataPrivacy; level: PiiLevel }
-  | { kind: "analysis"; levelUnresolved?: true | undefined };
+  | {
+      kind: "analysis";
+      levelUnresolved?: true | undefined;
+      /** Whether check-digit-valid national IDs are masked first, the policy being unread. */
+      nationalIdFloor?: true | undefined;
+    };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
@@ -270,7 +275,11 @@ export class PiiRedactionPolicyService {
         "Data-privacy resolution failed; falling back to the analysis-service PII path",
       );
 
-      return { kind: "analysis", levelUnresolved: true };
+      return {
+        kind: "analysis",
+        levelUnresolved: true,
+        nationalIdFloor: requestLevel === "DISABLED" ? undefined : true,
+      };
     }
 
     const level = reconcilePiiLevel(resolved.pii.level, requestLevel);

@@ -2,6 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
+import type { EmbeddingModel } from "ai";
 
 import type { MeterableModel } from "./vercel-provider-usage.rules.ts";
 
@@ -17,6 +18,31 @@ export function speaksAnthropicMessages(model: string): boolean {
   const bare = rest.join("/").toLowerCase();
   if (providerKey === "anthropic") return true;
   return providerKey === "bedrock" && bare.includes("claude");
+}
+
+/**
+ * Whether a row names the model itself. When the cascade's row does not, execution may run on
+ * another row of the same provider that does, so the caller must not report this row's id.
+ */
+export function rowNamesModel({
+  row,
+  model,
+}: {
+  row: {
+    models?: readonly string[] | null;
+    embeddingsModels?: readonly string[] | null;
+    customModels: readonly { modelId: string }[];
+    customEmbeddingsModels: readonly { modelId: string }[];
+  };
+  model: string;
+}): boolean {
+  const bare = model.split("/").slice(1).join("/");
+  return (
+    row.models?.includes(bare) === true ||
+    row.embeddingsModels?.includes(bare) === true ||
+    row.customModels.some((candidate) => candidate.modelId === bare) ||
+    row.customEmbeddingsModels.some((candidate) => candidate.modelId === bare)
+  );
 }
 
 /**
@@ -60,4 +86,28 @@ export function handleForParameters(input: {
   });
 
   return vercelProvider(input.model);
+}
+
+/** The embeddings handle for prepared parameters, through nlpgo's embeddings proxy route. */
+export function embeddingHandleForParameters(input: {
+  providerKey: string;
+  model: string;
+  parameters: Record<string, string>;
+  executionProxyBaseUrl: string;
+  internalSecret?: string | undefined;
+  privateEndpointsHeaders?: PrivateEndpointsHeaders | undefined;
+}): EmbeddingModel {
+  const provider = createOpenAICompatible({
+    name: input.providerKey,
+    apiKey: input.parameters.api_key,
+    baseURL: input.executionProxyBaseUrl,
+    headers: {
+      ...Object.fromEntries(
+        Object.entries(input.parameters).map(([key, value]) => [`x-litellm-${key}`, value]),
+      ),
+      ...nlpInternalSecretHeaders({ secret: input.internalSecret }),
+      ...input.privateEndpointsHeaders,
+    },
+  });
+  return provider.embeddingModel(input.model);
 }

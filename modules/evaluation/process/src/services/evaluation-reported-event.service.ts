@@ -2,6 +2,9 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
+  evaluatorErrorTextOf,
+  scrubbedErrorText,
+  safeEvaluatorDetails,
   type EvaluationProcessingEvent,
   type EvaluationResultColumns,
   type EvaluationReportedEvent,
@@ -9,6 +12,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import { createTenantId, EventUtils } from "@langwatch/eventing";
 
+import type { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
 import type { EvaluationInputsOffload } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import type { EvaluationErasedTraceService } from "./evaluation-erased-trace.service.ts";
 
@@ -32,16 +36,20 @@ export class EvaluationReportedEventService {
   static create({
     inputsOffload,
     erasedTraces,
+    dependents,
   }: {
     inputsOffload: EvaluationInputsOffload;
     erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+    /** Marks whether anything runs after the result; absent, the event leaves it unsaid. */
+    dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
   }): EvaluationReportedEventService {
-    return new EvaluationReportedEventService(inputsOffload, erasedTraces);
+    return new EvaluationReportedEventService(inputsOffload, erasedTraces, dependents);
   }
 
   private constructor(
     private readonly inputsOffload: EvaluationInputsOffload,
     private readonly erasedTraces: Pick<EvaluationErasedTraceService, "isErased">,
+    private readonly dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">,
   ) {}
 
   async emit(
@@ -57,6 +65,10 @@ export class EvaluationReportedEventService {
           inputs: result.inputs,
         })
       : null;
+    const presence = await this.dependents?.dependentsOf({
+      tenantId: data.tenantId,
+      evaluatorId: data.evaluatorId,
+    });
     const eventData = evaluationReportedEventDataSchema.parse({
       evaluationId: data.evaluationId,
       evaluatorId: data.evaluatorId,
@@ -68,13 +80,20 @@ export class EvaluationReportedEventService {
       score: result.score ?? null,
       passed: result.passed ?? null,
       label: result.label ?? null,
-      details: result.details ?? null,
+      // A provider error can quote the key it refused; a verdict's explanation is kept.
+      details: safeEvaluatorDetails({ status: result.status, details: result.details ?? null }),
       inputs,
-      error: result.error ?? null,
-      errorDetails: result.errorDetails ?? null,
+      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
+      errorDetails: result.errorDetails ? scrubbedErrorText(result.errorDetails) : null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
+      ...(presence === undefined || presence === "unread"
+        ? {}
+        : { hasDependents: presence === "some" }),
+      ...(data.systemCreated ? { systemCreated: true } : {}),
       ...result.columns,
+      // A batch item's window rides its run, so the window's counts read the runs (ADR-261 §7).
+      ...(data.batch ? { batchPeriodEnd: data.batch.periodEndMs } : {}),
     });
     const event = EventUtils.createEvent<EvaluationReportedEvent>({
       aggregateType: "evaluation",
