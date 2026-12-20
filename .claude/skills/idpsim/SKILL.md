@@ -33,12 +33,13 @@ README there is the full reference), console `apps/sims/src/idp` (ADR-160).
 - SAML: sign-in `<base>/t/<n>/saml/sso`, metadata `<base>/t/<n>/saml/metadata`.
 - Zero-click login in a test: `login_hint=<email>`. Seeded users per tenant:
   `admin@acme<n>.test`, `member@acme<n>.test`.
-- Social sign-in (Google, GitHub, GitLab, Microsoft, Claude): `+idp` points `GOOGLE_SIGN_IN_BASE`,
-  `GITHUB_SIGN_IN_BASE`, `GITLAB_SIGN_IN_BASE`, `MICROSOFT_SIGN_IN_BASE` and `CLAUDE_SIGN_IN_BASE`
-  at tenant 1's `/t/1/social/<provider>`. Set `AUTH_PROVIDER` to a non-email provider and any
+- Social sign-in (Google, GitHub, GitLab, Microsoft): `+idp` points `GOOGLE_SIGN_IN_BASE`,
+  `GITHUB_SIGN_IN_BASE`, `GITLAB_SIGN_IN_BASE` and `MICROSOFT_SIGN_IN_BASE` at tenant 1's
+  `/t/1/social/<provider>`. Set `AUTH_PROVIDER` to a non-email provider and any
   `<PROVIDER>_CLIENT_ID`/`_SECRET` (idpsim accepts anything), then press the provider's button;
   `login_hint=admin@acme1.test` skips the picker. Read `social.<provider>.*` in the activity feed.
-- Sign in with Claude (`CLAUDE_SIGN_IN_BASE` = `<idp>/t/1/social/claude`, the discovery issuer):
+- Sign in with Claude (`CLAUDE_SIGN_IN_BASE` = `<idp>/t/1/social/claude`, the discovery issuer;
+  `+idp` sets it once langwatch/langwatch#10805 lands, set it yourself before):
   the stack also needs `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` (any values) and a non-email
   `AUTH_PROVIDER`. Login-only OIDC: PKCE S256, nonce, `client_secret_post` (Basic is
   `invalid_client`), `iss` on every redirect back, ES256 ID token from the JWKS, pairwise `sub`.
