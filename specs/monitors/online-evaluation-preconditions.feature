@@ -3,26 +3,12 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 14 of 21 scenarios bound to preconditions.unit.test.ts,
-  # precondition-matchers.unit.test.ts, preconditionFieldUtils.unit.test.ts, and
-  # OnlineEvaluationDrawer.preconditions.integration.test.tsx (per AUDIT_MANIFEST.md).
-  # Remaining 7 @unimplemented scenarios:
-  # - "Origin is application matches only explicit application origin": DELETE per
-  #   manifest (contradicts impl: normalizePreconditionTraceData defaults
-  #   undefined origin to "application")
-  # - "Sentiment filter": DELETE per manifest (no sentiment.input_sentiment matcher
-  #   in PRECONDITION_FIELD_MATCHERS — field not implemented)
-  # - "Migration adds origin precondition": KEEP per manifest, no migration test exists
-  # - "Nested key with contains rule": KEEP — metadata.value/contains backend
-  #   logic not yet covered by a unit test
-  # - "Clicking add precondition expands":
-  #   covered by drawer integration test "expands the form showing the origin row"
-  # - "All preconditions must pass": UPDATE — scenario's "no origin" branch
-  #   contradicts default-application semantics
-  # - "Evaluation trigger passes all trace attributes": KEEP, covered partially
-  #   by buildPreconditionTraceDataFromCommand tests
-  # Aspirational pending DELETE/UPDATE rewrites and KEEP test additions tracked
-  # in PR #3458.
+  # 22 of 26 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
+  # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
+  # - "Migration adds origin precondition": no migration test exists
+  # - "Clicking add precondition expands": covered by the drawer integration test
+  #   "expands the form showing the origin row", not bound yet
 
   Background:
     Given I am logged in to a project

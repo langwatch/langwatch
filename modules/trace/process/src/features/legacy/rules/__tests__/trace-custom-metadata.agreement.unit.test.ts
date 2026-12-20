@@ -62,6 +62,44 @@ describe("custom trace metadata", () => {
     });
   });
 
+  describe("given a stored trace with log records", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("leaves the mapper's log count echo out of the stored custom metadata", () => {
+      const stored = mapAttributesToMetadata(
+        { "langwatch.reserved.log_record_count": "3", "metadata.plan": "pro" },
+        null,
+        null,
+      );
+
+      expect(customMetadataOfTraceMetadata(stored)).toEqual({ plan: "pro" });
+    });
+  });
+
+  describe("given a stored trace in the old custom wrapper shape", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("reads the wrapper's keys, and a flat custom string as a key", () => {
+      expect(customMetadataOfTraceMetadata({ custom: { env: "staging" }, plan: "pro" })).toEqual({
+        env: "staging",
+        plan: "pro",
+      });
+      expect(customMetadataOfTraceMetadata({ custom: "yes" })).toEqual({ custom: "yes" });
+    });
+  });
+
+  describe("given OTel resource attributes and a legacy REST metadata key", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("keeps the OTel keys out and reads the REST key by its own name", () => {
+      expect(
+        customTraceMetadataOf({
+          "service.name": "api",
+          "http.method": "GET",
+          "langwatch.metadata.region": "eu",
+          region: "us",
+        }),
+      ).toEqual({ region: "eu" });
+    });
+  });
+
   describe("given one key sent as metadata and as a bare attribute", () => {
     /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
     it("keeps the value sent as metadata, whichever folded first", () => {
