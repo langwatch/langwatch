@@ -9,7 +9,7 @@ import {
   SeriesPercentageUnsupportedError,
   type AnalyticsSeries,
 } from "@langwatch/analytics-contract";
-import { tenantScope, tenantSet } from "@langwatch/clickhouse-client";
+import { tenantScope, tenantSet, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import {
   latestTraceVersionOnly,
   MAX_PROCESSED_SPANS,
@@ -587,7 +587,7 @@ function onlineEvaluationRows(input: TimeseriesQueryInput): string {
   const er = tableAliases.evaluation_runs;
   const online = `${er}.Status = 'processed' AND ${onlineOriginOf({ input, alias: `${er}.` })}`;
   return countsLatestPerConversation(input)
-    ? `${online} AND ${er}.EvaluationId NOT IN (${supersededConversationRunsSql(input)})`
+    ? `${online} AND (${er}.TenantId, ${er}.EvaluationId) NOT IN (${supersededConversationRunsSql(input)})`
     : online;
 }
 
@@ -607,8 +607,12 @@ function countsLatestPerConversation(input: TimeseriesQueryInput): boolean {
   );
 }
 
-/** The evaluators a conversation read ranks runs of: the grouped one and each series' key. */
+/**
+ * The evaluators a conversation read ranks runs of: each series' key and the grouped one. Empty,
+ * so every evaluator is ranked, when any series reads all evaluators.
+ */
 function conversationEvaluatorIds(input: TimeseriesQueryInput): string[] {
+  if (input.series.some((series) => !series.key)) return [];
   const ids = [input.groupByKey, ...input.series.map((series) => series.key)];
   return [...new Set(ids.filter((id): id is string => !!id))];
 }
@@ -621,8 +625,9 @@ function latestPerConversationParams(input: TimeseriesQueryInput): Record<string
 }
 
 /**
- * The online runs a later run of the same conversation replaced, as the results list ranks
- * them: by ScheduledAt, then EvaluationId, at each run's latest revision, whatever its status.
+ * The online runs on traces still kept that a later run of the same conversation replaced, as
+ * the results list ranks them: by ScheduledAt, then EvaluationId, at each run's latest revision,
+ * whatever its status. The window is the evaluation join's, so ranking and counting agree.
  */
 function supersededConversationRunsSql(input: TimeseriesQueryInput): string {
   const evaluators =
@@ -630,8 +635,8 @@ function supersededConversationRunsSql(input: TimeseriesQueryInput): string {
       ? "AND EvaluatorId IN {conversationEvaluatorIds:Array(String)}"
       : "";
   return `
-    SELECT RunId FROM (
-      SELECT RunId, row_number() OVER (
+    SELECT RunTenantId, RunId FROM (
+      SELECT RunTenantId, RunId, row_number() OVER (
         PARTITION BY RunTenantId, RunEvaluatorId, RunConversationId
         ORDER BY RunScheduledAt DESC, RunId DESC
       ) AS ConversationRank
@@ -644,8 +649,8 @@ function supersededConversationRunsSql(input: TimeseriesQueryInput): string {
           argMax(ScheduledAt, UpdatedAt) AS RunScheduledAt,
           argMax(${onlineOriginOf({ input, alias: "" })}, UpdatedAt) AS RunIsOnline
         FROM evaluation_runs
-        WHERE ${tenantSet()} ${EVAL_TIME_FILTER_BOTH_PERIODS}
-          AND ScheduledAt < {currentEnd:DateTime64(3)} ${evaluators}
+        WHERE ${tenantSet()} ${EVAL_TIME_FILTER_BOTH_PERIODS} ${evaluators}
+          AND ${withoutRemovedTraces(tenantSet())}
         GROUP BY TenantId, EvaluationId
       )
       WHERE RunIsOnline AND ifNull(RunConversationId, '') != ''

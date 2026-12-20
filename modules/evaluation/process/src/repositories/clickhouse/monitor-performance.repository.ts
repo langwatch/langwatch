@@ -150,6 +150,7 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
               AND EvaluatorId IN {evaluatorIds:Array(String)}
               AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
               AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
+              AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
           ) AS evaluation_runs
           GROUP BY TenantId, EvaluationId
         )
@@ -341,18 +342,24 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       return result.json<ClickHouseMonitorPerformanceRow>();
     };
     try {
-      // An unreadable column list names the late columns; a target that lacks one reads defaults.
-      const rows = await read(await this.lateColumns({ tenantId: input.tenantId })).catch(
-        (error: unknown) => {
-          const missing = Object.keys(PERFORMANCE_LATE_COLUMNS).some((column) =>
-            ClickHouseColumns.isMissing({ error, column }),
+      // An unreadable column list names the late columns; each one the target refuses reads its
+      // default on the next attempt, the others stay.
+      const missing = new Set<string>();
+      const readWithoutMissing = async (late: string): Promise<ClickHouseMonitorPerformanceRow[]> =>
+        read(late).catch((error: unknown) => {
+          const refused = Object.keys(PERFORMANCE_LATE_COLUMNS).find(
+            (column) => !missing.has(column) && ClickHouseColumns.isMissing({ error, column }),
           );
-          if (!missing) throw error;
-          return read(
-            ClickHouseColumns.named({ columns: PERFORMANCE_LATE_COLUMNS, has: () => false }),
+          if (refused === undefined) throw error;
+          missing.add(refused);
+          return readWithoutMissing(
+            ClickHouseColumns.named({
+              columns: PERFORMANCE_LATE_COLUMNS,
+              has: (name) => !missing.has(name),
+            }),
           );
-        },
-      );
+        });
+      const rows = await readWithoutMissing(await this.lateColumns({ tenantId: input.tenantId }));
       return rows.map((row): MonitorPerformanceBucket => ({
         evaluatorId: row.EvaluatorId,
         period: row.Period,
