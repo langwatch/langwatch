@@ -60,13 +60,16 @@ func (s *Server) handleClaudeDiscovery(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// claudePoint is the uncompressed public point: 0x04, then X and Y at 32 bytes
+// each. Bytes cannot fail for a P-256 key from GenerateKey or ParseECPrivateKey.
+func (t *Tenant) claudePoint() []byte {
+	point, _ := t.claudeKey.PublicKey.Bytes()
+	return point
+}
+
 // claudeKeyID names the tenant's ES256 key after its public point, so it is stable while the key is.
 func (t *Tenant) claudeKeyID() string {
-	point, err := t.claudeKey.PublicKey.Bytes()
-	if err != nil {
-		return fmt.Sprintf("t%d-claude", t.ID)
-	}
-	sum := sha256.Sum256(point)
+	sum := sha256.Sum256(t.claudePoint())
 	return fmt.Sprintf("t%d-claude-%s", t.ID, hex.EncodeToString(sum[:4]))
 }
 
@@ -76,12 +79,7 @@ func (s *Server) handleClaudeJWKS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Bytes is the uncompressed point: 0x04, then X and Y at 32 bytes each.
-	point, err := t.claudeKey.PublicKey.Bytes()
-	if err != nil || len(point) != 65 {
-		http.Error(w, "encoding the Claude signing key failed", http.StatusInternalServerError)
-		return
-	}
+	point := t.claudePoint()
 	writeJSON(w, http.StatusOK, map[string]any{"keys": []map[string]any{{
 		"kty": "EC", "crv": "P-256", "use": "sig", "alg": "ES256", "kid": t.claudeKeyID(),
 		"x": base64.RawURLEncoding.EncodeToString(point[1:33]),
@@ -229,14 +227,6 @@ func (s *Server) handleClaudeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	user, code, req, ok := s.exchange(w, r, t, claudeTokenKind)
 	if !ok {
-		return
-	}
-	if code.Provider != "claude" {
-		s.refuseToken(w, t, claudeTokenKind, tokenRefusal{
-			ClientID: req.ClientID, Code: "invalid_grant",
-			Description: "the code was not issued by Sign in with Claude",
-			Detail:      "a code from another sign-in was presented to Sign in with Claude",
-		})
 		return
 	}
 	claims := t.claudeIDClaims(user, code, s.now().Add(t.Skew()))

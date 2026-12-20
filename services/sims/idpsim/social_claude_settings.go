@@ -41,10 +41,17 @@ func (t *Tenant) Claude() ClaudeSettings {
 	return t.claude.withLists()
 }
 
-func (t *Tenant) setClaude(c ClaudeSettings) {
+// updateClaude lays a resolved change over the settings under one lock, so two
+// concurrent partial updates keep each other's fields.
+func (t *Tenant) updateClaude(change claudeSettingsChange) (ClaudeSettings, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.claude = c
+	next := change.over(t.claude)
+	if len(next.TestUsers) > claudeTestUsersCap {
+		return ClaudeSettings{}, fmt.Errorf("an app in testing lists at most %d test users, not %d", claudeTestUsersCap, len(next.TestUsers))
+	}
+	t.claude = next
+	return next.withLists(), nil
 }
 
 // claudeRefusal is why Claude refuses this person, or "" when it lets them in.
@@ -87,8 +94,23 @@ type claudeSettingsChange struct {
 	Enterprise *[]string `json:"enterprise"`
 }
 
-// apply resolves each named person on the tenant, refusing an unknown one or too many test users.
-func (change claudeSettingsChange) apply(t *Tenant, current ClaudeSettings) (ClaudeSettings, error) {
+// resolved names each listed person by the tenant's address, refusing an unknown one.
+func (change claudeSettingsChange) resolved(t *Tenant) (claudeSettingsChange, error) {
+	for _, list := range []**[]string{&change.TestUsers, &change.Unverified, &change.Enterprise} {
+		if *list == nil {
+			continue
+		}
+		emails, err := resolveEmails(t, **list)
+		if err != nil {
+			return change, err
+		}
+		*list = &emails
+	}
+	return change, nil
+}
+
+// over is current with each field the change carries laid over it.
+func (change claudeSettingsChange) over(current ClaudeSettings) ClaudeSettings {
 	next := current
 	if change.Testing != nil {
 		next.Testing = *change.Testing
@@ -97,19 +119,11 @@ func (change claudeSettingsChange) apply(t *Tenant, current ClaudeSettings) (Cla
 		from *[]string
 		into *[]string
 	}{{change.TestUsers, &next.TestUsers}, {change.Unverified, &next.Unverified}, {change.Enterprise, &next.Enterprise}} {
-		if list.from == nil {
-			continue
+		if list.from != nil {
+			*list.into = *list.from
 		}
-		emails, err := resolveEmails(t, *list.from)
-		if err != nil {
-			return current, err
-		}
-		*list.into = emails
 	}
-	if len(next.TestUsers) > claudeTestUsersCap {
-		return current, fmt.Errorf("an app in testing lists at most %d test users, not %d", claudeTestUsersCap, len(next.TestUsers))
-	}
-	return next, nil
+	return next
 }
 
 // resolveEmails turns emails or user ids into the tenant's lower-cased addresses, without repeats.
@@ -147,14 +161,18 @@ func (s *Server) handleControlClaude(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unparseable Claude settings body", http.StatusBadRequest)
 		return
 	}
-	next, err := change.apply(t, t.Claude())
+	change, err := change.resolved(t)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	t.setClaude(next)
+	next, err := t.updateClaude(change)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	s.record(t, Event{Kind: "config.social.claude", Outcome: OutcomeOK, Detail: describeClaude(next)})
-	writeJSON(w, http.StatusOK, t.Claude())
+	writeJSON(w, http.StatusOK, next)
 }
 
 func describeClaude(c ClaudeSettings) string {

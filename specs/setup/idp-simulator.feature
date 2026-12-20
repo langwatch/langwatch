@@ -595,6 +595,7 @@ Feature: Local IdP simulator (idpsim)
   Scenario: The simulator's Claude refuses what Anthropic refuses
     When the token request has a wrong verifier, Basic credentials or a used code
     Then it is refused
+    And a code from another sign-in is refused as invalid_grant, as is a Claude code at any other token endpoint
 
   @unit
   Scenario: The simulator's Claude leaves email_verified out for an unverified address
@@ -608,3 +609,32 @@ Feature: Local IdP simulator (idpsim)
     When they sign in through the simulator's Claude
     Then the redirect carries error access_denied and the issuer
 
+  @unit
+  Scenario: The control API sets a tenant's Sign in with Claude cases
+    Given a tenant with its own directory
+    When a test posts some of the Claude settings to /control/t/<n>/social/claude
+    Then only the fields it names change, and a user id is stored as that person's address
+    And an unknown person, or more than ten test users, is refused as a bad request
+    And the account picker notes who is a test user, who is Enterprise-managed and whose address is unverified
+    And resetting the tenant clears the settings
+
+  @unit
+  Scenario: The simulator's Claude keeps its signing key and settings across a restart
+    Given a simulator that keeps its state on disk
+    And a tenant with an Enterprise-managed Claude user
+    When the simulator restarts
+    Then Claude's JWKS serves the same key id and the person is still Enterprise-managed
+    And state saved before Claude existed loads with a fresh Claude key that it keeps from then on
+
+  @integration
+  Scenario: The console saves a tenant's Sign in with Claude cases from the Users tab
+    Given a tenant's Users tab is open in the console
+    When the operator puts the app in testing, lists a test user and an unverified address and saves
+    Then the console asks the simulator to store exactly those Claude settings
+
+  @integration
+  Scenario: The Claude account picker notes each person and offers to decline
+    Given the account picker is open for a Sign in with Claude request
+    When it lists the tenant's people
+    Then each person shows the simulator's note on what Claude will do with them
+    And a Decline link sends the request back to the simulator as cancelled

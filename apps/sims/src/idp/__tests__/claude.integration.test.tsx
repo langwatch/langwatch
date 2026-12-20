@@ -14,6 +14,7 @@ afterEach(() => {
 const settings = { testing: false, testUsers: [], unverified: [], enterprise: [] };
 
 describe("Sign in with Claude in the console", () => {
+  /** @scenario "The console saves a tenant's Sign in with Claude cases from the Users tab" */
   it("saves the tenant's Claude cases from the users tab", async () => {
     const { sent } = fakeSimulator({
       routes: {
@@ -44,6 +45,7 @@ describe("Sign in with Claude in the console", () => {
     );
   });
 
+  /** @scenario "The Claude account picker notes each person and offers to decline" */
   it("says what Claude will do with each person and offers to decline", async () => {
     const query = "client_id=c&social=claude";
     const decline = "/t/1/social/claude/oauth/authorize?client_id=c&cancel=1";

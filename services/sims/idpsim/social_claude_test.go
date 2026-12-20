@@ -197,12 +197,14 @@ func TestClaudeAuthorizeRedirectsNameTheIssuer(t *testing.T) {
 		{name: "plain PKCE", wantError: "invalid_request", hint: "admin@acme1.test", edit: func(q url.Values) { q.Set("code_challenge_method", "plain") }},
 		{name: "wrong response type", wantError: "unsupported_response_type", hint: "admin@acme1.test", edit: func(q url.Values) { q.Set("response_type", "token") }},
 		{name: "unknown person", wantError: "access_denied", hint: "nobody@acme1.test"},
+		{name: "no state", wantError: "invalid_request", hint: "admin@acme1.test", edit: func(q url.Values) { q.Del("state") }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			back := claudeAuthorize(t, s, claudeAuthorizeQuery(tc.hint, tc.edit))
+			q := claudeAuthorizeQuery(tc.hint, tc.edit)
+			back := claudeAuthorize(t, s, q)
 			assert.Equal(t, claudeBase, back.Get("iss"))
-			assert.Equal(t, "st-1", back.Get("state"))
+			assert.Equal(t, q.Get("state"), back.Get("state"))
 			assert.Equal(t, tc.wantError, back.Get("error"))
 			if tc.wantError == "" {
 				assert.NotEmpty(t, back.Get("code"))
@@ -275,6 +277,28 @@ func TestClaudeCodeIsSingleUseAndClaudeOnly(t *testing.T) {
 	assert.Equal(t, "the code was not issued by Sign in with Claude", body["error_description"])
 }
 
+// @scenario "The simulator's Claude refuses what Anthropic refuses"
+func TestClaudeCodeIsRefusedAtOtherTokenEndpoints(t *testing.T) {
+	for name, tokenPath := range map[string]string{
+		"Google's token endpoint":     "/t/1/social/google/token",
+		"the tenant's own OIDC token": "/t/1/oauth/token",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestServer(t, 1)
+			form := claudeTokenForm(claudeCode(t, s, "claude-client"), "claude-client")
+			req := httptest.NewRequest(http.MethodPost, testBase+tokenPath, strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rec := do(s, req)
+			assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, "invalid_grant", body["error"])
+			assert.NotContains(t, body, "id_token")
+			assert.NotContains(t, body, "access_token")
+		})
+	}
+}
+
 // @scenario "The simulator's Claude leaves email_verified out for an unverified address"
 func TestClaudeUnverifiedAddressOmitsEmailVerified(t *testing.T) {
 	s := newTestServer(t, 1)
@@ -319,6 +343,7 @@ func TestClaudeRefusesWithAccessDenied(t *testing.T) {
 	}
 }
 
+// @scenario "The control API sets a tenant's Sign in with Claude cases"
 func TestClaudeSettingsControl(t *testing.T) {
 	s := newTestServer(t, 1)
 	testers := []string{}
@@ -336,11 +361,19 @@ func TestClaudeSettingsControl(t *testing.T) {
 	assert.Equal(t, http.StatusOK, setClaude(t, s, string(justEnough)).Code, "ten test users is fine")
 	assert.Equal(t, http.StatusBadRequest, setClaude(t, s, `{"unverified":["ghost@acme1.test"]}`).Code, "an unknown person is refused")
 
-	require.Equal(t, http.StatusOK, setClaude(t, s, `{"testing":true,"testUsers":["t1-user-member"]}`).Code)
+	require.Equal(t, http.StatusOK, setClaude(t, s, `{"testing":true,"testUsers":["t1-user-member","Tester1@acme1.test"]}`).Code)
 	got := getJSON(t, s, "/control/t/1/social/claude")
 	assert.Equal(t, true, got["testing"])
-	assert.Equal(t, []any{"member@acme1.test"}, got["testUsers"], "a user id resolves to the address")
+	assert.Equal(t, []any{"member@acme1.test", "tester1@acme1.test"}, got["testUsers"], "a user id resolves to the address")
 	assert.Equal(t, []any{}, got["unverified"])
+
+	require.Equal(t, http.StatusOK, setClaude(t, s, `{"unverified":["tester1@acme1.test"]}`).Code)
+	require.Equal(t, http.StatusOK, setClaude(t, s, `{"enterprise":["tester0@acme1.test"]}`).Code)
+	got = getJSON(t, s, "/control/t/1/social/claude")
+	assert.Equal(t, true, got["testing"], "a field left out keeps its value")
+	assert.Equal(t, []any{"member@acme1.test", "tester1@acme1.test"}, got["testUsers"], "a field left out keeps its value")
+	assert.Equal(t, []any{"tester1@acme1.test"}, got["unverified"])
+	assert.Equal(t, []any{"tester0@acme1.test"}, got["enterprise"])
 
 	picker := getJSON(t, s, "/api/t/1/sign-in?"+claudeAuthorizeQuery("", nil).Encode()+"&social=claude")
 	assert.Equal(t, "claude", picker["provider"])
@@ -352,6 +385,8 @@ func TestClaudeSettingsControl(t *testing.T) {
 	}
 	assert.Equal(t, "test user", notes["member@acme1.test"])
 	assert.Contains(t, notes["admin@acme1.test"], "not a test user")
+	assert.Equal(t, "Enterprise-managed: refused", notes["tester0@acme1.test"])
+	assert.Equal(t, "address unverified: no email_verified claim", notes["tester1@acme1.test"])
 
 	_, ok := findEvent(activityOf(t, s, 1), "config.social.claude")
 	assert.True(t, ok)
@@ -359,6 +394,7 @@ func TestClaudeSettingsControl(t *testing.T) {
 	assert.Equal(t, false, getJSON(t, s, "/control/t/1/social/claude")["testing"], "reset clears it")
 }
 
+// @scenario "The simulator's Claude keeps its signing key and settings across a restart"
 func TestClaudeKeyAndSettingsSurviveARestart(t *testing.T) {
 	dir := t.TempDir()
 	first, err := newServer(Config{Addr: ":0", BaseURL: testBase, Tenants: 1, DataDir: dir}, testConsole)
