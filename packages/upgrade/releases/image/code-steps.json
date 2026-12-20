@@ -244,6 +244,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "evaluation:store-run-sizes",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluation",
+    "description": "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
+    "needsOldWritersGone": false
+  },
+  {
     "id": "evaluation:fill-id-indexes",
     "kind": "data",
     "mode": "background",
