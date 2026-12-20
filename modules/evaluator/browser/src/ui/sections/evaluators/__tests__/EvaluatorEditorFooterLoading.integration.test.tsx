@@ -30,6 +30,8 @@ function FooterUnderTest({
     isLoadingEvaluator,
     workflowCard: undefined,
     isWorkflowEvaluator: false,
+    workflowVersionNotice: { kind: "none" },
+    projectId: "project-1",
     hasSettings: true,
     settingsSchema: undefined,
     projectSlug: "p1",

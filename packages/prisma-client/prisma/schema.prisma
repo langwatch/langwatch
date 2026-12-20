@@ -2359,10 +2359,34 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])
   @@index([evaluatorId])
+}
+
+/// One window of a batch-level online evaluation: what it matched and sent, and how it ended
+/// (ADR-261). The window's end identifies it; a row is claimed before the window runs.
+model OnlineEvaluationBatchWindow {
+  id          String    @id
+  projectId   String
+  monitorId   String
+  periodStart DateTime
+  periodEnd   DateTime
+  /// running, judged, capped, limited or failed
+  status      String
+  matched     Int       @default(0)
+  sent        Int       @default(0)
+  error       String?
+  startedAt   DateTime
+  finishedAt  DateTime?
+  /// When the batch clock recorded that the window's results settled (ADR-263)
+  reportedAt  DateTime?
+
+  @@unique([projectId, monitorId, periodEnd])
+  @@index([monitorId, periodEnd])
 }
 
 enum CostType {
@@ -2432,6 +2456,40 @@ model Topic {
 
   @@index([parentId])
   @@index([projectId])
+}
+
+/// A topic an online evaluation's topic clustering found (ADR-262): its name, and the centroid and
+/// p95 distance later windows assign by. Kept apart from `Topic`, which the daily clustering owns.
+model EvaluationTopic {
+  id              String   @id
+  projectId       String
+  monitorId       String
+  name            String
+  centroid        Json
+  p95Distance     Float
+  embeddingsModel String
+  createdAt       DateTime @default(now())
+
+  @@index([projectId, monitorId])
+}
+
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
+  monitorId      String?
+  /// Whether the move created its online evaluation; it creates it only while this is false.
+  monitorCreated Boolean   @default(false)
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 }
 
 model Dataset {
@@ -3943,6 +4001,9 @@ model TriggerSent {
   // An alert on a query's value: the group this incident is for (GROUP BY values as JSON, '' for
   // none). Kept on resolve, so the group's cooldown can read when it last resolved.
   groupKey        String?
+  // Set while a value or batch alert's claim waits for its notification; NULL once sent, and on
+  // every row written before it existed. A stale one is retried (ADR-263).
+  sendPendingAt   DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @default(now()) @updatedAt
 
@@ -4829,9 +4890,14 @@ model Evaluator {
   engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
+  /// The workflow version a workflow evaluator runs; null runs the published one.
+  workflowVersionId     String?
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
+  /// The shipped template this evaluator was made from and its version (ADR-265); never re-synced.
+  templateId            String?
+  templateVersion       Int?
   monitors              Monitor[] // Monitors using this evaluator
   gatewayGuardrails     GatewayGuardrail[] @relation("EvaluatorGatewayGuardrails")
   archivedAt            DateTime?
@@ -4860,6 +4926,8 @@ model EvaluatorVersion {
   /// The engine this version snapshots (ADR-234); null for versions written before it.
   engine        Json?
   workflowId    String?
+  /// The workflow version this version runs; null runs the published one.
+  workflowVersionId String?
   commitMessage String?
   authorId      String?
   /// "user", "api_key" or "system": who wrote the version when authorId is null.

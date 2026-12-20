@@ -14,8 +14,12 @@ import {
   monitorConfig,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
+  storedMonitorLevel,
   type Monitor,
+  type MonitorAppliedTemplates,
+  type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorTemplateSpanNames,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -33,6 +37,7 @@ import {
   type MonitorWithEvaluator,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
+  type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -53,6 +58,7 @@ import {
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
+import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
@@ -63,6 +69,7 @@ import {
 } from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
 /** The app's KSUID resource for a monitor row (`KSUID_RESOURCES.MONITOR`). */
@@ -105,6 +112,7 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  #templates: MonitorTemplateService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -129,6 +137,15 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#templates = MonitorTemplateService.create({
+      evaluators: dependencies.evaluators,
+      analytics: dependencies.analytics,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      describe: (input) => this.#queries.describe(input),
+      isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
+      createMonitor: (input) => this.create(input),
+      deleteMonitor: (input) => this.delete(input),
+    });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -200,6 +217,14 @@ export class MonitorModule implements MonitorApi {
     return this.#queries.describe(input);
   }
 
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
+    return this.#templates.applyTemplates(input);
+  }
+
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
+    return this.#templates.findSpanNames(input);
+  }
+
   findByEvaluator(input: {
     projectId: string;
     evaluatorId: string;
@@ -254,7 +279,20 @@ export class MonitorModule implements MonitorApi {
       monitorId: input.id,
       matchPlan: columns.matchPlan,
     });
-    return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
+    const write = {
+      ...input,
+      ...columns,
+      ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
+    };
+    // A system-created evaluation turned into another workload is billed from this write on.
+    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
+    return this.#asReaderSees(
+      await this.#monitors.update({
+        ...input,
+        ...columns,
+        ...(repurposed ? { systemCreated: false } : {}),
+      }),
+    );
   }
 
   async #asReaderSees(monitor: Monitor): Promise<Monitor> {
@@ -376,6 +414,10 @@ export class MonitorModule implements MonitorApi {
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
     return this.#catalogue.getEnabledOnMessageMonitors(projectId);
+  }
+
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]> {
+    return this.#catalogue.listBatchSchedules(input);
   }
 
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {

@@ -1,7 +1,7 @@
 /**
  * What a browser installs when it installs monitor: the online-evaluations
- * screen a project runs over its live traces and threads, and the editor that
- * writes a new one (behind release_online_evaluations_editor).
+ * screen a project runs over its live traces and threads, and the templates and
+ * editor that write a new one (behind release_online_evaluations_editor).
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
@@ -34,6 +34,14 @@ export const monitorWeb = defineBrowserModule("monitor")
       requires: "evaluations:manage",
       flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/new-online-evaluation.screen.tsx"),
+    },
+    "pages/[project]/online-evaluations/templates": {
+      path: "/:project/online-evaluations/templates",
+      within: "project",
+      label: "New online evaluation",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/online-evaluation-templates.screen.tsx"),
     },
     "pages/[project]/online-evaluations/[monitorId]/edit": {
       path: "/:project/online-evaluations/:monitorId/edit",

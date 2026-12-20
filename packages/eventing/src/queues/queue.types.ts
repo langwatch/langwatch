@@ -145,6 +145,8 @@ export interface EventSourcedQueueDefinition<Payload extends Record<string, unkn
 export interface QueueSendOptions<Payload> {
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;
+  /** Owed work for data already held, such as an erasure refold: the backlog bound skips it. */
+  exemptFromBacklogBound?: boolean;
 }
 
 export interface EventSourcedQueueProcessor<Payload extends Record<string, unknown>> {

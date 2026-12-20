@@ -60,6 +60,18 @@ export class TraceErasedIngestService extends TraceIngressErasures {
     }
   }
 
+  /** The asked traces deleted forever, from the removal store itself; a failed lookup throws. */
+  async confirmedErasedTraceIds({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>> {
+    if (traceIds.length === 0) return NONE;
+    return this.#removals.findErasedTraceIds({ tenantId, traceIds });
+  }
+
   /** The direct ingress doors' sender: a span of an erased trace is dropped before its event. */
   gate(ingest: TraceSpanIngest): TraceSpanIngest {
     return {

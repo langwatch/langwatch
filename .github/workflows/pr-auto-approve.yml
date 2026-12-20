@@ -288,6 +288,7 @@ jobs:
             let diff = "";
             let diffError = "";
             let changedFiles = [];
+            let lockfiles = [];
             try {
               const basehead = `${pr.base.ref}...${headSha}`;
               const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead, per_page: 100 });
@@ -297,6 +298,9 @@ jobs:
               } else {
                 const raw = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead, mediaType: { format: "diff" } });
                 diff = String(raw.data);
+                // Each changed lockfile whole, at the merge base and at the head: a diff cannot say
+                // whether a package is new.
+                lockfiles = await rules.readLockfiles({ github, owner, repo, baseSha: comparison.merge_base_commit.sha, headSha, changedFiles });
               }
             } catch (error) {
               diffError = "the API would not serve the diff";
@@ -320,6 +324,7 @@ jobs:
               diff,
               diffError,
               changedFiles,
+              lockfiles,
               publicKeyPem,
             });
 

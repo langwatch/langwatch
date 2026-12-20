@@ -5,6 +5,7 @@ import {
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
+  type TraceTopicAssignmentRow,
 } from "../../repositories/trace-clustering-sample.repository.ts";
 import { TraceTopicClusteringReadService } from "../trace-topic-clustering-read.service.ts";
 
@@ -42,6 +43,14 @@ class RecordingClusteringSampleRepository extends TraceClusteringSampleRepositor
   async countLabelsByWeek(input: LabelQuery): Promise<TraceClusteringLabelWeekRow[]> {
     this.labelQueries.push(input);
     return this.labelWeeks;
+  }
+
+  async findAssignedRows(): Promise<TraceTopicAssignmentRow[]> {
+    return [];
+  }
+
+  async hasConversations(): Promise<boolean> {
+    return false;
   }
 }
 
