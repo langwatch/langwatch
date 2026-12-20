@@ -1,6 +1,6 @@
 /**
- * The Results tab's body: the window's result, runs and cost, the chart with a mark where each
- * new version started, the label share, the score spread and one row per version.
+ * The Results tab's body: result, runs, cost, why some were not judged, the chart marking where
+ * each new version started, the label share, the score spread and one row per version.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -19,10 +19,13 @@ import {
   bucketLabelsOf,
   costHintOf,
   costWordsOf,
+  failureReasonGroupsOf,
+  type FailureReasonGroup,
   formatCount,
   formatPercent,
   formatScore,
   headlineOf,
+  judgedNounOf,
   momentOf,
   notJudgedWordsOf,
   resultOf,
@@ -157,6 +160,60 @@ function LabelShares({ results }: { results: OnlineEvaluationResults }) {
               {formatCount(entry.count)}
             </Text>
           </HStack>
+        ))}
+      </VStack>
+    </Card>
+  );
+}
+
+/** Why results failed with an error or were skipped, the most frequent reason first. */
+function FailureReasons({
+  groups,
+  level,
+}: {
+  groups: FailureReasonGroup[];
+  level: string | undefined;
+}) {
+  return (
+    <Card
+      title={`Why some ${judgedNounOf(level).many} were not judged`}
+      description="Most frequent reasons first"
+      padding="lg"
+      data-testid="results-failure-reasons"
+    >
+      <VStack align="stretch" gap={4}>
+        {groups.map((group) => (
+          <VStack
+            key={group.status}
+            align="stretch"
+            gap={2}
+            data-testid={`results-failure-reasons-${group.status}`}
+          >
+            <Text textStyle="xs" fontWeight="medium" color="fg.muted">
+              {group.title}
+            </Text>
+            {group.reasons.map((reason) => (
+              <HStack
+                key={reason.message}
+                gap={3}
+                align="start"
+                data-testid="results-failure-reason"
+              >
+                <Text textStyle="sm" flex={1} minWidth={0} wordBreak="break-word">
+                  {reason.message}
+                </Text>
+                <Text
+                  textStyle="sm"
+                  color="fg.muted"
+                  flexShrink={0}
+                  textAlign="end"
+                  fontVariantNumeric="tabular-nums"
+                >
+                  {reason.count}
+                </Text>
+              </HStack>
+            ))}
+          </VStack>
         ))}
       </VStack>
     </Card>
@@ -299,15 +356,21 @@ export function OnlineEvaluationResultsBody({
   topicTiles?: TopicTiles | "unavailable" | null | undefined;
 }) {
   const { totals } = results;
+  const reasonGroups = failureReasonGroupsOf({ reasons: results.failureReasons, level });
+  const failureReasons =
+    reasonGroups.length > 0 ? <FailureReasons groups={reasonGroups} level={level} /> : null;
   if (totals.runs + totals.errors === 0) {
     return (
-      <Card padding="lg" data-testid="results-empty">
-        <ChartEmptyState
-          title="Nothing judged in this window"
-          description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
-          height="220px"
-        />
-      </Card>
+      <VStack align="stretch" gap={4}>
+        <Card padding="lg" data-testid="results-empty">
+          <ChartEmptyState
+            title="Nothing judged in this window"
+            description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
+            height="220px"
+          />
+        </Card>
+        {failureReasons}
+      </VStack>
     );
   }
 
@@ -350,6 +413,8 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
         </StatTile>
       </StatTileGrid>
+
+      {failureReasons}
 
       <Card title={chart.title} description={per} padding="lg">
         <TimeSeriesChart

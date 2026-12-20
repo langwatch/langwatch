@@ -10308,7 +10308,7 @@
             },
             {
               "name": "Score",
-              "type": "Float64",
+              "type": "Nullable(Float64)",
               "description": "Numeric score the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10324,7 +10324,7 @@
             },
             {
               "name": "Passed",
-              "type": "Bool",
+              "type": "Nullable(Bool)",
               "description": "Pass/fail outcome the evaluator produced.",
               "unit": null,
               "gates": [],

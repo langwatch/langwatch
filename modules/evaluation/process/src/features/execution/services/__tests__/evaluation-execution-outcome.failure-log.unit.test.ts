@@ -4,8 +4,10 @@
  * status and error type, and the project, so a burst of failures can be traced to its cause.
  * @see modules/evaluation/specs/evaluator-failure-logs.feature
  */
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
-import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
+import {
+  EvaluatorExecutionError,
+  EvaluatorInputTooLargeError,
+} from "@langwatch/evaluation-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -83,17 +85,17 @@ describe("given an online evaluation that fails", () => {
     });
   });
 
-  describe("when its evaluator refuses the project's own settings", () => {
+  describe("when its evaluator refuses the trace's input as too large", () => {
     /** @scenario "A customer-fixable evaluator failure logs the evaluator and its engine" */
     it("logs the skip with the evaluator, its engine and the error type", async () => {
-      const { service, lines } = serviceFailingWith(new EvaluatorConfigError("No model key"));
+      const { service, lines } = serviceFailingWith(new EvaluatorInputTooLargeError());
 
       await service.execute(buildExecuteCommand().data, prepared);
 
       expect(lines.findLine("info", "Customer-fixable evaluator failure")).toMatchObject({
         ...named,
-        code: "evaluator_config_error",
-        errorType: "EvaluatorConfigError",
+        code: "evaluator_input_too_large",
+        errorType: "EvaluatorInputTooLargeError",
       });
     });
   });

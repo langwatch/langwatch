@@ -130,6 +130,8 @@ const facetValueAggregatesSchemaDefinition = z.object({
   passedCount: z.number(),
   failedCount: z.number(),
   erroredCount: z.number(),
+  /** Evaluations skipped for this evaluator; absent from a server that does not count them. */
+  skippedCount: z.number().optional(),
   scoreMin: z.number().nullable(),
   scoreMax: z.number().nullable(),
   hasScore: z.boolean(),

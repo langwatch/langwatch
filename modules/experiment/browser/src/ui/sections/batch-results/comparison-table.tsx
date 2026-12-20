@@ -378,7 +378,7 @@ const accumulateTargetScores = (
   target: BatchResultRow["targets"][string],
 ): void => {
   for (const ev of target.evaluatorResults) {
-    if (ev.score === null || ev.score === undefined) continue;
+    if (ev.status === "error" || ev.score === null || ev.score === undefined) continue;
     const slot = totals.get(ev.evaluatorId) ?? {
       sum: 0,
       count: 0,

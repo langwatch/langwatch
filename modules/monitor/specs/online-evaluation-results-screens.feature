@@ -234,6 +234,31 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the hint reads "2 traces failed with an error, 1 trace skipped"
 
     @integration
+    Scenario: The Results tab lists why traces failed or were skipped
+      Given a window where 3 traces failed with "The judge model refused the request." and 1 trace was skipped with "The trace had no output to judge."
+      When the viewer opens its Results tab
+      Then under the counts it reads why: "The judge model refused the request." with "3 traces" under "Failed with an error"
+      And "The trace had no output to judge." with "1 trace" under "Skipped"
+
+    @integration
+    Scenario: A conversation-level evaluation names conversations in its failure reasons
+      Given a conversation-level evaluation where 2 conversations failed with one error
+      When the viewer opens its Results tab
+      Then the reason reads "2 conversations"
+
+    @integration
+    Scenario: The Results tab shows why when every trace in the window was skipped
+      Given a window where nothing was judged and 4 traces were skipped for one reason
+      When the viewer opens its Results tab
+      Then it reads "Nothing judged in this window" and lists the skip reason with "4 traces"
+
+    @integration
+    Scenario: Results without failure reasons show no reasons list
+      Given a results read without failure reasons, as the previous release answers
+      When the viewer opens its Results tab
+      Then no reasons list is shown
+
+    @integration
     Scenario: A window without runs says so
       Given an evaluation that did not run in the window
       When the viewer opens its Results tab

@@ -3,7 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
-  redactedText,
+  scrubbedErrorText,
   safeEvaluatorDetails,
   type EvaluationProcessingEvent,
   type EvaluationResultColumns,
@@ -84,7 +84,7 @@ export class EvaluationReportedEventService {
       details: safeEvaluatorDetails({ status: result.status, details: result.details ?? null }),
       inputs,
       error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
-      errorDetails: redactedText(result.errorDetails ?? null),
+      errorDetails: result.errorDetails ? scrubbedErrorText(result.errorDetails) : null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
       ...(presence === undefined || presence === "unread"

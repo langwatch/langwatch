@@ -7,8 +7,11 @@ import { Temporal, toDate } from "@langwatch/time";
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
+import { shownFailureReasons } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -68,7 +71,7 @@ const clickHouseMomentOf = (epochMilliseconds: number): ReturnType<typeof toDate
  * Each run of the named monitors scheduled in the window at its latest revision. The tenant
  * predicate and the removed-trace anti-join read the raw table; `late` names the late columns.
  */
-const latestRunsSql = (late: string): string => `
+const latestRunsSql = (late: string, withMessage = false): string => `
   SELECT
     tupleElement(Latest, 1) AS EvaluatorId,
     tupleElement(Latest, 2) AS Status,
@@ -83,6 +86,7 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 11) AS JudgeInputTokens,
     tupleElement(Latest, 12) AS JudgeCacheReadTokens,
     tupleElement(Latest, 13) AS ConversationId,
+    ${withMessage ? "tupleElement(Latest, 14) AS Message," : ""}
     EvaluationId
   FROM (
     SELECT
@@ -91,7 +95,7 @@ const latestRunsSql = (late: string): string => `
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
           EvaluatorVersion, Origin, CostUsd, IsGuardrail,
-          JudgeInputTokens, JudgeCacheReadTokens, ConversationId
+          JudgeInputTokens, JudgeCacheReadTokens, ConversationId${withMessage ? ", Message" : ""}
         ),
         UpdatedAt
       ) AS Latest
@@ -100,7 +104,7 @@ const latestRunsSql = (late: string): string => `
         ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
         ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
         ${RUNS}.Score AS Score, ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label,
-        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}${withMessage ? MESSAGE_COLUMN : ""}
       FROM ${TABLE_NAME} AS ${RUNS}
       WHERE TenantId = {tenantId:String}
         AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
@@ -116,7 +120,7 @@ const latestRunsSql = (late: string): string => `
  * The online runs, each marked whether its result counts: for a conversation-level evaluation
  * only the latest run of each conversation does, every run's cost still does (ADR-260).
  */
-const countedRunsSql = (late: string): string => `
+const countedRunsSql = (late: string, withMessage = false): string => `
   SELECT
     *,
     ConversationId IS NULL
@@ -129,9 +133,37 @@ const countedRunsSql = (late: string): string => `
         PARTITION BY EvaluatorId, ConversationId
         ORDER BY ScheduledAt DESC, EvaluationId DESC
       ) AS ConversationRank
-    FROM (${latestRunsSql(late)})
+    FROM (${latestRunsSql(late, withMessage)})
     WHERE ${ONLINE_ORIGINS}
   )
+`;
+
+/** Why a run did not judge: its error text when it errored, its skip details when skipped. */
+const MESSAGE_COLUMN = `,
+        multiIf(
+          ${RUNS}.Status = 'error', ${RUNS}.Error,
+          ${RUNS}.Status = 'skipped', ${RUNS}.Details,
+          CAST(NULL AS Nullable(String))
+        ) AS Message`;
+
+/**
+ * The counted errored and skipped runs grouped by their whole text, and the `limit` most
+ * frequent texts of each kind, read whole so redaction sees every key before the text is cut.
+ */
+const failureReasonsSql = (late: string): string => `
+  SELECT
+    Status,
+    Text AS ReadText,
+    count() AS Count
+  FROM (
+    SELECT Status, trimBoth(ifNull(Message, '')) AS Text
+    FROM (${countedRunsSql(late, true)})
+    WHERE Counted AND Status IN ('error', 'skipped')
+  )
+  WHERE Text != ''
+  GROUP BY Status, Text
+  ORDER BY Status, Count DESC, Text
+  LIMIT {limit:UInt32} BY Status
 `;
 
 const bucketsSql = ({
@@ -342,6 +374,8 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   FROM (${topicItemsSql(late)})
   GROUP BY Topic
 `;
+
+type ClickHouseFailureReasonRow = { Status: string; ReadText: string; Count: number | string };
 
 type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string };
 type ClickHouseTopicCountsRow = {
@@ -600,6 +634,34 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       judged: Number(row.Judged),
       passed: Number(row.PassedItems),
     }));
+  }
+
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findFailureReasons",
+    );
+    const rows = await this.read<ClickHouseFailureReasonRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: failureReasonsSql(await this.lateColumns({ tenantId: input.tenantId })),
+      params: {
+        monitorIds: [input.monitorId],
+        conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        limit: input.limit,
+      },
+    });
+    return shownFailureReasons({
+      stored: rows.map((row) => ({
+        status: row.Status as FailureReason["status"],
+        message: row.ReadText,
+        count: Number(row.Count),
+      })),
+      limit: input.limit,
+    });
   }
 
   private topicWindowParams(input: OnlineEvaluationTopicWindow): Record<string, unknown> {

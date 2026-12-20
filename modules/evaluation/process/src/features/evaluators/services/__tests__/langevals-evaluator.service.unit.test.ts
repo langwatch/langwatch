@@ -93,6 +93,27 @@ describe("LangevalsEvaluatorService", () => {
     });
   });
 
+  describe("given a trace whose output is a JSON object", () => {
+    /** @scenario "Structured trace output reaches a text evaluator as text" */
+    it("sends the output to langevals as its JSON text", async () => {
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(Response.json([{ status: "processed", passed: true, score: 1 }])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await httpService().evaluate({
+        ...params,
+        data: { input: "hi", output: { answer: "refund sent", items: [1, 2] } },
+      });
+
+      const sent = JSON.parse(
+        new TextDecoder().decode(fetchMock.mock.calls[0]![1].body as Uint8Array),
+      );
+      expect(typeof sent.data[0].output).toBe("string");
+      expect(JSON.parse(sent.data[0].output)).toEqual({ answer: "refund sent", items: [1, 2] });
+    });
+  });
+
   describe("given the evaluator service does not answer before the timeout", () => {
     describe("when the failure reaches the caller", () => {
       /** @scenario "An evaluator timeout names the evaluator, not the address dialled" */
