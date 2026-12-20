@@ -15,6 +15,7 @@ import {
 } from "./repositories/clickhouse/clickhouse.evaluation-id-indexes.database.ts";
 import { evaluationRepositories } from "./repositories/evaluation-repositories.registry.ts";
 import { EvaluationStoredErrorRedactionService } from "./services/evaluation-stored-error-redaction.service.ts";
+import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.service.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
 
@@ -50,6 +51,25 @@ export const evaluationProcessModule: PublishedProcessModule<
           resumeFrom: checkpoint.resumeFrom,
           save: (report) => checkpoint.save({ report }),
         }),
+    }),
+    defineMigrationStep({
+      id: "evaluation:store-run-sizes",
+      kind: "data",
+      mode: "background",
+      description:
+        "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
+      needsOldWritersGone: false,
+      run: ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.done;
+        return EvaluationStoredSizeService.create({
+          sizes: repositories.storedSizes,
+        }).storeEvaluationRunSizes({
+          dryRun,
+          signal,
+          done: Array.isArray(resumed) ? resumed.filter((name) => typeof name === "string") : [],
+          onTargetDone: (progress) => checkpoint.save({ report: progress }),
+        });
+      },
     }),
   ])
   .withIdIndexes(EVALUATION_ID_INDEXES, {
