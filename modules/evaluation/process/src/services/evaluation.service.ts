@@ -31,12 +31,15 @@ import {
   type EvaluationInputsQuery,
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
+  type EvaluationInputs,
+  OFFLOADED_INPUTS_MARKER_KEY,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { StoredInputsResolution } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluatorOutcomeService } from "../features/monitors/services/evaluator-outcome.service.ts";
 import { MonitorPerformanceService } from "../features/monitors/services/monitor-performance.service.ts";
 import type {
@@ -44,14 +47,13 @@ import type {
   EvaluationRetentionLookup,
 } from "../repositories/evaluation.repository.ts";
 import type { MonitorPerformanceRepository } from "../repositories/monitor-performance.repository.ts";
-import { OFFLOADED_INPUTS_MARKER_KEY } from "../rules/evaluation-input-object.rules.ts";
 
 type EvaluationServiceOptions = {
   repository: EvaluationRunRepository;
   monitorPerformance: MonitorPerformanceRepository;
   retention: EvaluationRetentionLookup;
   execution: Pick<EvaluationExecutionService, "execute">;
-  inputResolution: Pick<EvaluationInputsOffloadService, "resolveInputs">;
+  inputResolution: StoredInputsResolution;
   workflows: WorkflowApi;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   /** Mints the own-only proof the `*Api` run reads are fenced by (ruling AGG-EVAL-PROOF). */
@@ -139,9 +141,11 @@ export class EvaluationService {
   async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
     const run = await this.findRunByEvaluationId(input);
     if (run === null || run.inputs === null) return {};
+    // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
     const inputs = await this.options.inputResolution.resolveInputs({
       tenantId: input.tenantId,
       inputs: run.inputs,
+      onReadFailure: "throw",
     });
 
     // An offload that could not be read back is gone, not a set of variables.
@@ -207,7 +211,7 @@ export class EvaluationService {
    */
   async findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<EvaluationInputs> {
     const query = evaluationInputsQuerySchema.parse(input);
     const authorization = narrowAuthorizationOrNotFound({
       authorization: input.authorization,
@@ -228,10 +232,12 @@ export class EvaluationService {
     });
     if (read === null || read.inputs === null) return null;
 
-    return this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputs({
       tenantId: read.tenantId,
       inputs: read.inputs,
     });
+    const readable = readStoredEvaluationInputs(inputs);
+    return readable.kind === "preview" ? readable.preview : readable.inputs;
   }
 
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]> {

@@ -12,6 +12,7 @@ import type { Logger } from "@/logger";
 import { createLangWatchSpan } from "@/observability-sdk/span/implementation";
 
 import { EvaluatorCallError, EvaluatorNotFoundError, EvaluationsApiError } from "./errors";
+import { EVALUATE_ACCEPT, settledEvaluateResponse } from "./evaluate-stream";
 import type { EvaluationResult, EvaluateOptions, EvaluateRequest, EvaluateResponse } from "./types";
 
 type EvaluationsFacadeConfig = {
@@ -149,14 +150,17 @@ export class EvaluationsFacade {
 
       this.#logger.debug(`Calling evaluation API: ${url}`);
 
-      const response = await langwatchFetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...buildRequestHeaders({ apiKey: this.#apiKey }),
-        },
-        body: JSON.stringify(requestBody),
-      });
+      const response = await settledEvaluateResponse(
+        await langwatchFetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: EVALUATE_ACCEPT,
+            ...buildRequestHeaders({ apiKey: this.#apiKey }),
+          },
+          body: JSON.stringify(requestBody),
+        }),
+      );
 
       if (!response.ok) {
         const errorText = await response.text();

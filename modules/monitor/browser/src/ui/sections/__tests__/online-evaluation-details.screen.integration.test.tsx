@@ -54,7 +54,7 @@ type DetailsClient = {
     };
   };
   experiments: { getAllByProjectId: Query };
-  evaluations: { getOnlineEvaluationResults: Query };
+  evaluations: { getOnlineEvaluationResults: Query; listOnlineEvaluationTopics: Query };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
@@ -117,6 +117,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       evaluations: createApiFixture<DetailsClient["evaluations"]>(
         {
+          listOnlineEvaluationTopics: {
+            useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
           getOnlineEvaluationResults: {
             useQuery: (input, options) => {
               if (options.enabled) calls.resultsQuery(input);
@@ -671,9 +674,9 @@ describe("given an evaluation not published from an experiment", () => {
     expect(fake.overlays).toEqual([]);
   });
   /** @scenario Edit on the details page opens an evaluation the editor cannot write in the drawer */
-  it("opens a conversation-level evaluation in the drawer on Edit", async () => {
+  it("opens a conversation-level evaluation set up before queries in the drawer", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    state.monitor = monitor({ ...editable, level: "thread" });
+    state.monitor = monitor({ ...editable, level: "thread", query: null });
     const fake = host({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, fake);
 
@@ -754,5 +757,34 @@ describe("given an experiment-backed evaluation whose experiment lookup failed",
     expect(alert).toHaveTextContent("Couldn't check where this evaluation is edited");
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
     expect(calls.experimentsRefetch).toHaveBeenCalled();
+  });
+});
+
+describe("given an online evaluation that paused itself", () => {
+  /** @scenario "The online evaluation page says why it paused and offers to turn it back on" */
+  it("shows the reason and turns it back on from the notice", async () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedReason:
+        "95% of evaluations failed in the last hour (19 of 20). Most common error: The evaluator's model provider rejected its credentials.",
+    });
+    const user = userEvent.setup();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(within(notice).getByText(/rejected its credentials/)).toBeInTheDocument();
+    await user.click(within(notice).getByRole("button", { name: "Turn back on" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mon_judge", enabled: true }),
+    );
+  });
+
+  it("shows no notice for an evaluation turned off by hand", () => {
+    state.monitor = monitor({ enabled: false });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("monitor-auto-paused-notice")).toBeNull();
   });
 });

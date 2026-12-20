@@ -57,6 +57,8 @@ const evaluationResultColumnsSchemaDefinition = z.object({
   judgeInputTokens: z.number().int().nonnegative().nullish(),
   /** How many of those input tokens the prompt cache served. */
   judgeCacheReadTokens: z.number().int().nonnegative().nullish(),
+  /** A batch item's window end, epoch milliseconds: its window's counts read it (ADR-261). */
+  batchPeriodEnd: z.number().int().nullish(),
 });
 export interface EvaluationResultColumnsSchema extends Named<
   typeof evaluationResultColumnsSchemaDefinition
@@ -111,6 +113,7 @@ const evaluationRunDataSchemaDefinition = z.object({
   costUsd: z.number().nonnegative().nullable().optional(),
   judgeInputTokens: z.number().int().nonnegative().nullable().optional(),
   judgeCacheReadTokens: z.number().int().nonnegative().nullable().optional(),
+  batchPeriodEnd: z.number().int().nullable().optional(),
 });
 export interface EvaluationRunDataSchema extends Named<typeof evaluationRunDataSchemaDefinition> {}
 export const evaluationRunDataSchema: EvaluationRunDataSchema = evaluationRunDataSchemaDefinition;

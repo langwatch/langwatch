@@ -20,12 +20,20 @@ import {
 } from "../rules/digest-activity.rules.ts";
 import { isoWeekOf } from "../rules/digest-week.rules.ts";
 
+type ProjectFactInput = Readonly<{
+  projectId: string;
+  occurredAt: number;
+  sourceKey: string;
+  fact: ProjectFact;
+}>;
+
 /** ponytail: in-process memos, cleared whole when full; a shared cache if the fleet grows. */
 const MAX_REMEMBERED = 10_000;
 
 type Deps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId" | "findPersonalWorkspaceOwner">;
   recordProject: (activity: ProjectActivity) => Promise<void>;
+  recordProjects: (activities: readonly ProjectActivity[]) => Promise<void>;
   recordUser: (activity: UserActivity) => Promise<void>;
 }>;
 
@@ -45,13 +53,21 @@ export class DigestSourceService {
 
   private constructor(private readonly deps: Deps) {}
 
-  evaluationCompleted(data: EvaluationLifecycleCompletedEventData): Promise<void> {
-    return this.#project({
-      projectId: data.projectId,
-      occurredAt: data.occurredAt,
-      sourceKey: `evaluation:${data.evaluationId}`,
-      fact: evaluationFact(data),
-    });
+  /** A batch of settled evaluations, sent as one batch; each keeps its evaluation's source key. */
+  async evaluationsCompleted(
+    evaluations: readonly EvaluationLifecycleCompletedEventData[],
+  ): Promise<void> {
+    const activities = await Promise.all(
+      evaluations.map((data) =>
+        this.#projectActivity({
+          projectId: data.projectId,
+          occurredAt: data.occurredAt,
+          sourceKey: `evaluation:${data.evaluationId}`,
+          fact: evaluationFact(data),
+        }),
+      ),
+    );
+    await this.deps.recordProjects(activities.filter((activity) => activity !== undefined));
   }
 
   scenarioFinished({
@@ -91,20 +107,21 @@ export class DigestSourceService {
     });
   }
 
-  async #project({
+  async #project(input: ProjectFactInput): Promise<void> {
+    const activity = await this.#projectActivity(input);
+    if (activity) await this.deps.recordProject(activity);
+  }
+
+  /** The activity a project's fact folds as, or undefined when the project has no organization. */
+  async #projectActivity({
     projectId,
     occurredAt,
     sourceKey,
     fact,
-  }: {
-    projectId: string;
-    occurredAt: number;
-    sourceKey: string;
-    fact: ProjectFact;
-  }): Promise<void> {
+  }: ProjectFactInput): Promise<ProjectActivity | undefined> {
     const organizationId = await this.#organizationOf(projectId);
-    if (!organizationId) return;
-    await this.deps.recordProject({
+    if (!organizationId) return undefined;
+    return {
       tenantId: projectId,
       occurredAt,
       projectId,
@@ -112,7 +129,7 @@ export class DigestSourceService {
       isoWeek: isoWeekOf(occurredAt),
       sourceKey,
       fact,
-    });
+    };
   }
 
   async #user({

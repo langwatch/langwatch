@@ -250,6 +250,17 @@ return to `FINAL`.
 keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
 evaluation page pass reads an evaluations subquery as written, at its old memory cost.
 
+**conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
+the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
+(analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
+unknown table, so a conversation-level online evaluation cannot run yet.
+
+**Batch evaluation results.** The blocking step
+`analytics:reprovision-lwql-batch-evaluation-nullable-results` starts the upgrade so the reconciler
+replaces the batch evaluations view with `Score` and `Passed` as nullable. The LangWatchQL check
+compares column names only, so it does not repair a type change. Until the step runs, a row with no
+score or no verdict reads as `0` or `false` in LangWatchQL.
+
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)
 and grants the reader SELECT on an approved view that lacks it. It also replaces a view that lacks

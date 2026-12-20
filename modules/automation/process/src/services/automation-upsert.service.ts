@@ -44,7 +44,7 @@ import {
   assertPersistActionHasSource,
   assertValueAlertKeepsACondition,
 } from "../rules/trigger-query-save.rules.ts";
-import { readValueAlertRule } from "../rules/value-alert.rules.ts";
+import { readValueAlertRule, valueAlertActionParams } from "../rules/value-alert.rules.ts";
 import { assertKeptWebhookSecretsStayWithTheirDestination } from "../rules/webhook-kept-secrets.rules.ts";
 import { AutomationRowWriterService } from "./automation-row-writer.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
@@ -232,6 +232,7 @@ export class AutomationUpsertService {
       action: input.action,
       stated: input.valueAlert,
       stored: stored?.actionParams,
+      owner: { monitorId: columns.monitorId, customGraphId: input.customGraphId ?? null },
     });
     return { input, columns, rule, parsedActionParams, replacedActionParams };
   }
@@ -267,7 +268,7 @@ export class AutomationUpsertService {
     const delivery = await this.persistedActionParams({ ...planned, author });
     const row = automationRowFor({
       input,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       filterQuery: null,
       isGraphAlert: false,
       isReport: false,

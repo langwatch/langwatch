@@ -325,6 +325,9 @@ export class ClickHouseConnectionService<Client extends ClickHouseCloseableClien
         ...(configuration.malformedPrivateRoutes === undefined
           ? {}
           : { malformed: configuration.malformedPrivateRoutes }),
+        ...(configuration.retiredPrivateRoutes === undefined
+          ? {}
+          : { retired: configuration.retiredPrivateRoutes }),
       },
       directory: this.directory,
       ...(this.refusal === undefined ? {} : { refusal: this.refusal }),

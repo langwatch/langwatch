@@ -48,7 +48,7 @@ describe("given an Azure provider whose stored endpoint host the organization ha
   describe("when an update names no keys", () => {
     /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
     it("refuses the save rather than keep the endpoint", async () => {
-      const save = credentials.keysForWrite({
+      const save = credentials.credentialsForWrite({
         input: { provider: "azure", enabled: true, organizationId: "org_acme" },
         existing: storedAzure(),
         privateEndpoints: [binding],
@@ -60,7 +60,7 @@ describe("given an Azure provider whose stored endpoint host the organization ha
 
   describe("when no binding names that host", () => {
     it("keeps the stored keys", async () => {
-      const { customKeys } = await credentials.keysForWrite({
+      const { customKeys } = await credentials.credentialsForWrite({
         input: { provider: "azure", enabled: true, organizationId: "org_acme" },
         existing: storedAzure(),
         privateEndpoints: [],

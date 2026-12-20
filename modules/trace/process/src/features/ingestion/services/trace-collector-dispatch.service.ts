@@ -7,6 +7,7 @@ import { nowInstant } from "@langwatch/time";
 import {
   DEFAULT_PII_REDACTION_LEVEL,
   isStorableSpanTimeMs,
+  REST_COLLECTOR_INSTRUMENTATION_SCOPE,
   type Span,
   SPAN_MAX_PAST_MS,
 } from "@langwatch/trace-contract";
@@ -150,7 +151,7 @@ async function fanOutSpans(
         tenantId: input.projectId,
         span: TraceCollectorSpanService.convertSpanToOtlp(span),
         resource,
-        instrumentationScope: { name: "langwatch.rest.collector" },
+        instrumentationScope: { name: REST_COLLECTOR_INSTRUMENTATION_SCOPE },
         piiRedactionLevel: DEFAULT_PII_REDACTION_LEVEL,
       }),
     ),

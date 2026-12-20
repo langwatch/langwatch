@@ -33,6 +33,7 @@ describe("given an evaluator text checked on the PII model", () => {
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 12, end: 27 }],
         anonymized: "Reach me at <EMAIL_ADDRESS> any weekday.",
+        priceUsd: expect.closeTo(40 * 0.0000005, 12),
       });
       expect(org.modelCalls()).toHaveLength(1);
       expect(org.presidioCalls()).toEqual([]);
@@ -133,7 +134,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer.kind).toBe("answered");
+      expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
       const [fact] = await org.priced();
       expect(fact).toMatchObject({ characters: 40, priceNanoUsd: 0 });
     });
@@ -146,7 +147,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(answer.kind).toBe("answered");
+      expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
       const facts = await org.priced();
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
