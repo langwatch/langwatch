@@ -38,18 +38,22 @@ const DECISION_ENTRIES = [
   },
 ] as const;
 
-/** The catalogue entries measured, each with the key and endpoint the environment gives it. */
+/**
+ * The catalogue entries measured, each with the key and endpoint the environment gives it, and
+ * the variables missing for the ones left out.
+ */
 function decisionModelsOf() {
   const entry = (id: string) => DECISION_ENTRIES.find((model) => model.id === id)!;
   const models = [];
+  const missing: Record<string, string> = {};
   if (env.MATRIX_JEV_API_KEY) {
     const jev = entry("typesafe/decisions:jev-1.14.0");
     models.push({ ...jev, model: jev.id, apiKey: env.MATRIX_JEV_API_KEY });
-  }
+  } else missing["typesafe/decisions:jev-1.14.0"] = "MATRIX_JEV_API_KEY";
   if (env.MATRIX_OPENAI_DECISIONS_KEY) {
     const openai = entry("openai/decisions:gpt-6-luna");
     models.push({ ...openai, model: openai.id, apiKey: env.MATRIX_OPENAI_DECISIONS_KEY });
-  }
+  } else missing["openai/decisions:gpt-6-luna"] = "MATRIX_OPENAI_DECISIONS_KEY";
   if (env.MATRIX_AZURE_OPENAI_API_KEY && env.MATRIX_AZURE_OPENAI_ENDPOINT) {
     const azure = entry("azure/decisions:gpt-6-luna");
     const resource = new URL(env.MATRIX_AZURE_OPENAI_ENDPOINT).hostname.split(".")[0]!;
@@ -60,8 +64,11 @@ function decisionModelsOf() {
       endpoint: azure.endpoint.replace("{resource}", resource),
       apiKey: env.MATRIX_AZURE_OPENAI_API_KEY,
     });
+  } else {
+    missing["azure/decisions:gpt-6-luna"] =
+      "MATRIX_AZURE_OPENAI_API_KEY, MATRIX_AZURE_OPENAI_ENDPOINT";
   }
-  return models;
+  return { models, missing };
 }
 
 const TEXTS = [
@@ -110,7 +117,7 @@ async function classifyOnce({
   base,
 }: {
   channel: HttpInstantEvalDecisionModelChannel;
-  decisionModel: ReturnType<typeof decisionModelsOf>[number];
+  decisionModel: ReturnType<typeof decisionModelsOf>["models"][number];
   questions: (typeof QUESTIONS)[keyof typeof QUESTIONS];
   text: string;
   base: Record<string, unknown>;
@@ -151,8 +158,19 @@ async function classifyOnce({
 describe.skipIf(!enabled)("the decision model provider matrix", () => {
   it("answers every question kind on every decision model with a key", async () => {
     const channel = HttpInstantEvalDecisionModelChannel.create({ maxAttempts: 1 });
-    const models = decisionModelsOf();
-    const samples: Record<string, unknown>[] = [];
+    const { models, missing } = decisionModelsOf();
+    const samples: Record<string, unknown>[] = Object.entries(missing).map(
+      ([model, variables]) => ({
+        cell: "decision",
+        provider: model.split("/")[0],
+        model,
+        status: "skip",
+        errorCode: "no_credentials",
+        errorMessage: `missing ${variables}`,
+        ms: 0,
+        costUsd: null,
+      }),
+    );
     for (const decisionModel of models) {
       for (const [kind, questions] of Object.entries(QUESTIONS)) {
         for (const [index, text] of TEXTS.entries()) {
@@ -176,6 +194,11 @@ describe.skipIf(!enabled)("the decision model provider matrix", () => {
         samples.map((sample) => `${JSON.stringify(sample)}\n`).join(""),
       );
     }
-    expect(samples).toHaveLength(models.length * 3 * TEXTS.length * 2);
+    const outcomes = samples.map((sample) => `${String(sample.model)} ${String(sample.status)}`);
+    const tally = new Map<string, number>();
+    for (const outcome of outcomes) tally.set(outcome, (tally.get(outcome) ?? 0) + 1);
+    console.log(JSON.stringify(Object.fromEntries(tally)));
+    const attempts = models.length * 3 * TEXTS.length * 2;
+    expect(samples).toHaveLength(attempts + Object.keys(missing).length);
   }, 600_000);
 });
