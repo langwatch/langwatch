@@ -1,7 +1,5 @@
-import type { WorkflowApi } from "@langwatch/workflow-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { EvaluatorWorkflowVersionService } from "../../services/evaluator-workflow-version.service.ts";
 import { ada, projectId, setup } from "./evaluator-workflow-version.fixture.ts";
 
 const codeConfig = {
@@ -254,7 +252,7 @@ describe("pinning and unpinning a workflow evaluator", () => {
   describe("when the evaluator moves to another workflow before a pin change writes", () => {
     /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
     it("refuses both pin changes and leaves the evaluator on its new workflow", async () => {
-      const { app, store, repository, createPinned } = setup();
+      const { app, store, repository, versions, createPinned } = setup();
       store.add("workflow_2");
       store.commit({ workflowId: "workflow_2", inputs: ["question"], publish: true });
       const read = await createPinned();
@@ -264,21 +262,18 @@ describe("pinning and unpinning a workflow evaluator", () => {
         data: { workflowId: "workflow_2" },
         caller: ada,
       });
-      const stale = EvaluatorWorkflowVersionService.create({
-        repository: {
-          findById: async () => read,
-          update: (input: Parameters<typeof repository.update>[0]) => repository.update(input),
-        } as unknown as typeof repository,
-        workflows: store.api as Pick<WorkflowApi, "getFields">,
-      });
+      const staleRead = vi.spyOn(repository, "findById");
 
+      staleRead.mockResolvedValueOnce(read);
       await expect(
-        stale.followLatestWorkflowVersion({ id: read.id, projectId }),
+        versions.followLatestWorkflowVersion({ id: read.id, projectId }),
       ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
       store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
-      await expect(stale.useWorkflowVersion({ id: read.id, projectId })).rejects.toMatchObject({
+      staleRead.mockResolvedValueOnce(read);
+      await expect(versions.useWorkflowVersion({ id: read.id, projectId })).rejects.toMatchObject({
         code: "evaluator_workflow_changed",
       });
+      staleRead.mockRestore();
       expect((await app.getById({ id: read.id, projectId })).workflowId).toBe("workflow_2");
     });
   });
