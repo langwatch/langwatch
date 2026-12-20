@@ -174,3 +174,46 @@ describe("templateEvaluatorWriteOf", () => {
     });
   });
 });
+
+describe("the no-code tool templates", () => {
+  function filledQuery({ id, span }: { id: string; span: string }): string {
+    const filled = fillTemplateQuery({ template: templateOf(id), span });
+    if (filled.kind !== "filled") throw new Error(`${id} needs a span`);
+    return filled.query;
+  }
+
+  /** @scenario "The required tool template fails a trace that never called the tool" */
+  it("matches a trace with the named tool span and fails on No match", () => {
+    expect(templateOf("required-tool-called").span).toEqual({
+      kind: "tool",
+      example: "get_financials",
+    });
+    const query = filledQuery({ id: "required-tool-called", span: "get_financials" });
+    expect(query).toContain("SpanName = 'get_financials'");
+    expect(query).toContain("SpanAttributes['langwatch.span.type'] = 'tool'");
+    expect(query).not.toContain("ORDER BY");
+    expect(
+      templateEvaluatorWriteOf({ template: templateOf("required-tool-called"), models: MODELS }),
+    ).toMatchObject({
+      type: "evaluator",
+      evaluatorType: "langwatch/query",
+      failOn: null,
+      config: { settings: { resultType: "matched", column: "matched", failOnMatch: false } },
+    });
+  });
+
+  /** @scenario "The tool argument limit template fails a call above the limit" */
+  it("matches a call of the named tool whose amount is above 200 and fails on Matched", () => {
+    const query = filledQuery({ id: "tool-argument-limit", span: "issue_refund" });
+    expect(query).toContain("SpanName = 'issue_refund'");
+    expect(query).toContain("JSONExtractFloat(CapturedInput, 'amount') > 200");
+    expect(query).toMatch(/TraceId IN \(\s*SELECT TraceId FROM spans/);
+    expect(templateOf("tool-argument-limit").question).toContain("above 200");
+    expect(
+      templateEvaluatorWriteOf({ template: templateOf("tool-argument-limit"), models: MODELS }),
+    ).toMatchObject({
+      evaluatorType: "langwatch/query",
+      config: { settings: { resultType: "matched", column: "matched", failOnMatch: true } },
+    });
+  });
+});

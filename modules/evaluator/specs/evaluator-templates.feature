@@ -79,3 +79,18 @@ Feature: Evaluator templates
     When a member saves a new version with a changed prompt
     Then the evaluator still carries templateId "harmful-content"
     And the new version holds the changed prompt
+
+  # No-code tool checks on the query engine: no model call, no cost.
+
+  @unit
+  Scenario: The required tool template fails a trace that never called the tool
+    When "Required tool called" is filled with the span "get_financials"
+    Then its query matches a trace that holds a tool span named "get_financials", in any order
+    And it is written as a query engine evaluator that fails on No match
+
+  @unit
+  Scenario: The tool argument limit template fails a call above the limit
+    When "Tool argument over a limit" is filled with the span "issue_refund"
+    Then its query matches a trace where an "issue_refund" tool call has an amount above 200
+    And it is written as a query engine evaluator that fails on Matched
+    And a trace that never called "issue_refund" does not match, so it passes
