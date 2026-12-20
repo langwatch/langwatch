@@ -173,7 +173,7 @@ Feature: Instant Evals inside the Trace Explorer
       Given an eval chip whose run finished with every row skipped, so none got a verdict
       When the table has no rows
       Then it reads "The Instant Eval judged nothing", never "Nothing matches these filters"
-      And it says the judge skipped every row and links to Model Providers
+      And it says the judge gave no verdict for any row and links to Model Providers
       And it offers Retry
 
     @integration

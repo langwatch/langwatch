@@ -112,7 +112,7 @@ function chargeText(priceUsd: number): string {
   return `It cost ${priceUsd.toFixed(2)} USD.`;
 }
 
-interface EmptyContent {
+export interface EmptyContent {
   title: string;
   description: string;
   /** A second line that explains what this kind of project can list at all. */
@@ -178,7 +178,7 @@ function instantEvalEmptyContent({
   if (skippedEmptyRun) {
     return {
       title: "The Instant Eval judged nothing",
-      description: `The judge skipped every row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
+      description: `The judge gave no verdict for any row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
       link: { label: "Open Model Providers", href: MODEL_PROVIDERS_HREF },
     };
   }
@@ -460,6 +460,29 @@ export const EmptyFilterState: React.FC = () => {
   });
 
   return (
+    <EmptyFilterStateView
+      content={content}
+      actions={actions}
+      notice={hasFilters && looksLikeEmail(queryText) ? <EmailRedactionNotice /> : null}
+      // Lets the user drop individual predicates of an active filter without retyping the query.
+      footer={hasFilters ? <QueryBreakdownChips /> : null}
+    />
+  );
+};
+
+/** What the empty table shows, given its content and actions; reads no store or API. */
+export function EmptyFilterStateView({
+  content,
+  actions,
+  notice = null,
+  footer = null,
+}: {
+  content: EmptyContent;
+  actions: ReturnType<typeof emptyStateActions>;
+  notice?: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  return (
     <Flex align="center" justify="center" height="full" paddingX={6} paddingY={12}>
       <Stack gap={5} align="center" textAlign="center" maxWidth="440px">
         <LangWatchMark />
@@ -482,7 +505,7 @@ export const EmptyFilterState: React.FC = () => {
           )}
         </Stack>
 
-        {hasFilters && looksLikeEmail(queryText) && <EmailRedactionNotice />}
+        {notice}
 
         {actions.length > 0 && (
           <HStack gap={2} flexWrap="wrap" justify="center">
@@ -500,13 +523,8 @@ export const EmptyFilterState: React.FC = () => {
           </HStack>
         )}
 
-        {/* Query breakdown chips — only render when the empty state is
-            driven by an active filter (otherwise there's nothing to
-            break down). Lets the user drop individual predicates
-            without retyping the whole query, and flags accidental
-            non-ASCII glyphs the parser otherwise renders silently. */}
-        {hasFilters && <QueryBreakdownChips />}
+        {footer}
       </Stack>
     </Flex>
   );
-};
+}

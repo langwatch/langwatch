@@ -9,37 +9,19 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { ExplorerInstantEvalProgress } from "@langwatch/instant-eval-contract";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { useExplorerStore } from "../../../../../behavior/explorer.store.ts";
+import { afterEach, describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import { useSearchSubmitRequestStore } from "../../../../../features/explorer/behavior/search-submit-request.store.ts";
-import { useInstantEvalRunStore } from "../../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
-import { EmptyFilterState } from "../empty-filter-state.tsx";
+import {
+  emptyContent,
+  emptyStateActions,
+  EmptyFilterStateView,
+  finishedEmptyRunOf,
+  skippedEmptyRunOf,
+} from "../empty-filter-state.tsx";
 
 const QUERY = 'eval:"is the user annoyed"';
-
-vi.mock("../../../../../behavior/use-organization-team-project.ts", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "project-1", kind: "application" } }),
-}));
-
-vi.mock("../../../../../features/explorer/behavior/use-explorer-counts.ts", () => ({
-  useExplorerCounts: () => ({ instantEval: null }),
-}));
-
-vi.mock("../../../../../features/instant-eval/behavior/use-instant-eval-runs.ts", () => ({
-  useInstantEvalRuns: () => ({
-    chips: [{ key: "chip-1", runId: "run_1", field: "eval", question: "is the user annoyed" }],
-  }),
-}));
-vi.mock("../../../../../features/instant-eval/behavior/use-has-unjudgeable-eval.ts", () => ({
-  useHasUnjudgeableEval: () => false,
-}));
-
-vi.mock("../query-breakdown-chips.tsx", () => ({
-  QueryBreakdownChips: () => null,
-}));
+const CHIP = { key: "chip-1", runId: "run_1", field: "eval", question: "is the user annoyed" };
 
 function finishedRun(over: Partial<ExplorerInstantEvalProgress>): ExplorerInstantEvalProgress {
   return {
@@ -57,23 +39,50 @@ function finishedRun(over: Partial<ExplorerInstantEvalProgress>): ExplorerInstan
   };
 }
 
-describe("<EmptyFilterState /> after a run that skipped every row", () => {
-  beforeEach(() => {
-    useSearchSubmitRequestStore.getState().clear();
-    useExplorerStore.getState().clearAll();
-    useExplorerStore.getState().applyQueryText(QUERY);
+/** The empty table for one finished run behind the query, as the trace table composes it. */
+function renderEmpty({
+  run,
+  queryText = QUERY,
+}: {
+  run: ExplorerInstantEvalProgress;
+  queryText?: string;
+}) {
+  const retried: string[] = [];
+  const runs = { run_1: run };
+  const skipped = skippedEmptyRunOf({ chips: [CHIP], runs });
+  const content = emptyContent({
+    activeLensId: "all-traces",
+    hasFilters: true,
+    rangeHours: 24,
+    isJudging: false,
+    finishedEmptyRun: finishedEmptyRunOf({ chips: [CHIP], runs, queryText }),
+    skippedEmptyRun: skipped,
   });
+  const actions = emptyStateActions({
+    activeLensId: "all-traces",
+    hasFilters: true,
+    isJudging: false,
+    rangeHours: 24,
+    unjudgedChip: null,
+    clearAll: () => undefined,
+    selectLens: () => undefined,
+    setTimeRange: () => undefined,
+    judgeTheseResults: () => undefined,
+    retryFailedEval: skipped ? () => retried.push(skipped.chip.key) : null,
+  });
+  renderWithDesignSystem(<EmptyFilterStateView content={content} actions={actions} />);
+  return { retried };
+}
 
+describe("<EmptyFilterStateView /> after a run that skipped every row", () => {
   afterEach(() => {
     cleanup();
-    vi.clearAllMocks();
   });
 
   describe("when the table has no rows", () => {
     /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
     it("says the eval judged nothing, links to Model Providers and retries on click", () => {
-      useInstantEvalRunStore.setState({ runs: { run_1: finishedRun({}) } });
-      renderWithDesignSystem(<EmptyFilterState />);
+      const { retried } = renderEmpty({ run: finishedRun({}) });
 
       expect(screen.getByText("The Instant Eval judged nothing")).toBeInTheDocument();
       expect(screen.queryByText("Nothing matches these filters")).not.toBeInTheDocument();
@@ -84,16 +93,14 @@ describe("<EmptyFilterState /> after a run that skipped every row", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-      expect(useSearchSubmitRequestStore.getState().request).toEqual({ text: QUERY, nonce: 1 });
+      expect(retried).toEqual(["chip-1"]);
     });
   });
 
   describe("when the chip is under NOT", () => {
     /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
     it("still says the eval judged nothing, since NOT keeps judged no verdicts only", () => {
-      useExplorerStore.getState().applyQueryText(`NOT ${QUERY}`);
-      useInstantEvalRunStore.setState({ runs: { run_1: finishedRun({}) } });
-      renderWithDesignSystem(<EmptyFilterState />);
+      renderEmpty({ run: finishedRun({}), queryText: `NOT ${QUERY}` });
 
       expect(screen.getByText("The Instant Eval judged nothing")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
@@ -102,8 +109,7 @@ describe("<EmptyFilterState /> after a run that skipped every row", () => {
 
   describe("when the run judged some rows and matched none", () => {
     it("keeps the found-no-matches state and offers no Retry", () => {
-      useInstantEvalRunStore.setState({ runs: { run_1: finishedRun({ skipped: 4 }) } });
-      renderWithDesignSystem(<EmptyFilterState />);
+      renderEmpty({ run: finishedRun({ skipped: 4 }) });
 
       expect(screen.getByText("The Instant Eval found no matches")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();

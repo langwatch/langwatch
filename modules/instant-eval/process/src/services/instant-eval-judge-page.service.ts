@@ -87,6 +87,8 @@ type InstantEvalJudgePageInput = Parameters<InstantEvalRunExecutor["judgePage"]>
 /** Whether a project judges on its own decision model rather than LangWatch's. */
 type InstantEvalOwnDecisionModels = {
   isOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
+  /** Own and resolved, so a "not found" came from its provider, not from a missing setting. */
+  isReachableOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
 };
 
 type InstantEvalJudgePageDeps = {
@@ -228,7 +230,7 @@ export class InstantEvalJudgePageService {
     });
     if (isStalled) {
       this.readAhead.discard({ runId });
-      return EMPTY_INSTANT_EVAL_PAGE;
+      return { ...EMPTY_INSTANT_EVAL_PAGE, stalled: true };
     }
 
     // Thrown rather than answered empty: a run stopped by the budget did not
@@ -245,12 +247,14 @@ export class InstantEvalJudgePageService {
     const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
     // Every row refused or not found on the own model is a run that cannot judge anything; skips
     // would read as "nothing matched". Runs only: a judged query keeps them as skips.
-    // A stopped page is cut instead, and a recalled verdict is an answer to write.
-    const refusal = stop === null && !judged.recalled ? ownModelRefusalOf(judged.usage) : "none";
-    if (refusal !== "none" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
-      throw refusal === "key_invalid"
-        ? new InstantEvalDecisionModelKeyInvalidError()
-        : new InstantEvalDecisionModelNotFoundError();
+    // A stopped page is cut instead. A recalled verdict is an answer to write, not a missing model.
+    const refusal = stop === null ? ownModelRefusalOf(judged.usage) : "none";
+    if (refusal === "key_invalid" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
+      throw new InstantEvalDecisionModelKeyInvalidError();
+    }
+    const isNotFound = refusal === "not_found" && !judged.recalled;
+    if (isNotFound && (await this.ownModels.isReachableOwnDecisionModel({ projectId }))) {
+      throw new InstantEvalDecisionModelNotFoundError();
     }
     const cut = cutPageAtStop({ judged, keys: keyPage.keys });
     const counters = await this.#write({

@@ -214,6 +214,7 @@ async function judging({
   runCostUsd = 0,
   results,
   isOwnDecisionModel = true,
+  isReachableOwnDecisionModel = isOwnDecisionModel,
   routing = { routedSearchCall: async () => ({ outcome: "unrouted" as const }) },
 }: {
   keyPage?: InstantEvalKeyPage;
@@ -232,6 +233,8 @@ async function judging({
   results?: EvalResultsRecallService;
   /** Whether the project judges on its own decision model rather than LangWatch's. */
   isOwnDecisionModel?: boolean;
+  /** Whether that own model resolved and is called, rather than unavailable by a setting. */
+  isReachableOwnDecisionModel?: boolean;
   /** The leaf's routed read a routed page asks again; absent, the own-model check alone. */
   routing?: {
     routedSearchCall: () => Promise<
@@ -281,7 +284,10 @@ async function judging({
       cancellation,
       budget: { assertWithinBudget },
       gatewayBudget: { assertWithinGatewayBudget },
-      ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
+      ownModels: {
+        isOwnDecisionModel: async () => isOwnDecisionModel,
+        isReachableOwnDecisionModel: async () => isReachableOwnDecisionModel,
+      },
       concurrency,
       now,
       ...(results ? { results } : {}),
@@ -624,6 +630,23 @@ describe("given a page where one trace was recalled and the own model was not fo
   });
 });
 
+describe("given an own decision model that is unavailable by a setting, not missing at its provider", () => {
+  describe("when the page is judged and every row skips as not configured", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("keeps the skips instead of naming a model the provider did not find", async () => {
+      const { service, judgments } = await judging({
+        ...TWO_ROWS,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+        isReachableOwnDecisionModel: false,
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(judgments.written).toHaveLength(1);
+    });
+  });
+});
+
 describe("given a deployment with no classifier for every row", () => {
   describe("when the page is judged", () => {
     /** @scenario "A run page with only some rows refused for the key, or skipped for another reason, is recorded" */
@@ -838,7 +861,7 @@ describe("given a run whose row stopped moving past the stall bound", () => {
 
       const outcome = await service.judgePage(INPUT);
 
-      expect(outcome).toMatchObject({ rows: 0, requests: 0, hasNextPage: false });
+      expect(outcome).toMatchObject({ rows: 0, requests: 0, stalled: true });
       expect(judge.requests).toEqual([]);
     });
   });

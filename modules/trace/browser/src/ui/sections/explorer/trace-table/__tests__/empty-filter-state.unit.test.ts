@@ -367,7 +367,7 @@ describe("emptyContent for a run that skipped every row", () => {
       skippedEmptyRun: { priceUsd: 0 },
     });
     expect(content.title).toBe("The Instant Eval judged nothing");
-    expect(content.description).toContain("The judge skipped every row");
+    expect(content.description).toContain("The judge gave no verdict for any row");
     expect(content.description).toContain("Nothing was charged.");
     expect(content.link).toEqual({
       label: "Open Model Providers",
