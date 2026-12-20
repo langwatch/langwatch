@@ -83,6 +83,17 @@ describe.skipIf(!databaseUrl)("claiming a fire for a trace id seen before", () =
     await prisma.triggerSent.deleteMany({ where: { projectId } });
   });
 
+  /** @scenario "A reused trace id adds dataset rows of its own beside the earlier fire's rows" */
+  it("names when a trace id last fired, for fires older than a week only", async () => {
+    const lapsed = await triggers.findLapsedSends({
+      triggerId,
+      projectId,
+      traceIds: [reusedTraceId, recentTraceId],
+    });
+    expect([...lapsed.keys()]).toEqual([reusedTraceId]);
+    expect(Date.now() - (lapsed.get(reusedTraceId) ?? 0)).toBeGreaterThan(29 * DAY_MS);
+  });
+
   /** @scenario "A fire recorded for an earlier trace with the same id does not hold back a new one" */
   it("claims a trace id whose fire is older than a week, once", async () => {
     const before = { triggerId, traceId: reusedTraceId, projectId };

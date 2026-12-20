@@ -229,6 +229,30 @@ export class PrismaTriggerRepository extends TriggerRepository {
       }),
     );
   }
+
+  async findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>> {
+    if (input.traceIds.length === 0) return new Map();
+    const rows = await this.database.triggerSent.findMany({
+      where: {
+        triggerId: input.triggerId,
+        projectId: input.projectId,
+        traceId: { in: input.traceIds },
+        createdAt: { lt: toDate(traceFireReuseCutoff(this.clock.now())) },
+      },
+      select: { traceId: true, createdAt: true },
+    });
+    return new Map(
+      (rows as { traceId: string; createdAt: Date }[]).map((row) => [
+        row.traceId,
+        row.createdAt.getTime(),
+      ]),
+    );
+  }
+
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     await this.database.trigger.update({
       where: { id: input.triggerId, projectId: input.projectId },

@@ -133,6 +133,23 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve(new Set(claimed));
   }
 
+  findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>> {
+    const lapsed = this.memory.sends.filter(
+      (send) =>
+        send.triggerId === input.triggerId &&
+        send.projectId === input.projectId &&
+        input.traceIds.includes(send.traceId) &&
+        !isCurrentSend(send),
+    );
+    return Promise.resolve(
+      new Map(lapsed.map((send) => [send.traceId, send.createdAt.epochMilliseconds])),
+    );
+  }
+
   /** One column, read and written in the same tick, as Prisma's column update is. */
   updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     const row = this.memory.triggers.get(input.triggerId);

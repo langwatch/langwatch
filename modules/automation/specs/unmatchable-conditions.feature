@@ -60,3 +60,11 @@ Feature: Trigger conditions fire on what they state, and a condition that can ne
     When a new trace with id X matches it
     Then the new match claims the fire and is sent
     And a trace matched again within the week is still sent only once
+
+  @unit @integration
+  Scenario: A reused trace id adds dataset rows of its own beside the earlier fire's rows
+    Given an add-to-dataset automation that fired for trace id X more than a week ago
+    When a new trace with id X matches it
+    Then its rows get ids apart from the rows the earlier fire added
+    And every retry of the new fire writes those same ids
+    And the rows of the earlier fire stay as they were

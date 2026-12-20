@@ -11,3 +11,18 @@ export const TRACE_FIRE_REUSE_AFTER_DAYS = 7;
 export function traceFireReuseCutoff(now: Instant): Instant {
   return now.subtract({ hours: TRACE_FIRE_REUSE_AFTER_DAYS * 24 });
 }
+
+/**
+ * The id of a dataset row a fire adds. A first fire keeps the id it always had; a fire of a reused
+ * trace id is named by the earlier fire it replaces, so it never collides with that fire's rows
+ * and every retry of it writes the same id.
+ */
+export function datasetRowIdOf(input: {
+  triggerId: string;
+  traceId: string;
+  lapsedFireAtMs?: number;
+  index: number;
+}): string {
+  const firing = input.lapsedFireAtMs === undefined ? "" : `r${input.lapsedFireAtMs.toString(36)}-`;
+  return `${input.triggerId}-${input.traceId}-${firing}${input.index}`;
+}

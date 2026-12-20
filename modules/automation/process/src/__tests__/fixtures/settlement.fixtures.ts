@@ -198,6 +198,18 @@ class SettlementAutomationService implements AutomationSettlementLedgerRepositor
     return new Set(input.traceIds.filter((traceId) => this.claimed.has(traceId)));
   }
 
+  /** Earlier fires of a reused trace id, by trace id, as the tests set them. */
+  readonly lapsedFires = new Map<string, number>();
+
+  async findLapsedSends(input: { traceIds: string[] }): Promise<Map<string, number>> {
+    return new Map(
+      input.traceIds.flatMap((traceId) => {
+        const at = this.lapsedFires.get(traceId);
+        return at === undefined ? [] : [[traceId, at] as const];
+      }),
+    );
+  }
+
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     this.lastRuns.push(input);
   }
