@@ -19,6 +19,7 @@ import {
   EvaluatorApi,
   evaluatorIdOrSlugParamsSchema,
   evaluatorIdParamsSchema,
+  evaluatorTemplateSchema,
   evaluatorWireSchema,
   EvaluatorNotFoundError,
   EvaluatorTypeImmutableError,
@@ -214,6 +215,16 @@ export function createEvaluatorRest(): Readonly<{
           evaluatorWire({ app, projectSlug: project.projectSlug, evaluator }),
         );
       })
+
+      .get("/templates", "getApiEvaluatorsTemplates")
+      .withPermission("evaluations:view", { legacyKey: "legacy_project_key_evaluations" })
+      .withOutput(z.array(evaluatorTemplateSchema))
+      .withDocs({
+        summary: "List evaluator templates",
+        description:
+          "List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.",
+      })
+      .handle(({ app, scope }) => app.listTemplates({ projectId: scope.id }))
 
       .get("/:idOrSlug", "getApiEvaluatorsByIdOrSlug")
       .withParams(evaluatorIdOrSlugParamsSchema)

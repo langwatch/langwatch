@@ -31,12 +31,19 @@ export function evaluatorDataOfVariables({
   evaluatorType: string;
   variables: Record<string, unknown>;
 }): EvaluationDispatchData {
-  const built = getEvaluatorDataForParams(evaluatorType, variables);
+  // A conversation-level statement selects the conversation as one transcript (ADR-260).
+  const { conversation, ...rest } = variables;
+  const transcript = typeof conversation === "string" ? { conversation } : undefined;
+  const built = getEvaluatorDataForParams(evaluatorType, transcript ? rest : variables);
   if (built.type !== "default") return built;
   const empty = EMPTY_STRING_FIELDS.filter((field) => variables[field] === "");
   return {
     ...built,
-    data: { ...built.data, ...Object.fromEntries(empty.map((field) => [field, ""])) },
+    data: {
+      ...built.data,
+      ...Object.fromEntries(empty.map((field) => [field, ""])),
+      ...transcript,
+    },
   };
 }
 

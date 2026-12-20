@@ -1,7 +1,12 @@
+import { evaluatorsSchema } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 import { z, ZodError } from "zod";
 
-import { parseDispatchSettings, pickGenerationParams } from "../evaluator-settings.rules.ts";
+import {
+  parseDispatchSettings,
+  pickGenerationParams,
+  withSavedPiiSwitchesRead,
+} from "../evaluator-settings.rules.ts";
 
 const judgeSchema = z.object({ model: z.string(), prompt: z.string() });
 
@@ -72,6 +77,47 @@ describe("parseDispatchSettings", () => {
       expect(
         parseDispatchSettings({ schema: undefined, settings: { temperature: 0.2 } }),
       ).toBeUndefined();
+    });
+  });
+});
+
+describe("withSavedPiiSwitchesRead", () => {
+  const piiSchema = evaluatorsSchema.shape["presidio/pii_detection"].shape.settings;
+  const parsedEntities = (entities: Record<string, boolean>) =>
+    parseDispatchSettings({
+      schema: piiSchema,
+      settings: withSavedPiiSwitchesRead({
+        checkType: "presidio/pii_detection",
+        settings: { entities, min_threshold: 0.5 },
+      }),
+    })?.entities as Record<string, boolean>;
+
+  describe("when a PII check saved before the CPF switch is dispatched", () => {
+    /** @scenario "An API or guardrail call of a check saved before the CPF switch keeps Aadhaar on" */
+    it("asks for Aadhaar, CPF and the national ID kinds after the schema parse", () => {
+      const entities = parsedEntities({ email_address: true, in_aadhaar: false, us_ssn: false });
+
+      expect(entities.in_aadhaar).toBe(true);
+      expect(entities.br_cpf).toBe(true);
+      expect(entities.es_nif).toBe(true);
+      expect(entities.us_ssn).toBe(false);
+    });
+  });
+
+  describe("when a check saved with the CPF switch turned Aadhaar off", () => {
+    /** @scenario "A check saved with the CPF switch keeps its own Aadhaar choice" */
+    it("keeps Aadhaar off", () => {
+      expect(parsedEntities({ br_cpf: true, in_aadhaar: false }).in_aadhaar).toBe(false);
+    });
+  });
+
+  describe("when the check is not a PII check", () => {
+    it("leaves the settings as they are", () => {
+      const settings = { entities: { in_aadhaar: false } };
+
+      expect(withSavedPiiSwitchesRead({ checkType: "langevals/llm_boolean", settings })).toBe(
+        settings,
+      );
     });
   });
 });

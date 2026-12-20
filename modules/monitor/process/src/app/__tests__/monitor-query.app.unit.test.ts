@@ -6,6 +6,7 @@
 import type {
   AnalyticsApi,
   LangWatchQLCondition,
+  LangWatchQLExpression,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
 import type { MonitorCreateInput, MonitorQueryIssue } from "@langwatch/monitor-contract";
@@ -65,8 +66,75 @@ const COSTLY_ALIASED =
 const COSTLY_STAR =
   "SELECT *, CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
 const MATCHED_COLUMN = { text: "CapturedOutput AS matched", alias: "matched", appFunction: null };
+const ON_WEB_CONVERSATIONS =
+  "SELECT TraceId, ConversationId FROM conversations WHERE has(Labels, 'web')";
+const CONVERSATIONS_NO_IDS = "SELECT UserId FROM conversations WHERE has(Labels, 'web')";
+const QUALIFIED_CONVERSATIONS =
+  "SELECT conversations.TraceId, `conversations`.`ConversationId` FROM conversations";
+const RENAMED_CONVERSATION = "SELECT TraceId, ConversationId AS thread FROM conversations";
+const DOTTED_ALIAS_CONVERSATION =
+  "SELECT TraceId, ConversationId AS `c.ConversationId` FROM conversations";
+const DOTTED_NAME_CONVERSATION = "SELECT TraceId, `c.ConversationId` FROM conversations";
+const LABELLED_WEB: LangWatchQLCondition = {
+  text: "has(Labels, 'web')",
+  expression: { kind: "other", text: "has(Labels, 'web')" },
+};
 const IN_WINDOW =
+  "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
+const FROM_WINDOW_START =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+const CONVERSATIONS_IN_WINDOW =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+const PERIOD = [
+  { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+  { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+];
+const START: LangWatchQLExpression = {
+  kind: "parameter",
+  name: "dashboard_context_period_start",
+  type: "DateTime64(3)",
+};
+const END: LangWatchQLExpression = {
+  kind: "parameter",
+  name: "dashboard_context_period_end",
+  type: "DateTime64(3)",
+};
+
+/** A comparison of two expressions, as analytics describes `left <op> right`. */
+function compared(
+  name: string,
+  left: LangWatchQLExpression,
+  right: LangWatchQLExpression,
+): LangWatchQLCondition {
+  return { text: `${name}(...)`, expression: { kind: "call", name, arguments: [left, right] } };
+}
+
+const atColumn = (name: string): LangWatchQLExpression => ({ kind: "column", name });
+const OCCURRED = atColumn("OccurredAt");
+const WINDOW_ON = (column: LangWatchQLExpression) => [
+  compared("greaterOrEquals", column, START),
+  compared("less", column, END),
+];
+const END_ONLY_IN_SELECT =
+  "SELECT TraceId, {dashboard_context_period_end:DateTime64(3)} AS e FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+const END_IN_OR =
+  "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND (OccurredAt < {dashboard_context_period_end:DateTime64(3)} OR 1 = 1)";
+const BOUNDS_SWAPPED =
+  "SELECT TraceId FROM traces WHERE OccurredAt < {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt >= {dashboard_context_period_end:DateTime64(3)}";
+const BOUNDS_ON_TWO_COLUMNS =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND FirstTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+const WITH_BASELINE =
+  "SELECT TraceId FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} - INTERVAL 28 DAY " +
+  "AND ({dashboard_context_period_end:DateTime64(3)} > OccurredAt AND 1 = 1)";
 
 function described(
   overrides: Partial<Extract<LangWatchQLStatementDescription, { valid: true }>> = {},
@@ -107,9 +175,126 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   [COSTLY_STAR]: described({
     selections: [{ text: "*", alias: null, appFunction: null }, MATCHED_COLUMN],
   }),
-  [IN_WINDOW]: described({
+  [IN_WINDOW]: described({ conditions: WINDOW_ON(OCCURRED), parameters: PERIOD }),
+  [FROM_WINDOW_START]: described({
+    conditions: WINDOW_ON(OCCURRED).slice(0, 1),
+    parameters: PERIOD.slice(0, 1),
+  }),
+  [END_ONLY_IN_SELECT]: described({
+    conditions: WINDOW_ON(OCCURRED).slice(0, 1),
+    parameters: PERIOD,
+  }),
+  [END_IN_OR]: described({
+    conditions: [
+      compared("greaterOrEquals", OCCURRED, START),
+      {
+        text: "(OccurredAt < ... OR 1 = 1)",
+        expression: {
+          kind: "call",
+          name: "or",
+          arguments: [compared("less", OCCURRED, END).expression, { kind: "other", text: "1 = 1" }],
+        },
+      },
+    ],
+    parameters: PERIOD,
+  }),
+  [BOUNDS_SWAPPED]: described({
+    conditions: [compared("less", OCCURRED, START), compared("greaterOrEquals", OCCURRED, END)],
+    parameters: PERIOD,
+  }),
+  [WITH_BASELINE]: described({
+    conditions: [
+      compared("greaterOrEquals", OCCURRED, {
+        kind: "call",
+        name: "minus",
+        arguments: [
+          START,
+          { kind: "call", name: "toIntervalDay", arguments: [{ kind: "literal", value: 28 }] },
+        ],
+      }),
+      {
+        text: "(... > OccurredAt AND 1 = 1)",
+        expression: {
+          kind: "call",
+          name: "and",
+          arguments: [
+            compared("greater", END, OCCURRED).expression,
+            { kind: "other", text: "1 = 1" },
+          ],
+        },
+      },
+    ],
+    parameters: PERIOD,
+  }),
+  [BOUNDS_ON_TWO_COLUMNS]: described({
+    view: "conversations",
+    conditions: [
+      compared("greaterOrEquals", atColumn("LastTraceAt"), START),
+      compared("less", atColumn("FirstTraceAt"), END),
+    ],
+    parameters: PERIOD,
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [CONVERSATIONS_IN_WINDOW]: described({
+    view: "conversations",
+    conditions: WINDOW_ON(atColumn("LastTraceAt")),
+    parameters: PERIOD,
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [ON_WEB_CONVERSATIONS]: described({
+    view: "conversations",
+    conditions: [LABELLED_WEB],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [QUALIFIED_CONVERSATIONS]: described({
+    view: "conversations",
     conditions: [],
-    parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+    selections: [
+      { text: "conversations.TraceId", alias: null, appFunction: null },
+      { text: "`conversations`.`ConversationId`", alias: null, appFunction: null },
+    ],
+  }),
+  [RENAMED_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId AS thread", alias: "thread", appFunction: null },
+    ],
+  }),
+  [DOTTED_ALIAS_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      {
+        text: "ConversationId AS `c.ConversationId`",
+        alias: "c.ConversationId",
+        appFunction: null,
+      },
+    ],
+  }),
+  [DOTTED_NAME_CONVERSATION]: described({
+    view: "conversations",
+    conditions: [],
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "`c.ConversationId`", alias: null, appFunction: null },
+    ],
+  }),
+  [CONVERSATIONS_NO_IDS]: described({
+    view: "conversations",
+    conditions: [LABELLED_WEB],
+    selections: [{ text: "UserId", alias: null, appFunction: null }],
   }),
   "SELECT TraceId FROM spans": described({ view: "spans", conditions: [] }),
   "SELECT TraceId FROM traces WHERE Colour = 'red'": {
@@ -220,6 +405,108 @@ describe("the online evaluation query on a monitor", () => {
     });
   });
 
+  describe("when a conversation-level statement reads another view", () => {
+    /** @scenario "A conversation-level query reads FROM conversations" */
+    it("refuses a query over traces with query_view_unsupported", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: ON_WEB })),
+      ).resolves.toMatchObject({ issues: ["query_view_unsupported"] });
+    });
+  });
+
+  describe("when a conversation-level statement leaves out its keys", () => {
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("refuses with each missing key", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: CONVERSATIONS_NO_IDS })),
+      ).resolves.toMatchObject({
+        issues: ["query_trace_id_missing", "query_conversation_id_missing"],
+      });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("saves one that outputs both", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.create({ ...created, level: "conversation", query: ON_WEB_CONVERSATIONS }),
+      ).resolves.toMatchObject({ level: "thread", query: ON_WEB_CONVERSATIONS });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("reads qualified columns as their own, and refuses a renamed ConversationId", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.create({ ...created, level: "conversation", query: QUALIFIED_CONVERSATIONS }),
+      ).resolves.toMatchObject({ level: "thread" });
+      await expect(
+        refusalOf(app.create({ ...created, level: "conversation", query: RENAMED_CONVERSATION })),
+      ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+    });
+
+    /** @scenario "A conversation-level query outputs its end trace and its conversation" */
+    it("refuses an alias or a quoted name that only ends in .ConversationId", async () => {
+      const { app } = harness();
+
+      for (const query of [DOTTED_ALIAS_CONVERSATION, DOTTED_NAME_CONVERSATION]) {
+        await expect(
+          refusalOf(app.create({ ...created, level: "conversation", query })),
+        ).resolves.toMatchObject({ issues: ["query_conversation_id_missing"] });
+      }
+    });
+  });
+
+  describe("when the enabled monitors of a project are read for the trigger", () => {
+    /** @scenario "An enabled monitor says whether a conversation end reads arriving traces" */
+    it("marks a conversation-level monitor that ends on an arrival", async () => {
+      const { app, repository } = harness();
+      const onArrival = await app.create({
+        ...created,
+        name: "Ends on arrival",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+      const quietOnly = await app.create({
+        ...created,
+        name: "Ends when quiet",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const summaries = await repository.findEnabledOnMessage("project-1");
+
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+      expect(byId.get(onArrival.id)?.endsOnArrival).toBe(true);
+      expect(byId.get(quietOnly.id)?.endsOnArrival).toBe(false);
+    });
+
+    /** @scenario "An enabled monitor says whether it runs a conversation-level query" */
+    it("marks every conversation-level query, and no trace-level one", async () => {
+      const { app, repository } = harness();
+      const conversation = await app.create({
+        ...created,
+        name: "Ends when quiet",
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+      const trace = await app.create({ ...created, name: "Every trace" });
+
+      const summaries = await repository.findEnabledOnMessage("project-1");
+
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+      expect(byId.get(conversation.id)?.runsConversationQuery).toBe(true);
+      expect(byId.get(trace.id)?.runsConversationQuery).toBe(false);
+    });
+  });
+
   describe("when a trace-level statement has a LIMIT or a period parameter", () => {
     /** @scenario "A query with its own LIMIT or an unbound parameter is refused" */
     it("refuses each", async () => {
@@ -228,7 +515,9 @@ describe("the online evaluation query on a monitor", () => {
       await expect(
         refusalOf(app.create({ ...created, query: `${ON_WEB} LIMIT 10` })),
       ).resolves.toMatchObject({ issues: ["query_has_limit"] });
-      await expect(refusalOf(app.create({ ...created, query: IN_WINDOW }))).resolves.toMatchObject({
+      await expect(
+        refusalOf(app.create({ ...created, query: FROM_WINDOW_START })),
+      ).resolves.toMatchObject({
         issues: ["query_parameter_unbound"],
       });
     });
@@ -405,6 +694,53 @@ describe("the online evaluation query on a monitor", () => {
     });
   });
 
+  describe("when a batch statement is not bound to its window or leaves out its keys", () => {
+    const batch = { ...created, level: "batch" as const, schedule: SCHEDULE };
+
+    /** @scenario "A batch statement reads FROM traces or FROM conversations and is bound to its window" */
+    it("refuses one without both period parameters or without TraceId", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...batch, query: FROM_WINDOW_START })),
+      ).resolves.toMatchObject({ issues: ["batch_query_needs_period"] });
+      await expect(refusalOf(app.create({ ...batch, query: CUSTOM_AS_ID }))).resolves.toMatchObject(
+        { issues: expect.arrayContaining(["query_trace_id_missing", "batch_query_needs_period"]) },
+      );
+    });
+
+    /** @scenario "A batch statement bounds its window in the WHERE" */
+    it("refuses a period read only in the SELECT, inside an OR, on the wrong side or two columns", async () => {
+      const { app } = harness();
+
+      for (const query of [END_ONLY_IN_SELECT, END_IN_OR, BOUNDS_SWAPPED, BOUNDS_ON_TWO_COLUMNS]) {
+        await expect(refusalOf(app.create({ ...batch, query }))).resolves.toMatchObject({
+          code: "validation_error",
+          issues: ["batch_query_needs_period"],
+        });
+      }
+    });
+
+    /** @scenario "A batch statement bounds its window in the WHERE" */
+    it("saves one that reads a baseline before its window and is bounded above", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...batch, query: WITH_BASELINE })).resolves.toMatchObject({
+        level: "batch",
+        query: WITH_BASELINE,
+      });
+    });
+
+    /** @scenario "A batch statement reads FROM traces or FROM conversations and is bound to its window" */
+    it("saves one over conversations that outputs TraceId and ConversationId", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...batch, query: CONVERSATIONS_IN_WINDOW })).resolves.toMatchObject(
+        { level: "batch", query: CONVERSATIONS_IN_WINDOW },
+      );
+    });
+  });
+
   describe("when a batch monitor is saved with its schedule and window", () => {
     /** @scenario "A batch evaluation runs over its scheduled window" */
     it("stores a scheduled plan", async () => {
@@ -459,6 +795,44 @@ describe("the online evaluation query on a monitor", () => {
       expect(patched.threadIdleTimeout).toBe(1800);
     });
 
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when a patch unticks the quiet minutes", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null } },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
+    /** @scenario "An end rule without quiet minutes clears the idle timeout" */
+    it("clears the idle timeout when the monitor moves to trace level", async () => {
+      const { app } = harness();
+      const monitor = await app.create({
+        ...created,
+        level: "conversation",
+        query: ON_WEB_CONVERSATIONS,
+        endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      });
+
+      const patched = await app.patch({
+        id: monitor.id,
+        projectId: "project-1",
+        changes: { level: "trace", query: ON_WEB, endRule: null },
+      });
+
+      expect(patched.threadIdleTimeout).toBeNull();
+    });
+
     /** @scenario "An end condition is one condition, not a statement tail" */
     it("refuses an end condition that carries a GROUP BY", async () => {
       const { app } = harness();
@@ -480,7 +854,7 @@ describe("the online evaluation query on a monitor", () => {
       const monitor = await app.create({
         ...created,
         level: "conversation",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule: {
           onEndedAttribute: true,
           alsoEndsWhen: "has(Models, 'gpt-6-luna')",
@@ -569,7 +943,11 @@ describe("the online evaluation query on a monitor", () => {
     /** @scenario "Without the flag the query fields are neither read nor written" */
     it("hides stored fields and refuses writes that send them", async () => {
       const { app, recoverySwitch } = harness();
-      const monitor = await app.create({ ...created, level: "thread", query: ON_WEB });
+      const monitor = await app.create({
+        ...created,
+        level: "thread",
+        query: ON_WEB_CONVERSATIONS,
+      });
       recoverySwitch.onlineEvaluationsEditor = false;
 
       const [read] = await app.listForReaders({ projectId: "project-1" });
@@ -610,7 +988,7 @@ describe("the online evaluation query on a monitor", () => {
       const monitor = await app.create({
         ...created,
         level: "conversation",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule,
       });
       recoverySwitch.onlineEvaluationsEditor = false;
@@ -620,7 +998,7 @@ describe("the online evaluation query on a monitor", () => {
       const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
       expect(stored).toMatchObject({
         level: "trace",
-        query: ON_WEB,
+        query: ON_WEB_CONVERSATIONS,
         endRule,
         matchPlan: monitor.matchPlan,
       });

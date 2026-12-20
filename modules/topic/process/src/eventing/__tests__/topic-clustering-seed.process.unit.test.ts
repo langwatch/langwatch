@@ -23,6 +23,7 @@ function fakeRepository() {
     findProjectsWithTopicsPage: vi.fn().mockResolvedValue([]),
     findEligibleProjectsPage: vi.fn().mockResolvedValue([]),
     findOwnedTopicModelProjectIds: vi.fn().mockResolvedValue([]),
+    findMaxDailyClusteringSpend: vi.fn().mockResolvedValue(0),
   };
   const _checked: TopicClusteringRepository = repository;
   return repository;
