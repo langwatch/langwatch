@@ -24,7 +24,7 @@ const aggregateHealthSummary: CustomGraphInput = {
   graphType: "summary",
   series: [
     {
-      name: "Total evaluation runs",
+      name: "Total evaluations",
       metric: "evaluations.evaluation_runs",
       aggregation: "cardinality",
       key: "",
