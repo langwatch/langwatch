@@ -242,12 +242,22 @@ export interface SuiteRunPlanInputSchema extends Named<typeof suiteRunPlanInputS
 export const suiteRunPlanInputSchema: SuiteRunPlanInputSchema = suiteRunPlanInputSchemaDefinition;
 export type SuiteRunPlanInput = z.infer<typeof suiteRunPlanInputSchema>;
 
+/** A plan attachment a suite in the run's scope already attaches with a different mapping. */
+const shadowedEvaluatorSchemaDefinition = z.object({
+  evaluatorId: z.string().describe("The evaluator the plan attaches."),
+  suiteId: z.string().describe("The test suite whose own attachment of it runs."),
+});
+export interface ShadowedEvaluatorSchema extends Named<typeof shadowedEvaluatorSchemaDefinition> {}
+export const shadowedEvaluatorSchema: ShadowedEvaluatorSchema = shadowedEvaluatorSchemaDefinition;
+export type ShadowedEvaluator = z.infer<typeof shadowedEvaluatorSchema>;
+
 export type SuiteRunPlanResult = SuiteRunResult & {
   suiteId: string;
   planName: string;
   /** The address segment of the plan the run joined or created, as main returns it. */
   planSlug: string;
   created: boolean;
+  shadowedEvaluators: ShadowedEvaluator[];
 };
 
 const suiteArchivedNamesInputSchemaDefinition = z
