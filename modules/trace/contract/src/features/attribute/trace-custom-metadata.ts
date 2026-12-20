@@ -9,16 +9,12 @@ const RESERVED_METADATA_FIELDS: ReadonlySet<string> = new Set([
 ]);
 const RESERVED_METADATA_PREFIXES: readonly string[] = ["sdk_", "telemetry_"];
 
-/** Keys the fold, an SDK or OTel itself writes as bare attributes: never metadata someone sent. */
-const INTERNAL_ATTRIBUTE_PREFIXES: readonly string[] = [
+/** Bare OTel and system keys trace triggers have always skipped. */
+const SYSTEM_ATTRIBUTE_PREFIXES: readonly string[] = [
   "langwatch.",
   "gen_ai.",
-  "sdk.",
-  "telemetry.",
-  "langgraph.",
-  "scenario.",
-  "evaluation.",
   "service.",
+  "telemetry.",
   "http.",
   "rpc.",
   "db.",
@@ -36,8 +32,14 @@ const INTERNAL_ATTRIBUTE_PREFIXES: readonly string[] = [
   "otel.",
 ];
 
-/** Where a custom key comes from, strongest first: `metadata.<key>`, legacy REST, bare. */
-const SENT_PREFIXES: readonly string[] = ["metadata.", "langwatch.metadata."];
+/** Keys the fold, an SDK or OTel writes as bare attributes: never metadata someone sent. */
+const INTERNAL_ATTRIBUTE_PREFIXES: readonly string[] = [
+  ...SYSTEM_ATTRIBUTE_PREFIXES,
+  "sdk.",
+  "langgraph.",
+  "scenario.",
+  "evaluation.",
+];
 
 function isSentMetadataKey(key: string): boolean {
   if (key === "" || RESERVED_METADATA_FIELDS.has(key)) return false;
@@ -49,37 +51,81 @@ function isBareMetadataKey(key: string): boolean {
   return !INTERNAL_ATTRIBUTE_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
+/** Which keys a reader accepts from each place a custom key can come from. */
+type CustomKeyRules = Readonly<{
+  sent: (key: string) => boolean;
+  legacyRest: (key: string) => boolean;
+  bare: (key: string) => boolean;
+}>;
+
+const EVALUATION_RULES: CustomKeyRules = {
+  sent: isSentMetadataKey,
+  legacyRest: isSentMetadataKey,
+  bare: isBareMetadataKey,
+};
+
+const TRIGGER_RULES: CustomKeyRules = {
+  sent: isSentMetadataKey,
+  legacyRest: (key) => key !== "",
+  bare: (key) => key !== "" && !SYSTEM_ATTRIBUTE_PREFIXES.some((p) => key.startsWith(p)),
+};
+
 const NOT_CUSTOM = -1;
 
 /** A folded attribute's custom key and its strength; strength NOT_CUSTOM when it is not custom. */
-function customKeyOf(attribute: string): Readonly<{ key: string; strength: number }> {
-  for (const [index, prefix] of SENT_PREFIXES.entries()) {
-    if (!attribute.startsWith(prefix)) continue;
-    const key = attribute.slice(prefix.length);
-    const strength = isSentMetadataKey(key) ? SENT_PREFIXES.length - index : NOT_CUSTOM;
-    return { key, strength };
+function customKeyOf({
+  attribute,
+  rules,
+}: {
+  attribute: string;
+  rules: CustomKeyRules;
+}): Readonly<{ key: string; strength: number }> {
+  if (attribute.startsWith("metadata.")) {
+    const key = attribute.slice("metadata.".length);
+    return { key, strength: rules.sent(key) ? 2 : NOT_CUSTOM };
   }
-  return { key: attribute, strength: isBareMetadataKey(attribute) ? 0 : NOT_CUSTOM };
+  if (attribute.startsWith("langwatch.metadata.")) {
+    const key = attribute.slice("langwatch.metadata.".length);
+    return { key, strength: rules.legacyRest(key) ? 1 : NOT_CUSTOM };
+  }
+  return { key: attribute, strength: rules.bare(attribute) ? 0 : NOT_CUSTOM };
 }
 
-/**
- * The custom metadata a trace's folded attributes hold, for the run and trace triggers.
- * `metadata.<key>` beats `langwatch.metadata.<key>`, which beats a bare `<key>`.
- * @see specs/monitors/online-evaluation-preconditions.feature
- */
-export function customTraceMetadataOf(
-  attributes: Readonly<Record<string, string>>,
-): Record<string, string> {
+function collectCustomMetadata({
+  attributes,
+  rules,
+}: {
+  attributes: Readonly<Record<string, string>>;
+  rules: CustomKeyRules;
+}): Record<string, string> {
   const custom: Record<string, string> = Object.create(null);
   const strengths = new Map<string, number>();
   for (const [attribute, value] of Object.entries(attributes)) {
-    const found = customKeyOf(attribute);
+    const found = customKeyOf({ attribute, rules });
     if (found.strength === NOT_CUSTOM) continue;
     if ((strengths.get(found.key) ?? NOT_CUSTOM) >= found.strength) continue;
     strengths.set(found.key, found.strength);
     custom[found.key] = value;
   }
   return custom;
+}
+
+/**
+ * The custom metadata the online evaluation run matches on a trace's folded attributes.
+ * `metadata.<key>` beats `langwatch.metadata.<key>`, which beats a bare `<key>`.
+ * @see specs/monitors/online-evaluation-preconditions.feature
+ */
+export function customTraceMetadataOf(
+  attributes: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return collectCustomMetadata({ attributes, rules: EVALUATION_RULES });
+}
+
+/** The custom metadata trace triggers match: the same order, keeping every bare key they did. */
+export function triggerCustomMetadataOf(
+  attributes: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return collectCustomMetadata({ attributes, rules: TRIGGER_RULES });
 }
 
 function metadataText(value: unknown): string {

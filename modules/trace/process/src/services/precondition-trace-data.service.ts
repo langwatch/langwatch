@@ -1,6 +1,6 @@
 import type { PreconditionTraceData } from "@langwatch/analytics-contract";
 import {
-  customTraceMetadataOf,
+  triggerCustomMetadataOf,
   type DerivedTraceEvent,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -24,7 +24,7 @@ export class PreconditionTraceDataService {
     const attrs = input.foldState.attributes ?? {};
     const models = input.foldState.models;
     const spanModels = models.length > 0 ? models : null;
-    const customMetadata = customTraceMetadataOf(attrs);
+    const customMetadata = triggerCustomMetadataOf(attrs);
 
     return {
       input: input.foldState.computedInput ?? null,
