@@ -59,12 +59,17 @@ function rowOf(row: ModelProviderTestRow, index: number): ModelProvider {
   };
 }
 
-/** The application holding `rows`, executing every call through `executionProxyBaseUrl`. */
+/**
+ * The application holding `rows`, executing every call through `executionProxyBaseUrl` and
+ * sending `nlpInternalSecret`, the secret that proxy requires.
+ */
 export async function modelProviderOverExecutionProxy({
   executionProxyBaseUrl,
+  nlpInternalSecret,
   rows,
 }: {
   executionProxyBaseUrl: string;
+  nlpInternalSecret: string;
   rows: readonly ModelProviderTestRow[];
 }): Promise<ModelProviderApi> {
   const repositories = MemoryModelProviderRepositories.create();
@@ -75,8 +80,13 @@ export async function modelProviderOverExecutionProxy({
   return ModelProviderModule.createForTesting({
     repositories,
     executionProxyBaseUrl,
+    nlpInternalSecret,
     infrastructure: createModelProviderTestInfrastructure({
-      translation: VercelAiModelTranslationService.create({ projects, executionProxyBaseUrl }),
+      translation: VercelAiModelTranslationService.create({
+        projects,
+        executionProxyBaseUrl,
+        nlpInternalSecret,
+      }),
     }),
     dependencies: {
       projects,

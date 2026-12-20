@@ -3,6 +3,8 @@
  * The evaluator by provider matrix: real judge calls through nlpgo to each provider the environment
  * holds credentials for. Runs only with EVALUATION_PROVIDER_MATRIX=1; results go to MATRIX_OUT.
  */
+import { randomUUID } from "node:crypto";
+
 import { startNlpgoSubprocess, type NlpgoSubprocess } from "@langwatch/test-harness/nlpgo";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -77,12 +79,22 @@ const CALL_ESTIMATE_USD = 0.05;
 describe.skipIf(!enabled)("the evaluator by provider matrix", () => {
   let nlpgo: NlpgoSubprocess;
   let ctx: Awaited<ReturnType<typeof matrixJudge>>;
-  const ledger = new MatrixLedger(env.MATRIX_OUT, CAP_USD);
+  let ledger: MatrixLedger;
   const { rows, missing } = matrixRowsOf(env);
 
   beforeAll(async () => {
-    nlpgo = await startNlpgoSubprocess({ environment: env });
-    ctx = await matrixJudge({ executionProxyBaseUrl: `${nlpgo.baseUrl}/go/proxy/v1`, rows });
+    ledger = new MatrixLedger(env.MATRIX_OUT, CAP_USD);
+    // The engine holds live provider credentials: a fresh secret keeps it to this suite's calls.
+    const nlpInternalSecret = randomUUID();
+    nlpgo = await startNlpgoSubprocess({
+      environment: env,
+      env: { LANGWATCH_NLP_INTERNAL_SECRET: nlpInternalSecret },
+    });
+    ctx = await matrixJudge({
+      executionProxyBaseUrl: `${nlpgo.baseUrl}/go/proxy/v1`,
+      nlpInternalSecret,
+      rows,
+    });
   }, 600_000);
   afterAll(async () => {
     await nlpgo?.stop();

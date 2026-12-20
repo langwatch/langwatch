@@ -57,12 +57,18 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
 /** The online path's judge over a real model-provider application, its flag on. */
 export async function matrixJudge({
   executionProxyBaseUrl,
+  nlpInternalSecret,
   rows,
 }: {
   executionProxyBaseUrl: string;
+  nlpInternalSecret: string;
   rows: readonly ModelProviderTestRow[];
 }): Promise<{ judge: EvaluationLlmJudgeService; models: ModelProviderApi }> {
-  const models = await modelProviderOverExecutionProxy({ executionProxyBaseUrl, rows });
+  const models = await modelProviderOverExecutionProxy({
+    executionProxyBaseUrl,
+    nlpInternalSecret,
+    rows,
+  });
   const judge = EvaluationLlmJudgeService.create({
     models,
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),

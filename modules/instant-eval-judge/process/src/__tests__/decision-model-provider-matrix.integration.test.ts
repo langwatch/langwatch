@@ -124,11 +124,15 @@ async function classifyOnce({
       isBilledToLangWatch: false,
     });
     const skipped = answer.skippedReason;
+    const answered = new Set(answer.verdicts.map((verdict) => verdict.questionId));
+    const unanswered = questions.some((question) => !answered.has(question.id));
+    let errorCode: string | undefined = skipped;
+    if (!skipped && unanswered) errorCode = "missing_verdict";
     return {
       ...base,
-      status: skipped ? "fail" : "pass",
+      status: errorCode ? "fail" : "pass",
       verdict: skipped ? undefined : answer,
-      errorCode: skipped,
+      errorCode,
       ms: performance.now() - started,
       costUsd: null,
     };
