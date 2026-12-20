@@ -23,6 +23,11 @@ function harness() {
   const query = vi.fn(async (statement: Statement) => ({
     json: async (): Promise<unknown[]> => {
       if (statement.query.includes("SELECT DISTINCT TraceId")) return [{ TraceId: "trace-1" }];
+      if (statement.query.includes("ORDER BY FirstOccurredAtMs DESC")) {
+        return [
+          { ThreadId: "thread-1", TraceId: "trace-1", FirstOccurredAtMs: Date.now() - 60_000 },
+        ];
+      }
       if (statement.query.includes("ts_SpanCount")) {
         return [traceSummaryRow({ ts_OccurredAt: String(Date.now() - 60_000) })];
       }
@@ -86,6 +91,9 @@ describe("TraceLegacyReadClickHouseRepository tenant markers", () => {
       expect(
         statements().filter((s) => s.query.includes("ORDER BY FirstOccurredAtMs DESC")),
       ).toHaveLength(2);
+      expect(statements().filter((s) => s.query.includes("ts_SpanCount")).length).toBeGreaterThan(
+        0,
+      );
       expectFencedTo(statements(), PROJECT_ID);
     });
   });

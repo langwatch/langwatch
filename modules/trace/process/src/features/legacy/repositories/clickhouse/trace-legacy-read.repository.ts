@@ -1278,7 +1278,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         SELECT
           argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
           TraceId,
-          toUnixTimestamp64Milli(min(OccurredAt)) AS FirstOccurredAtMs
+          toUnixTimestamp64Milli(minIf(OccurredAt, OccurredAt > 0)) AS FirstOccurredAtMs
         FROM trace_summaries
         WHERE ${tenantScope("OccurredAt")}
           AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
