@@ -14,7 +14,7 @@ import {
 } from "../organization-copy.errors.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
-import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
+import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -110,16 +110,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
 
   beforeAll(async () => {
     const environment = process.env;
-    const sourceEndpoint = await startMigratedTestClickHouse({
+    // One server: the target reads the source by remote() on its own native port.
+    const [sourceEndpoint, targetEndpoint] = await startMigratedTestClickHouses({
       suite: "organization-copy",
-      name: `source_${RUN}`,
+      names: [`source_${RUN}`, `target_${RUN}`],
       environment,
     });
-    const targetEndpoint = await startMigratedTestClickHouse({
-      suite: "organization-copy",
-      name: `target_${RUN}`,
-      environment,
-    });
+    if (!sourceEndpoint || !targetEndpoint) throw new Error("No migrated test databases");
     sourceDatabase = sourceEndpoint.database;
     targetDatabase = targetEndpoint.database;
     const server = serverUrlOf(sourceEndpoint.url);
@@ -269,9 +266,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       const since = new Date(Date.now() + 1000).toISOString();
 
       const report = await copyWith({ since }).copy();
-      const again = await copyWith({ since })
-        .copy()
-        .catch((caught: unknown) => caught);
+      const again = await copyWith({ since }).copy();
 
       expect(tableReport({ report, table: "trace_analytics_rollup" }).plan).toMatchObject({
         catchUp: { kind: "negate-sums" },
@@ -289,9 +284,16 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
           sql: "SELECT max(Revision) * 10 + count() AS n FROM trace_evaluation_analytics FINAL WHERE EvaluationId = 'e1'",
         }),
       ).toBe(21);
-      expect(again).toBeInstanceOf(OrganizationCopyRefusedError);
-      // The catch-up dropped the bases, so the rollup has nothing left to catch up from.
-      expect(again instanceof Error ? again.message : "").toContain("trace_analytics_rollup:");
+      // The catch-up marked the rollup done, so a second run skips it instead of adding it again.
+      expect(tableReport({ report: again, table: "trace_analytics_rollup" }).verdict).toBe(
+        "skipped",
+      );
+      expect(
+        await rows({
+          client: target,
+          sql: "SELECT sum(SpanCount) AS n FROM trace_analytics_rollup FINAL",
+        }),
+      ).toBe(23);
     });
 
     /** @scenario "A closed window that ends short fails the copy" */

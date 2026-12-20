@@ -125,8 +125,10 @@ describe("the launcher's command contract", () => {
         "session-context",
         "session-end",
         "session-guidance",
+        "tool-context",
       ]);
       expect(commands["session-end"]).toEqual(commands["session-context"]);
+      expect(commands["tool-context"]).toEqual(commands["session-context"]);
       expect(commands["session-attributes"]).toEqual(commands["session-context"]);
       expect(rawCommands.toSorted()).toEqual(
         [commands["session-context"]!, commands["session-guidance"]!]

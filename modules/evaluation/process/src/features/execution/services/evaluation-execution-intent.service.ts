@@ -11,6 +11,8 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
+import type { EvaluationBatchResultsService } from "../../batch/services/evaluation-batch-results.service.ts";
+import type { EvaluationDependentPresenceService } from "../../dependent/services/evaluation-dependent-presence.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
@@ -36,6 +38,7 @@ export class EvaluationExecutionIntentService {
     const reportedEvents = EvaluationReportedEventService.create({
       inputsOffload: deps.inputsOffload,
       erasedTraces,
+      ...(deps.dependents ? { dependents: deps.dependents } : {}),
     });
 
     return new EvaluationExecutionIntentService({
@@ -49,10 +52,12 @@ export class EvaluationExecutionIntentService {
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
         ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
+        ...(deps.batches ? { batches: deps.batches } : {}),
       }),
       reportedEvents,
       erasedTraces,
       ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+      ...(deps.batches ? { batches: deps.batches } : {}),
     });
   }
 
@@ -63,6 +68,7 @@ export class EvaluationExecutionIntentService {
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
       resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+      batches?: Pick<EvaluationBatchResultsService, "observe">;
     },
   ) {}
 
@@ -122,12 +128,25 @@ export class EvaluationExecutionIntentService {
       threadId: data.threadId,
       judged: false,
     });
-    return this.parts.reportedEvents.emit(resolved ? { ...data, evaluatorType } : data, {
-      status: "skipped",
-      details,
-      evaluatorVersion: resolved?.evaluatorVersion ?? null,
-      ...(columns ? { columns } : {}),
-    });
+    const events = await this.parts.reportedEvents.emit(
+      resolved ? { ...data, evaluatorType } : data,
+      {
+        status: "skipped",
+        details,
+        evaluatorVersion: resolved?.evaluatorVersion ?? null,
+        ...(columns ? { columns } : {}),
+      },
+    );
+    // A batch item's monitor is its evaluator id: a reported skip counts toward its window too.
+    if (events.length > 0) {
+      await this.parts.batches?.observe({
+        data,
+        monitorId: data.evaluatorId,
+        status: "skipped",
+        reason: null,
+      });
+    }
+    return events;
   }
 }
 
@@ -158,4 +177,8 @@ export interface ExecuteEvaluationCommandDeps {
   >;
   /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
   dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
+  /** Counts each batch item's outcome toward its window (ADR-261). */
+  batches?: Pick<EvaluationBatchResultsService, "observe">;
+  /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
+  dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

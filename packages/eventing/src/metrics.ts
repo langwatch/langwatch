@@ -394,7 +394,7 @@ export const incrementEsHandoffTotal = ({
   outcome,
 }: {
   pipelineName: string;
-  laneKind: HandoffLaneKind;
+  laneKind: HandoffLaneKind | "command";
   outcome: "recorded" | "unrecorded" | "redriven";
 }) => handoffTotal.labels(pipelineName, laneKind, outcome).inc();
 export const incrementEsSubscriberEnqueueTotal = ({

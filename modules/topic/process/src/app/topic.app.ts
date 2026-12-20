@@ -1,9 +1,14 @@
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
+import { ProjectApi } from "@langwatch/project-contract";
+import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { nowInstant, type Instant } from "@langwatch/time";
 import type {
   NamedTopicCounts,
@@ -15,10 +20,14 @@ import type {
   TopicClusteringRequestInput,
   TopicClusteringStatus,
   TopicClusteringTriggerResult,
+  TopicDefaultEvaluation,
   TopicHealth,
   TopicHealthInput,
   TopicNamesInput,
   TopicProjectInput,
+  TopicWindowClusteringInput,
+  TopicWindowClusteringResult,
+  TopicWindowSignal,
 } from "@langwatch/topic-contract";
 import { TopicApi as TopicApiToken } from "@langwatch/topic-contract";
 import { TraceApi, type traceFilterInputSchema } from "@langwatch/trace-contract";
@@ -47,7 +56,12 @@ import { ModelProviderTopicClusteringModelsService } from "../services/topic-clu
 import { EventingTopicClusteringScheduleService } from "../services/topic-clustering-schedule.service.ts";
 import { TopicClusteringTriggerService } from "../services/topic-clustering-trigger.service.ts";
 import { TopicCountsService } from "../services/topic-counts.service.ts";
+import { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
+import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
+import { TopicMoveProvisioningService } from "../services/topic-move-provisioning.service.ts";
+import { TopicMoveService } from "../services/topic-move.service.ts";
+import { TopicWindowClusteringService } from "../services/topic-window-clustering.service.ts";
 import { TopicService } from "../services/topic.service.ts";
 import type { TopicBrowserApi } from "../transport/topic.trpc.ts";
 
@@ -68,6 +82,11 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     modelProviders: ModelProviderApi,
     /** Each tenant's retention, which the clustering event rows are stamped with. */
     retention: DataRetentionApi,
+    /** The move to a topic clustering online evaluation creates its evaluator and evaluation. */
+    evaluators: EvaluatorApi,
+    monitors: MonitorApi,
+    flags: FeatureFlagApi,
+    projects: ProjectApi,
   };
 
   readonly #topics: TopicService;
@@ -79,6 +98,8 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
   readonly #trigger: TopicClusteringTriggerService;
   readonly #pipeline: TopicClusteringProcessingPipelineDefinition;
   readonly #seeds: LegacyImportTopicClusteringMigration;
+  readonly #windows: TopicWindowClusteringService;
+  readonly #move: TopicMoveService;
 
   private constructor(parts: {
     topics: TopicService;
@@ -89,9 +110,12 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     manualRun: TopicClusteringManualRunService;
     pipeline: TopicClusteringProcessingPipelineDefinition;
     seeds: LegacyImportTopicClusteringMigration;
+    windows: TopicWindowClusteringService;
+    move: TopicMoveService;
   }) {
     this.#trigger = TopicClusteringTriggerService.create({
       clustering: this,
+      activeEvaluations: (input) => parts.move.findActiveDefaultEvaluations(input),
       reportFailure: (error, { projectId }) =>
         triggerLogger.error({ error, projectId }, "Topic clustering request failed."),
       now: () => nowInstant().epochMilliseconds,
@@ -104,6 +128,22 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     this.#manualRun = parts.manualRun;
     this.#pipeline = parts.pipeline;
     this.#seeds = parts.seeds;
+    this.#windows = parts.windows;
+    this.#move = parts.move;
+  }
+
+  /** The `topic:move-daily-to-evaluation` tenant step's work for one project. */
+  moveDailyToEvaluation(args: {
+    tenantId: string;
+    signal?: AbortSignal;
+    waitForRoom?: () => Promise<void>;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#move.migrateTenant(args);
+  }
+
+  /** The projects the move walks: those with any Topic row. */
+  moveCandidates(): TopicMoveService["candidateTenants"] {
+    return this.#move.candidateTenants;
   }
 
   /** The `topic:seed-topic-model-history` ledger step's pass, through the connected pipeline. */
@@ -130,6 +170,38 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       commands,
       schedule,
     });
+    const evaluationTopics = TopicEvaluationAssignmentService.create({
+      defaults: repositories.defaultEvaluations,
+      topics: repositories.topics,
+      evaluationTopics: repositories.evaluationTopics,
+      seed: migration,
+      commands,
+      traces: dependencies.traces,
+      now: () => nowInstant().epochMilliseconds,
+    });
+    const move = TopicMoveService.create({
+      clustering: repositories.clustering,
+      evaluationTopics: repositories.evaluationTopics,
+      defaults: repositories.defaultEvaluations,
+      provisioning: TopicMoveProvisioningService.create({
+        clustering: repositories.clustering,
+        defaults: repositories.defaultEvaluations,
+        evaluators: dependencies.evaluators,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+        now: () => nowInstant().epochMilliseconds,
+      }),
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+      backfill: TopicMoveBackfillService.create({
+        traces: dependencies.traces,
+        evaluations: dependencies.evaluations,
+      }),
+    });
+    const activeEvaluations = (input: { projectId: string }) =>
+      move.findActiveDefaultEvaluations(input);
+    const readsFromEvaluation = async (input: { projectId: string }) =>
+      (await activeEvaluations(input)).length > 0;
     const runner = TopicClusteringRunner.create({
       traces: dependencies.traces,
       models: ModelProviderTopicClusteringModelsService.create({
@@ -142,7 +214,11 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       observePayloadSize: (kind, sizeBytes) => metrics.observePayloadSize(kind, sizeBytes),
     });
 
-    const topics = TopicService.create({ repository: repositories.topics, schedule });
+    const topics = TopicService.create({
+      repository: repositories.topics,
+      schedule,
+      activeEvaluations,
+    });
 
     return new TopicModule({
       topics,
@@ -150,8 +226,13 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       health: TopicHealthService.create({ topics, traces: dependencies.traces }),
       commands,
       outcomes,
-      manualRun: TopicClusteringManualRunService.create({ runner }),
+      manualRun: TopicClusteringManualRunService.create({ runner, readsFromEvaluation }),
       seeds: migration,
+      windows: TopicWindowClusteringService.create({
+        models: dependencies.modelProviders,
+        topics: repositories.evaluationTopics,
+      }),
+      move,
       pipeline: createTopicClusteringProcessingPipeline({
         retention: {
           resolve: (tenantId) =>
@@ -165,12 +246,14 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
           commands: outcomes,
           classifyError: classifyClusteringError,
           metrics,
+          readsFromEvaluation,
         },
         seeds: migration,
         bootstrap: TopicClusteringBootstrapService.create({
           claims: repositories.claims,
           commands,
         }),
+        evaluationTopics,
       }),
     });
   }
@@ -243,5 +326,15 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
 
   findHealth(input: TopicHealthInput): Promise<TopicHealth[]> {
     return this.#health.findHealth(input);
+  }
+
+  clusterWindow(
+    input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
+  ): Promise<TopicWindowClusteringResult> {
+    return this.#windows.cluster(input);
+  }
+
+  findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]> {
+    return this.#move.findDefaultEvaluations(input);
   }
 }

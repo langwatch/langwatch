@@ -40,6 +40,9 @@ def get_evaluator_classes(evaluator_package):
                 isinstance(cls, type)
                 and issubclass(cls, BaseEvaluator)
                 and cls is not BaseEvaluator
+                # pydantic 2.14 also leaves the parametrized base, such as
+                # BaseEvaluator[Entry, Settings, Result], in the module namespace.
+                and not cls.__pydantic_generic_metadata__["origin"]
             ):
                 evaluator_classes.append(cls)  # type: ignore
 
