@@ -4,6 +4,8 @@
  * description. ADR-235.
  */
 import type {
+  LangWatchQLCondition,
+  LangWatchQLExpression,
   LangWatchQLSelection,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
@@ -122,18 +124,7 @@ export function monitorStatementIssues(input: {
       ...(issue.at ? { at: issue.at } : {}),
     }));
   }
-  const issues: MonitorQueryIssue[] = [];
-  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
-  if (description.view !== view) {
-    issues.push({
-      field,
-      code: "query_view_unsupported",
-      message:
-        field === "query" && level === "conversation"
-          ? `A conversation-level online evaluation reads FROM ${view}.`
-          : `An online evaluation at this level reads FROM ${view}.`,
-    });
-  }
+  const issues = viewIssues({ field, level, view: description.view });
   if (description.hasLimit) {
     issues.push({
       field,
@@ -142,6 +133,30 @@ export function monitorStatementIssues(input: {
     });
   }
   return [...issues, ...unboundParameterIssues({ field, level, description })];
+}
+
+/** A statement reading a view its level does not run over. */
+function viewIssues({
+  field,
+  level,
+  view: read,
+}: {
+  field: "query" | "endRule";
+  level: MonitorQueryLevel;
+  view: string;
+}): MonitorQueryIssue[] {
+  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
+  const atQuery = field === "query";
+  // A batch item is a trace or a conversation: the view a batch reads says which (ADR-261).
+  const isBatchView = atQuery && level === "batch" && read === MONITOR_CONVERSATION_QUERY_VIEW;
+  if (read === view || isBatchView) return [];
+  let message = `An online evaluation at this level reads FROM ${view}.`;
+  if (atQuery && level === "conversation") {
+    message = `A conversation-level online evaluation reads FROM ${view}.`;
+  } else if (atQuery && level === "batch") {
+    message = `A batch-level online evaluation reads FROM ${view} or FROM ${MONITOR_CONVERSATION_QUERY_VIEW}.`;
+  }
+  return [{ field, code: "query_view_unsupported", message }];
 }
 
 /** The statement's parameters nothing binds when it runs: the period binds only a batch query. */
@@ -209,6 +224,104 @@ export function conversationStatementIssues(input: {
     code,
     message: `Select ${column} as its own column: each run finds ${finds} by it.`,
   }));
+}
+
+const PERIOD_START = "dashboard_context_period_start";
+const PERIOD_END = "dashboard_context_period_end";
+
+/** Comparisons whose first argument is above the second, and those where it is below. */
+const ABOVE = new Set(["greater", "greaterOrEquals"]);
+const BELOW = new Set(["less", "lessOrEquals"]);
+
+/** The conditions ANDed together, a parenthesised AND split as well; an OR stays one. */
+function conjunctsOf(expression: LangWatchQLExpression): LangWatchQLExpression[] {
+  return expression.kind === "call" && expression.name === "and"
+    ? expression.arguments.flatMap(conjunctsOf)
+    : [expression];
+}
+
+function readsColumn(expression: LangWatchQLExpression): boolean {
+  if (expression.kind === "column") return true;
+  return expression.kind === "call" && expression.arguments.some(readsColumn);
+}
+
+function readsParameter({
+  expression,
+  name,
+}: {
+  expression: LangWatchQLExpression;
+  name: string;
+}): boolean {
+  if (expression.kind === "parameter") return expression.name === name;
+  return (
+    expression.kind === "call" &&
+    expression.arguments.some((argument) => readsParameter({ expression: argument, name }))
+  );
+}
+
+/** The column sides a conjunct puts above (`lower`) or below the bound parameter `name`. */
+function boundSidesOf({
+  conjunct,
+  name,
+  lower,
+}: {
+  conjunct: LangWatchQLExpression;
+  name: string;
+  lower: boolean;
+}): string[] {
+  if (conjunct.kind !== "call" || conjunct.arguments.length !== 2) return [];
+  const [left, right] = conjunct.arguments as [LangWatchQLExpression, LangWatchQLExpression];
+  const isBound = (side: LangWatchQLExpression) =>
+    readsParameter({ expression: side, name }) && !readsColumn(side);
+  const columnFirst = (lower ? ABOVE : BELOW).has(conjunct.name);
+  const boundFirst = (lower ? BELOW : ABOVE).has(conjunct.name);
+  const [column, bound] = columnFirst ? [left, right] : [right, left];
+  if (!columnFirst && !boundFirst) return [];
+  return readsColumn(column) && isBound(bound) ? [JSON.stringify(column)] : [];
+}
+
+/**
+ * Whether the WHERE's own AND chain bounds one column from below by the period start and from
+ * above by its end; a bound inside an OR, only in the SELECT or on two columns leaves it open.
+ */
+function isBoundedByWindow(conditions: readonly LangWatchQLCondition[]): boolean {
+  const conjuncts = conditions.flatMap((condition) => conjunctsOf(condition.expression));
+  const sidesOf = (name: string, lower: boolean) =>
+    new Set(conjuncts.flatMap((conjunct) => boundSidesOf({ conjunct, name, lower })));
+  const above = sidesOf(PERIOD_START, true);
+  return [...sidesOf(PERIOD_END, false)].some((side) => above.has(side));
+}
+
+/**
+ * A batch window pages its items by the `TraceId` the statement outputs (and a conversation's by
+ * its `ConversationId`), and is bounded by the period parameters the runtime binds. ADR-261.
+ */
+export function batchStatementIssues(input: {
+  level: MonitorQueryLevel;
+  description: LangWatchQLStatementDescription;
+}): MonitorQueryIssue[] {
+  const { level, description } = input;
+  if (level !== "batch" || !description.valid) return [];
+  const columns = [
+    TRACE_ID_COLUMN,
+    ...(description.view === MONITOR_CONVERSATION_QUERY_VIEW ? [CONVERSATION_ID_COLUMN] : []),
+  ];
+  const issues: MonitorQueryIssue[] = columns
+    .filter((column) => !outputsColumn(description.selections, column))
+    .map((column) => ({
+      field: "query",
+      code: column === TRACE_ID_COLUMN ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each batch finds its items by it.`,
+    }));
+  if (!isBoundedByWindow(description.conditions)) {
+    issues.push({
+      field: "query",
+      code: "batch_query_needs_period",
+      message:
+        "Bound the batch by its window: AND into the WHERE a column >= {dashboard_context_period_start:DateTime64(3)} and the same column < {dashboard_context_period_end:DateTime64(3)}.",
+    });
+  }
+  return issues;
 }
 
 /**

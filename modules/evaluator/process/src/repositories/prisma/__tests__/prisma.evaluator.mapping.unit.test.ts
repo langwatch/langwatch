@@ -22,12 +22,15 @@ const storedRow = {
   type: "evaluator",
   config: { evaluatorType: "langevals/exact_match", settings: {} },
   workflowId: null,
+  workflowVersionId: null,
   copiedFromEvaluatorId: null,
   archivedAt: null,
   createdAt: CREATED_AT,
   updatedAt: CREATED_AT,
   createdById: null,
   updatedById: null,
+  templateId: null,
+  templateVersion: null,
   project: { id: "project_1", name: "Generated relation" },
 };
 

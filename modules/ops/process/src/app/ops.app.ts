@@ -920,6 +920,7 @@ export class OpsModule implements OpsApi {
       // Only the worker runs listed work; a tasks pass keeps reading the whole queue's depth.
       runListedWork: setup.role === "worker" ? setup.runListedWork : undefined,
       reportsFleetGauges: setup.role === "worker",
+      collectsQueueMetrics: setup.role !== "tasks",
       processFleet,
       logger,
       config: setup.config,
@@ -2672,38 +2673,21 @@ function sharedStorageStatsInstance(storage: StorageFootprintRepository): Storag
   return { target: "shared", storage };
 }
 
-/** Builds the {@link OpsAppInfrastructure} `OpsModule.create` composes over. */
-function buildOpsInfrastructure(input: {
-  bugReportNotifier: BugReportNotifier;
+/**
+ * Every serving role, lease-elected across the fleet (ADR-090); stopped before the stores close,
+ * so the lease is handed back rather than left to lapse.
+ */
+function ownQueueMetricsWriter({
+  logger,
+  resources,
+  repositories,
+  input,
+}: {
   logger: Logger;
-  config: OpsServerConfig;
   resources: ResourceOwnership;
   repositories: OpsRepositories;
-  featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined;
-  cloudOps: boolean;
-  /** The kernel's feed (S6-FEED); ops keeps only the tenant steps. */
-  declaredMigrationSteps: (() => readonly unknown[]) | undefined;
-  runListedWork: SystemMigrationRunnerDeps["runListedWork"];
-  /** Only the worker binds the pm_* gauges, so api and tasks pods never read the fleet counts. */
-  reportsFleetGauges: boolean;
-  /** The one fleet service: ops_storage_stats collects through it, the gauges read it. */
-  processFleet: ProcessFleetCollectionService;
-}): OpsAppInfrastructure {
-  const { logger, config, resources, repositories } = input;
-  const introspection = EventingIntrospectionService.create(() =>
-    repositories.pipelineDefinitions.findAll(),
-  );
-
-  const snapshots = DefaultOpsSnapshotService.create(repositories.snapshots);
-  // Polling starts here rather than on first read: the dashboard, the badge and
-  // the live stream all read the last artifact this process pulled.
-  snapshots.start().catch((error: unknown) => {
-    logger.error({ error }, "failed to start the ops snapshot reader");
-  });
-  resources.own("api ops snapshot reader", () => snapshots.stop());
-
-  // Every serving role, lease-elected across the fleet (ADR-090); stopped before the
-  // stores close, so the lease is handed back rather than left to lapse.
+  input: { featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined };
+}): void {
   const queueMetricsWriter = OpsMetricsCollectorService.create({
     metrics: repositories.metrics,
     ops: new QueueOpsMetricsSource(QueueService.create({ repo: repositories.queues })),
@@ -2720,6 +2704,41 @@ function buildOpsInfrastructure(input: {
     },
     stop: () => queueMetricsWriter.stop(),
   });
+}
+
+/** Builds the {@link OpsAppInfrastructure} `OpsModule.create` composes over. */
+function buildOpsInfrastructure(input: {
+  bugReportNotifier: BugReportNotifier;
+  logger: Logger;
+  config: OpsServerConfig;
+  resources: ResourceOwnership;
+  repositories: OpsRepositories;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled"> | undefined;
+  cloudOps: boolean;
+  /** The kernel's feed (S6-FEED); ops keeps only the tenant steps. */
+  declaredMigrationSteps: (() => readonly unknown[]) | undefined;
+  runListedWork: SystemMigrationRunnerDeps["runListedWork"];
+  /** Only the worker binds the pm_* gauges, so api and tasks pods never read the fleet counts. */
+  reportsFleetGauges: boolean;
+  /** The serving roles scan the queues for the dashboard; a tasks pass runs once and exits. */
+  collectsQueueMetrics: boolean;
+  /** The one fleet service: ops_storage_stats collects through it, the gauges read it. */
+  processFleet: ProcessFleetCollectionService;
+}): OpsAppInfrastructure {
+  const { logger, config, resources, repositories } = input;
+  const introspection = EventingIntrospectionService.create(() =>
+    repositories.pipelineDefinitions.findAll(),
+  );
+
+  const snapshots = DefaultOpsSnapshotService.create(repositories.snapshots);
+  // Polling starts here rather than on first read: the dashboard, the badge and
+  // the live stream all read the last artifact this process pulled.
+  snapshots.start().catch((error: unknown) => {
+    logger.error({ error }, "failed to start the ops snapshot reader");
+  });
+  resources.own("api ops snapshot reader", () => snapshots.stop());
+
+  if (input.collectsQueueMetrics) ownQueueMetricsWriter({ logger, resources, repositories, input });
 
   // pm_instances / pm_outbox_* report nothing until a source is bound. The source reads the
   // counts `ops_storage_stats` shares, never the tables, and refuses them once stale.

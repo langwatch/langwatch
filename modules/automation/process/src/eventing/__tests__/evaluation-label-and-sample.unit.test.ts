@@ -151,6 +151,24 @@ describe("a passing result on a trace an ADD_LABEL trigger labelled", () => {
   });
 });
 
+describe("a backfill result written for history", () => {
+  /** @scenario "Backfill results start no automation" */
+  it("matches no trigger and adds or removes no label", async () => {
+    const passing = await land({
+      triggers: [labelTrigger()],
+      row: row({ origin: "backfill" }),
+      held: labelled,
+    });
+    const failing = await land({
+      triggers: [labelTrigger()],
+      row: row({ origin: "backfill", passed: false }),
+    });
+
+    expect(passing).toEqual({ sent: [], writes: [] });
+    expect(failing).toEqual({ sent: [], writes: [] });
+  });
+});
+
 describe("a dataset trigger on evaluations with a sample rate of 0.5", () => {
   /** @scenario "A result matched on an evaluations query is sampled by its trace id" */
   it("records a match only for the trace whose id hashes under the rate", async () => {

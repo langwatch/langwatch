@@ -25,6 +25,7 @@ export function isStaleEvaluationEvent(input: {
 const evaluationMatchFieldsSchema = z.object({
   status: z.string().optional(),
   traceId: z.string().min(1).optional(),
+  origin: z.string().nullish(),
 });
 
 type EvaluationMatchEvent = {
@@ -35,7 +36,10 @@ type EvaluationMatchEvent = {
   data: unknown;
 };
 
-/** Where an evaluation event settles: on its trace, or (unsettled, stale, traceless) on itself. */
+/**
+ * Where an evaluation event settles: on its trace, or (unsettled, stale, traceless, or a
+ * backfill result written for history) on itself, so it never replaces a trace's pending job.
+ */
 type EvaluationMatchScope = { kind: "trace"; traceId: string } | { kind: "evaluation" };
 
 function evaluationMatchScopeOf(input: {
@@ -48,6 +52,7 @@ function evaluationMatchScopeOf(input: {
   if (!parsed.success || !isTerminalEvaluationStatus(parsed.data.status)) {
     return { kind: "evaluation" };
   }
+  if (parsed.data.origin === "backfill") return { kind: "evaluation" };
   const { traceId } = parsed.data;
   return traceId === undefined ? { kind: "evaluation" } : { kind: "trace", traceId };
 }

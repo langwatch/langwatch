@@ -72,7 +72,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "thread",
       });
 
@@ -91,7 +94,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "trace",
       });
 

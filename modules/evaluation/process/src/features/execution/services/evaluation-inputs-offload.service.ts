@@ -1,3 +1,4 @@
+import { OFFLOADED_INPUTS_MARKER_KEY } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
@@ -6,7 +7,6 @@ import type { EvaluationRetentionLookup } from "../../../repositories/evaluation
 import {
   isSha256Hex,
   legacyEvaluationInputKey,
-  OFFLOADED_INPUTS_MARKER_KEY,
   retentionClassOf,
 } from "../../../rules/evaluation-input-object.rules.ts";
 

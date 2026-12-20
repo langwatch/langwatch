@@ -1,7 +1,7 @@
 import type { ClickHouseClientResolver } from "@langwatch/clickhouse-client";
+import { OFFLOADED_INPUTS_MARKER_KEY } from "@langwatch/evaluation-contract";
 import { EVENT_LOG_ERASURE_MAX_AGGREGATES, EventLogErasure } from "@langwatch/eventing/server";
 
-import { OFFLOADED_INPUTS_MARKER_KEY } from "../../rules/evaluation-input-object.rules.ts";
 import type { OffloadedInputObject, TraceRunsErasure } from "../evaluation.repository.ts";
 
 /** The evaluation aggregate's type in the event log; its id is the evaluation id. */

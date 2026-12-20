@@ -179,7 +179,14 @@ export type WorkflowEvaluatorFields = {
   workflowIcon?: string;
   fields: WorkflowField[];
   outputFields: WorkflowField[];
+  /** The version the fields were read from, when one was named. */
+  version?: WorkflowVersionRef;
+  /** The version the workflow publishes; null when it publishes none. */
+  published?: WorkflowVersionRef | null;
 };
+
+/** One committed workflow version: its id and the number people read, such as "4". */
+export type WorkflowVersionRef = { id: string; version: string };
 
 export function generateWorkflowRunId(): string {
   return `run_${generate(KSUID_RESOURCES.WORKFLOW_TRACE).toString()}`;

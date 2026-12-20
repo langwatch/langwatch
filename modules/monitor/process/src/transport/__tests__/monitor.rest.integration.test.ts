@@ -519,13 +519,14 @@ describe("the monitors REST family", () => {
 });
 
 describe("the routes that can start evaluator runs", () => {
-  it("declares create, update and toggle as spending, so a staff session needs spend approval", () => {
+  it("declares turning templates on, create, update and toggle as spending, so a staff session needs spend approval", () => {
     const spending = createMonitorsRest()
       .router()
       .routes.filter((route) => route.spends)
       .map((route) => route.operation);
 
     expect(spending).toEqual([
+      "postApiMonitorsTemplatesApply",
       "postApiMonitors",
       "patchApiMonitorsById",
       "postApiMonitorsByIdToggle",
