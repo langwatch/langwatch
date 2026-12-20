@@ -84,9 +84,16 @@ async def test_exact_match_keeps_large_integers_and_deep_nesting():
         "exact_match", {"output": nested, "expected_output": nested}, {}
     )
 
+    too_deep = "[" * 100_000 + "]" * 100_000
+    past_parser = await evaluate(
+        "exact_match", {"output": too_deep, "expected_output": too_deep}, {}
+    )
+
     assert big["passed"] is False
     assert deep["status"] == "processed"
     assert deep["passed"] is True
+    assert past_parser["status"] == "processed"
+    assert past_parser["passed"] is True
 
 
 # @scenario "Exact Match still compares plain text with its text settings"

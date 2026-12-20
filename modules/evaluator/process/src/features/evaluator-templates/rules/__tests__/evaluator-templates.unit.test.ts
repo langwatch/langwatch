@@ -209,8 +209,9 @@ describe("the no-code tool templates", () => {
     expect(query).toContain("JSONExtractFloat(CapturedInput, 'amount')");
     expect(query).toContain("JSONExtractFloat(CapturedInput, 'value', 'amount')");
     expect(query).toContain(") > 200");
+    expect(query).toContain("JSONType(CapturedInput, 'amount') IN ('Int64', 'UInt64', 'Double')");
     expect(query).toContain(
-      "OR NOT (JSONHas(CapturedInput, 'amount') OR JSONHas(CapturedInput, 'value', 'amount'))",
+      "OR JSONType(CapturedInput, 'value', 'amount') IN ('Int64', 'UInt64', 'Double')",
     );
     expect(query).toMatch(/TraceId IN \(\s*SELECT TraceId FROM spans/);
     expect(templateOf("tool-argument-limit").question).toContain("above 200");

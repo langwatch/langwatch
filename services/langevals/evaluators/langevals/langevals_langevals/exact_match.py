@@ -180,7 +180,7 @@ def _try_json(text: str) -> Any:
         return text
     try:
         return json.loads(text)
-    except (json.JSONDecodeError, ValueError, TypeError):
+    except (json.JSONDecodeError, ValueError, TypeError, RecursionError):
         return text
 
 

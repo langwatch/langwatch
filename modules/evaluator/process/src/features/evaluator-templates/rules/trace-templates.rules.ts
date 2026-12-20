@@ -187,7 +187,10 @@ export const toolArgumentLimitTemplate: EvaluatorTemplate = {
           JSONExtractFloat(CapturedInput, '${argument}'),
           JSONExtractFloat(CapturedInput, 'value', '${argument}')
         ) > ${max}
-        OR NOT (JSONHas(CapturedInput, '${argument}') OR JSONHas(CapturedInput, 'value', '${argument}'))
+        OR NOT (
+          JSONType(CapturedInput, '${argument}') IN ('Int64', 'UInt64', 'Double')
+          OR JSONType(CapturedInput, 'value', '${argument}') IN ('Int64', 'UInt64', 'Double')
+        )
       )
   ) AS matched
 FROM traces`,
