@@ -4,9 +4,15 @@ import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
 } from "../../rules/evaluation-batch.rules.ts";
-import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  bucketStartOf,
+  failureReasonTextOf,
+  sumCounts,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -155,6 +161,32 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       });
     }
     return [...counts.values()];
+  }
+
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const counts = new Map<string, FailureReason>();
+    for (const run of counted) {
+      if (run.status !== "error" && run.status !== "skipped") continue;
+      const message = failureReasonTextOf((run.status === "error" ? run.error : run.details) ?? "");
+      if (message === "") continue;
+      const key = `${run.status}\u0000${message}`;
+      const known = counts.get(key);
+      counts.set(key, { status: run.status, message, count: (known?.count ?? 0) + 1 });
+    }
+    const byStatus = (status: FailureReason["status"]) =>
+      [...counts.values()]
+        .filter((reason) => reason.status === status)
+        .toSorted(
+          (left, right) => right.count - left.count || (left.message < right.message ? -1 : 1),
+        )
+        .slice(0, input.limit);
+    return [...byStatus("error"), ...byStatus("skipped")];
   }
 
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */

@@ -27,6 +27,18 @@ export const SUMMARY_LABELS_SHOWN = 5;
 /** Labels the Results tab's share chart names before grouping the rest. */
 export const RESULTS_LABELS_SHOWN = 10;
 export const SCORE_HISTOGRAM_BINS = 10;
+/** Error texts, and apart from them skip texts, the Results tab names. */
+export const FAILURE_REASONS_SHOWN = 5;
+/** A stored error or skip text longer than this is cut, and ends in an ellipsis. */
+export const FAILURE_REASON_MAX_CHARS = 200;
+
+/** A stored error or skip text as the Results tab shows it: trimmed, cut past the shown length. */
+export function failureReasonTextOf(text: string): string {
+  const chars = Array.from(text.trim());
+  return chars.length > FAILURE_REASON_MAX_CHARS
+    ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
+    : chars.join("");
+}
 /** Up to this long a window reads by the hour; up to {@link DAY_GRANULARITY_MAX_DAYS} by day. */
 const HOUR_GRANULARITY_MAX_MS = 2 * DAY_MS;
 const DAY_GRANULARITY_MAX_DAYS = 92;

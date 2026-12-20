@@ -244,6 +244,36 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then it has no score spread
 
+  Rule: The Results tab says why results failed or were skipped
+
+    The read groups the window's errored results by their stored error text and
+    its skipped results by their stored skip details, each result at its latest
+    revision and counted as the totals count it. The text is a plain sentence
+    when stored, so it is returned as is, cut at 200 characters. The field is
+    optional on the wire, so a browser of the previous release still reads it.
+
+    @integration
+    Scenario: The Results tab reads the most frequent error and skip reasons with their counts
+      Given an evaluation whose results failed 3 times with one error, once with another, and were skipped twice for one reason
+      When the Results tab reads the window
+      Then the error reasons read the first error 3 times, then the other once
+      And the skip reasons read the one reason twice
+
+    @integration
+    Scenario: A failure reason counts each result once, at its latest revision
+      Given a result that first failed with an error and was then judged
+      And a conversation-level result whose conversation failed twice with the same error
+      When the Results tab reads the window
+      Then the judged result gives no reason
+      And the conversation's error counts once
+
+    @integration
+    Scenario: Only the five most frequent reasons of each kind are read, each cut at 200 characters
+      Given an evaluation whose results failed with seven different errors, one of them 300 characters long
+      When the Results tab reads the window
+      Then it reads five error reasons, the most frequent first
+      And the long one is cut at 200 characters
+
   Rule: The reads are refused where they cannot answer
 
     @unit

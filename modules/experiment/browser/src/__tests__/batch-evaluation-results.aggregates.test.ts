@@ -353,6 +353,52 @@ describe("computeBatchTargetAggregates", () => {
       expect(result.evaluators[0]?.averageScore).toBeCloseTo(0.85, 3);
     });
 
+    /** @scenario "An errored evaluation is left out of a target's average score" */
+    it("leaves an errored result's score out of the average", () => {
+      const targetCol = createTargetColumn("gpt-4");
+      const rowWith = (
+        index: number,
+        result: BatchResultRow["targets"][string]["evaluatorResults"][number],
+      ): BatchResultRow => ({
+        index,
+        datasetEntry: { question: `Q${index}` },
+        targets: {
+          "gpt-4": {
+            targetId: "gpt-4",
+            output: null,
+            cost: null,
+            duration: null,
+            error: null,
+            traceId: null,
+            evaluatorResults: [result],
+          },
+        },
+      });
+      const rows: BatchResultRow[] = [
+        rowWith(0, {
+          evaluatorId: "quality",
+          evaluatorName: "Quality",
+          status: "processed",
+          score: 0.8,
+          passed: null,
+        }),
+        rowWith(1, {
+          evaluatorId: "quality",
+          evaluatorName: "Quality",
+          status: "error",
+          score: 0,
+          passed: null,
+          details: "provider timeout",
+        }),
+      ];
+
+      const result = computeBatchTargetAggregates(targetCol, rows);
+
+      expect(result.evaluators[0]?.averageScore).toBeCloseTo(0.8, 3);
+      expect(result.evaluators[0]?.errors).toBe(1);
+      expect(result.overallAverageScore).toBeCloseTo(0.8, 3);
+    });
+
     it("computes correct scores per target (not global)", () => {
       // Create two targets with DIFFERENT scores
       const gpt4Col = createTargetColumn("gpt-4");

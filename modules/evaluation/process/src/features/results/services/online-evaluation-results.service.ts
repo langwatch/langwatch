@@ -24,6 +24,7 @@ import { countsLatestPerConversation } from "../../../rules/evaluation-conversat
 import {
   activeDays,
   bucketStartsIn,
+  FAILURE_REASONS_SHOWN,
   granularityFor,
   metricOf,
   pointsOver,
@@ -160,7 +161,7 @@ export class OnlineEvaluationResultsService {
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
     const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread] = await Promise.all([
+    const [buckets, spread, failureReasons] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
@@ -173,6 +174,12 @@ export class OnlineEvaluationResultsService {
         ...query,
         monitorId: monitor.id,
         bins: SCORE_HISTOGRAM_BINS,
+        byConversation: countsLatestPerConversation(monitor),
+      }),
+      this.deps.repository.findFailureReasons({
+        ...query,
+        monitorId: monitor.id,
+        limit: FAILURE_REASONS_SHOWN,
         byConversation: countsLatestPerConversation(monitor),
       }),
     ]);
@@ -205,6 +212,7 @@ export class OnlineEvaluationResultsService {
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
       versions,
       scoreHistogram: scoreHistogramOf(spread),
+      failureReasons,
     };
   }
 

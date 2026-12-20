@@ -66,11 +66,13 @@ export type BatchTargetAggregate = {
 /**
  * One evaluator's tally from its results against one target. The pass rate
  * counts only explicit pass/fail (`passed` true or false), not score-only results.
+ * An errored result counts only as an error: never in the pass rate or the average.
  */
 const batchEvaluatorAggregate = (results: BatchEvaluatorResult[]): BatchEvaluatorAggregate => {
   const passed = results.filter((r) => r.status !== "error" && r.passed === true).length;
   const failed = results.filter((r) => r.status !== "error" && r.passed === false).length;
   const scores = results
+    .filter((r) => r.status !== "error")
     .map((r) => r.score)
     .filter((score): score is number => score !== null && score !== void 0);
 

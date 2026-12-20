@@ -423,6 +423,36 @@ describe("OnlineEvaluationResultsService", () => {
       expect(findBuckets).not.toHaveBeenCalled();
     });
 
+    /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
+    it("reads the memory twin's error and skip reasons, most frequent first, cut at 200", async () => {
+      const refused = "The judge model refused the request.";
+      const long = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          ...Array.from({ length: 3 }, () =>
+            run({ evaluatorId: "judge", status: "error", error: refused }),
+          ),
+          run({ evaluatorId: "judge", status: "error", error: ` ${long} ` }),
+          run({ evaluatorId: "judge", status: "skipped", details: "No output to judge." }),
+          run({ evaluatorId: "judge", status: "processed", passed: true, details: "Fine." }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons).toEqual([
+        { status: "error", message: refused, count: 3 },
+        { status: "error", message: `${long.slice(0, 200)}…`, count: 1 },
+        { status: "skipped", message: "No output to judge.", count: 1 },
+      ]);
+    });
+
     it("charts a week by the day, each version apart and all together", async () => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
