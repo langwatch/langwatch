@@ -122,11 +122,11 @@ export function storedPieceAnswerOf({
 }
 
 /**
- * A line's kept value united with a fresh one for the same line, overlaps merged as the model's
- * findings are; a held value that does not read counts as none. The Redis repository runs the
- * same union as one script.
+ * A kept value united with a fresh one for the same text, overlaps merged as the model's findings
+ * are; a held value that does not read counts as none. The Redis repository runs the same union
+ * as one script.
  */
-export function unitedStoredLineAnswers({
+export function unitedStoredAnswers({
   held,
   fresh,
 }: {
@@ -136,6 +136,11 @@ export function unitedStoredLineAnswers({
   const findings = [...storedFindingsOf(held), ...storedFindingsOf(fresh)];
   const value = mergeOverlapping(findings).map((f) => [f.entity_type, f.start, f.end, f.score]);
   return JSON.stringify(value);
+}
+
+/** Whether a fresh value holds no finding: written over a held one, it would only renew it. */
+export function isCleanStoredAnswer(stored: string): boolean {
+  return storedFindingsOf(stored).length === 0;
 }
 
 function storedFindingsOf(stored: string | undefined): PresidioFinding[] {

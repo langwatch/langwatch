@@ -8,28 +8,38 @@ const KEY_PREFIX = "data-privacy:pii-piece-answer:";
 export const PII_PIECE_ANSWER_MAX_IN_FLIGHT = 20_000;
 
 /**
- * `unitedStoredLineAnswers` as one script: the held `[entity, start, end, score]` tuples and the
- * fresh ones, sorted by start (held first on a tie), overlaps merged under the higher score, set
- * with the time to live. A held value that does not read counts as none.
+ * `unitedStoredAnswers` as one script, scores in their shortest exact form (ADR-207 v18). A held
+ * value that does not read counts as none; a clean fresh one over any held value writes nothing.
  */
 export const MERGE_LINE_ANSWER_SCRIPT = `
+local function whole(n)
+  return type(n) == 'number' and n == math.floor(n)
+end
 local function tuples(raw)
   if type(raw) ~= 'string' then return {} end
   local ok, decoded = pcall(cjson.decode, raw)
   if not ok or type(decoded) ~= 'table' then return {} end
   local out = {}
   for _, t in ipairs(decoded) do
-    if type(t) ~= 'table' or type(t[1]) ~= 'string' or type(t[2]) ~= 'number'
-      or type(t[3]) ~= 'number' or type(t[4]) ~= 'number' then return {} end
+    if type(t) ~= 'table' or #t ~= 4 or type(t[1]) ~= 'string' or t[1] == ''
+      or not whole(t[2]) or not whole(t[3]) or type(t[4]) ~= 'number' then return {} end
     out[#out + 1] = t
   end
   return out
 end
+local function score(s)
+  for digits = 15, 17 do
+    local text = string.format('%.' .. digits .. 'g', s)
+    if tonumber(text) == s then return text end
+  end
+  return string.format('%.17g', s)
+end
+local held = redis.call('GET', KEYS[1])
+local fresh = tuples(ARGV[1])
+if #fresh == 0 and held then return 0 end
 local all = {}
-for _, held in ipairs({ true, false }) do
-  local raw = ARGV[1]
-  if held then raw = redis.call('GET', KEYS[1]) end
-  for _, t in ipairs(tuples(raw)) do all[#all + 1] = { t[1], t[2], t[3], t[4], #all } end
+for _, list in ipairs({ tuples(held), fresh }) do
+  for _, t in ipairs(list) do all[#all + 1] = { t[1], t[2], t[3], t[4], #all } end
 end
 table.sort(all, function(a, b)
   if a[2] ~= b[2] then return a[2] < b[2] end
@@ -49,7 +59,7 @@ end
 local parts = {}
 for i, f in ipairs(merged) do
   parts[i] = '[' .. cjson.encode(f[1]) .. ',' .. string.format('%d', f[2]) .. ','
-    .. string.format('%d', f[3]) .. ',' .. cjson.encode(f[4]) .. ']'
+    .. string.format('%d', f[3]) .. ',' .. score(f[4]) .. ']'
 end
 redis.call('SET', KEYS[1], '[' .. table.concat(parts, ',') .. ']', 'PX', ARGV[2])
 return 1
@@ -66,7 +76,6 @@ type SentCommands<T> =
 export interface PiiPieceAnswerRedis {
   readonly status: string;
   get(key: string): Promise<unknown>;
-  set(key: string, value: string, unit: "PX", ms: number): Promise<unknown>;
   evalsha(sha: string, keys: 1, key: string, ...args: string[]): Promise<unknown>;
   eval(script: string, keys: 1, key: string, ...args: string[]): Promise<unknown>;
 }
@@ -96,23 +105,6 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
       const value = values[index];
       return typeof value === "string" ? [{ key, value }] : [];
     });
-  }
-
-  setValues({
-    entries,
-    ttlMs,
-  }: {
-    entries: readonly KeptPieceAnswer[];
-    ttlMs: number;
-  }): Promise<number> {
-    const expiresInMs = Math.max(1, Math.floor(ttlMs));
-    return this.#written(
-      entries.map(
-        ({ key, value }) =>
-          () =>
-            this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
-      ),
-    );
   }
 
   mergeValues({

@@ -10,7 +10,8 @@ import { PII_LINE_ANSWER_TTL_MS } from "../../../rules/pii-line-answers.rules.ts
 import {
   pieceAnswerKeyOf,
   piiPieceAnswerKey,
-  unitedStoredLineAnswers,
+  isCleanStoredAnswer,
+  unitedStoredAnswers,
 } from "../../../rules/pii-piece-answers.rules.ts";
 import { PiiPieceAnswersService } from "../../../services/pii-piece-answers.service.ts";
 import { RedisPiiPieceAnswerRepository } from "../redis.pii-piece-answer.repository.ts";
@@ -44,7 +45,7 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       const writer = RedisPiiPieceAnswerRepository.create({ redis });
       const reader = RedisPiiPieceAnswerRepository.create({ redis });
 
-      await writer.setValues({
+      await writer.mergeValues({
         entries: [
           { key: `${RUN}-kept`, value: '[["EMAIL_ADDRESS",9,24,1]]' },
           { key: `${RUN}-short`, value: "[]" },
@@ -96,6 +97,13 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       { held: '[["PERSON",5,9,0.5]]', fresh: '[["PERSON",5,12,0.5],["EMAIL_ADDRESS",20,31,1]]' },
       { held: '{"not":"tuples"}', fresh: '[["PERSON",0,6,1]]' },
       { held: "not json", fresh: '[["PERSON",0,6,0.123456789]]' },
+      { held: '[["",0,1,1]]', fresh: '[["PERSON",2,3,0.9]]' },
+      { held: '[["PERSON",0.5,1,1]]', fresh: '[["PERSON",2,3,0.9]]' },
+      { held: '[["PERSON",0,1,1,"extra"]]', fresh: '[["PERSON",2,3,0.9]]' },
+      { held: '[["PERSON",0,1]]', fresh: '[["PERSON",2,3,0.9]]' },
+      { held: '[["PERSON",0,4,0.30000000000000004]]', fresh: '[["LOCATION",2,6,0.3]]' },
+      { held: '[["PERSON",0,6,1]]', fresh: "[]" },
+      { held: "not json", fresh: "[]" },
     ])("stores what the process would, from $held and $fresh", async ({ held, fresh }) => {
       const key = `${RUN}-union-${held}-${fresh}`;
       if (held !== undefined) await redis.set(`${PREFIX}${key}`, held);
@@ -104,7 +112,27 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
         ttlMs: 60_000,
       });
 
-      expect(await redis.get(`${PREFIX}${key}`)).toBe(unitedStoredLineAnswers({ held, fresh }));
+      const expected =
+        held !== undefined && isCleanStoredAnswer(fresh)
+          ? held
+          : unitedStoredAnswers({ held, fresh });
+      expect(await redis.get(`${PREFIX}${key}`)).toBe(expected);
+    });
+  });
+
+  describe("when a clean answer lands on a line kept clean", () => {
+    /** @scenario "Line answers are shared across processes through Redis for a day" */
+    it("leaves its time to live as it was", async () => {
+      const key = `${RUN}-clean-ttl`;
+      await redis.set(`${PREFIX}${key}`, "[]", "PX", 5_000);
+
+      const written = await RedisPiiPieceAnswerRepository.create({ redis }).mergeValues({
+        entries: [{ key, value: "[]" }],
+        ttlMs: 60_000,
+      });
+
+      expect(written).toBe(1);
+      expect(await redis.pttl(`${PREFIX}${key}`)).toBeLessThanOrEqual(5_000);
     });
   });
 

@@ -25,10 +25,6 @@ function connection(status: string, { hold = false, failing = "" } = {}) {
       if (failing !== "" && key.endsWith(`:${failing}`)) return Promise.reject(new Error("OOM"));
       return reply("[]");
     },
-    set: (key: string) => {
-      sent.push(`set ${key}`);
-      return reply("OK");
-    },
     evalsha: (_sha: string, _keys: 1, key: string) => {
       sent.push(`evalsha ${key}`);
       return reply(1);
@@ -55,7 +51,7 @@ describe("given the Redis connection is not ready", () => {
       const repository = RedisPiiPieceAnswerRepository.create({ redis });
 
       const found = repository.findValues({ keys: ["a"] });
-      const written = await repository.setValues({ entries, ttlMs: 1_000 });
+      const written = await repository.mergeValues({ entries, ttlMs: 1_000 });
 
       await expect(found).rejects.toThrow("skipped");
       expect(written).toBe(0);
@@ -117,16 +113,15 @@ describe("given one write of a batch fails", () => {
       const redis: PiiPieceAnswerRedis = {
         status: "ready",
         get: () => Promise.resolve(null),
-        set: (key: string) => {
+        evalsha: (_sha: string, _keys: 1, key: string) => {
           sent.push(key);
-          return key.endsWith(":b") ? Promise.reject(new Error("OOM")) : Promise.resolve("OK");
+          return key.endsWith(":b") ? Promise.reject(new Error("OOM")) : Promise.resolve(1);
         },
-        evalsha: () => Promise.reject(new Error("unused")),
         eval: () => Promise.reject(new Error("unused")),
       };
       const repository = RedisPiiPieceAnswerRepository.create({ redis });
 
-      const written = await repository.setValues({
+      const written = await repository.mergeValues({
         entries: [...entries, { key: "b", value: "[]" }, { key: "c", value: "[]" }],
         ttlMs: 1_000,
       });
@@ -145,7 +140,6 @@ describe("given Redis does not hold the merge script yet", () => {
       const redis: PiiPieceAnswerRedis = {
         status: "ready",
         get: () => Promise.resolve(null),
-        set: () => Promise.resolve("OK"),
         evalsha: (sha: string) => {
           sent.push(`evalsha ${sha.length}`);
           return Promise.reject(new Error("NOSCRIPT No matching script. Please use EVAL."));

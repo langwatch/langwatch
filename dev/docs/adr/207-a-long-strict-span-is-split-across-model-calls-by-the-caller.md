@@ -800,10 +800,12 @@ through the outage and 5 minutes after it, 8 seeds each:
   calls of about 70 characters, about five per trace, one per span. A coalesced job now sends its
   short spans together: 1,000 five-span traces made 5,000 calls before and 1,000 after, same
   characters and texts, same spend facts.
-- v18, 2026-12-20: a line answer is written by one Redis script that unites the held findings
-  with the new ones, for every kept line, long or short. The read before the write left a race:
-  three spans keeping the same line at once, two with different names, kept only the last name
-  written, so the other was reused unmasked. The value is still `[[entity, start, end, score]]`.
+- v18, 2026-12-20: every kept answer, line or piece, is written by one Redis script that unites
+  the held findings with the new ones. The read before the write left a race: three spans keeping
+  the same line at once, two with different names, kept only the last name written, so the other
+  was reused unmasked. A clean answer over a held one writes nothing, so it never renews it; a
+  held value the reader would refuse counts as none; scores keep their shortest exact form. The
+  value is still `[[entity, start, end, score]]`.
 
 ## References
 

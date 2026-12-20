@@ -166,7 +166,6 @@ export class PiiPieceAnswersService {
         stored: storedLineAnswerOf({ text, findings }),
       })),
       ttlMs,
-      united: true,
     });
   }
 
@@ -174,13 +173,10 @@ export class PiiPieceAnswersService {
     scope,
     stored,
     ttlMs,
-    united = false,
   }: {
     scope: PieceAnswerScope;
     stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
     ttlMs: number;
-    /** Unites each with the answer already kept under its key instead of replacing it. */
-    united?: boolean;
   }): Promise<void> {
     const key = this.key;
     if (!key || stored.length === 0) return;
@@ -193,9 +189,7 @@ export class PiiPieceAnswersService {
     this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;
     try {
-      const written = united
-        ? await this.repository.mergeValues({ entries, ttlMs })
-        : await this.repository.setValues({ entries, ttlMs });
+      const written = await this.repository.mergeValues({ entries, ttlMs });
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {

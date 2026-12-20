@@ -1,6 +1,6 @@
 import { nowInstant } from "@langwatch/time";
 
-import { unitedStoredLineAnswers } from "../../rules/pii-piece-answers.rules.ts";
+import { isCleanStoredAnswer, unitedStoredAnswers } from "../../rules/pii-piece-answers.rules.ts";
 import { type KeptPieceAnswer, PiiPieceAnswerRepository } from "../pii-piece-answer.repository.ts";
 
 const MAX_HELD = 10_000;
@@ -28,17 +28,6 @@ export class MemoryPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     return Promise.resolve(found);
   }
 
-  setValues({
-    entries,
-    ttlMs,
-  }: {
-    entries: readonly KeptPieceAnswer[];
-    ttlMs: number;
-  }): Promise<number> {
-    for (const { key, value } of entries) this.#hold({ key, value, ttlMs });
-    return Promise.resolve(entries.length);
-  }
-
   mergeValues({
     entries,
     ttlMs,
@@ -47,8 +36,9 @@ export class MemoryPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     ttlMs: number;
   }): Promise<number> {
     for (const { key, value } of entries) {
-      const united = unitedStoredLineAnswers({ held: this.#held(key), fresh: value });
-      this.#hold({ key, value: united, ttlMs });
+      const held = this.#held(key);
+      if (held !== undefined && isCleanStoredAnswer(value)) continue;
+      this.#hold({ key, value: unitedStoredAnswers({ held, fresh: value }), ttlMs });
     }
     return Promise.resolve(entries.length);
   }

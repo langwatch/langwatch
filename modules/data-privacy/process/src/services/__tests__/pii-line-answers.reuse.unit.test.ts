@@ -49,11 +49,6 @@ class RecordingPieceAnswerRepository extends PiiPieceAnswerRepository {
     return this.#memory.findValues(input);
   }
 
-  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
-    this.writes.push(input);
-    return this.#memory.setValues(input);
-  }
-
   mergeValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
     this.writes.push(input);
     return this.#memory.mergeValues(input);
@@ -65,9 +60,6 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return Promise.reject(new Error("connection refused"));
   }
-  setValues(): Promise<number> {
-    return Promise.reject(new Error("connection refused"));
-  }
   mergeValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
@@ -77,9 +69,6 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
 class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return new Promise(() => undefined);
-  }
-  setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
-    return Promise.resolve(entries.length);
   }
   mergeValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
     return Promise.resolve(entries.length);
