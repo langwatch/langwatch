@@ -38,6 +38,7 @@ import {
   pieceTextOf,
   type SplitPiece,
 } from "../rules/pii-redaction-split.rules.ts";
+import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
@@ -83,6 +84,8 @@ type ModelClearInput = {
   spareNamesAndPlaces?: readonly boolean[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
+  /** Per text, its record's key, when one call holds several records: each is priced alone. */
+  recordKeys?: readonly string[] | undefined;
 };
 
 /** What the model service is built from; `log` and `now` default in `create`. */
@@ -251,15 +254,11 @@ export class PiiRedactionModelService {
         answers,
         spareNamesAndPlaces: input.spareNamesAndPlaces,
       });
-    const record = (callDurationsMs: number[]) =>
-      this.spend.record({
-        organizationId,
-        projectId,
-        texts: input.texts,
-        recordKey: input.recordKey,
-        callDurationsMs,
-        priced,
-      });
+    const record = async (callDurationsMs: number[]) => {
+      for (const share of spendRecordsOf({ input, callDurationsMs })) {
+        await this.spend.record({ organizationId, projectId, ...share, priced });
+      }
+    };
     if (plan.pieces.length === 0) {
       // Every line held, or nothing worth sending: priced as the batch, with no call to cost.
       const cleared = clearOf([]);

@@ -467,6 +467,52 @@ describe("processCommandBatch", () => {
     });
   });
 
+  describe("given a handler with its own batch path", () => {
+    describe("when the batch is processed", () => {
+      it("hands it every command in one call and stores each command's events in order", async () => {
+        const storeEventsFn = vi.fn().mockResolvedValue(undefined);
+        const calls: string[][] = [];
+        const handle = vi.fn(async () => {
+          throw new Error("the per-command path must not run");
+        });
+        const params = createDefaultBatchParams({
+          payloads: [payloadFor(0), payloadFor(1), payloadFor(2)],
+          storeEventsFn,
+          handler: {
+            handle,
+            handleBatch: async (commands) => {
+              calls.push(commands.map((command) => command.aggregateId));
+              return commands.map((command) => [eventWithKey(`k-${command.aggregateId}`)]);
+            },
+          },
+        });
+
+        await processCommandBatch(params);
+
+        expect(calls).toEqual([["agg-0", "agg-1", "agg-2"]]);
+        expect(handle).not.toHaveBeenCalled();
+        const [events] = storeEventsFn.mock.calls[0]!;
+        expect((events as Event[]).map((e) => e.idempotencyKey)).toEqual([
+          "k-agg-0",
+          "k-agg-1",
+          "k-agg-2",
+        ]);
+      });
+
+      it("refuses an answer that does not hold one result per command", async () => {
+        const params = createDefaultBatchParams({
+          payloads: [payloadFor(0), payloadFor(1)],
+          handler: {
+            handle: vi.fn(),
+            handleBatch: async () => [[makeValidEvent()]],
+          },
+        });
+
+        await expect(processCommandBatch(params)).rejects.toBeInstanceOf(ValidationError);
+      });
+    });
+  });
+
   describe("given a batch whose handler throws a queue error marked as a wait", () => {
     describe("when the batch is processed", () => {
       /** @scenario "A command whose handler waits counts as waiting, not as failed" */

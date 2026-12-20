@@ -35,12 +35,20 @@ import {
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
+import { spanCallsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
   type OtlpSpanPiiRedactionServiceDependencies,
   PiiRedactionPolicyService,
 } from "./pii-redaction-policy.service.ts";
+
+/** One span to redact in place, at the level its ingest resolved. */
+type SpanToRedact = {
+  span: OtlpSpan;
+  resource: OtlpResource | null;
+  piiRedactionLevel: PIIRedactionLevel;
+};
 
 /**
  * A collected string value with a back-reference for applying the redacted result.
@@ -175,12 +183,45 @@ export class OtlpSpanPiiRedactionService {
     piiRedactionLevel: PIIRedactionLevel;
     tenantId?: TenantId;
   }): Promise<void> {
+    await this.redactSpans({ spans: [{ span, resource, piiRedactionLevel }], tenantId });
+  }
+
+  /**
+   * Redacts one tenant's spans in place, as `redactSpan` does each. Spans at one level share their
+   * analysis calls, so a coalesced batch of a trace's spans reaches the model as one call.
+   */
+  async redactSpans({
+    spans,
+    tenantId,
+  }: {
+    spans: readonly SpanToRedact[];
+    tenantId?: TenantId | undefined;
+  }): Promise<void> {
+    const byLevel = new Map<PIIRedactionLevel, SpanToRedact[]>();
+    for (const each of spans) {
+      byLevel.set(each.piiRedactionLevel, [...(byLevel.get(each.piiRedactionLevel) ?? []), each]);
+    }
+    for (const [piiRedactionLevel, group] of byLevel) {
+      await this.redactSpansAtLevel({ spans: group, piiRedactionLevel, tenantId });
+    }
+  }
+
+  private async redactSpansAtLevel({
+    spans,
+    piiRedactionLevel,
+    tenantId,
+  }: {
+    spans: readonly SpanToRedact[];
+    piiRedactionLevel: PIIRedactionLevel;
+    tenantId?: TenantId | undefined;
+  }): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
-      if (native.nationalIdFloor) this.maskSpanNationalIds(span, resource);
-      await this.lambdaRedactSpan({
-        span,
-        resource,
+      if (native.nationalIdFloor) {
+        for (const { span, resource } of spans) this.maskSpanNationalIds(span, resource);
+      }
+      await this.lambdaRedactSpans({
+        spans,
         piiRedactionLevel,
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -189,19 +230,33 @@ export class OtlpSpanPiiRedactionService {
       return;
     }
 
-    this.applyNativeSpanPass(span, resource, native.policy);
-    const lambda = this.policy.deriveLambdaAfterNative(native.policy);
+    for (const { span, resource } of spans) this.applyNativeSpanPass(span, resource, native.policy);
+    await this.escalateAfterNative({ spans, policy: native.policy, level: native.level, tenantId });
+  }
+
+  /** The strict escalation after the native floor, when the policy asks for analysed ones. */
+  private async escalateAfterNative({
+    spans,
+    policy,
+    level,
+    tenantId,
+  }: {
+    spans: readonly SpanToRedact[];
+    policy: ResolvedDataPrivacy;
+    level: PiiLevel;
+    tenantId?: TenantId | undefined;
+  }): Promise<void> {
+    const lambda = this.policy.deriveLambdaAfterNative(policy);
     if (lambda) {
       try {
-        const ran = await this.lambdaRedactSpan({
-          span,
-          resource,
+        const ran = await this.lambdaRedactSpans({
+          spans,
           piiRedactionLevel: "STRICT",
           lambda: {
             entities: lambda.entities,
             exceptPatterns: lambda.exceptPatterns,
-            effectivePiiLevel: native.level,
-            scope: piiModelScopeOf(native.policy.pii),
+            effectivePiiLevel: level,
+            scope: piiModelScopeOf(policy.pii),
           },
           projectId: tenantId,
         });
@@ -210,7 +265,7 @@ export class OtlpSpanPiiRedactionService {
         // pattern-based identifiers but names/locations slip through, so the read path warns
         // instead of implying it is fully scrubbed.
         if (!ran && !(await this.deps.isLangevalsConfigured())) {
-          this.markPiiAnalysisIncomplete(span);
+          for (const { span } of spans) this.markPiiAnalysisIncomplete(span);
         }
       } catch (error) {
         // In production the analysis service is enforced: re-throw so the
@@ -225,7 +280,7 @@ export class OtlpSpanPiiRedactionService {
           { error },
           "strict PII analysis service unavailable; native floor stands, marking span as incomplete",
         );
-        this.markPiiAnalysisIncomplete(span);
+        for (const { span } of spans) this.markPiiAnalysisIncomplete(span);
       }
     }
   }
@@ -246,20 +301,18 @@ export class OtlpSpanPiiRedactionService {
   }
 
   /**
-   * The analysis-service batch path for spans: collects all string values from span attributes,
-   * events, links, status.message, and resource attributes, then sends them in a single batch
-   * to the PII detection service.
+   * The analysis-service batch path for spans: collects every string value of each span
+   * (attributes, events, links, status message, resource), each within its own budget, and sends
+   * the spans in as few calls as fit the model's batch size (`spanCallsOf`), each span's key kept.
    */
-  private async lambdaRedactSpan({
-    span,
-    resource,
+  private async lambdaRedactSpans({
+    spans,
     piiRedactionLevel,
     lambda,
     projectId,
     levelUnresolved,
   }: {
-    span: OtlpSpan;
-    resource: OtlpResource | null;
+    spans: readonly SpanToRedact[];
     piiRedactionLevel: PIIRedactionLevel;
     projectId?: string | undefined;
     levelUnresolved?: true | undefined;
@@ -286,26 +339,36 @@ export class OtlpSpanPiiRedactionService {
     }
     const { options } = redaction;
 
-    const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
-    const sent = entries.flatMap((entry) =>
-      entry.budgeted
-        .filter((budgeted) => budgeted.sent.length > 0)
-        .map((budgeted) => ({ budgeted, isNameExempt: entry.isNameExempt })),
-    );
-
-    const results =
-      sent.length === 0
-        ? []
-        : await this.policy.clearBatch(
-            sent.map((item) => ({ text: item.budgeted.sent, isNameExempt: item.isNameExempt })),
-            { ...options, recordKey: `${span.traceId}:${span.spanId}` },
-          );
-    const cleared = new Map(sent.map((item, i) => [item.budgeted, results[i] ?? null]));
-    for (const entry of entries) {
-      const stored = entry.budgeted.map((budgeted) =>
-        storedTextOf({ budgeted, cleared: cleared.get(budgeted) }),
+    const collected = spans.map(({ span, resource }) => {
+      const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
+      const recordKey = `${span.traceId}:${span.spanId}`;
+      const sent = entries.flatMap((entry) =>
+        entry.budgeted
+          .filter((budgeted) => budgeted.sent.length > 0)
+          .map((budgeted) => ({
+            budgeted,
+            item: { text: budgeted.sent, isNameExempt: entry.isNameExempt, recordKey },
+          })),
       );
-      (entry.owner as Record<string, unknown>)[entry.field] = entry.scoped.rebuild(stored);
+      return { entries, sent };
+    });
+
+    const cleared = new Map<BudgetedText, string | null>();
+    for (const call of spanCallsOf(collected.map(({ sent }) => sent))) {
+      const recordKeys = new Set(call.map(({ item }) => item.recordKey));
+      const results = await this.policy.clearBatch(
+        call.map(({ item }) => item),
+        recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
+      );
+      call.forEach(({ budgeted }, i) => cleared.set(budgeted, results[i] ?? null));
+    }
+    for (const { entries } of collected) {
+      for (const entry of entries) {
+        const stored = entry.budgeted.map((budgeted) =>
+          storedTextOf({ budgeted, cleared: cleared.get(budgeted) }),
+        );
+        (entry.owner as Record<string, unknown>)[entry.field] = entry.scoped.rebuild(stored);
+      }
     }
 
     return true;

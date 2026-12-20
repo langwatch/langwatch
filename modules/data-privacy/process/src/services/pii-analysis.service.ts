@@ -92,6 +92,8 @@ export class PiiAnalysisService {
     levelUnresolved?: true | undefined;
     spareNamesAndPlaces?: readonly boolean[] | undefined;
     recordKey?: string | undefined;
+    /** Per text, its record's key, when the batch holds texts of several records. */
+    recordKeys?: readonly string[] | undefined;
   }): Promise<(string | null)[]> {
     const cleared = await this.deps.model.findClearing(input);
     if (cleared) return cleared;

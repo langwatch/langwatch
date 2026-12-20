@@ -51,8 +51,8 @@ export type PIICheckOptions = {
  */
 export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
-/** One text to analyse, and whether its name/place findings are dropped. */
-export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
+/** One text to analyse, whether its name/place findings are dropped, and its record's key. */
+export type PiiAnalysisItem = { text: string; isNameExempt: boolean; recordKey?: string };
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
@@ -120,11 +120,13 @@ const batchClearPII = async ({
   texts,
   options,
   spareNamesAndPlaces,
+  recordKeys,
 }: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   texts: string[];
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
+  recordKeys?: readonly string[] | undefined;
 }): Promise<(string | null)[]> => {
   const {
     piiRedactionLevel,
@@ -157,6 +159,7 @@ const batchClearPII = async ({
       levelUnresolved,
       spareNamesAndPlaces,
       recordKey,
+      recordKeys,
     });
   } catch {
     // The DLP fallback redacts by level, not by the custom entity subset; the
@@ -173,6 +176,19 @@ const batchClearPII = async ({
     });
   }
 };
+
+/** Each text's record key when a call holds texts of several records; none for one record. */
+function findRecordKeys({
+  sent,
+  recordKey,
+}: {
+  sent: readonly PiiAnalysisItem[];
+  recordKey: string | undefined;
+}): string[] {
+  if (recordKey !== undefined) return [];
+  if (sent.some((item) => item.recordKey === undefined)) return [];
+  return sent.map((item) => item.recordKey ?? "");
+}
 
 /**
  * Static defaults for PII service deps (no lazy caching, no mutable state).
@@ -238,6 +254,7 @@ export class PiiRedactionPolicyService {
       texts: sent.map((item) => item.text),
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
+      recordKeys: findRecordKeys({ sent, recordKey: options.recordKey }),
     });
     if (batchResults.length !== sent.length) {
       throw new Error(
