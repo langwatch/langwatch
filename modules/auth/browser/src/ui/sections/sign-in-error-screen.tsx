@@ -4,7 +4,12 @@ import { Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/
 import { explainHandledError } from "@langwatch/handled-error/presentation";
 import { useEffect, useState } from "react";
 
-import { isSameOrigin, signIn, useSession } from "../../behavior/auth-client.tsx";
+import {
+  isSameOrigin,
+  type SessionStatus,
+  signIn,
+  useSession,
+} from "../../behavior/auth-client.tsx";
 import { hardNavigate } from "../../behavior/browser-navigation.ts";
 import { UI_SIGN_OUT_PATH } from "../../behavior/ui-session-client.ts";
 import { usePublicEnv } from "../../behavior/use-public-env.ts";
@@ -212,14 +217,14 @@ function SignInErrorDescription({
   callbackUrl,
   governingConnection,
   idp,
-  signedIn,
+  sessionStatus,
 }: {
   error: string;
   callbackUrl: string | undefined;
   governingConnection: string | null;
   idp: string | null;
-  /** A refused link lands here with a live session: its way on is back to Settings. */
-  signedIn: boolean;
+  /** A refused link lands here signed in, so it goes back to Settings, once the session answers. */
+  sessionStatus: SessionStatus;
 }) {
   if (governingConnection) {
     return (
@@ -375,13 +380,23 @@ function SignInErrorDescription({
     return (
       <VStack gap={4} align="stretch">
         <Text data-testid="claude-refusal">{claudeRefusal.body}</Text>
-        <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
-          {signedIn ? (
-            <Link href="/settings/security">Back to Settings</Link>
-          ) : (
-            <Link href="/auth/signin">Sign in another way</Link>
-          )}
-        </Button>
+        {sessionStatus === "loading" ? (
+          <Button
+            {...FRONT_DOOR_PRIMARY_STYLE}
+            loading
+            disabled
+            aria-label="One moment"
+            data-testid="claude-refusal-wait"
+          />
+        ) : (
+          <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
+            {sessionStatus === "authenticated" ? (
+              <Link href="/settings/security">Back to Settings</Link>
+            ) : (
+              <Link href="/auth/signin">Sign in another way</Link>
+            )}
+          </Button>
+        )}
       </VStack>
     );
   }
@@ -447,7 +462,7 @@ export function SignInError({ error: rawError }: { error: string }) {
   // The handle on a cause we deliberately did not name, so the person has something to quote.
   const trace = query?.get("trace") ?? null;
   const idp = query?.get("idp") ?? null;
-  const { data: session } = useSession();
+  const { status: sessionStatus } = useSession();
 
   return (
     <AuthCard title={errorTitle(error, idp)}>
@@ -456,7 +471,7 @@ export function SignInError({ error: rawError }: { error: string }) {
         callbackUrl={callbackUrl}
         governingConnection={governingConnection}
         idp={idp}
-        signedIn={session !== null}
+        sessionStatus={sessionStatus}
       />
       {trace && (
         <Text textStyle="monoSm" color="fg.subtle" data-testid="sign-in-error-trace">

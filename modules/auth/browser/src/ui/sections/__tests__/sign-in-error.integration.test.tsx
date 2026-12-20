@@ -6,7 +6,7 @@ import { signInErrorMayCross } from "@langwatch/auth-contract";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UI_SIGN_OUT_PATH } from "../../../behavior/ui-session-client.ts";
 import { WithTestAuthHost } from "../../../testing.tsx";
@@ -28,7 +28,10 @@ function CurrentPath() {
   return <span data-testid="current-path">{useLocation().pathname}</span>;
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("<SignInError/>", () => {
   describe("when an account already exists under a different sign-in method", () => {
@@ -342,13 +345,14 @@ describe("given an identity provider that refused the person", () => {
 
 describe("given a Claude sign-in that did not finish", () => {
   /** @scenario "Claude's access_denied says the sign-in didn't complete" */
-  it("says it didn't complete, never that the person declined or their company refused", () => {
+  it("says it didn't complete, never that the person declined or their company refused", async () => {
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response("null")));
     renderError("claude_sign_in_incomplete", { trace: "ref_1" });
 
     expect(screen.getByText("Your Claude sign-in didn't complete")).toBeTruthy();
     expect(screen.getByTestId("claude-refusal").textContent).toContain("Claude Enterprise");
     expect(document.body.textContent).not.toMatch(/declined|IT team/);
-    expect(screen.getByRole("link", { name: "Sign in another way" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Sign in another way" })).toBeTruthy();
   });
 });
 

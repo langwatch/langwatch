@@ -25,20 +25,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function renderRefusal() {
+  render(
+    <MemoryRouter initialEntries={["/auth/error?error=claude_sign_in_incomplete"]}>
+      <DesignSystemProvider forcedTheme="light">
+        <WithTestAuthHost
+          route={{ pathname: "/auth/error", query: { error: "claude_sign_in_incomplete" } }}
+        >
+          <SignInError error="claude_sign_in_incomplete" />
+        </WithTestAuthHost>
+      </DesignSystemProvider>
+    </MemoryRouter>,
+  );
+}
+
 describe("given a signed-in reader whose Claude link did not finish", () => {
-  /** @scenario "Claude's access_denied says the sign-in didn't complete" */
-  it("sends them back to Settings, not to the sign-in page", async () => {
-    render(
-      <MemoryRouter initialEntries={["/auth/error?error=claude_sign_in_incomplete"]}>
-        <DesignSystemProvider forcedTheme="light">
-          <WithTestAuthHost
-            route={{ pathname: "/auth/error", query: { error: "claude_sign_in_incomplete" } }}
-          >
-            <SignInError error="claude_sign_in_incomplete" />
-          </WithTestAuthHost>
-        </DesignSystemProvider>
-      </MemoryRouter>,
+  /** @scenario "A signed-in reader whose Claude link did not finish goes back to Settings" */
+  // Runs first: the session cache is module-level, so a later test would find it answered.
+  it("offers no way on until the session has answered", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
     );
+    renderRefusal();
+
+    expect(await screen.findByTestId("claude-refusal-wait")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in another way" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Back to Settings" })).toBeNull();
+
+    answer(new Response(JSON.stringify(signedIn)));
+    expect(await screen.findByRole("link", { name: "Back to Settings" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in another way" })).toBeNull();
+  });
+
+  /** @scenario "A signed-in reader whose Claude link did not finish goes back to Settings" */
+  it("sends them back to Settings, not to the sign-in page", async () => {
+    renderRefusal();
 
     const back = await screen.findByRole("link", { name: "Back to Settings" });
     expect(back.getAttribute("href")).toBe("/settings/security");

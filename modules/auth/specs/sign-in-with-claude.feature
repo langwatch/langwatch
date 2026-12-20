@@ -107,6 +107,13 @@ Feature: Sign in with Claude
       And it never says they declined or that their company refused
 
     @integration
+    Scenario: A signed-in reader whose Claude link did not finish goes back to Settings
+      Given a signed-in person whose Claude link from settings did not finish
+      When they land on the error screen
+      Then it offers no way on until their session has answered
+      And then it sends them back to Settings, not to the sign-in page
+
+    @integration
     Scenario: The sign-in rail shows Claude in Anthropic's own button
       Given the method set offers Claude
       When the rail renders
