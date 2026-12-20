@@ -35,8 +35,6 @@ export type MetricDistribution = Readonly<{
   kind: "score" | "passRate" | "cost" | "duration";
   points: readonly MetricPoint[];
   average: number;
-  min: number;
-  max: number;
   /** The axis: 0 to 1 for scores and pass rates inside it, 0 up for cost and latency. */
   domain: readonly [number, number];
 }>;
@@ -71,8 +69,6 @@ const distributionOf = ({
     kind,
     points,
     average: values.reduce((sum, value) => sum + value, 0) / values.length,
-    min,
-    max,
     domain: domainOf({ kind, min, max }),
   };
 };

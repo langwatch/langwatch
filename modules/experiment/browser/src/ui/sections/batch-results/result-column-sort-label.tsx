@@ -16,7 +16,7 @@ import {
   type ResultColumn,
 } from "../../../model/batch-evaluation-results.row-view.ts";
 
-export const SortableName = ({
+export const ResultColumnSortLabel = ({
   label,
   column,
   rowView,

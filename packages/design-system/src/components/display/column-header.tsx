@@ -60,7 +60,7 @@ export const ColumnSortButton = forwardRef<
       color={direction ? "blue.fg" : "fg.subtle"}
       aria-label={label}
       title={label}
-      data-sorted={direction ?? undefined}
+      data-sorted={direction}
       {...rest}
     >
       <SortIcon direction={direction} size={14} />
@@ -100,7 +100,7 @@ export const ColumnSortLabel = ({
     _focusVisible={{ outline: "2px solid", outlineColor: "blue.focusRing" }}
     aria-label={label}
     title={label}
-    data-sorted={direction ?? undefined}
+    data-sorted={direction}
     data-testid={testId}
     onClick={onClick}
   >

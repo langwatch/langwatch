@@ -48,7 +48,7 @@ import {
   type RenderTracePeek,
 } from "./presentation.tsx";
 import { ResultColumnControl } from "./result-column-control.tsx";
-import { SortableName } from "./result-column-sort-label.tsx";
+import { ResultColumnSortLabel } from "./result-column-sort-label.tsx";
 import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import { calculateMinTableWidth, getTableStyles, renderColumnTemplate } from "./table-utils.ts";
 
@@ -187,7 +187,7 @@ const buildComparisonColumns = ({
             }
           >
             <ColumnTypeIcon type="string" />
-            <SortableName
+            <ResultColumnSortLabel
               label={colName}
               column={{ kind: "dataset", column: colName }}
               rowView={rowView}
@@ -195,7 +195,7 @@ const buildComparisonColumns = ({
               <Text textStyle="label" truncate>
                 {colName}
               </Text>
-            </SortableName>
+            </ResultColumnSortLabel>
           </ColumnHeader>
         ),
         size: 210,
@@ -255,7 +255,7 @@ const buildComparisonColumns = ({
               )
             }
           >
-            <SortableName
+            <ResultColumnSortLabel
               label={targetCol.displayName ?? targetCol.name}
               column={{ kind: "target", targetId }}
               rowView={rowView}
@@ -263,7 +263,7 @@ const buildComparisonColumns = ({
               <Text textStyle="label" truncate>
                 {targetCol.displayName ?? targetCol.name}
               </Text>
-            </SortableName>
+            </ResultColumnSortLabel>
           </ColumnHeader>
         ),
         size: 300,

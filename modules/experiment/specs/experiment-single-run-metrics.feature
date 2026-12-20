@@ -46,3 +46,17 @@ Feature: A single run shows its metrics above the results table
     And no average line is drawn over the dots
     When the reader hides the charts
     Then the metrics strip is gone
+
+  @integration
+  Scenario: The results page shows the strip for one target and hides it with the Charts button
+    Given a run's results page whose run has one target
+    When the page opens
+    Then the metrics strip shows above the table and the bar charts do not
+    When the reader clicks the Charts button
+    Then the metrics strip is gone
+
+  @integration
+  Scenario: A run with several targets keeps its bar charts and shows no strip
+    Given a run's results page whose run has two targets
+    When the page opens
+    Then the bar charts show and the metrics strip does not

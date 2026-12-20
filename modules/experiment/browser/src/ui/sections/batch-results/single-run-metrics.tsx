@@ -25,7 +25,7 @@ const PAD_Y = 8;
 
 const roundScore = (value: number) => String(Number(value.toFixed(2)));
 
-export const formatMetricValue = ({
+const formatMetricValue = ({
   kind,
   value,
 }: {

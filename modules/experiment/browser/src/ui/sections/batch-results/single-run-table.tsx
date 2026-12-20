@@ -56,7 +56,7 @@ import {
   type RenderTracePeek,
 } from "./presentation.tsx";
 import { ResultColumnControl } from "./result-column-control.tsx";
-import { SortableName } from "./result-column-sort-label.tsx";
+import { ResultColumnSortLabel } from "./result-column-sort-label.tsx";
 import { EvaluatorQuickFilters } from "./result-evaluator-quick-filters.tsx";
 import { ResultRowViewBar } from "./result-row-view-bar.tsx";
 import {
@@ -267,7 +267,7 @@ const buildColumns = ({
             }
           >
             <ColumnTypeIcon type={columnType} />
-            <SortableName
+            <ResultColumnSortLabel
               label={col.name}
               column={{ kind: "dataset", column: col.name }}
               rowView={rowView}
@@ -275,7 +275,7 @@ const buildColumns = ({
               <Text textStyle="label" truncate>
                 {col.name}
               </Text>
-            </SortableName>
+            </ResultColumnSortLabel>
           </ColumnHeader>
         ),
         size: 210,
@@ -335,13 +335,13 @@ const buildColumns = ({
             aggregates={aggregates}
             colorIndicator={targetColor}
             sortName={(name) => (
-              <SortableName
+              <ResultColumnSortLabel
                 label={targetCol.displayName ?? targetCol.name}
                 column={{ kind: "target", targetId: targetCol.id }}
                 rowView={rowView}
               >
                 {name}
-              </SortableName>
+              </ResultColumnSortLabel>
             )}
             controls={
               rowView && (
