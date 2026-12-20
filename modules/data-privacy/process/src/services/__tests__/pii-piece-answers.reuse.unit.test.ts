@@ -38,6 +38,9 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   setValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
+  mergeValues(): Promise<number> {
+    return Promise.reject(new Error("connection refused"));
+  }
 }
 
 /** A Redis that never answers a read. */
@@ -46,6 +49,9 @@ class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
     return new Promise(() => undefined);
   }
   setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+    return Promise.resolve(entries.length);
+  }
+  mergeValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
     return Promise.resolve(entries.length);
   }
 }
@@ -220,6 +226,9 @@ class LateReadPieceAnswerRepository extends PiiPieceAnswerRepository {
   setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
     return this.kept.setValues(input);
   }
+  mergeValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
+    return this.kept.mergeValues(input);
+  }
 }
 
 describe.each([
@@ -280,6 +289,8 @@ describe("given the Redis connection is reconnecting", () => {
         status: "reconnecting",
         get: () => Promise.resolve(null),
         set: () => Promise.resolve("OK"),
+        evalsha: () => Promise.resolve(1),
+        eval: () => Promise.resolve(1),
       };
       const process = setup({ pieceAnswers: RedisPiiPieceAnswerRepository.create({ redis }) });
       const text = filler(8_000).trim();

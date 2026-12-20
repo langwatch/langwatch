@@ -307,10 +307,10 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - Billing is unchanged: the span is priced on all its characters, held lines included
       (ADR-201). Usage `characters` counts the characters of text sent, an overlap of cut pieces
       once, and is 0 when nothing is sent; `held` counts texts with nothing sent.
-    - A line answered in two places of one batch keeps every finding of both. A write first reads
-      the answer already kept for the line and keeps its findings too, so a clean answer never
-      replaces a kept name; when that read fails, nothing is written. Two spans writing the same
-      new line at the same moment can still race, and the last write wins.
+    - A line answered in two places of one batch keeps every finding of both. A write unites its
+      findings with the answer already kept for the line in one Redis script per key (v18), so
+      neither a clean answer nor another span writing the same line at the same moment drops a
+      kept name. The stored value keeps its shape, so the previous release reads it.
     - Only an answered span keeps lines; a span that falls back keeps none.
       **Trade-off, needs human review (masking):** a held line was answered with the context of the
       text it first came in. A name the model finds only from context (a first name alone, a
@@ -800,6 +800,10 @@ through the outage and 5 minutes after it, 8 seeds each:
   calls of about 70 characters, about five per trace, one per span. A coalesced job now sends its
   short spans together: 1,000 five-span traces made 5,000 calls before and 1,000 after, same
   characters and texts, same spend facts.
+- v18, 2026-12-20: a line answer is written by one Redis script that unites the held findings
+  with the new ones, for every kept line, long or short. The read before the write left a race:
+  three spans keeping the same line at once, two with different names, kept only the last name
+  written, so the other was reused unmasked. The value is still `[[entity, start, end, score]]`.
 
 ## References
 

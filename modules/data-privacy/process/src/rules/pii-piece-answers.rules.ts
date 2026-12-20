@@ -9,6 +9,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import {
+  mergeOverlapping,
   type PresidioFinding,
   presidioEntitiesFor,
   presidioFindingsSchema,
@@ -118,6 +119,41 @@ export function storedPieceAnswerOf({
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) return { kind: "unkept" };
   const value = parsed.data.map((f) => [f.entity_type, f.start, f.end, f.score]);
   return { kind: "kept", value: JSON.stringify(value) };
+}
+
+/**
+ * A line's kept value united with a fresh one for the same line, overlaps merged as the model's
+ * findings are; a held value that does not read counts as none. The Redis repository runs the
+ * same union as one script.
+ */
+export function unitedStoredLineAnswers({
+  held,
+  fresh,
+}: {
+  held: string | undefined;
+  fresh: string;
+}): string {
+  const findings = [...storedFindingsOf(held), ...storedFindingsOf(fresh)];
+  const value = mergeOverlapping(findings).map((f) => [f.entity_type, f.start, f.end, f.score]);
+  return JSON.stringify(value);
+}
+
+function storedFindingsOf(stored: string | undefined): PresidioFinding[] {
+  if (stored === undefined) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(stored);
+  } catch {
+    return [];
+  }
+  const parsed = storedSchema.safeParse(raw);
+  if (!parsed.success) return [];
+  return parsed.data.map(([entity_type, start, end, score]) => ({
+    entity_type,
+    start,
+    end,
+    score,
+  }));
 }
 
 /** The answer a kept value stands for: its findings and the masked text they rebuild. */

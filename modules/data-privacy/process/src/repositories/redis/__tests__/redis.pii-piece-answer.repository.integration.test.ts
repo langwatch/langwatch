@@ -7,7 +7,11 @@ import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-c
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PII_LINE_ANSWER_TTL_MS } from "../../../rules/pii-line-answers.rules.ts";
-import { pieceAnswerKeyOf, piiPieceAnswerKey } from "../../../rules/pii-piece-answers.rules.ts";
+import {
+  pieceAnswerKeyOf,
+  piiPieceAnswerKey,
+  unitedStoredLineAnswers,
+} from "../../../rules/pii-piece-answers.rules.ts";
 import { PiiPieceAnswersService } from "../../../services/pii-piece-answers.service.ts";
 import { RedisPiiPieceAnswerRepository } from "../redis.pii-piece-answer.repository.ts";
 
@@ -70,18 +74,37 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       const finder = RedisPiiPieceAnswerRepository.create({ redis });
       const clean = RedisPiiPieceAnswerRepository.create({ redis });
 
-      await finder.setValues({
+      await finder.mergeValues({
         entries: [{ key: `${RUN}-raced`, value: '[["PERSON",0,6,1]]' }],
         ttlMs: 60_000,
       });
-      await clean.setValues({
-        entries: [{ key: `${RUN}-raced`, value: "[]", onlyIfAbsent: true }],
-        ttlMs: 60_000,
-      });
+      await clean.mergeValues({ entries: [{ key: `${RUN}-raced`, value: "[]" }], ttlMs: 60_000 });
 
       expect(await clean.findValues({ keys: [`${RUN}-raced`] })).toEqual([
         { key: `${RUN}-raced`, value: '[["PERSON",0,6,1]]' },
       ]);
+    });
+  });
+
+  describe("when a line answer is merged with values the script and the process each unite", () => {
+    /** @scenario "Processes keeping the same line at once keep every finding" */
+    it.each([
+      { held: undefined, fresh: "[]" },
+      { held: undefined, fresh: '[["PERSON",0,6,1]]' },
+      { held: "[]", fresh: '[["PERSON",34,43,0.9]]' },
+      { held: '[["PERSON",34,40,0.6]]', fresh: '[["LOCATION",38,43,0.85]]' },
+      { held: '[["PERSON",5,9,0.5]]', fresh: '[["PERSON",5,12,0.5],["EMAIL_ADDRESS",20,31,1]]' },
+      { held: '{"not":"tuples"}', fresh: '[["PERSON",0,6,1]]' },
+      { held: "not json", fresh: '[["PERSON",0,6,0.123456789]]' },
+    ])("stores what the process would, from $held and $fresh", async ({ held, fresh }) => {
+      const key = `${RUN}-union-${held}-${fresh}`;
+      if (held !== undefined) await redis.set(`${PREFIX}${key}`, held);
+      await RedisPiiPieceAnswerRepository.create({ redis }).mergeValues({
+        entries: [{ key, value: fresh }],
+        ttlMs: 60_000,
+      });
+
+      expect(await redis.get(`${PREFIX}${key}`)).toBe(unitedStoredLineAnswers({ held, fresh }));
     });
   });
 
@@ -159,6 +182,45 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       expect(stored).toBe('[["PERSON",34,43,0.9]]');
       expect(ttl).toBeGreaterThan(PII_LINE_ANSWER_TTL_MS - 60_000);
       expect(ttl).toBeLessThanOrEqual(PII_LINE_ANSWER_TTL_MS);
+    });
+  });
+
+  describe("when three processes keep the same line at once, two with different names", () => {
+    /** @scenario "Processes keeping the same line at once keep every finding" */
+    it("keeps both names, in the shape the previous release reads", async () => {
+      const processAnswers = () =>
+        PiiPieceAnswersService.create({
+          repository: RedisPiiPieceAnswerRepository.create({ redis }),
+          key: piiPieceAnswerKey("test-key-pepper"),
+          model: RUN,
+          metrics: { pieceAnswers: () => undefined },
+        });
+      const scope = { projectId: `${RUN}-race`, piiRedactionLevel: "STRICT" as const };
+      const text = "Escalate disputed transactions to Ana Silva or to Rui Costa on duty.";
+      const ana = { entity_type: "PERSON", start: 34, end: 43, score: 0.9 };
+      const rui = { entity_type: "PERSON", start: 50, end: 59, score: 0.8 };
+      const keep = (findings: (typeof ana)[]) =>
+        processAnswers().rememberLines({
+          scope,
+          lines: [{ text, findings }],
+          ttlMs: PII_LINE_ANSWER_TTL_MS,
+        });
+
+      await Promise.all([keep([ana]), keep([rui]), keep([])]);
+      const key = pieceAnswerKeyOf({
+        key: piiPieceAnswerKey("test-key-pepper"),
+        model: RUN,
+        scope,
+        text,
+      });
+      const stored = await redis.get(`${PREFIX}${key}`);
+      const ttl = await redis.pttl(`${PREFIX}${key}`);
+      const [recalled] = await processAnswers().recall({ scope, texts: [text] });
+      await redis.del(`${PREFIX}${key}`);
+
+      expect(stored).toBe('[["PERSON",34,43,0.9],["PERSON",50,59,0.8]]');
+      expect(recalled?.findings).toEqual([ana, rui]);
+      expect(ttl).toBeGreaterThan(PII_LINE_ANSWER_TTL_MS - 60_000);
     });
   });
 });
