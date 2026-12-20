@@ -10,7 +10,7 @@ import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
-import { FAILURE_REASON_MAX_CHARS } from "../../rules/online-evaluation-results.rules.ts";
+import { failureReasonTextOf } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
   MATCHED_RESULT_LABEL,
@@ -154,14 +154,13 @@ const MESSAGE_COLUMN = `,
         ) AS Message`;
 
 /**
- * The counted errored and skipped runs grouped by their text, cut to the shown length, and the
- * `limit` most frequent texts of each kind.
+ * The counted errored and skipped runs grouped by their whole text, and the `limit` most
+ * frequent texts of each kind, read whole so redaction sees every key before the text is cut.
  */
 const failureReasonsSql = (late: string): string => `
   SELECT
     Status,
-    substringUTF8(Text, 1, {maxChars:UInt32}) AS CutText,
-    max(lengthUTF8(Text) > {maxChars:UInt32}) AS WasCut,
+    Text AS ReadText,
     count() AS Count
   FROM (
     SELECT Status, trimBoth(ifNull(Message, '')) AS Text
@@ -169,8 +168,8 @@ const failureReasonsSql = (late: string): string => `
     WHERE Counted AND Status IN ('error', 'skipped')
   )
   WHERE Text != ''
-  GROUP BY Status, CutText
-  ORDER BY Status, Count DESC, CutText
+  GROUP BY Status, Text
+  ORDER BY Status, Count DESC, Text
   LIMIT {limit:UInt32} BY Status
 `;
 
@@ -383,12 +382,7 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   GROUP BY Topic
 `;
 
-type ClickHouseFailureReasonRow = {
-  Status: string;
-  CutText: string;
-  WasCut: number | string | boolean;
-  Count: number | string;
-};
+type ClickHouseFailureReasonRow = { Status: string; ReadText: string; Count: number | string };
 
 type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string };
 type ClickHouseTopicCountsRow = {
@@ -664,7 +658,6 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
         start: clickHouseMomentOf(input.startMs),
         end: clickHouseMomentOf(input.endMs),
-        maxChars: FAILURE_REASON_MAX_CHARS,
         limit: input.limit,
       },
     });
@@ -673,7 +666,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         .filter((row) => row.Status === status)
         .map((row) => ({
           status,
-          message: Number(row.WasCut) === 1 ? `${row.CutText}…` : row.CutText,
+          message: failureReasonTextOf(row.ReadText),
           count: Number(row.Count),
         }));
     return [...byStatus("error"), ...byStatus("skipped")];

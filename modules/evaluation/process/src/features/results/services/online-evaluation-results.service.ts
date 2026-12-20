@@ -13,6 +13,7 @@ import {
   type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -55,6 +56,8 @@ type OnlineEvaluationResultsDeps = Readonly<{
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
+
+const logger = createLogger("langwatch:evaluation:online-evaluation-results");
 
 export class OnlineEvaluationResultsService {
   static create(deps: OnlineEvaluationResultsDeps): OnlineEvaluationResultsService {
@@ -176,12 +179,18 @@ export class OnlineEvaluationResultsService {
         bins: SCORE_HISTOGRAM_BINS,
         byConversation: countsLatestPerConversation(monitor),
       }),
-      this.deps.repository.findFailureReasons({
-        ...query,
-        monitorId: monitor.id,
-        limit: FAILURE_REASONS_SHOWN,
-        byConversation: countsLatestPerConversation(monitor),
-      }),
+      // The reasons are optional on the wire: a failed read leaves them out, not the whole tab.
+      this.deps.repository
+        .findFailureReasons({
+          ...query,
+          monitorId: monitor.id,
+          limit: FAILURE_REASONS_SHOWN,
+          byConversation: countsLatestPerConversation(monitor),
+        })
+        .catch((error: unknown) => {
+          logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
+          return undefined;
+        }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
@@ -212,7 +221,7 @@ export class OnlineEvaluationResultsService {
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
       versions,
       scoreHistogram: scoreHistogramOf(spread),
-      failureReasons,
+      ...(failureReasons ? { failureReasons } : {}),
     };
   }
 

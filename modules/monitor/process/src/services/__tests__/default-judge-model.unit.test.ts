@@ -3,10 +3,16 @@
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
-import { isRetiredModel } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_LLM_JUDGE_MODEL } from "../monitor-template.service.ts";
+
+/** Models their provider no longer serves: a call answers 404, so no default may name one. */
+const RETIRED_MODEL_IDS = ["openai/gpt-5-mini", "openai/gpt-5-nano"];
+
+function isRetiredModel(model: string): boolean {
+  return RETIRED_MODEL_IDS.some((id) => id === model || id.split("/")[1] === model);
+}
 
 /** Every `default` a built-in evaluator's settings declare for its `model`. */
 function evaluatorModelDefaults(): string[] {

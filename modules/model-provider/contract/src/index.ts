@@ -35,7 +35,6 @@ export * from "./catalog/model-max-tokens.ts";
 export * from "./catalog/model-override-schema.ts";
 export * from "./catalog/model-tiers.ts";
 export * from "./catalog/resolve-supported-parameters.ts";
-export * from "./catalog/retired-models.ts";
 export * from "./catalog/static-model-costs.ts";
 export * from "./model-cost-preview.ts";
 export * from "./catalog/tier-targets.ts";

@@ -24,10 +24,11 @@ export type EvaluatorPillReading =
   | { kind: "verdict"; passed: boolean }
   | { kind: "rate"; passRate: number; errored?: number }
   | { kind: "score"; score: number; errored?: number }
+  | { kind: "label"; label: string; errored?: number }
   | { kind: "skipped" }
   | { kind: "error"; errored?: number };
 
-/** The reading of one result on one scenario run. A score that is missing reads skipped. */
+/** The reading of one result on one scenario run: a number, else its label, else skipped. */
 export function readingOfEvaluation(evaluation: RunEvaluation): EvaluatorPillReading {
   switch (evaluation.status) {
     case "passed":
@@ -35,9 +36,8 @@ export function readingOfEvaluation(evaluation: RunEvaluation): EvaluatorPillRea
     case "failed":
       return { kind: "verdict", passed: false };
     case "scored":
-      return evaluation.score === undefined
-        ? { kind: "skipped" }
-        : { kind: "score", score: evaluation.score };
+      if (evaluation.score !== undefined) return { kind: "score", score: evaluation.score };
+      return evaluation.label ? { kind: "label", label: evaluation.label } : { kind: "skipped" };
     case "error":
       return { kind: "error" };
     case "skipped":
@@ -53,6 +53,11 @@ export function readingOfSummary(summary: EvaluatorSummary): EvaluatorPillReadin
   }
   if (summary.kind === "score" && summary.meanScore !== null) {
     return { kind: "score", score: summary.meanScore, errored };
+  }
+  const [label, ...others] = summary.labels;
+  if (label !== undefined) {
+    const shown = others.length > 0 ? `${others.length + 1} labels` : label;
+    return { kind: "label", label: shown, errored };
   }
   if (errored > 0) {
     return { kind: "error", errored };
@@ -115,6 +120,8 @@ function readingText(reading: EvaluatorPillReading): {
       };
     case "score":
       return { text: formatScore(reading.score), dotColor: null, muted: false };
+    case "label":
+      return { text: reading.label, dotColor: null, muted: false };
     case "error":
       return {
         text: reading.errored ? errorCountText(reading.errored) : "Error",
@@ -140,6 +147,8 @@ function pillTitle({ name, reading }: { name: string; reading: EvaluatorPillRead
       return `${name}: pass rate over the run${errorNote}`;
     case "score":
       return `${name}: score${errorNote}`;
+    case "label":
+      return `${name}: ${reading.label}${errorNote}`;
     case "verdict":
       return name;
   }

@@ -86,6 +86,8 @@ export interface EvaluatorSummary {
   skipped: number;
   /** How many scenario runs it failed on with an error. */
   errored: number;
+  /** The distinct labels it gave with no score, the most frequent first. */
+  labels: string[];
 }
 
 /** The running count of one evaluator across the runs read so far. */
@@ -96,6 +98,7 @@ interface EvaluatorTally {
   scores: number[];
   skipped: number;
   errored: number;
+  labels: Map<string, number>;
 }
 
 function tallyEvaluation({
@@ -117,6 +120,8 @@ function tallyEvaluation({
     else tally.failed += 1;
   } else if (kind === "score" && evaluation.score !== undefined) {
     tally.scores.push(evaluation.score);
+  } else if (evaluation.label) {
+    tally.labels.set(evaluation.label, (tally.labels.get(evaluation.label) ?? 0) + 1);
   } else {
     tally.skipped += 1;
   }
@@ -146,6 +151,9 @@ function summaryOfTally({
     counted: verdicts + tally.scores.length,
     skipped: tally.skipped,
     errored: tally.errored,
+    labels: [...tally.labels.entries()]
+      .toSorted((left, right) => right[1] - left[1])
+      .map(([label]) => label),
   };
 }
 
@@ -170,6 +178,7 @@ export function summarizeEvaluations({
         scores: [],
         skipped: 0,
         errored: 0,
+        labels: new Map<string, number>(),
       };
       tallyEvaluation({ tally, evaluation });
       tallies.set(evaluation.evaluatorId, tally);

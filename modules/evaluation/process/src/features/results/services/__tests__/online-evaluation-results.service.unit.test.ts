@@ -127,7 +127,7 @@ async function serviceOver({
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
     getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
   };
-  return { service: reads, findBuckets };
+  return { service: reads, findBuckets, repository };
 }
 
 describe("OnlineEvaluationResultsService", () => {
@@ -451,6 +451,50 @@ describe("OnlineEvaluationResultsService", () => {
         { status: "error", message: `${long.slice(0, 200)}…`, count: 1 },
         { status: "skipped", message: "No output to judge.", count: 1 },
       ]);
+    });
+
+    /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
+    it("keeps texts that share their first 200 characters apart, and shows no key text", async () => {
+      const shared = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      // Built at run time so secret scanners do not read a fixture as a real key.
+      const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+      const leaked = `Error code: 401 - Incorrect API key provided: ${fakeKey}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", status: "error", error: `${shared} first` }),
+          run({ evaluatorId: "judge", status: "error", error: `${shared} second` }),
+          run({ evaluatorId: "judge", status: "error", error: leaked }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons?.map((reason) => reason.count)).toEqual([1, 1, 1]);
+      expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
+    });
+
+    it("reads the rest of the tab when the failure reasons cannot be read", async () => {
+      const { service, repository } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+      });
+      vi.spyOn(repository, "findFailureReasons").mockRejectedValue(new Error("query timed out"));
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.totals).toBeDefined();
+      expect(results.failureReasons).toBeUndefined();
     });
 
     it("charts a week by the day, each version apart and all together", async () => {

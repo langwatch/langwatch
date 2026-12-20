@@ -271,6 +271,38 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.enabled).toBe(false);
       expect(monitor?.autoPausedReason).toEqual(expect.any(String));
     });
+
+    /** @scenario "A partial update of a paused monitor keeps it paused" */
+    it("leaves a resume that landed first switched on", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+      const rename = app.patch({
+        id: "monitor-1",
+        projectId: "project-1",
+        changes: { name: "Renamed" },
+      });
+
+      await app.toggle({ id: "monitor-1", projectId: "project-1", enabled: true });
+      await rename;
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(true);
+    });
+  });
+
+  describe("when the user turns off a monitor that paused itself, then saves its settings", () => {
+    /** @scenario "Saving the settings of a monitor turned off by hand keeps it off" */
+    it("keeps it disabled, since turning it off replaced the pause", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      await definition.handle(factEvent(), CONTEXT);
+
+      await app.toggle({ id: "monitor-1", projectId: "project-1", enabled: false });
+      await app.update(editorSave());
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedAt ?? null).toBeNull();
+    });
   });
 });
 

@@ -8,6 +8,7 @@ import {
   activeDays,
   bucketStartOf,
   bucketStartsIn,
+  failureReasonTextOf,
   DAY_MS,
   granularityFor,
   resultTimeZone,
@@ -188,5 +189,17 @@ describe("given buckets with labels named like object properties", () => {
         ["constructor", 3],
       ]);
     });
+  });
+});
+
+describe("failureReasonTextOf", () => {
+  it("redacts a key that crosses the shown length before cutting the text", () => {
+    const keyName = ["api", "key"].join("_");
+    const text = `${"x".repeat(188)} ${keyName}=abcdefgh`;
+
+    const shown = failureReasonTextOf(text);
+
+    expect(shown).not.toContain(`${keyName}=ab`);
+    expect(Array.from(shown).length).toBeLessThanOrEqual(201);
   });
 });

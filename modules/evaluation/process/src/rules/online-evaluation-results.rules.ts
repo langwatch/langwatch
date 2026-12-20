@@ -3,11 +3,12 @@
  * counts into a result. The memory twin buckets with the same functions the service fills with.
  * @see dev/docs/adr/245-online-evaluation-results.md
  */
-import type {
-  OnlineEvaluationResultPoint,
-  OnlineEvaluationResults,
-  OnlineEvaluationResultTotals,
-  OnlineEvaluationSummaries,
+import {
+  redactSecretFragments,
+  type OnlineEvaluationResultPoint,
+  type OnlineEvaluationResults,
+  type OnlineEvaluationResultTotals,
+  type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import { Temporal } from "@langwatch/time";
 
@@ -32,9 +33,12 @@ export const FAILURE_REASONS_SHOWN = 5;
 /** A stored error or skip text longer than this is cut, and ends in an ellipsis. */
 export const FAILURE_REASON_MAX_CHARS = 200;
 
-/** A stored error or skip text as the Results tab shows it: trimmed, cut past the shown length. */
+/**
+ * A stored error or skip text as the Results tab shows it: key and token text taken
+ * out first, then trimmed and cut past the shown length. Rows written before redaction read safe.
+ */
 export function failureReasonTextOf(text: string): string {
-  const chars = Array.from(text.trim());
+  const chars = Array.from(redactSecretFragments(text).trim());
   return chars.length > FAILURE_REASON_MAX_CHARS
     ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
     : chars.join("");

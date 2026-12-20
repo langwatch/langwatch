@@ -315,6 +315,26 @@ describe("<RunPlanDetailHeader/> evaluator pills", () => {
       expect(sql).toHaveTextContent("2 errors");
       expect(sql).not.toHaveTextContent("Skipped");
     });
+
+    /** @scenario "A score evaluator result that carries no score never reads as 0" */
+    it("reads how many labels an evaluator gave with no score, not Skipped", () => {
+      const labelled = (scenarioRunId: string, label: string) =>
+        makeRun({
+          scenarioRunId,
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [makeEvaluation({ ...latencyScore, score: undefined, label })],
+          },
+        });
+      renderHeader([labelled("run_a", "refund"), labelled("run_b", "tracking")]);
+
+      const latency = screen.getByTestId("evaluator-pill-eval_latency");
+      expect(latency).toHaveAttribute("data-reading", "label");
+      expect(latency).toHaveTextContent("2 labels");
+      expect(latency).not.toHaveTextContent("Skipped");
+    });
   });
 
   describe("given a run of a plan that carries no evaluators", () => {
@@ -420,6 +440,24 @@ describe("<RunResultsTable/> evaluator cells", () => {
       expect(latency).toHaveAttribute("data-reading", "skipped");
       expect(latency).toHaveTextContent("Skipped");
       expect(latency).not.toHaveTextContent(/\b0(\.0+)?\b/);
+    });
+
+    /** @scenario "A score evaluator result that carries no score never reads as 0" */
+    it("reads the label of a result that carries one instead of a score", () => {
+      renderTable([
+        makeRun({
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [makeEvaluation({ ...latencyScore, score: undefined, label: "refund" })],
+          },
+        }),
+      ]);
+
+      const latency = screen.getByTestId("evaluator-pill-eval_latency");
+      expect(latency).toHaveAttribute("data-reading", "label");
+      expect(latency).toHaveTextContent("refund");
     });
   });
 

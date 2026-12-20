@@ -29,6 +29,8 @@ Feature: An evaluator that failed with an error never reads as skipped or as a s
     When the Evaluators cell of that row is read
     Then the pill of that evaluator reads "Skipped"
     And it does not read "0"
+    But a result that carries a label reads its label
+    And the run header names the label, or how many labels it gave
 
   @unit
   Scenario: A processed result with neither a pass nor a score is recorded as skipped

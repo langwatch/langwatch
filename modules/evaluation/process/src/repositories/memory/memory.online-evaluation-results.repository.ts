@@ -173,10 +173,11 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const counts = new Map<string, FailureReason>();
     for (const run of counted) {
       if (run.status !== "error" && run.status !== "skipped") continue;
-      const message = failureReasonTextOf((run.status === "error" ? run.error : run.details) ?? "");
-      if (message === "") continue;
-      const key = `${run.status}\u0000${message}`;
+      const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
+      if (text === "") continue;
+      const key = `${run.status}\u0000${text}`;
       const known = counts.get(key);
+      const message = failureReasonTextOf(text);
       counts.set(key, { status: run.status, message, count: (known?.count ?? 0) + 1 });
     }
     const byStatus = (status: FailureReason["status"]) =>
