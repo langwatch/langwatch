@@ -88794,11 +88794,13 @@ For a general request such as "test my agent":
 1. Read the agent code, system prompt, tools, and relevant git history.
 2. Identify the behavior most likely to regress.
 3. Create a domain-specific dataset.
-4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates. Tell the user in one line why each evaluator fits this application.
+4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates.
 5. Create and run a real experiment.
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -92720,11 +92722,13 @@ For a general request such as "test my agent":
 1. Read the agent code, system prompt, tools, and relevant git history.
 2. Identify the behavior most likely to regress.
 3. Create a domain-specific dataset.
-4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates. Tell the user in one line why each evaluator fits this application.
+4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates.
 5. Create and run a real experiment.
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 

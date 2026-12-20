@@ -26,7 +26,9 @@ describe("evaluation skill boundaries", () => {
   it("asks for a one-line reason per evaluator and keeps single calls on experiments", () => {
     const source = readSkill("experiments");
 
-    expect(source).toMatch(/one line[^.\n]*why each evaluator/i);
+    expect(source).toMatch(
+      /For either kind of request, tell the user in one line why each evaluator/,
+    );
     expect(source).toMatch(/single input and output[^.\n]*experiment[^.\n]*not a scenario/i);
   });
 
@@ -36,6 +38,14 @@ describe("evaluation skill boundaries", () => {
 
     expect(source).toMatch(/`experiment\.evaluate` runs the evaluator and records its result/);
     expect(source).toMatch(/Do not follow `experiment\.evaluate` with `experiment\.log`/);
+
+    const loops = source.match(/```(?:python|typescript)\n[\s\S]*?```/g) ?? [];
+    const evaluateLoops = loops.filter((loop) => loop.includes("experiment.evaluate("));
+    expect(evaluateLoops.length).toBeGreaterThan(0);
+    for (const loop of evaluateLoops) {
+      expect(loop.match(/experiment\.evaluate\(/g)).toHaveLength(1);
+      expect(loop).not.toMatch(/experiment\.log\(/);
+    }
   });
 
   /** @scenario Use the online evaluations skill for production monitoring and enforcement */
