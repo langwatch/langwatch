@@ -6,13 +6,13 @@ The server half of [evaluator](../README.md). Evaluators: their definitions, and
 
 ## Installation
 
-`defineProcessModule("evaluator").withRepositories(evaluatorRepositories).withApi(EvaluatorModule).withTransports(…, evaluatorTrpcTransport).provideMiddlewareContext(…).withEventing(evaluatorLifecycleEventing).withEventing(evaluatorWorkflowArchiveCascadeEventing).withMigrations(…)`, `src/evaluator.module.ts:18`.
+`defineProcessModule("evaluator").withRepositories(evaluatorRepositories).withApi(EvaluatorModule).withTransports(…, evaluatorTrpcTransport).provideMiddlewareContext(…).withEventing(evaluatorLifecycleEventing).withEventing(evaluatorWorkflowArchiveCascadeEventing).withMigrations(…)`, `src/evaluator.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:84`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:92`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -160,10 +160,26 @@ getHistory(input: EvaluatorLineageScope): Promise<EvaluatorHistoryEntry[]>;
 
 #### `create`
 
-Creates an evaluator, refusing a code evaluator that carries no program.
+Creates an evaluator, refusing a code evaluator that carries no program. The plan's evaluator cap applies to every caller but `system`.
 
 ```typescript
 create(input: EvaluatorCreateInput): Promise<Evaluator>;
+```
+
+#### `listTemplates`
+
+Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off.
+
+```typescript
+listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
+```
+
+#### `getTemplate`
+
+One shipped template.
+
+```typescript
+getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
 ```
 
 #### `createWithResolvedDefaults`
@@ -188,6 +204,22 @@ Updates an evaluator, refusing a code evaluator that carries no program.
 
 ```typescript
 update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+```
+
+#### `useWorkflowVersion`
+
+Moves a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a publish alone never moves it. Refused when the workflow publishes none, or another version than the one named. Unchanged when it runs it.
+
+```typescript
+useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller }): Promise<Evaluator>;
+```
+
+#### `resolveWorkflowVersion`
+
+The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else the evaluator found by its workflow) recorded at `version` (the latest when absent), read only when that version ran `workflowId`. `published` when none is recorded.
+
+```typescript
+resolveWorkflowVersion(input: { projectId: string; workflowId: string; evaluatorId?: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
 ```
 
 #### `archive`
@@ -282,7 +314,7 @@ findTraceIdsPassingPreconditions(input: { evaluatorType: string; preconditions: 
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/evaluator.rest.ts:200`        |
+| Declared at | `src/transport/evaluator.rest.ts:201`        |
 | Base URL    | `/api/evaluators`, twin `/api/v1/evaluators` |
 | Addressing  | dated                                        |
 | Credential  | project                                      |
@@ -292,19 +324,31 @@ findTraceIdsPassingPreconditions(input: { evaluatorType: string; preconditions: 
 
 Get all evaluators for a project
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:204`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:205`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:206)
+// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:207)
+```
+
+#### `GET /templates` · `getApiEvaluatorsTemplates`
+
+List evaluator templates
+
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:219`.
+
+Answers at `/api/evaluators/templates`, `/api/v1/evaluators/templates`; also, undocumented, `/api/evaluators/2026-08-07/templates`, `/api/v1/evaluators/2026-08-07/templates`, `/api/evaluators/latest/templates`, `/api/v1/evaluators/latest/templates`.
+
+```typescript
+// Response: z.array(evaluatorTemplateSchema) (inline, src/transport/evaluator.rest.ts:221)
 ```
 
 #### `GET /:idOrSlug` · `getApiEvaluatorsByIdOrSlug`
 
 Get a specific evaluator by ID or slug, at the latest version unless `label` or `version` is given. The address also takes a suffix: `toxicity:production`, `toxicity:2` or `toxicity:latest`.
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:218`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:229`.
 
 Answers at `/api/evaluators/:idOrSlug`, `/api/v1/evaluators/:idOrSlug`; also, undocumented, `/api/evaluators/2026-08-07/:idOrSlug`, `/api/v1/evaluators/2026-08-07/:idOrSlug`, `/api/evaluators/latest/:idOrSlug`, `/api/v1/evaluators/latest/:idOrSlug`.
 
@@ -325,7 +369,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`)
 
-Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:247`.
+Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:258`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
@@ -344,7 +388,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Update an existing evaluator
 
-Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:272`.
+Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:283`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
@@ -366,7 +410,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Archive (soft-delete) an evaluator
 
-Permission `evaluations:manage`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:299`.
+Permission `evaluations:manage`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:310`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
@@ -382,7 +426,7 @@ interface Response {
 
 List an evaluator's versions, newest first, with the labels on each
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:324`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:335`.
 
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
@@ -398,7 +442,7 @@ type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contra
 
 Point a deploy label, such as production, at one of the evaluator's versions
 
-Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:344`.
+Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:355`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
@@ -424,7 +468,7 @@ interface Response {
 
 Remove a deploy label from an evaluator
 
-Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:368`.
+Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:379`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
@@ -441,66 +485,81 @@ interface Response {
 
 ### `evaluators`
 
-Contract `../contract/src/evaluator.trpc.ts:39`, router `src/transport/evaluator.trpc.ts:38`.
+Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator.trpc.ts:38`.
 
-| Procedure                          | Kind     | Gate                            | Input                                   | Output                            |
-| ---------------------------------- | -------- | ------------------------------- | --------------------------------------- | --------------------------------- |
-| `evaluators.getAll`                | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`        | inline                            |
-| `evaluators.getById`               | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`    | inline                            |
-| `evaluators.getBySlug`             | query    | Permission `evaluations:view`   | `evaluatorApiSlugInputSchema`           | inline                            |
-| `evaluators.create`                | mutation | Permission `evaluations:manage` | `evaluatorApiCreateInputSchema`         | `evaluatorSchema`                 |
-| `evaluators.update`                | mutation | Permission `evaluations:manage` | `evaluatorApiUpdateInputSchema`         | `evaluatorSchema`                 |
-| `evaluators.getRelatedEntities`    | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`    | `evaluatorRelatedEntitiesSchema`  |
-| `evaluators.listByWorkflow`        | query    | Permission `workflows:view`     | `evaluatorApiWorkflowInputSchema`       | inline                            |
-| `evaluators.cascadeArchive`        | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`    | `evaluatorCascadeArchiveSchema`   |
-| `evaluators.delete`                | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`    | `evaluatorSchema`                 |
-| `evaluators.getWorkflowFields`     | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`    | `evaluatorWorkflowFieldsSchema`   |
-| `evaluators.getCopies`             | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorInputSchema`      | inline                            |
-| `evaluators.copy`                  | mutation | Permission `evaluations:manage` | `evaluatorApiCopyInputSchema`           | `evaluatorSchema`                 |
-| `evaluators.pushToCopies`          | mutation | Permission `evaluations:manage` | `evaluatorApiPushToCopiesInputSchema`   | `evaluatorPushToCopiesSchema`     |
-| `evaluators.syncFromSource`        | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorInputSchema`      | `evaluatorSyncFromSourceSchema`   |
-| `evaluators.getHistory`            | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorInputSchema`      | inline                            |
-| `evaluators.disableAsEvaluator`    | mutation | Permission `workflows:update`   | `evaluatorApiWorkflowInputSchema`       | `evaluatorWorkflowSwitchedSchema` |
-| `evaluators.toggleSaveAsEvaluator` | mutation | Permission `workflows:update`   | `evaluatorApiWorkflowToggleInputSchema` | `evaluatorWorkflowSwitchedSchema` |
-| `evaluators.listVersions`          | query    | Permission `evaluations:view`   | `evaluatorVersionsInputSchema`          | `evaluatorVersionsSchema`         |
-| `evaluators.assignLabel`           | mutation | Permission `evaluators:deploy`  | `assignEvaluatorLabelInputSchema`       | `evaluatorLabelSchema`            |
-| `evaluators.removeLabel`           | mutation | Permission `evaluators:deploy`  | `removeEvaluatorLabelInputSchema`       | inline                            |
+| Procedure                          | Kind     | Gate                            | Input                                       | Output                            |
+| ---------------------------------- | -------- | ------------------------------- | ------------------------------------------- | --------------------------------- |
+| `evaluators.getAll`                | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`            | inline                            |
+| `evaluators.getById`               | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | inline                            |
+| `evaluators.getBySlug`             | query    | Permission `evaluations:view`   | `evaluatorApiSlugInputSchema`               | inline                            |
+| `evaluators.listTemplates`         | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`            | inline                            |
+| `evaluators.create`                | mutation | Permission `evaluations:manage` | `evaluatorApiCreateInputSchema`             | `evaluatorSchema`                 |
+| `evaluators.update`                | mutation | Permission `evaluations:manage` | `evaluatorApiUpdateInputSchema`             | `evaluatorSchema`                 |
+| `evaluators.useWorkflowVersion`    | mutation | Permission `evaluations:manage` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
+| `evaluators.getRelatedEntities`    | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorRelatedEntitiesSchema`  |
+| `evaluators.listByWorkflow`        | query    | Permission `workflows:view`     | `evaluatorApiWorkflowInputSchema`           | inline                            |
+| `evaluators.cascadeArchive`        | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorCascadeArchiveSchema`   |
+| `evaluators.delete`                | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorSchema`                 |
+| `evaluators.getWorkflowFields`     | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorWorkflowFieldsSchema`   |
+| `evaluators.getCopies`             | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorInputSchema`          | inline                            |
+| `evaluators.copy`                  | mutation | Permission `evaluations:manage` | `evaluatorApiCopyInputSchema`               | `evaluatorSchema`                 |
+| `evaluators.pushToCopies`          | mutation | Permission `evaluations:manage` | `evaluatorApiPushToCopiesInputSchema`       | `evaluatorPushToCopiesSchema`     |
+| `evaluators.syncFromSource`        | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorInputSchema`          | `evaluatorSyncFromSourceSchema`   |
+| `evaluators.getHistory`            | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorInputSchema`          | inline                            |
+| `evaluators.disableAsEvaluator`    | mutation | Permission `workflows:update`   | `evaluatorApiWorkflowInputSchema`           | `evaluatorWorkflowSwitchedSchema` |
+| `evaluators.toggleSaveAsEvaluator` | mutation | Permission `workflows:update`   | `evaluatorApiWorkflowToggleInputSchema`     | `evaluatorWorkflowSwitchedSchema` |
+| `evaluators.listVersions`          | query    | Permission `evaluations:view`   | `evaluatorVersionsInputSchema`              | `evaluatorVersionsSchema`         |
+| `evaluators.assignLabel`           | mutation | Permission `evaluators:deploy`  | `assignEvaluatorLabelInputSchema`           | `evaluatorLabelSchema`            |
+| `evaluators.removeLabel`           | mutation | Permission `evaluators:deploy`  | `removeEvaluatorLabelInputSchema`           | inline                            |
 
 ```typescript
 // evaluators.getAll
-// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:25
+// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:26
 interface Input {
   projectId: string;
 }
-// Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:43)
+// Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:45)
 
 // evaluators.getById
-// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:36
+// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:37
 interface Input {
   id: string;
   projectId: string;
 }
-// Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:48)
+// Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:50)
 
 // evaluators.getBySlug
-// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:62
+// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:75
 interface Input {
   slug: string;
   projectId: string;
 }
-// Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:52)
+// Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:54)
+
+// evaluators.listTemplates
+type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
+// Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:59)
 
 // evaluators.create
-type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:113
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
+type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:132
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.update
-type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:82
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
+type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:95
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
+
+// evaluators.useWorkflowVersion
+// Input: evaluatorApiUseWorkflowVersionInputSchema, ../contract/src/evaluator.schemas.ts:49
+interface Input {
+  id: string;
+  projectId: string;
+  workflowVersionId?: string;
+}
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getRelatedEntities
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:36
-// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:209
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
+// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:224
 interface Output {
   workflow: {
     id: string;
@@ -509,36 +568,36 @@ interface Output {
 }
 
 // evaluators.listByWorkflow
-// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:258
+// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:273
 interface Input {
   workflowId: string;
   projectId: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:70
+// Output: inline, ../contract/src/evaluator.trpc.ts:82
 type Output = {
   id: string;
   name: string;
 }[];
 
 // evaluators.cascadeArchive
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:36
-type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:228
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
+type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:243
 
 // evaluators.delete
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:36
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getWorkflowFields
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:36
-type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:199
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:37
+type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:214
 
 // evaluators.getCopies
-// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:51
+// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:64
 interface Input {
   projectId: string;
   evaluatorId: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:89
+// Output: inline, ../contract/src/evaluator.trpc.ts:101
 type Output = {
   id: string;
   name: string;
@@ -547,38 +606,37 @@ type Output = {
 }[];
 
 // evaluators.copy
-// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:127
+// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:146
 interface Input {
   evaluatorId: string;
   projectId: string;
   sourceProjectId: string;
-  newEvaluatorId?: string;
 }
-type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:73
+type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.pushToCopies
-// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:93
+// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:106
 interface Input {
   projectId: string;
   evaluatorId: string;
   copyIds?: string[];
 }
-// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:239
+// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:254
 interface Output {
   pushedTo: number;
   selectedCopies: number;
 }
 
 // evaluators.syncFromSource
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:51
-// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:247
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:64
+// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:262
 interface Output {
   ok: true;
 }
 
 // evaluators.getHistory
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:51
-// Output: inline, ../contract/src/evaluator.trpc.ts:106
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:64
+// Output: inline, ../contract/src/evaluator.trpc.ts:118
 type Output = {
   id: string;
   action: string;
@@ -592,39 +650,39 @@ type Output = {
 }[];
 
 // evaluators.disableAsEvaluator
-type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:258
-// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:278
+type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:273
+// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:293
 interface Output {
   success: boolean;
 }
 
 // evaluators.toggleSaveAsEvaluator
-// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:270
+// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:285
 interface Input {
   workflowId: string;
   projectId: string;
   isEvaluator: boolean;
   isComponent: boolean;
 }
-type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:278
+type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:293
 
 // evaluators.listVersions
-// Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:158
+// Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:160
 interface Input {
   projectId: string;
   evaluatorId: string;
 }
-type Output = z.infer<typeof evaluatorVersionsSchema>; // ../contract/src/evaluator-version.ts:135
+type Output = z.infer<typeof evaluatorVersionsSchema>; // ../contract/src/evaluator-version.ts:137
 
 // evaluators.assignLabel
-// Input: assignEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:170
+// Input: assignEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:172
 interface Input {
   projectId: string;
   evaluatorId: string;
   label: string;
   version: number;
 }
-// Output: evaluatorLabelSchema, ../contract/src/evaluator-version.ts:125
+// Output: evaluatorLabelSchema, ../contract/src/evaluator-version.ts:127
 interface Output {
   label: string;
   versionId: string;
@@ -634,13 +692,13 @@ interface Output {
 }
 
 // evaluators.removeLabel
-// Input: removeEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:182
+// Input: removeEvaluatorLabelInputSchema, ../contract/src/evaluator-version.ts:184
 interface Input {
   projectId: string;
   evaluatorId: string;
   label: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:129
+// Output: inline, ../contract/src/evaluator.trpc.ts:141
 type Output = unknown;
 ```
 

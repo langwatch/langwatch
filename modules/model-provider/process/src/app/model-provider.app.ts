@@ -63,6 +63,8 @@ import {
   type ModelProviderJudgeStructuredResult,
   type ModelProviderStructuredGenerationInput,
   type ModelProviderTextGenerationInput,
+  type ModelProviderEmbeddingInput,
+  type ModelProviderEmbeddingResult,
   type ModelProviderPlaygroundCompletion,
   type ModelProviderPlaygroundRequest,
   type ModelProviderListOrganizationInput,
@@ -162,6 +164,7 @@ import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
+import { ModelProviderEmbeddingService } from "../services/model-provider-embedding.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
@@ -550,6 +553,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  readonly #embedding: ModelProviderEmbeddingService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
   /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
@@ -691,6 +695,12 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+    this.#embedding = ModelProviderEmbeddingService.create({
+      execution,
+      aiCallFailures: this.#aiCallFailures,
+      costRules: this.#modelProviders,
+      metering,
+    });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
@@ -764,6 +774,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }> {
     return this.#textGeneration.generate(input);
+  }
+
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult> {
+    return this.#embedding.embed(input);
   }
 
   judgeStructured<Schema extends z.ZodType>(

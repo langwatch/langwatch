@@ -5,6 +5,7 @@ import type { MonitorErrorRateRepository } from "../../../repositories/monitor-e
 import {
   isCountedMonitorRun,
   isMonitorErrorRateExceeded,
+  isMonitorSetupError,
   MONITOR_ERROR_RATE_WINDOW_MS,
   type MonitorRunOutcome,
   normalizeMonitorErrorMessage,
@@ -159,9 +160,12 @@ export class MonitorErrorRateService {
       ...(outcome === "error" && run.error
         ? { errorMessage: normalizeMonitorErrorMessage(run.error) }
         : {}),
+      isSetupError: outcome === "error" && isMonitorSetupError(run.error),
       now,
     });
-    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) return;
+    if (outcome !== "error" || !isMonitorErrorRateExceeded(counts)) {
+      return;
+    }
     if (!(await this.deps.counts.claimReport(key))) return;
 
     try {

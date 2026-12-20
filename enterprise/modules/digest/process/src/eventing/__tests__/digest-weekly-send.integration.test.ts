@@ -31,6 +31,7 @@ import {
   ORGANIZATION,
   OPERATOR,
   OTHER_MEMBER,
+  OWNER_FACTS,
   PROJECT,
   SENT_WEEK,
   STATS_MEMBER,
@@ -1187,6 +1188,79 @@ describe("the digest fold", () => {
           })
         ).map((fold) => fold.projectId),
       ).toEqual([PROJECT]);
+    });
+  });
+
+  describe("when evaluation reports results for a project", () => {
+    const reported = (evaluationId: string, passed: boolean) => ({
+      projectId: PROJECT,
+      occurredAt: IN_SENT_WEEK,
+      data: { evaluationId, evaluatorType: "langevals/exact_match", passed },
+    });
+
+    /** @scenario "A reported evaluation folds into its project's week" */
+    it("counts each under its evaluator type and outcome", async () => {
+      await digest.evaluationReported(reported("evaluation-1", true));
+      await digest.evaluationReported(reported("evaluation-2", false));
+
+      await vi.waitFor(async () => {
+        expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+          "langevals/exact_match": { runs: 2, passed: 1, failed: 1 },
+        });
+      });
+    });
+
+    /** @scenario "A reported evaluation that is also recorded as settled is counted once" */
+    it("counts an evaluation reported and recorded as settled once", async () => {
+      await digest.evaluationReported(reported("evaluation-1", true));
+      await digest.evaluationCompleted({
+        tenantId: PROJECT,
+        projectId: PROJECT,
+        occurredAt: IN_SENT_WEEK,
+        evaluationId: "evaluation-1",
+        evaluatorType: "langevals/exact_match",
+        passed: true,
+      });
+      await digest.evaluationReported(reported("evaluation-2", true));
+
+      await vi.waitFor(async () => {
+        const week = await digest.projectWeek({ isoWeek: SENT_WEEK });
+        expect(week?.evaluators["langevals/exact_match"]?.runs).toBe(2);
+      });
+      expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+        "langevals/exact_match": { runs: 2, passed: 2, failed: 0 },
+      });
+    });
+
+    /** @scenario "A failed evaluation attempt is not counted" */
+    it("counts nothing for a failed attempt", async () => {
+      await digest.ownerFact({
+        fact: OWNER_FACTS.evaluationAttemptFailed,
+        tenantId: PROJECT,
+        aggregateId: "evaluation-1",
+        occurredAt: IN_SENT_WEEK,
+        data: {
+          evaluationId: "evaluation-1",
+          evaluatorId: "evaluator-1",
+          evaluatorType: "langevals/exact_match",
+          attempt: 1,
+          error: "evaluator service unavailable",
+          nextAttemptAt: IN_SENT_WEEK + 60_000,
+        },
+      });
+      await digest.evaluationReported({
+        projectId: PROJECT,
+        occurredAt: IN_SENT_WEEK,
+        data: { evaluationId: "evaluation-2", evaluatorType: "langevals/other", passed: true },
+      });
+
+      await vi.waitFor(async () => {
+        const week = await digest.projectWeek({ isoWeek: SENT_WEEK });
+        expect(week?.evaluators["langevals/other"]?.runs).toBe(1);
+      });
+      expect((await digest.projectWeek({ isoWeek: SENT_WEEK }))?.evaluators).toEqual({
+        "langevals/other": { runs: 1, passed: 1, failed: 0 },
+      });
     });
   });
 

@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { type TriggerSummary, UNCLAIMED_TRIGGER_ACTIONS } from "@langwatch/automation-contract";
-import { DispatchError, pMapLimited } from "@langwatch/eventing";
+import { DispatchError, isCapacityRefusal, pMapLimited } from "@langwatch/eventing";
 import { refusesRetry } from "@langwatch/group-queue";
 import { createLogger, createWarnThrottle } from "@langwatch/observability";
 
@@ -333,7 +333,10 @@ export class TriggerSettlementPersistenceService {
       );
     }
 
-    const representative = page.retryableFailures[0];
+    // An ordinary failure spends the page's attempt; only a page refused for capacity alone waits.
+    const representative =
+      page.retryableFailures.find((failure) => !isCapacityRefusal(failure)) ??
+      page.retryableFailures[0];
     logger.warn(
       {
         projectId: page.projectId,
