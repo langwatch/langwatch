@@ -406,7 +406,8 @@ function attributeText(value: unknown): string {
 
 /**
  * A trace's custom metadata: the keys its own metadata shows, without the reserved fields. The
- * preview reads a stored trace's metadata, the run the folded attributes: both decide alike.
+ * preview reads a stored trace's metadata, the run the folded attributes; the preview matches
+ * every trace the run does.
  * @see specs/monitors/online-evaluation-preconditions.feature
  */
 const RESERVED_METADATA_FIELDS: ReadonlySet<string> = new Set([
@@ -450,9 +451,8 @@ export function customTraceMetadataOf(
   const custom: Record<string, string> = Object.create(null);
   for (const [attribute, value] of Object.entries(attributes)) {
     if (!attribute.startsWith("metadata.")) continue;
-    // A stored trace keeps `metadata.sdk.x` as `sdk.x`, so the preview cannot tell it apart.
     const key = attribute.slice("metadata.".length);
-    if (isBareMetadataKey(key)) custom[key] = value;
+    if (isSentMetadataKey(key)) custom[key] = value;
   }
   for (const [key, value] of Object.entries(attributes)) {
     if (key.startsWith("metadata.") || !isBareMetadataKey(key)) continue;
@@ -466,7 +466,11 @@ function isCustomWrapper(value: unknown): value is Readonly<Record<string, unkno
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether a flat stored metadata entry is custom metadata. */
+/**
+ * Whether a flat stored metadata entry may be custom metadata. A stored trace keeps a sent
+ * `metadata.sdk.x` as `sdk.x`, so the preview keeps internal-looking keys: it shows at least
+ * what the run matches, never less.
+ */
 function isStoredCustomEntry({
   key,
   value,
@@ -476,7 +480,7 @@ function isStoredCustomEntry({
   value: unknown;
   logRecordCount: unknown;
 }): boolean {
-  if (value === null || value === undefined || !isBareMetadataKey(key)) return false;
+  if (value === null || value === undefined || !isSentMetadataKey(key)) return false;
   if (key === "custom" && isCustomWrapper(value)) return false;
   return !(key === "otel_log_record_count" && value === logRecordCount);
 }

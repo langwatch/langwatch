@@ -41,10 +41,24 @@ const FOLDED: Record<string, Record<string, string>> = {
 describe("custom trace metadata", () => {
   describe.each(Object.entries(FOLDED))("given a trace that folded %s", (_, attributes) => {
     /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
-    it("reads the same custom metadata from the attributes as from the stored metadata", () => {
+    it("shows in the stored metadata every custom key the run matches", () => {
       const stored = mapAttributesToMetadata(attributes, "topic-1", "subtopic-1");
 
-      expect(customTraceMetadataOf(attributes)).toEqual(customMetadataOfTraceMetadata(stored));
+      expect(customMetadataOfTraceMetadata(stored)).toMatchObject(
+        customTraceMetadataOf(attributes),
+      );
+    });
+  });
+
+  describe("given metadata keys sent with internal prefixes", () => {
+    /** @scenario "The run reads a trace's custom metadata the way the trace's metadata shows it" */
+    it("keeps them in the run and in the stored metadata", () => {
+      const attributes = FOLDED["metadata keys with internal prefixes"] ?? {};
+      const expected = { "sdk.version": "1.0.0", "langwatch.team": "core", plan: "pro" };
+      const stored = mapAttributesToMetadata(attributes, "topic-1", "subtopic-1");
+
+      expect(customTraceMetadataOf(attributes)).toEqual(expected);
+      expect(customMetadataOfTraceMetadata(stored)).toEqual(expected);
     });
   });
 

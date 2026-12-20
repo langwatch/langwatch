@@ -168,6 +168,8 @@ Feature: Online Evaluation Preconditions Renewal
   Scenario: The run reads a trace's custom metadata the way the trace's metadata shows it
     Given the attributes a trace folded
     Then the custom metadata the run matches holds the same keys and values as the trace's own metadata, without its reserved fields
+    And every key sent as metadata, internal-looking names such as "langwatch.team" included, still matches in the run
+    And the preview matches at least every trace the run matches
 
   @unit @unimplemented
   Scenario: Nested key filter - metadata.value with contains rule
