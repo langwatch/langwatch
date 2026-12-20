@@ -1,6 +1,7 @@
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 
 import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
+import { piiRedactionCostNanoUsd } from "./pii-redaction-spend.rules.ts";
 
 /**
  * Groups spans' texts into analysis calls, in order: a span joins the open call while the call
@@ -32,7 +33,7 @@ export function spanCallsOf<Sent extends { item: { text: string } }>(
 /**
  * What one answered call is priced as: the whole batch under its record key, or, when the call
  * held several records' texts, each record's texts alone under its own key, so a record is priced
- * exactly as if it had been sent by itself. Our cost, request fee included, is shared by characters.
+ * exactly as if it had been sent by itself. Our cost, fee included, is shared by characters.
  */
 export function spendRecordsOf({
   input,
@@ -48,7 +49,7 @@ export function spendRecordsOf({
   texts: string[];
   recordKey?: string | undefined;
   callDurationsMs: number[];
-  costShare?: number;
+  costNanoUsd?: number;
 }[] {
   const { texts, recordKeys } = input;
   if (!recordKeys || recordKeys.length === 0 || recordKeys.length !== texts.length) {
@@ -62,14 +63,18 @@ export function spendRecordsOf({
     byRecord.set(key, [...(byRecord.get(key) ?? []), text]);
   });
   const total = batchCharactersOf(texts);
-  return [...byRecord].map(([recordKey, recordTexts]) => {
-    const share = total === 0 ? 1 / byRecord.size : batchCharactersOf(recordTexts) / total;
-    return {
-      texts: recordTexts,
-      recordKey,
-      callDurationsMs: [...callDurationsMs],
-      costShare: share,
-    };
+  const callCost = callDurationsMs.reduce(
+    (sum, durationMs) => sum + piiRedactionCostNanoUsd({ durationMs }),
+    0,
+  );
+  const records = [...byRecord];
+  let left = callCost;
+  // Each record's whole nano-USD of the call; the last takes the rounding, so they add up to it.
+  return records.map(([recordKey, recordTexts], i) => {
+    const share = total === 0 ? 1 / records.length : batchCharactersOf(recordTexts) / total;
+    const costNanoUsd = i === records.length - 1 ? left : Math.floor(callCost * share);
+    left -= costNanoUsd;
+    return { texts: recordTexts, recordKey, callDurationsMs: [...callDurationsMs], costNanoUsd };
   });
 }
 
@@ -89,4 +94,20 @@ export function spanRoundsOf<Each extends { span: { traceId: string; spanId: str
     (rounds[round] ??= []).push(each);
   }
   return rounds;
+}
+
+/**
+ * The redaction passes for a batch of spans: by round (`spanRoundsOf`), then by level, so a pass
+ * holds each span once and spans of one level share their calls.
+ */
+export function spanGroupsOf<
+  Each extends { span: { traceId: string; spanId: string }; piiRedactionLevel: string },
+>(spans: readonly Each[]): { spans: Each[]; piiRedactionLevel: Each["piiRedactionLevel"] }[] {
+  return spanRoundsOf(spans).flatMap((round) => {
+    const byLevel = new Map<Each["piiRedactionLevel"], Each[]>();
+    for (const each of round) {
+      byLevel.set(each.piiRedactionLevel, [...(byLevel.get(each.piiRedactionLevel) ?? []), each]);
+    }
+    return [...byLevel].map(([piiRedactionLevel, group]) => ({ spans: group, piiRedactionLevel }));
+  });
 }

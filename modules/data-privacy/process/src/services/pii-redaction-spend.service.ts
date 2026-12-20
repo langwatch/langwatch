@@ -74,7 +74,7 @@ type PiiRedactionAnsweredCall = Readonly<{
   /** Each model call's duration (ADR-201 decision 6, ADR-207): our cost sums them. */
   callDurationsMs: readonly number[];
   /** Its part of the calls' cost when records shared them; the whole cost when absent. */
-  costShare?: number | undefined;
+  costNanoUsd?: number | undefined;
   /**
    * Whether its routing priced it: false for the free list and self-hosted. Decided when the
    * batch was routed, so no flag read after the call answered can change its price.
@@ -141,7 +141,7 @@ export class PiiRedactionSpendService {
       texts: call.texts,
       recordKey: call.recordKey,
       callDurationsMs: call.callDurationsMs,
-      costShare: call.costShare,
+      costNanoUsd: call.costNanoUsd,
       key,
       free: !call.priced,
       occurredAt: this.deps.now(),

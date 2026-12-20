@@ -22,6 +22,8 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
   markPiiAnalysisIncomplete,
+  markUnfinishedIncomplete,
+  storeAnswered,
   maskSpanNationalIds,
   spanAttributeSetsOf,
 } from "../rules/otlp-span-strings.rules.ts";
@@ -36,13 +38,14 @@ import {
   type BudgetedText,
   budgetedTextOf,
   budgetUsedAfter,
-  storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
-import { spanCallsOf, spanRoundsOf } from "../rules/pii-span-calls.rules.ts";
+import { spanCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
   type OtlpSpanPiiRedactionServiceDependencies,
+  type PIICheckOptions,
+  type PiiAnalysisItem,
   PiiRedactionPolicyService,
 } from "./pii-redaction-policy.service.ts";
 
@@ -186,15 +189,8 @@ export class OtlpSpanPiiRedactionService {
     spans: readonly SpanToRedact[];
     tenantId?: TenantId | undefined;
   }): Promise<void> {
-    // A repeated span goes in a later round, so each delivery is priced as that span alone.
-    for (const round of spanRoundsOf(spans)) {
-      const byLevel = new Map<PIIRedactionLevel, SpanToRedact[]>();
-      for (const each of round) {
-        byLevel.set(each.piiRedactionLevel, [...(byLevel.get(each.piiRedactionLevel) ?? []), each]);
-      }
-      for (const [piiRedactionLevel, group] of byLevel) {
-        await this.redactSpansAtLevel({ spans: group, piiRedactionLevel, tenantId });
-      }
+    for (const group of spanGroupsOf(spans)) {
+      await this.redactSpansAtLevel({ ...group, tenantId });
     }
   }
 
@@ -253,19 +249,16 @@ export class OtlpSpanPiiRedactionService {
           },
           projectId: tenantId,
           finished,
+          keepGoing: !this.deps.isProduction,
         });
-        // Mark the span only when strict could not run because the analysis service is
-        // genuinely unavailable (not configured in dev): the native floor redacted the
-        // pattern-based identifiers but names/locations slip through, so the read path warns
-        // instead of implying it is fully scrubbed.
+        // Strict could not run (no service in dev): the native floor stands, but names and
+        // places slip through, so the read path warns instead of implying a full scrub.
         if (!ran && !(await this.deps.isLangevalsConfigured())) {
           for (const { span } of spans) markPiiAnalysisIncomplete(span);
         }
       } catch (error) {
-        // In production the analysis service is enforced: re-throw so the
-        // pipeline aborts the span rather than storing names/locations. In
-        // development (or self-hosted without the service) the native floor
-        // stands and the span is marked, so the gap is visible, not silent.
+        // Production enforces the service: rethrow so names are never stored. Elsewhere the
+        // native floor stands and unfinished spans are marked, so the gap is visible.
         if (this.deps.isProduction) {
           throw error;
         }
@@ -274,7 +267,7 @@ export class OtlpSpanPiiRedactionService {
           { error },
           "strict PII analysis service unavailable; native floor stands, marking span as incomplete",
         );
-        for (const { span } of spans) if (!finished.has(span)) markPiiAnalysisIncomplete(span);
+        markUnfinishedIncomplete({ spans, finished });
       }
     }
   }
@@ -291,6 +284,7 @@ export class OtlpSpanPiiRedactionService {
     projectId,
     levelUnresolved,
     finished = new Set<OtlpSpan>(),
+    keepGoing = false,
   }: {
     spans: readonly SpanToRedact[];
     piiRedactionLevel: PIIRedactionLevel;
@@ -298,6 +292,8 @@ export class OtlpSpanPiiRedactionService {
     levelUnresolved?: true | undefined;
     /** Filled with each span as its call answers, so a later failed call leaves it redacted. */
     finished?: Set<OtlpSpan>;
+    /** Tries every call before rethrowing the first failure, where the caller marks and stores. */
+    keepGoing?: boolean;
     lambda?: {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
@@ -336,30 +332,40 @@ export class OtlpSpanPiiRedactionService {
     });
 
     const cleared = new Map<BudgetedText, string | null>();
-    const store = (done: Set<OtlpSpan>) => {
-      for (const { span, entries } of collected) {
-        if (!done.has(span)) continue;
-        for (const entry of entries) {
-          const stored = entry.budgeted.map((budgeted) =>
-            storedTextOf({ budgeted, cleared: cleared.get(budgeted) }),
-          );
-          (entry.owner as Record<string, unknown>)[entry.field] = entry.scoped.rebuild(stored);
-        }
-        finished.add(span);
-      }
-    };
-    store(new Set(collected.filter(({ sent }) => sent.length === 0).map(({ span }) => span)));
+    const store = (done: readonly { span: OtlpSpan }[]) =>
+      storeAnswered({ collected, done: new Set(done.map(({ span }) => span)), cleared, finished });
+    store(collected.filter(({ sent }) => sent.length === 0));
+    const failures: unknown[] = [];
     for (const call of spanCallsOf(collected.map(({ sent }) => sent))) {
-      const recordKeys = new Set(call.map(({ item }) => item.recordKey));
-      const results = await this.policy.clearBatch(
-        call.map(({ item }) => item),
-        recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
-      );
-      call.forEach(({ budgeted }, i) => cleared.set(budgeted, results[i] ?? null));
-      store(new Set(call.map(({ span }) => span)));
+      try {
+        await this.clearSpanCall({ call, options, cleared });
+        store(call);
+      } catch (error) {
+        if (!keepGoing) throw error;
+        failures.push(error);
+      }
     }
+    if (failures.length > 0) throw failures[0];
 
     return true;
+  }
+
+  /** One analysis call of spans' texts; one span's call is billed under its own record key. */
+  private async clearSpanCall({
+    call,
+    options,
+    cleared,
+  }: {
+    call: readonly { budgeted: BudgetedText; item: PiiAnalysisItem }[];
+    options: PIICheckOptions;
+    cleared: Map<BudgetedText, string | null>;
+  }): Promise<void> {
+    const recordKeys = new Set(call.map(({ item }) => item.recordKey));
+    const results = await this.policy.clearBatch(
+      call.map(({ item }) => item),
+      recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
+    );
+    call.forEach(({ budgeted }, i) => cleared.set(budgeted, results[i] ?? null));
   }
 
   /**

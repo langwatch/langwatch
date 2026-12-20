@@ -1,7 +1,9 @@
 import { PRIVACY_PII_INCOMPLETE_MARKER_ATTR } from "@langwatch/data-privacy-contract";
 import type { OtlpKeyValue, OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type { ScopedText } from "./pii-model-scope.rules.ts";
 import { maskNationalIdsInText } from "./pii-national-id-findings.rules.ts";
+import { type BudgetedText, storedTextOf } from "./pii-redaction-budget.rules.ts";
 
 /** A span's attribute sets: its own, then each event's and each link's. */
 export function spanAttributeSetsOf(span: OtlpSpan): OtlpKeyValue[][] {
@@ -36,4 +38,46 @@ export function markPiiAnalysisIncomplete(span: OtlpSpan): void {
     key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
     value: { stringValue: "strict" },
   });
+}
+
+/** Marks every span not in `finished` as missing its strict analysis. */
+export function markUnfinishedIncomplete({
+  spans,
+  finished,
+}: {
+  spans: readonly { span: OtlpSpan }[];
+  finished: ReadonlySet<OtlpSpan>;
+}): void {
+  for (const { span } of spans) if (!finished.has(span)) markPiiAnalysisIncomplete(span);
+}
+
+/** Writes back the answered spans' texts, and adds each to `finished`. */
+export function storeAnswered({
+  collected,
+  done,
+  cleared,
+  finished,
+}: {
+  collected: readonly {
+    span: OtlpSpan;
+    entries: readonly {
+      owner: object;
+      field: string;
+      scoped: Pick<ScopedText, "rebuild">;
+      budgeted: readonly BudgetedText[];
+    }[];
+  }[];
+  done: ReadonlySet<OtlpSpan>;
+  cleared: ReadonlyMap<BudgetedText, string | null>;
+  finished: Set<OtlpSpan>;
+}): void {
+  for (const { span, entries } of collected.filter((each) => done.has(each.span))) {
+    for (const entry of entries) {
+      const stored = entry.budgeted.map((budgeted) =>
+        storedTextOf({ budgeted, cleared: cleared.get(budgeted) }),
+      );
+      (entry.owner as Record<string, unknown>)[entry.field] = entry.scoped.rebuild(stored);
+    }
+    finished.add(span);
+  }
 }

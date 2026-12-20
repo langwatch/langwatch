@@ -332,8 +332,8 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     twice in one job is sent in a second round, alone. A call that falls back takes all its spans
     to Presidio together, and when Presidio fails on one text of a shared call, all the call's
     texts go on to Google DLP where the project has it on: the same project's spans, the boundary
-    one span's texts already had. Each span is stored as its call answers, so a later call that
-    fails marks only its own spans incomplete.
+    one span's texts already had. Each span is stored as its call answers and, outside
+    production, every call is tried, so a call that fails marks only its own spans incomplete.
     Rejected: a wait window joining spans of a trace across jobs (adds latency to every span for
     the few traces split across jobs).
 

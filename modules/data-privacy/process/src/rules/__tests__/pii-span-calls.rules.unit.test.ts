@@ -59,14 +59,14 @@ describe("spendRecordsOf", () => {
           callDurationsMs: [90],
         }),
       ).toEqual([
-        { texts: ["aa", "b"], recordKey: "t:1", callDurationsMs: [90], costShare: 1 / 3 },
-        { texts: ["cccccc"], recordKey: "t:2", callDurationsMs: [90], costShare: 2 / 3 },
+        { texts: ["aa", "b"], recordKey: "t:1", callDurationsMs: [90], costNanoUsd: 2_866 },
+        { texts: ["cccccc"], recordKey: "t:2", callDurationsMs: [90], costNanoUsd: 5_734 },
       ]);
     });
 
     it("stores one call's cost in all, its request fee counted once", () => {
       const records = spendRecordsOf({
-        input: { texts: ["aa", "b", "cccccc"], recordKeys: ["t:1", "t:1", "t:2"] },
+        input: { texts: ["aa", "b", "c"], recordKeys: ["t:1", "t:2", "t:3"] },
         callDurationsMs: [90],
       });
       const stored = records.map((record) =>

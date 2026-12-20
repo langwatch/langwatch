@@ -606,6 +606,33 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       expect(attr(second, PII_INCOMPLETE)).toBe("strict");
     });
 
+    it("still tries a later call of the batch after an earlier one errors", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => {
+        if (texts.some((text) => text.includes("John"))) throw new Error("503");
+        return texts.map((text) => text.replace("Ann", "<P>"));
+      });
+      const service = strictService({
+        isLangevalsConfigured: true,
+        isProduction: false,
+        batchClearPII: batchSpy,
+      });
+      const first = { ...spanWith({ input: `I am John ${"x".repeat(5_000)}` }), spanId: "s1" };
+      const second = { ...spanWith({ input: `I am Ann ${"y".repeat(5_000)}` }), spanId: "s2" };
+
+      await service.redactSpans({
+        spans: [first, second].map((span) => ({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT" as const,
+        })),
+        tenantId: TENANT,
+      });
+
+      expect(attr(first, PII_INCOMPLETE)).toBe("strict");
+      expect(attr(second, "input")).toContain("<P>");
+      expect(attr(second, PII_INCOMPLETE)).toBeUndefined();
+    });
+
     it("does not mark the span when PII redaction is intentionally disabled by the kill switch", async () => {
       // The strict-PII analysis kill switch is on, so buildOptions returns null
       // even though langevals is configured. That is a deliberate opt-out, not an
