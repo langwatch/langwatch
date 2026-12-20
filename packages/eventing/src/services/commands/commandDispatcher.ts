@@ -81,7 +81,10 @@ function keyEventsByJob<EventType extends Event>({
  * {@link ValidationError} otherwise. Shared by {@link processCommand} and
  * {@link processCommandBatch} so they reject malformed output identically.
  */
-function validateHandlerEvents(events: unknown, commandType: CommandType): void {
+function validateHandlerEvents<E>(
+  events: readonly E[] | undefined,
+  commandType: CommandType,
+): asserts events is readonly E[] {
   if (!events) {
     throw new ValidationError({
       reason: `Command handler for "${commandType}" returned undefined. Handler must return an array of events.`,
@@ -352,7 +355,7 @@ async function handleBatchCommands<
       : undefined;
   for (const [position, command] of commands.entries()) {
     if (!batched) progress.attempted++;
-    const handled = batched ? (batched[position] ?? []) : await handler.handle(command);
+    const handled = batched ? batched[position] : await handler.handle(command);
     validateHandlerEvents(handled, commandType);
     const events = keyEventsByJob({ events: handled, jobId: params.jobIds?.[position] });
     // Only a command that contributed events is "handled" for cleanup,

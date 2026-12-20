@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { spanCallsOf, spendRecordsOf } from "../pii-span-calls.rules.ts";
+import { piiRedactionCostNanoUsd, piiRedactionSpendFact } from "../pii-redaction-spend.rules.ts";
+import { spanCallsOf, spanRoundsOf, spendRecordsOf } from "../pii-span-calls.rules.ts";
 
 const span = (name: string, ...lengths: number[]) =>
   lengths.map((length, i) => ({ name: `${name}${i}`, item: { text: "x".repeat(length) } }));
@@ -58,9 +59,41 @@ describe("spendRecordsOf", () => {
           callDurationsMs: [90],
         }),
       ).toEqual([
-        { texts: ["aa", "b"], recordKey: "t:1", callDurationsMs: [30] },
-        { texts: ["cccccc"], recordKey: "t:2", callDurationsMs: [60] },
+        { texts: ["aa", "b"], recordKey: "t:1", callDurationsMs: [90], costShare: 1 / 3 },
+        { texts: ["cccccc"], recordKey: "t:2", callDurationsMs: [90], costShare: 2 / 3 },
       ]);
+    });
+
+    it("stores one call's cost in all, its request fee counted once", () => {
+      const records = spendRecordsOf({
+        input: { texts: ["aa", "b", "cccccc"], recordKeys: ["t:1", "t:1", "t:2"] },
+        callDurationsMs: [90],
+      });
+      const stored = records.map((record) =>
+        piiRedactionSpendFact({
+          ...record,
+          key: new Uint8Array(32),
+          organizationId: "org",
+          projectId: "project",
+          free: false,
+          occurredAt: 0,
+        }),
+      );
+
+      expect(stored.reduce((total, fact) => total + fact.costNanoUsd, 0)).toBe(
+        piiRedactionCostNanoUsd({ durationMs: 90 }),
+      );
+    });
+  });
+});
+
+describe("spanRoundsOf", () => {
+  describe("when a span is delivered twice", () => {
+    it("puts the repeat in a later round and keeps the order", () => {
+      const each = (spanId: string) => ({ span: { traceId: "t", spanId } });
+      const [a, b, a2] = [each("a"), each("b"), each("a")];
+
+      expect(spanRoundsOf([a, b, a2])).toEqual([[a, b], [a2]]);
     });
   });
 });

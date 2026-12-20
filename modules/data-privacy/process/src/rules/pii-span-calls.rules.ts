@@ -32,7 +32,7 @@ export function spanCallsOf<Sent extends { item: { text: string } }>(
 /**
  * What one answered call is priced as: the whole batch under its record key, or, when the call
  * held several records' texts, each record's texts alone under its own key, so a record is priced
- * exactly as if it had been sent by itself. Our cost is shared out by characters.
+ * exactly as if it had been sent by itself. Our cost, request fee included, is shared by characters.
  */
 export function spendRecordsOf({
   input,
@@ -44,7 +44,12 @@ export function spendRecordsOf({
     recordKeys?: readonly string[] | undefined;
   }>;
   callDurationsMs: readonly number[];
-}): { texts: string[]; recordKey?: string | undefined; callDurationsMs: number[] }[] {
+}): {
+  texts: string[];
+  recordKey?: string | undefined;
+  callDurationsMs: number[];
+  costShare?: number;
+}[] {
   const { texts, recordKeys } = input;
   if (!recordKeys || recordKeys.length === 0 || recordKeys.length !== texts.length) {
     return [
@@ -62,7 +67,26 @@ export function spendRecordsOf({
     return {
       texts: recordTexts,
       recordKey,
-      callDurationsMs: callDurationsMs.map((durationMs) => durationMs * share),
+      callDurationsMs: [...callDurationsMs],
+      costShare: share,
     };
   });
+}
+
+/**
+ * Splits spans into rounds where each trace and span appears once, in order: a span delivered
+ * twice in one batch is redacted twice, each time alone, so its request id stays its own.
+ */
+export function spanRoundsOf<Each extends { span: { traceId: string; spanId: string } }>(
+  spans: readonly Each[],
+): Each[][] {
+  const rounds: Each[][] = [];
+  const seen = new Map<string, number>();
+  for (const each of spans) {
+    const key = `${each.span.traceId}:${each.span.spanId}`;
+    const round = seen.get(key) ?? 0;
+    seen.set(key, round + 1);
+    (rounds[round] ??= []).push(each);
+  }
+  return rounds;
 }

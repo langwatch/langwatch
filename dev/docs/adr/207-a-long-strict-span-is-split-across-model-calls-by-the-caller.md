@@ -328,8 +328,12 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     calls and a longer one goes alone, as before. Each span is still priced alone: the call's
     texts are billed per span under the span's own record key, so its request id, characters and
     price are those of the span sent by itself, and a retried job that groups spans differently
-    bills nothing twice. Our cost is shared by characters. A call that falls back takes all its
-    spans to Presidio together.
+    bills nothing twice. Our cost, request fee included, is shared by characters. A span delivered
+    twice in one job is sent in a second round, alone. A call that falls back takes all its spans
+    to Presidio together, and when Presidio fails on one text of a shared call, all the call's
+    texts go on to Google DLP where the project has it on: the same project's spans, the boundary
+    one span's texts already had. Each span is stored as its call answers, so a later call that
+    fails marks only its own spans incomplete.
     Rejected: a wait window joining spans of a trace across jobs (adds latency to every span for
     the few traces split across jobs).
 

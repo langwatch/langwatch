@@ -192,3 +192,30 @@ describe("given a Strict organization routed to the PII redaction model", () => 
     });
   });
 });
+
+describe("given a Strict organization routed to the PII redaction model", () => {
+  describe("when a batch delivers the same span twice", () => {
+    /** @scenario "A trace's spans share one PII model call" */
+    it("prices each delivery as that span alone, under one request id", async () => {
+      const { app, priced } = await strictOrganizationOnTheModel();
+      const input = `{"first_name":"Maria"}`;
+      const spans = [
+        spanWith({ spanId: "span-0", input }),
+        spanWith({ spanId: "span-1", input }),
+        spanWith({ spanId: "span-0", input }),
+      ];
+
+      await app.redactSpans({
+        spans: spans.map((span) => ({ span, resource: null, piiRedactionLevel: "STRICT" })),
+        tenantId: PROJECT_ID,
+      });
+
+      const facts = await priced();
+      expect(new Set(facts.map((fact) => fact.requestId)).size).toBe(2);
+      expect(facts.every((fact) => fact.characters === input.length)).toBe(true);
+      expect(
+        spans.every((span) => span.attributes[0]?.value.stringValue?.includes("[PERSON]")),
+      ).toBe(true);
+    });
+  });
+});

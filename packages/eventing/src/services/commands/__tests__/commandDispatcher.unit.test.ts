@@ -510,6 +510,18 @@ describe("processCommandBatch", () => {
 
         await expect(processCommandBatch(params)).rejects.toBeInstanceOf(ValidationError);
       });
+
+      it("refuses an answer missing one command's result", async () => {
+        const params = createDefaultBatchParams({
+          payloads: [payloadFor(0), payloadFor(1)],
+          handler: {
+            handle: vi.fn(),
+            handleBatch: async () => [[makeValidEvent()], undefined as unknown as Event[]],
+          },
+        });
+
+        await expect(processCommandBatch(params)).rejects.toBeInstanceOf(ValidationError);
+      });
     });
   });
 

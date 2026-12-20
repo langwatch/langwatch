@@ -81,6 +81,7 @@ export function piiRedactionSpendFact({
   texts,
   recordKey,
   callDurationsMs,
+  costShare = 1,
   free,
   occurredAt,
 }: {
@@ -91,6 +92,8 @@ export function piiRedactionSpendFact({
   recordKey?: string | undefined;
   /** Each model call's duration: one for a batch sent whole, one per call for a split span. */
   callDurationsMs: readonly number[];
+  /** This record's part of the calls, request fee included, when records shared them. */
+  costShare?: number | undefined;
   free: boolean;
   occurredAt: number;
 }): PiiRedactionSpendPricedEventData {
@@ -106,9 +109,12 @@ export function piiRedactionSpendFact({
     characters,
     texts: texts.length,
     priceNanoUsd: piiRedactionPriceNanoUsd({ characters, free }),
-    costNanoUsd: callDurationsMs.reduce(
-      (total, durationMs) => total + piiRedactionCostNanoUsd({ durationMs }),
-      0,
+    costNanoUsd: Math.round(
+      costShare *
+        callDurationsMs.reduce(
+          (total, durationMs) => total + piiRedactionCostNanoUsd({ durationMs }),
+          0,
+        ),
     ),
   };
 }
