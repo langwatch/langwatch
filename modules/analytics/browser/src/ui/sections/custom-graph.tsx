@@ -1530,6 +1530,7 @@ function MonitorGraph({
   const headlineKeys = sortedKeys.length > 0 ? sortedKeys : [firstKey];
   const { series, colorSet, maxValue } = summarizeMonitorSeries({
     seriesKeys: headlineKeys,
+    configuredKeys: Object.keys(seriesByKey),
     data: currentAndPreviousData,
     filledData: currentAndPreviousDataFilled,
     summary: summaryTimeseries,

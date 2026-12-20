@@ -103,7 +103,10 @@ describe("the Evaluators tab", () => {
   describe("given SDK evaluation results and no monitors", () => {
     /** @scenario "The Evaluators tab shows the overall cards for a project with results but no monitors" */
     it("shows the overall cards and the SDK evaluator's card, not the empty banner", () => {
-      state.options = { "evaluations.evaluator_id": [SDK_EVALUATOR] };
+      state.options = {
+        "evaluations.evaluator_id": [SDK_EVALUATOR],
+        "evaluations.evaluator_id.has_score": [SDK_EVALUATOR],
+      };
 
       renderWithAnalyticsHost(<AnalyticsEvaluationsScreen />, { project });
 

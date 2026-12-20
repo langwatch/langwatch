@@ -113,7 +113,14 @@ const SEEDED: Seeded[] = [
 function read(
   input: Partial<AnalyticsTimeseriesInput> & { series: AnalyticsSeries[] },
 ): Promise<AnalyticsTimeseriesResult> {
-  return repository.runTimeseries({
+  return repository.runTimeseries(timeseriesQuery(input));
+}
+
+/** One full-week read of the seeded day, as the analytics service asks it. */
+function timeseriesQuery(
+  input: Partial<AnalyticsTimeseriesInput> & { series: AnalyticsSeries[] },
+): Parameters<ClickHouseAnalyticsRepository["runTimeseries"]>[0] {
+  return {
     table: "trace_summaries",
     authorization: analyticsProof({ projectId: tenantId }),
     input: {
@@ -130,7 +137,7 @@ function read(
     previousPeriodStartDate: fromDate(new Date("2026-07-03T00:00:00.000Z")),
     adjustedTimeScale: "full",
     maxResultRows: undefined,
-  });
+  };
 }
 
 /** Each group's value of the one series, from the single "full" bucket. */
@@ -211,6 +218,43 @@ describe("given a monitor with online results, an error and a guardrail call und
         passed: 2,
         failed: 1,
       });
+    });
+  });
+});
+
+describe("given a target without Origin whose column list cannot be read", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: MONITOR_ID,
+  };
+
+  describe("when a monitor's online results are read", () => {
+    /** @scenario "An online evaluation's chart still loads when the column list cannot be read" */
+    it("retries without Origin and counts by the guardrail flag", async () => {
+      const statements: string[] = [];
+      const blind = ClickHouseAnalyticsRepository.create({
+        clickhouse: clickHouseQueryClientOver({
+          query: async (params) => {
+            if (params.query.includes("system.columns")) throw new Error("ClickHouse unreachable");
+            statements.push(params.query);
+            if (/\.Origin\b/.test(params.query)) {
+              throw new Error("Code: 47. Unknown expression identifier `er.Origin` in scope");
+            }
+            return client.query(params);
+          },
+          insert: (params) => client.insert(params),
+          command: (params) => client.command(params),
+        }),
+      });
+
+      const result = await blind.runTimeseries(
+        timeseriesQuery({ series: [count], onlineResultsOnly: true }),
+      );
+
+      expect(statements).toHaveLength(2);
+      expect(statements[1]).not.toMatch(/\.Origin\b/);
+      expect(result.currentPeriod[0]?.[buildSeriesName(count, 0)]).toBe(3);
     });
   });
 });

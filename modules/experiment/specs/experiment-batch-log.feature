@@ -60,3 +60,23 @@ Feature: Experiment records the SDK's batch result log
     When the batch is recorded
     Then each verdict is reported with the trace of its row
     And a verdict with no matching row is reported with no trace
+
+  @unit
+  Scenario: An SDK verdict whose matching rows name different traces is left unlinked
+    Given an older SDK logs a verdict with no trace id and no target
+    And the dataset rows at its index carry different trace ids for different targets
+    When the batch is recorded
+    Then the verdict is reported with no trace
+
+  @unit
+  Scenario: A large SDK batch matches each verdict to its row without rescanning the dataset
+    Given an SDK logs thousands of dataset rows and verdicts in one batch
+    When the batch is recorded
+    Then each dataset row is read a bounded number of times, not once per verdict
+
+  @unit
+  Scenario: An SDK verdict whose row arrived in an earlier upload part is left unlinked
+    Given an older SDK splits a batch so a verdict and its dataset row arrive in different requests
+    When the part with the verdict is recorded
+    Then the verdict is reported with no trace
+    And it is never linked to a trace it did not name or share a request with

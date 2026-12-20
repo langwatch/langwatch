@@ -26,18 +26,21 @@ function monitorChart(checkType: string): EvaluatorCardChart {
   return checkType === CATEGORY_CHECK_TYPE ? "label" : "score";
 }
 
-/** An evaluator that is no monitor draws what its results carry: verdicts, labels, else scores. */
+/**
+ * An evaluator that is no monitor draws what its results carry: verdicts, then scores. One with
+ * neither draws its labels, including "failed", "succeeded" and no label at all.
+ */
 function resultsChart({
   id,
   verdictIds,
-  labelIds,
+  scoreIds,
 }: {
   id: string;
   verdictIds: ReadonlySet<string>;
-  labelIds: ReadonlySet<string>;
+  scoreIds: ReadonlySet<string>;
 }): EvaluatorCardChart {
   if (verdictIds.has(id)) return "verdict";
-  return labelIds.has(id) ? "label" : "score";
+  return scoreIds.has(id) ? "score" : "label";
 }
 
 /** The `[type] name` the evaluator options are labelled with, as its type and name. */
@@ -54,27 +57,27 @@ function typeAndName(option: EvaluatorOption): { checkType: string; name: string
 /**
  * Every evaluator with a card: the monitors, then each evaluator that only has results (an SDK
  * or REST evaluation). A monitor keeps its own name and type. An evaluator that is no monitor
- * draws what its results carry: verdicts first, then labels, else its average score.
+ * draws what its results carry: verdicts first, then its average score, else its labels.
  */
 export function evaluatorCardsOf({
   monitors,
   evaluators,
   withVerdicts,
-  withLabels,
+  withScores,
 }: {
   monitors: readonly Monitor[];
   evaluators: readonly EvaluatorOption[];
   withVerdicts: readonly EvaluatorOption[];
-  withLabels: readonly EvaluatorOption[];
+  withScores: readonly EvaluatorOption[];
 }): EvaluatorCard[] {
   const monitorIds = new Set(monitors.map((monitor) => monitor.id));
   const verdictIds = new Set(withVerdicts.map((option) => option.field));
-  const labelIds = new Set(withLabels.map((option) => option.field));
+  const scoreIds = new Set(withScores.map((option) => option.field));
   const seen = new Set<string>();
   const resultsOnly = evaluators.flatMap((option): EvaluatorCard[] => {
     if (monitorIds.has(option.field) || seen.has(option.field)) return [];
     seen.add(option.field);
-    const chart = resultsChart({ id: option.field, verdictIds, labelIds });
+    const chart = resultsChart({ id: option.field, verdictIds, scoreIds });
     return [{ id: option.field, ...typeAndName(option), enabled: true, isMonitor: false, chart }];
   });
   return [

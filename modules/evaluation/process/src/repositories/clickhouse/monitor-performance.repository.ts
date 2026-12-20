@@ -295,12 +295,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       "ClickHouseMonitorPerformanceRepository.findBuckets",
     );
     const client = await this.options.resolveClient(input.tenantId);
-    try {
-      const result = await client.query({
-        query: queryForTimeZone({
-          timeZone: input.timeZone,
-          origin: await this.originColumn({ tenantId: input.tenantId }),
-        }),
+    const read = (origin: string) =>
+      client.query({
+        query: queryForTimeZone({ timeZone: input.timeZone, origin }),
         query_params: {
           tenantId: input.tenantId,
           evaluatorIds: input.evaluatorIds,
@@ -311,6 +308,14 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         format: "JSONEachRow",
         clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
       });
+    try {
+      // An unreadable column list names Origin; a target that then lacks it reads the default.
+      const result = await read(await this.originColumn({ tenantId: input.tenantId })).catch(
+        (error: unknown) => {
+          if (!ClickHouseColumns.isMissing({ error, column: "Origin" })) throw error;
+          return read(ClickHouseColumns.named({ columns: ORIGIN_COLUMN, has: () => false }));
+        },
+      );
       return (await result.json<ClickHouseMonitorPerformanceRow>()).map(
         (row): MonitorPerformanceBucket => ({
           evaluatorId: row.EvaluatorId,

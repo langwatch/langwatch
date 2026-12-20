@@ -21,7 +21,7 @@ type MonitorSummaryInput = {
   filledData: readonly MonitorRow[] | undefined;
   summary: { data: AnalyticsTimeseriesResult | undefined; isError: boolean };
   disabled: boolean;
-  /** The chart's group-by; a grouped key reads `<group>><series>`. */
+  /** The chart's group-by; a grouped row key reads `<group>><series>`. */
   groupBy?: string;
 };
 
@@ -36,15 +36,21 @@ const HEALTH_ORDER: readonly RotatingColorSet[] = ["redTones", "orangeTones", "g
  */
 export function summarizeMonitorSeries({
   seriesKeys,
+  configuredKeys,
   ...input
-}: MonitorSummaryInput & { seriesKeys: readonly string[] }): {
+}: MonitorSummaryInput & {
+  /** The row keys to headline, each a configured key or `<group>><configured key>`. */
+  seriesKeys: readonly string[];
+  /** The chart's own series keys, so a group label may hold any character. */
+  configuredKeys: readonly string[];
+}): {
   series: MonitorSeriesSummary[];
   colorSet: RotatingColorSet;
   maxValue: number;
 } {
-  const series = seriesKeys.map((seriesKey) => ({
-    ...summarizeMonitor({ ...input, seriesKey }),
-    seriesKey,
+  const series = seriesKeys.map((rowKey) => ({
+    ...summarizeMonitor({ ...input, ...splitRowKey({ rowKey, configuredKeys }) }),
+    seriesKey: rowKey,
   }));
   const colorSet = input.disabled
     ? "grayTones"
@@ -59,16 +65,22 @@ export function summarizeMonitorSeries({
  */
 export function summarizeMonitor({
   seriesKey,
+  group,
   data,
   filledData,
   summary,
   disabled,
   groupBy,
-}: MonitorSummaryInput & { seriesKey: string }): MonitorSummary {
+}: MonitorSummaryInput & {
+  /** The configured series key; its metric, never its group label, decides a pass rate. */
+  seriesKey: string;
+  group?: string;
+}): MonitorSummary {
   const isPassRate = seriesKey.includes("pass_rate");
-  const allValues = seriesValues(isPassRate ? filledData : data, seriesKey);
-  const summaryRaw = fullPeriodValue({ summary: summary.data, seriesKey, groupBy });
-  const fallbackValue = summary.isError ? average(seriesValues(data, seriesKey)) : undefined;
+  const rowKey = group === undefined ? seriesKey : `${group}>${seriesKey}`;
+  const allValues = seriesValues(isPassRate ? filledData : data, rowKey);
+  const summaryRaw = fullPeriodValue({ summary: summary.data, seriesKey, group, groupBy });
+  const fallbackValue = summary.isError ? average(seriesValues(data, rowKey)) : undefined;
   const summaryValue = typeof summaryRaw === "number" ? summaryRaw : fallbackValue;
   const hasLoaded =
     filledData?.length !== undefined && (summary.data !== undefined || summary.isError);
@@ -102,22 +114,37 @@ export function monitorPeriodLabel({
   return `${format(startDate, "MMM d")} - ${format(endDate, "MMM d, yyyy")}`;
 }
 
+/** A row key as its group and configured series key, matched by the known series suffix. */
+function splitRowKey({
+  rowKey,
+  configuredKeys,
+}: {
+  rowKey: string;
+  configuredKeys: readonly string[];
+}): { seriesKey: string; group?: string } {
+  if (configuredKeys.includes(rowKey)) return { seriesKey: rowKey };
+  const seriesKey = configuredKeys.find((key) => rowKey.endsWith(`>${key}`));
+  if (seriesKey === undefined) return { seriesKey: rowKey };
+  return { seriesKey, group: rowKey.slice(0, rowKey.length - seriesKey.length - 1) };
+}
+
 /** The series' value in the one full-period bucket, under its group when the chart is grouped. */
 function fullPeriodValue({
   summary,
   seriesKey,
+  group,
   groupBy,
 }: {
   summary: AnalyticsTimeseriesResult | undefined;
   seriesKey: string;
+  group: string | undefined;
   groupBy: string | undefined;
 }): unknown {
   const bucket = summary?.currentPeriod?.[0];
-  const split = seriesKey.indexOf(">");
-  if (!groupBy || split < 0) return bucket?.[seriesKey];
+  if (!groupBy || group === undefined) return bucket?.[seriesKey];
   const groups = bucket?.[groupBy];
   if (typeof groups !== "object" || groups === null) return undefined;
-  return groups[seriesKey.slice(0, split)]?.[seriesKey.slice(split + 1)];
+  return groups[group]?.[seriesKey];
 }
 
 function seriesValues(rows: readonly MonitorRow[] | undefined, key: string): number[] | undefined {

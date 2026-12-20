@@ -215,4 +215,101 @@ describe("given an SDK logs evaluation results for rows that produced traces", (
       expect(reported).toEqual(["trace-0b", "trace-1b", undefined]);
     });
   });
+
+  describe("when a verdict with no target matches rows that name different traces", () => {
+    /** @scenario "An SDK verdict whose matching rows name different traces is left unlinked" */
+    it("reports it with no trace, and links one whose rows agree", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [
+            { index: 0, target_id: "a", entry: {}, trace_id: "trace-0a" },
+            { index: 0, target_id: "b", entry: {}, trace_id: "trace-0b" },
+            { index: 1, target_id: "a", entry: {}, trace_id: "trace-1" },
+            { index: 1, target_id: "b", entry: {}, trace_id: "trace-1" },
+          ],
+          evaluations: [
+            { evaluator: "exact", index: 0, status: "processed", score: 1 },
+            { evaluator: "exact", index: 1, status: "processed", score: 1 },
+          ],
+        },
+      });
+
+      const reported = calls
+        .filter(([name]) => name === "reportEvaluation")
+        .map(([, input]) => input.traceId);
+      expect(reported).toEqual([undefined, "trace-1"]);
+    });
+  });
+
+  describe("when the verdict's dataset row arrived in an earlier upload part", () => {
+    /** @scenario "An SDK verdict whose row arrived in an earlier upload part is left unlinked" */
+    it("reports it with no trace", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [{ index: 0, entry: {}, trace_id: "trace-0" }],
+        },
+      });
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          evaluations: [{ evaluator: "exact", index: 0, status: "processed", score: 1 }],
+        },
+      });
+
+      expect(calls.find(([name]) => name === "reportEvaluation")?.[1]).toMatchObject({
+        traceId: undefined,
+      });
+    });
+  });
+
+  describe("when a batch carries thousands of rows and verdicts", () => {
+    /** @scenario "A large SDK batch matches each verdict to its row without rescanning the dataset" */
+    it("reads each row's index a bounded number of times, not once per verdict", async () => {
+      const { service, calls } = recordingBatchLog();
+      const size = 2_000;
+      let indexReads = 0;
+      const dataset = Array.from({ length: size }, (_, i) => {
+        const row = { entry: {}, trace_id: `trace-${i}` };
+        Object.defineProperty(row, "index", {
+          enumerable: true,
+          get: () => {
+            indexReads += 1;
+            return i;
+          },
+        });
+        return row as typeof row & { index: number };
+      });
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset,
+          evaluations: Array.from({ length: size }, (_, i) => ({
+            evaluator: "exact",
+            index: i,
+            status: "processed" as const,
+            score: 1,
+          })),
+        },
+      });
+
+      const reported = calls.filter(([name]) => name === "reportEvaluation");
+      expect(reported.at(-1)?.[1]).toMatchObject({ traceId: `trace-${size - 1}` });
+      expect(indexReads).toBeLessThan(size * 10);
+    });
+  });
 });

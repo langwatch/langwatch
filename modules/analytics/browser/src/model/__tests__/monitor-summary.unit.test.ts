@@ -91,6 +91,7 @@ describe("given a monitor chart with two series", () => {
     it("gives each series its own value, and the card the least healthy colour and largest scale", () => {
       const summary = summarizeMonitorSeries({
         seriesKeys: [PASS, KEY],
+        configuredKeys: [PASS, KEY],
         data: [...rows(PASS, [0.2]), ...rows(KEY, [4])],
         filledData: [...rows(PASS, [0.2]), ...rows(KEY, [4])],
         summary: {
@@ -113,6 +114,7 @@ describe("given a monitor chart with two series", () => {
     it("reads a grouped series from its group in the full-period bucket", () => {
       const summary = summarizeMonitorSeries({
         seriesKeys: [`passed>${KEY}`, `failed>${KEY}`],
+        configuredKeys: [KEY],
         data: [],
         filledData: [],
         groupBy: "evaluations.evaluation_passed",
@@ -132,6 +134,61 @@ describe("given a monitor chart with two series", () => {
       });
 
       expect(summary.series.map((one) => one.summaryValue)).toEqual([7, 2]);
+    });
+
+    /** @scenario "A monitor headline summarises every series it charts" */
+    it("keeps a group label that holds the group delimiter whole", () => {
+      const group = "score > 0.5";
+      const summary = summarizeMonitorSeries({
+        seriesKeys: [`${group}>${KEY}`],
+        configuredKeys: [KEY],
+        data: [],
+        filledData: [],
+        groupBy: "evaluations.evaluation_label",
+        summary: {
+          data: {
+            currentPeriod: [
+              { date: "full", "evaluations.evaluation_label": { [group]: { [KEY]: 0.7 } } },
+            ],
+            previousPeriod: [],
+          },
+          isError: false,
+        },
+        disabled: false,
+      });
+
+      expect(summary.series.map((one) => [one.seriesKey, one.summaryValue])).toEqual([
+        [`${group}>${KEY}`, 0.7],
+      ]);
+    });
+
+    /** @scenario "A monitor headline summarises every series it charts" */
+    it("reads a score grouped under a label named pass_rate as a score, not a pass rate", () => {
+      const rowKey = `pass_rate>${KEY}`;
+      const summary = summarizeMonitorSeries({
+        seriesKeys: [rowKey],
+        configuredKeys: [KEY],
+        data: rows(rowKey, [3]),
+        filledData: rows(rowKey, [3]),
+        groupBy: "evaluations.evaluation_label",
+        summary: {
+          data: {
+            currentPeriod: [
+              { date: "full", "evaluations.evaluation_label": { pass_rate: { [KEY]: 0.5 } } },
+            ],
+            previousPeriod: [],
+          },
+          isError: false,
+        },
+        disabled: false,
+      });
+
+      expect(summary.series[0]).toMatchObject({
+        summaryValue: 0.5,
+        isPassRate: false,
+        scoreLabel: "Average Score",
+        maxValue: 3,
+      });
     });
   });
 });

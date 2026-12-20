@@ -5,11 +5,15 @@ import { Box, GridItem, HStack, SimpleGrid, Text } from "@langwatch/design-syste
 import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { BarChart2 } from "lucide-react";
-import { Fragment, useCallback } from "react";
+import { Fragment } from "react";
 
 import { useProjectMonitors } from "../../../behavior/use-dashboards.ts";
 import { useFilterOptions } from "../../../behavior/use-filter-options.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import {
+  traceExplorerQuery,
+  type EvaluationDrilldown,
+} from "../../../model/evaluation-drilldown.ts";
 import { evaluatorCardsOf, type EvaluatorCard } from "../../../model/evaluator-cards.ts";
 import AnalyticsLayout from "../../../ui/sections/analytics-layout.tsx";
 import { CustomGraph, type CustomGraphInput } from "../../../ui/sections/custom-graph.tsx";
@@ -62,15 +66,7 @@ const DisabledNote = () => (
 
 const renderGridItems = (
   checks: readonly EvaluatorCard[],
-  onGraphClick: (params: {
-    evaluatorId: string;
-    groupKey?: string;
-    date?: string;
-    startDate?: string;
-    endDate?: string;
-    checkType: string;
-    isGuardrail: boolean;
-  }) => void,
+  onGraphClick: (params: EvaluationDrilldown) => void,
 ) => {
   return checks.map((check) => {
     // Both are assigned in every branch below; declared without an initialiser
@@ -272,8 +268,7 @@ const renderGridItems = (
                 onGraphClick({
                   evaluatorId: check.id,
                   groupKey: params.groupKey,
-                  checkType: check.checkType,
-                  isGuardrail: isVerdictCard,
+                  chart: check.chart,
                 });
               }}
             />
@@ -305,8 +300,7 @@ const renderGridItems = (
                   date: params.date,
                   startDate: params.startDate,
                   endDate: params.endDate,
-                  checkType: check.checkType,
-                  isGuardrail: isVerdictCard,
+                  chart: check.chart,
                 });
               }}
             />
@@ -328,70 +322,6 @@ const renderGridItems = (
   });
 };
 
-interface GraphClickParams {
-  evaluatorId: string;
-  groupKey?: string;
-  date?: string;
-  startDate?: string;
-  endDate?: string;
-  checkType: string;
-  isGuardrail: boolean;
-}
-
-function traceExplorerQuery(params: GraphClickParams): string {
-  const isCategoryEvaluator = params.checkType === "langevals/llm_category";
-
-  // Build filter parameters using dot notation with evaluator ID as key
-  // Format: evaluation_passed.{evaluatorId}=0|1 and evaluation_run.{evaluatorId}=processed
-  const filterParams: Record<string, string | string[]> = {
-    [`evaluation_run.${params.evaluatorId}`]: ["processed"], // Excludes error/scheduled
-  };
-
-  // Add appropriate filter based on evaluator type. status="processed" is filtered
-  // first to exclude error/scheduled, then the specific filter (passed/label) is added.
-  if (params.isGuardrail && params.groupKey) {
-    // For guardrail evaluators, filter by passed/failed. groupKey comes from the graph
-    // and can be "passed", "failed", "1", "0", "true", "false", "positive", "negative"
-    const passed =
-      params.groupKey === "passed" ||
-      params.groupKey === "true" ||
-      params.groupKey === "positive" ||
-      params.groupKey === "1";
-    const failed =
-      params.groupKey === "failed" ||
-      params.groupKey === "false" ||
-      params.groupKey === "negative" ||
-      params.groupKey === "0";
-
-    if (passed) {
-      filterParams[`evaluation_passed.${params.evaluatorId}`] = "1";
-    } else if (failed) {
-      filterParams[`evaluation_passed.${params.evaluatorId}`] = "0";
-    }
-  } else if (isCategoryEvaluator && params.groupKey) {
-    // For category evaluators, filter by label
-    filterParams[`evaluation_label.${params.evaluatorId}`] = params.groupKey;
-  }
-
-  // Add date range filter if provided (for bar chart drill-down)
-  if (params.startDate && params.endDate) {
-    filterParams.startDate = params.startDate;
-    filterParams.endDate = params.endDate;
-  }
-
-  // Navigate to the Trace Explorer with query parameters. A whole address
-  // rather than a merge: none of this page's parameters mean anything on
-  // the trace explorer.
-  return Object.entries(filterParams)
-    .map(
-      ([key, value]) =>
-        `${encodeURIComponent(key)}=${encodeURIComponent(
-          Array.isArray(value) ? value.join(",") : value,
-        )}`,
-    )
-    .join("&");
-}
-
 function EvaluationsContent() {
   const host = useAnalyticsHost();
   const project = host.project();
@@ -403,26 +333,23 @@ function EvaluationsContent() {
   const evaluators = useFilterOptions({ field: "evaluations.evaluator_id" }).data?.options ?? [];
   const withVerdicts =
     useFilterOptions({ field: "evaluations.evaluator_id.has_passed" }).data?.options ?? [];
-  const withLabels =
-    useFilterOptions({ field: "evaluations.evaluator_id.has_label" }).data?.options ?? [];
+  const withScores =
+    useFilterOptions({ field: "evaluations.evaluator_id.has_score" }).data?.options ?? [];
   // An aggregate's members run no monitor, so it shows only the cards over every evaluation.
   const cards = isAggregate
     ? []
-    : evaluatorCardsOf({ monitors: monitors ?? [], evaluators, withVerdicts, withLabels });
+    : evaluatorCardsOf({ monitors: monitors ?? [], evaluators, withVerdicts, withScores });
   const selectedEvaluationId = host.route().query.evaluationId;
   const selectedEvaluation = cards.find((check) => check.id === selectedEvaluationId);
   const visibleChecks = selectedEvaluation ? [selectedEvaluation] : cards;
   const showsOverallCards = (isAggregate || visibleChecks.length > 0) && !selectedEvaluation;
 
-  const handleGraphClick = useCallback(
-    (params: GraphClickParams) => {
-      if (!project || !params.evaluatorId) {
-        return;
-      }
-      host.navigate(`/${project.slug}/traces?${traceExplorerQuery(params)}`);
-    },
-    [project, host],
-  );
+  const handleGraphClick = (params: EvaluationDrilldown) => {
+    if (!project || !params.evaluatorId) {
+      return;
+    }
+    host.navigate(`/${project.slug}/traces?${traceExplorerQuery(params)}`);
+  };
 
   return (
     <AnalyticsLayout tab="evaluations">

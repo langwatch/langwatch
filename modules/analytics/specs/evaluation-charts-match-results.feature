@@ -18,6 +18,14 @@ Feature: Evaluation charts agree with the evaluation results lists
     When the Online Evaluations table reads that evaluation's pass rate trend
     Then the pass rate is 100%, as its results list shows
 
+  @unit
+  Scenario: An online evaluation's chart still loads when the column list cannot be read
+    Given a ClickHouse target that has no Origin column yet
+    And its column list could not be read, so the read names Origin
+    When the online results are charted and ClickHouse refuses the missing Origin column
+    Then the read is retried once with Origin as NULL, falling back to the guardrail flag
+    And any other failure is raised as it was, with no retry
+
   @integration
   Scenario: Grouping one evaluator by verdict keeps errored, processing and skipped results apart
     Given an evaluator with a score-only, an errored, a still-processing and a skipped result
@@ -57,6 +65,18 @@ Feature: Evaluation charts agree with the evaluation results lists
     Then the overall cards and the SDK evaluator's card show
 
   @unit
+  Scenario: An evaluator that is no monitor draws the chart its results carry
+    Given evaluators with verdicts, with scores, and with only labels such as "failed"
+    When their cards are built
+    Then they draw a verdict chart, a score chart and a label chart, in that order of preference
+
+  @unit
+  Scenario: A click on an evaluator card opens the traces it counted
+    Given an evaluator card that draws labels, verdicts or scores
+    When a data point on it is clicked
+    Then the trace explorer narrows to the clicked label or verdict, whatever the evaluator type
+
+  @unit
   Scenario: Verdict and label buckets are named for what they hold
     Given a chart grouped by verdict or by label
     Then the errored, processing and skipped buckets read "Errored", "Processing" and "Skipped"
@@ -67,3 +87,4 @@ Feature: Evaluation charts agree with the evaluation results lists
     Given a monitor chart with two series
     When its headline is summarised
     Then each series gets its own value, maximum and colour
+    And a group label never changes which series or metric a value belongs to
