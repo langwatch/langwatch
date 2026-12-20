@@ -150,17 +150,25 @@ function chipsOfField({ field, value }: { field: string; value: unknown }): Filt
   });
 }
 
+/** A stored filter object, or its JSON; anything else reads as no filters. */
+function storedFiltersOf(filters: unknown): Record<string, unknown> {
+  if (typeof filters !== "string") return isRecord(filters) ? filters : {};
+  try {
+    const parsed: unknown = JSON.parse(filters);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The stored values of these filters that can never match, for the list's warning. */
+export function neverMatchingValuesOf(filters: unknown): string[] {
+  return findUnmatchableFilterValues(storedFiltersOf(filters)).map((found) => found.value);
+}
+
 /** Every chip a stored filter object (or its JSON) shows, in field order. */
 export function filterChipsOf(filters: string | Record<string, unknown>): FilterChip[] {
-  let parsed: unknown = filters;
-  if (typeof filters === "string") {
-    try {
-      parsed = JSON.parse(filters);
-    } catch {
-      return [];
-    }
-  }
-  if (!isRecord(parsed)) return [];
+  const parsed = storedFiltersOf(filters);
   const unmatchable = findUnmatchableFilterValues(parsed);
   return Object.entries(parsed).flatMap(([field, value]) =>
     chipsOfField({ field, value }).map((chip) => {
