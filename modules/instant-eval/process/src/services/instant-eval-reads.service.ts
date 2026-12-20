@@ -14,6 +14,7 @@ import {
 } from "@langwatch/instant-eval-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { INSTANT_EVAL_STALL_THRESHOLD_MS } from "../eventing/instant-eval-processing-data.process.ts";
 import type {
   InstantEvalJudgmentPage,
   InstantEvalJudgmentsRepository,
@@ -93,7 +94,11 @@ export class InstantEvalReadsService {
   }): Promise<InstantEvalRunRow> {
     const row = await this.runs.findById({ projectId, runId });
     if (!row) throw new InstantEvalRunNotFoundError({ runId });
-    return instantEvalRunAsRead({ row, now: this.now() });
+    return instantEvalRunAsRead({
+      row,
+      now: this.now(),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
   }
 
   /** The project's runs, newest first. Empty when it has none. */
@@ -105,7 +110,9 @@ export class InstantEvalReadsService {
   }): Promise<InstantEvalRunRow[]> {
     const now = this.now();
     const rows = await this.runs.findPage(input);
-    return rows.map((row) => instantEvalRunAsRead({ row, now }));
+    return rows.map((row) =>
+      instantEvalRunAsRead({ row, now, stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS }),
+    );
   }
 
   /** One page of the run's judgements. */
@@ -153,7 +160,13 @@ export class InstantEvalReadsService {
   }): Promise<InstantEvalRunProgress[]> {
     const rows = await Promise.all(runIds.map((runId) => this.runs.findById({ projectId, runId })));
     const now = this.now();
-    return rows.filter(isRow).map((row) => toProgress(instantEvalRunAsRead({ row, now })));
+    return rows
+      .filter(isRow)
+      .map((row) =>
+        toProgress(
+          instantEvalRunAsRead({ row, now, stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS }),
+        ),
+      );
   }
 }
 
