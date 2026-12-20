@@ -95,16 +95,13 @@ export class PiiPieceAnswersService {
 
   /**
    * As `recall`, but `unavailable` when nothing can be kept or the answers could not be read.
-   * `counted: false` reads without counting hits and misses, for a read that serves a write.
    */
   async recallKept({
     scope,
     texts,
-    counted = true,
   }: {
     scope: PieceAnswerScope;
     texts: readonly string[];
-    counted?: boolean;
   }): Promise<(RecalledPieceAnswer | undefined)[] | "unavailable"> {
     const key = this.key;
     if (!key) return "unavailable";
@@ -112,7 +109,7 @@ export class PiiPieceAnswersService {
     const keys = texts.map((text) => pieceAnswerKeyOf({ key, model: this.model, scope, text }));
     const found = await this.#read([...new Set(keys)]);
     if (!found) {
-      if (counted) this.metrics.pieceAnswers("unavailable", texts.length);
+      this.metrics.pieceAnswers("unavailable", texts.length);
       return "unavailable";
     }
     const values = new Map(found.map((entry) => [entry.key, entry.value]));
@@ -124,7 +121,6 @@ export class PiiPieceAnswersService {
         ? { findings: read.findings, anonymized: read.anonymized }
         : undefined;
     });
-    if (!counted) return answers;
     const hits = answers.filter((answer) => answer !== undefined).length;
     this.metrics.pieceAnswers("hit", hits);
     this.metrics.pieceAnswers("miss", texts.length - hits);
@@ -150,9 +146,9 @@ export class PiiPieceAnswersService {
   }
 
   /**
-   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16), with
-   * those already kept for it read just before: a clean answer never replaces a kept name. When
-   * the kept answers cannot be read, nothing is written.
+   * Keeps each line's findings, in its own code points, for `ttlMs` (ADR-207 decision 16), united
+   * in one step with those already kept for it: a clean answer, or another process's answer
+   * landing at the same moment, never drops a kept name.
    */
   async rememberLines({
     scope,
@@ -163,24 +159,11 @@ export class PiiPieceAnswersService {
     lines: readonly LineAnswer[];
     ttlMs: number;
   }): Promise<void> {
-    const fresh = unitedLineAnswers(lines);
-    const earlier = await this.recallKept({
-      scope,
-      texts: fresh.map(({ text }) => text),
-      counted: false,
-    });
-    if (earlier === "unavailable") return;
-    const kept = fresh.flatMap(({ text, field }, index) => {
-      const answer = earlier[index];
-      return answer ? [{ text, field, findings: answer.findings }] : [];
-    });
-    const unique = unitedLineAnswers([...kept, ...fresh]);
     await this.#keep({
       scope,
-      stored: unique.map(({ text, findings }) => ({
+      stored: unitedLineAnswers(lines).map(({ text, findings }) => ({
         text,
         stored: storedLineAnswerOf({ text, findings }),
-        onlyIfAbsent: findings.length === 0,
       })),
       ttlMs,
     });
@@ -192,25 +175,21 @@ export class PiiPieceAnswersService {
     ttlMs,
   }: {
     scope: PieceAnswerScope;
-    stored: readonly Readonly<{
-      text: string;
-      stored: StoredPieceAnswer;
-      onlyIfAbsent?: boolean;
-    }>[];
+    stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
     ttlMs: number;
   }): Promise<void> {
     const key = this.key;
     if (!key || stored.length === 0) return;
     const entries: KeptPieceAnswer[] = [];
-    for (const { text, stored: value, onlyIfAbsent } of stored) {
+    for (const { text, stored: value } of stored) {
       if (value.kind === "unkept") continue;
       const entryKey = pieceAnswerKeyOf({ key, model: this.model, scope, text });
-      entries.push({ key: entryKey, value: value.value, onlyIfAbsent });
+      entries.push({ key: entryKey, value: value.value });
     }
     this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;
     try {
-      const written = await this.repository.setValues({ entries, ttlMs });
+      const written = await this.repository.mergeValues({ entries, ttlMs });
       this.metrics.pieceAnswers("kept", written);
       this.metrics.pieceAnswers("unavailable", entries.length - written);
     } catch (error) {
