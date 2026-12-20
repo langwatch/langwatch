@@ -27,6 +27,8 @@ import type {
 } from "./clickhouse.instant-eval-session.store.ts";
 
 const TABLE_NAME = "eval_results" as const;
+/** The same rows sorted by question, filled by a view on every insert (migration 00148). */
+const BY_QUESTION_TABLE_NAME = "eval_results_by_question" as const;
 
 const totalRowsSchema = z.array(z.object({ Total: z.string() }));
 const traceRowsSchema = z.array(evalTraceResultRowSchema);
@@ -36,8 +38,8 @@ const logger = createLogger("langwatch:instant-evals:eval-results-repository");
 
 /**
  * The latest judged row per key, read as one tuple: an aggregate over a Nullable column skips
- * its NULLs, so a separate argMax per column could mix two rows into one verdict. The inner read
- * carries the tenant and the trace-time window; the key columns lead the sort key.
+ * its NULLs, so a separate argMax per column could mix two rows into one verdict. It reads the
+ * copy sorted by question, so one question over many traces reads only that question's granules.
  */
 const RECALL_QUERY = `
   SELECT
@@ -62,7 +64,7 @@ const RECALL_QUERY = `
         (SourceId, Score, Label, Probability, Probabilities, JudgedAt, UpdatedAt),
         (JudgedAt, UpdatedAt, SourceId)
       ) AS Latest
-    FROM ${TABLE_NAME}
+    FROM ${BY_QUESTION_TABLE_NAME}
     WHERE TenantId = {tenantId:String}
       AND OccurredAt >= {occurredFrom:DateTime64(3)}
       AND OccurredAt <= {occurredUntil:DateTime64(3)}
@@ -148,14 +150,16 @@ export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
     if (!this.clickhouse) {
       throw new Error("The Instant Evals results repository was built without its writer");
     }
-    await this.clickhouse.command({
-      tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
-    });
+    for (const table of [TABLE_NAME, BY_QUESTION_TABLE_NAME]) {
+      await this.clickhouse.command({
+        tenantId,
+        table,
+        kind: "write",
+        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        params: { tenantId, traceIds: [...traceIds] },
+        settings: { mutations_sync: 2 },
+      });
+    }
   }
 
   async insert(records: readonly EvalResultRecord[]): Promise<void> {
