@@ -18,4 +18,16 @@ describe("datasetRowIdOf", () => {
     expect(refire).not.toBe(first);
     expect(retry).toBe(refire);
   });
+
+  /** @scenario "A reused trace id adds dataset rows of its own beside the earlier fire's rows" */
+  it("never gives a re-fire the id of a first fire, whatever the trace id", () => {
+    const lapsedFireAtMs = 1_645_647_446_016;
+    const marker = lapsedFireAtMs.toString(36);
+    const refire = datasetRowIdOf({ triggerId: "t", traceId: "x", lapsedFireAtMs, index: 0 });
+    const lookalikes = [`x-r${marker}`, `x-0-r${marker}`, "x-0", `x-r${marker}-0`].flatMap(
+      (traceId) => [0, 1].map((index) => datasetRowIdOf({ triggerId: "t", traceId, index })),
+    );
+
+    expect(lookalikes).not.toContain(refire);
+  });
 });

@@ -196,7 +196,9 @@ function parseUnderLine(
     (minResults ?? VALUE_ALERT_DEFAULT_MIN_RESULTS) === VALUE_ALERT_DEFAULT_MIN_RESULTS &&
     (cooldownMinutes ?? VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES) ===
       VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES;
-  return defaults ? { threshold, windowMinutes: timePeriod } : undefined;
+  // A window the picker does not offer could not be shown: leave the alert undrawn.
+  const drawable = (RATE_WINDOWS_MINUTES as readonly number[]).includes(timePeriod);
+  return defaults && drawable ? { threshold, windowMinutes: timePeriod } : undefined;
 }
 
 /** The rate a stored rule says, when it is the block's. */

@@ -97,6 +97,20 @@ describe("follow-up statements", () => {
   });
 
   /** @scenario "A trigger edited into something else cannot be drawn" */
+  it("leaves an alert over a window the picker does not offer undrawn", () => {
+    expect(
+      parseFollowUpWhen({
+        monitorId: "monitor_1",
+        trigger: {
+          query: printScoreStatement("monitor_1"),
+          actionParams: { ...buildScoreRule({ threshold: 0.7, windowMinutes: 5 }) },
+          notificationCadence: "immediate",
+        },
+      }),
+    ).toBeUndefined();
+  });
+
+  /** @scenario "A trigger edited into something else cannot be drawn" */
   it("refuses a statement that says more than the block writes", () => {
     expect(
       parseFollowUpWhen({

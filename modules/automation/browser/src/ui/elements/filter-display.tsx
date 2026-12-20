@@ -123,14 +123,17 @@ const UnkeyedFilterChip = ({ chip }: { chip: Extract<FilterChip, { kind: "unkeye
 
 type ConditionChip = Extract<FilterChip, { kind: "condition" }>;
 
-/** A condition whose stored value no result can hold, so it never matches. */
+/** A condition with a stored value no result can hold: dead, or only that alternative is. */
 const UnmatchableFilterChip = ({ chip }: { chip: ConditionChip }) => (
   <Tooltip
     content={
       <Text textStyle="xs">
-        No evaluation result can hold {chip.unmatchable}, so this automation never fires. Edit the
-        condition to a state from the list, or a score range written as two numbers, the lower
-        first.
+        No evaluation result can hold {chip.unmatchable},{" "}
+        {chip.othersMatch
+          ? "so that value never matches. The other values still do."
+          : "so this automation never fires."}{" "}
+        Edit the condition to a state from the list, or a score range written as two numbers, the
+        lower first.
       </Text>
     }
     positioning={{ placement: "top" }}
@@ -139,8 +142,9 @@ const UnmatchableFilterChip = ({ chip }: { chip: ConditionChip }) => (
     <Box width="100%" data-testid="unmatchable-filter-chip">
       <FilterContainer tone="warning">
         <FilterLabel label={chip.label} keys={chip.keys} />
+        {chip.othersMatch && <FilterValue shouldClamp={false}>{chip.value}</FilterValue>}
         <Box padding={1} minWidth={0} color="orange.fg" overflowWrap="anywhere">
-          never matches: {chip.unmatchable}
+          {chip.othersMatch ? "never matches, ignored" : "never matches"}: {chip.unmatchable}
         </Box>
       </FilterContainer>
     </Box>
@@ -154,7 +158,7 @@ const ChipOf = ({
   shouldClampValues,
 }: { chip: FilterChip } & Omit<FilterDisplayProps, "filters">) => {
   if (chip.kind === "unkeyed") return <UnkeyedFilterChip chip={chip} />;
-  if (chip.unmatchable) return <UnmatchableFilterChip chip={chip} />;
+  if (chip.unmatchable !== undefined) return <UnmatchableFilterChip chip={chip} />;
   return (
     <FilterContainer hasBorder={hasBorder}>
       <FilterLabel label={chip.label} keys={chip.keys} />

@@ -13,9 +13,9 @@ export function traceFireReuseCutoff(now: Instant): Instant {
 }
 
 /**
- * The id of a dataset row a fire adds. A first fire keeps the id it always had; a fire of a reused
- * trace id is named by the earlier fire it replaces, so it never collides with that fire's rows
- * and every retry of it writes the same id.
+ * The id of a dataset row a fire adds. A first fire keeps the id it always had, ending in its
+ * index; a fire of a reused trace id ends in `-r<earlier fire time>`, so no trace id can make one
+ * read as the other, and every retry of it writes the same id.
  */
 export function datasetRowIdOf(input: {
   triggerId: string;
@@ -23,6 +23,6 @@ export function datasetRowIdOf(input: {
   lapsedFireAtMs?: number;
   index: number;
 }): string {
-  const firing = input.lapsedFireAtMs === undefined ? "" : `r${input.lapsedFireAtMs.toString(36)}-`;
-  return `${input.triggerId}-${input.traceId}-${firing}${input.index}`;
+  const firing = input.lapsedFireAtMs === undefined ? "" : `-r${input.lapsedFireAtMs.toString(36)}`;
+  return `${input.triggerId}-${input.traceId}-${input.index}${firing}`;
 }

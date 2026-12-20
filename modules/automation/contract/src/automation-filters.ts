@@ -130,6 +130,8 @@ export interface UnmatchableFilterValue {
   keys: string[];
   value: string;
   reason: UnmatchableFilterReason;
+  /** Another value of the same condition can still match, so only this alternative is dead. */
+  othersMatch: boolean;
 }
 
 /** A score range as the match preview reads it: two finite bounds, the lower one first. */
@@ -159,17 +161,19 @@ function leavesOf(value: unknown): { keys: string[]; values: unknown[] }[] {
 const KNOWN_STATES: ReadonlySet<string> = new Set(EVALUATION_RUN_STATES);
 
 function unknownStates(value: unknown): UnmatchableFilterValue[] {
-  return leavesOf(value).flatMap(({ keys, values }) =>
-    values
-      .map(String)
+  return leavesOf(value).flatMap(({ keys, values }) => {
+    const states = values.map(String);
+    const othersMatch = states.some((state) => KNOWN_STATES.has(state));
+    return states
       .filter((state) => !KNOWN_STATES.has(state))
       .map((state) => ({
         field: "evaluations.state" as const,
         keys,
         value: state,
         reason: "unknown_state" as const,
-      })),
-  );
+        othersMatch,
+      }));
+  });
 }
 
 /**
@@ -191,6 +195,7 @@ function invalidScoreRanges(value: unknown): UnmatchableFilterValue[] {
         keys,
         value: values.map(String).join(", "),
         reason: "invalid_score_range" as const,
+        othersMatch: false,
       },
     ];
   });

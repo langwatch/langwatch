@@ -111,7 +111,7 @@ describe("a dataset trigger on a rows query", () => {
     await persist(fixture);
 
     expect(appendedRecords(fixture).map((record) => record.id)).toEqual([
-      "trigger-1-trace-1-r1000-0",
+      "trigger-1-trace-1-0-r1000",
     ]);
   });
 
