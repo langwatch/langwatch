@@ -32,7 +32,10 @@ const LEGACY_ORIGIN_RULES: {
     origin: "simulation",
   },
   {
-    check: (s) => s.spanAttributes["metadata.platform"] === "optimization_studio",
+    // The REST collector writes a body's metadata on the resource as langwatch.metadata.*.
+    check: (s) =>
+      s.spanAttributes["metadata.platform"] === "optimization_studio" ||
+      s.resourceAttributes["langwatch.metadata.platform"] === "optimization_studio",
     origin: "workflow",
   },
   {

@@ -1,4 +1,8 @@
-import type { NormalizedSpan } from "@langwatch/trace-contract";
+import {
+  type NormalizedSpan,
+  passesTraceOriginGuards,
+  SPAN_RECEIVED_EVENT_TYPE,
+} from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { TraceSummaryFoldProjection } from "../trace-summary.projection.ts";
@@ -333,6 +337,34 @@ describe("applySpanToSummary() langwatch.origin hoisting", () => {
       const state = applySpanToSummary({ state: afterEval, span: markerChild });
 
       expect(state.attributes["langwatch.origin"]).toBe("evaluation");
+    });
+
+    /** @scenario "A REST collector trace without an origin is an application trace on arrival" */
+    it("passes the evaluation trigger's origin guard on its first span, without a resolution", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        instrumentationScope: REST_COLLECTOR,
+      });
+      const folded = applySpanToSummary({ state: createInitState(), span: root });
+      const now = Date.now();
+      const span = { type: SPAN_RECEIVED_EVENT_TYPE, occurredAt: now, createdAt: now };
+
+      expect(passesTraceOriginGuards(span, { ...folded, occurredAt: now })).toBe(true);
+    });
+
+    /** @scenario "A REST collector trace keeps the origin its spans name" */
+    it("resolves to workflow when the body names the optimization studio platform", () => {
+      const root = originSpan({
+        parentSpanId: null,
+        spanAttributes: {},
+        resourceAttributes: { "langwatch.metadata.platform": "optimization_studio" },
+        instrumentationScope: REST_COLLECTOR,
+      });
+
+      const state = applySpanToSummary({ state: createInitState(), span: root });
+
+      expect(state.attributes["langwatch.origin"]).toBe("workflow");
     });
 
     it("keeps an SDK root's application origin when a child carries a legacy marker", () => {
