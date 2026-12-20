@@ -37,6 +37,7 @@ import {
 import {
   type BudgetedText,
   budgetedTextOf,
+  analysisItemOf,
   budgetUsedAfter,
 } from "../rules/pii-redaction-budget.rules.ts";
 import { spanCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
@@ -309,24 +310,21 @@ export class OtlpSpanPiiRedactionService {
       effectivePiiLevel: lambda?.effectivePiiLevel,
       levelUnresolved,
     });
-    // No options means the analysis pass was skipped (disabled, or the service
-    // is not configured outside production) — report that it did not run so the
-    // caller can mark a requested strict pass as incomplete.
-    if (redaction.kind === "skip_redaction") {
-      return false;
-    }
+    // Skipped (disabled, or no service outside production): the caller marks a strict pass.
+    if (redaction.kind === "skip_redaction") return false;
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {
       const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
       const recordKey = `${span.traceId}:${span.spanId}`;
       const sent = entries.flatMap((entry) =>
-        entry.budgeted
-          .filter((budgeted) => budgeted.sent.length > 0)
-          .map((budgeted) => ({
-            budgeted,
-            item: { text: budgeted.sent, isNameExempt: entry.isNameExempt, recordKey },
-          })),
+        entry.budgeted.flatMap((budgeted, index) => {
+          if (budgeted.sent.length === 0) return [];
+          const { isNameExempt } = entry;
+          const field = entry.scoped.fields[index];
+          const item = { ...analysisItemOf({ budgeted, isNameExempt, field }), recordKey };
+          return [{ budgeted, item }];
+        }),
       );
       return { span, entries, sent: sent.map((each) => ({ ...each, span })) };
     });

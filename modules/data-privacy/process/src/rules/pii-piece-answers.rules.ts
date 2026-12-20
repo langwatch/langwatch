@@ -35,6 +35,8 @@ export type PieceAnswerScope = Readonly<{
   piiRedactionLevel: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
   minThreshold?: number | undefined;
+  /** The listed field's key, for a field's whole value: its answer is reused only there. */
+  field?: string | undefined;
 }>;
 
 /** The model's answer for one text: findings in its code points, and its own masked text. */
@@ -63,6 +65,7 @@ export function pieceAnswerKeyOf({
     scope.piiRedactionLevel,
     entities,
     scope.minThreshold ?? null,
+    ...(scope.field === undefined ? [] : [{ field: scope.field }]),
   ];
   return createHmac("sha256", key)
     .update(JSON.stringify(settings))

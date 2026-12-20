@@ -170,9 +170,9 @@ export class PiiPieceAnswersService {
       counted: false,
     });
     if (earlier === "unavailable") return;
-    const kept = fresh.flatMap(({ text }, index) => {
+    const kept = fresh.flatMap(({ text, field }, index) => {
       const answer = earlier[index];
-      return answer ? [{ text, findings: answer.findings }] : [];
+      return answer ? [{ text, field, findings: answer.findings }] : [];
     });
     const unique = unitedLineAnswers([...kept, ...fresh]);
     await this.#keep({
@@ -180,6 +180,7 @@ export class PiiPieceAnswersService {
       stored: unique.map(({ text, findings }) => ({
         text,
         stored: storedLineAnswerOf({ text, findings }),
+        onlyIfAbsent: findings.length === 0,
       })),
       ttlMs,
     });
@@ -191,16 +192,20 @@ export class PiiPieceAnswersService {
     ttlMs,
   }: {
     scope: PieceAnswerScope;
-    stored: readonly Readonly<{ text: string; stored: StoredPieceAnswer }>[];
+    stored: readonly Readonly<{
+      text: string;
+      stored: StoredPieceAnswer;
+      onlyIfAbsent?: boolean;
+    }>[];
     ttlMs: number;
   }): Promise<void> {
     const key = this.key;
     if (!key || stored.length === 0) return;
     const entries: KeptPieceAnswer[] = [];
-    for (const { text, stored: value } of stored) {
+    for (const { text, stored: value, onlyIfAbsent } of stored) {
       if (value.kind === "unkept") continue;
       const entryKey = pieceAnswerKeyOf({ key, model: this.model, scope, text });
-      entries.push({ key: entryKey, value: value.value });
+      entries.push({ key: entryKey, value: value.value, onlyIfAbsent });
     }
     this.metrics.pieceAnswers("unkept", stored.length - entries.length);
     if (entries.length === 0) return;

@@ -35,7 +35,9 @@ export class MemoryPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     entries: readonly KeptPieceAnswer[];
     ttlMs: number;
   }): Promise<number> {
-    for (const { key, value } of entries) {
+    for (const { key, value, onlyIfAbsent } of entries) {
+      const held = this.#entries.get(key);
+      if (onlyIfAbsent && held && held.until > this.now()) continue;
       this.#entries.delete(key);
       if (this.#entries.size >= MAX_HELD) {
         const oldest = this.#entries.keys().next().value;

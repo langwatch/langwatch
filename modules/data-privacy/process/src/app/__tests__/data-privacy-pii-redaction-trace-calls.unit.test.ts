@@ -23,6 +23,7 @@ import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
 import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
+import { fakePiiModel } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
@@ -69,8 +70,19 @@ const permissions = createApiFixture<AuthzApi>({
 });
 const entitlements = createApiFixture<EntitlementApi>();
 
-async function strictOrganizationOnTheModel() {
-  const model = maskingModel();
+/** The planted-findings model, so a packed text's answer can be cut back to each value. */
+function findingModel(): PresidioChannel & { calls: { texts: string[] }[] } {
+  const fake = fakePiiModel({ planted: [{ value: "Maria", entity: "PERSON", score: 0.9 }] });
+  return {
+    detect: (input) => fake.channel.detect(input),
+    get calls() {
+      return fake.calls.map((texts) => ({ texts }));
+    },
+  };
+}
+
+async function strictOrganizationOnTheModel({ fields }: { fields?: string[] } = {}) {
+  const model = fields ? findingModel() : maskingModel();
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -101,6 +113,14 @@ async function strictOrganizationOnTheModel() {
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
   await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  if (fields) {
+    await app.setForScope({
+      organizationId: ORGANIZATION_ID,
+      scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+      personalOnly: false,
+      config: { pii: { level: "strict", fields } },
+    });
+  }
   const priced = async () => {
     const events = await eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
@@ -216,6 +236,45 @@ describe("given a Strict organization routed to the PII redaction model", () => 
       expect(
         spans.every((span) => span.attributes[0]?.value.stringValue?.includes("[PERSON]")),
       ).toBe(true);
+    });
+  });
+});
+
+describe("given a Strict organization with a field rule, routed to the PII redaction model", () => {
+  /** Spans whose listed values are all new, so none is held from an earlier answer. */
+  const listedSpans = () =>
+    [0, 1, 2].map((n) =>
+      spanWith({ spanId: `span-${n}`, input: `{"first_name":"Maria ${n}","note":"order ${n}"}` }),
+    );
+
+  describe("when a coalesced batch packs its spans' listed values into one model text", () => {
+    /** @scenario "A trace's spans share one PII model call" */
+    it("bills each span what it is billed alone", async () => {
+      const together = await strictOrganizationOnTheModel({ fields: ["first_name", "note"] });
+      const alone = await strictOrganizationOnTheModel({ fields: ["first_name", "note"] });
+
+      await together.app.redactSpans({
+        spans: listedSpans().map((span) => ({ span, resource: null, piiRedactionLevel: "STRICT" })),
+        tenantId: PROJECT_ID,
+      });
+      for (const span of listedSpans()) {
+        await alone.app.redactSpan({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT",
+          tenantId: PROJECT_ID,
+        });
+      }
+
+      const factsOf = async (customer: typeof together) =>
+        (await customer.priced()).map(({ requestId, characters, texts, priceNanoUsd }) => ({
+          requestId,
+          characters,
+          texts,
+          priceNanoUsd,
+        }));
+      expect(together.model.calls.map((call) => call.texts.length)).toEqual([1]);
+      expect(await factsOf(together)).toEqual(await factsOf(alone));
     });
   });
 });

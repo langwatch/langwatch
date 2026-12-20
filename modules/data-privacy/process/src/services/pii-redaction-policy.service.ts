@@ -51,8 +51,16 @@ export type PIICheckOptions = {
  */
 export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
-/** One text to analyse, whether its name/place findings are dropped, and its record's key. */
-export type PiiAnalysisItem = { text: string; isNameExempt: boolean; recordKey?: string };
+/**
+ * One text to analyse, whether its name/place findings are dropped, its record's key, and the
+ * listed field's key when the text is that field's whole value under a field rule.
+ */
+export type PiiAnalysisItem = {
+  text: string;
+  isNameExempt: boolean;
+  recordKey?: string;
+  field?: string | undefined;
+};
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
@@ -120,12 +128,14 @@ const batchClearPII = async ({
   texts,
   options,
   spareNamesAndPlaces,
+  fields,
   recordKeys,
 }: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   texts: string[];
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
+  fields?: readonly (string | undefined)[];
   recordKeys?: readonly string[] | undefined;
 }): Promise<(string | null)[]> => {
   const {
@@ -158,6 +168,7 @@ const batchClearPII = async ({
       effectivePiiLevel,
       levelUnresolved,
       spareNamesAndPlaces,
+      fields,
       recordKey,
       recordKeys,
     });
@@ -167,7 +178,14 @@ const batchClearPII = async ({
     // the name flag carry over. A call of several records retries each alone,
     // so only a record Presidio fails on reaches DLP (ADR-207 decision 17).
     if (new Set(recordKeys).size > 1) {
-      return clearEachRecord({ transport, texts, options, spareNamesAndPlaces, recordKeys });
+      return clearEachRecord({
+        transport,
+        texts,
+        options,
+        spareNamesAndPlaces,
+        fields,
+        recordKeys,
+      });
     }
     return runGoogleDlpBatch({
       transport,
@@ -185,12 +203,14 @@ async function clearEachRecord({
   texts,
   options,
   spareNamesAndPlaces,
+  fields,
   recordKeys = [],
 }: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   texts: string[];
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
+  fields?: readonly (string | undefined)[] | undefined;
   recordKeys?: readonly string[] | undefined;
 }): Promise<(string | null)[]> {
   const results: (string | null)[] = texts.map(() => null);
@@ -201,6 +221,7 @@ async function clearEachRecord({
       texts: at.map((i) => texts[i] ?? ""),
       options: { ...options, recordKey },
       spareNamesAndPlaces: at.map((i) => spareNamesAndPlaces[i] ?? false),
+      fields: fields ? at.map((i) => fields[i]) : undefined,
     });
     at.forEach((textIndex, j) => {
       results[textIndex] = answered[j] ?? null;
@@ -286,6 +307,9 @@ export class PiiRedactionPolicyService {
       texts: sent.map((item) => item.text),
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
+      fields: sent.some((item) => item.field !== undefined)
+        ? sent.map((item) => item.field)
+        : undefined,
       recordKeys: findRecordKeys({ sent, recordKey: options.recordKey }),
     });
     if (batchResults.length !== sent.length) {

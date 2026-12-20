@@ -14,7 +14,7 @@ type SentCommands<T> =
 export interface PiiPieceAnswerRedis {
   readonly status: string;
   get(key: string): Promise<unknown>;
-  set(key: string, value: string, unit: "PX", ms: number): Promise<unknown>;
+  set(key: string, value: string, unit: "PX", ms: number, mode?: "NX"): Promise<unknown>;
 }
 
 /**
@@ -54,9 +54,11 @@ export class RedisPiiPieceAnswerRepository extends PiiPieceAnswerRepository {
     const expiresInMs = Math.max(1, Math.floor(ttlMs));
     const sent = this.#commands(
       entries.map(
-        ({ key, value }) =>
+        ({ key, value, onlyIfAbsent }) =>
           () =>
-            this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
+            onlyIfAbsent
+              ? this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs, "NX")
+              : this.redis.set(`${KEY_PREFIX}${key}`, value, "PX", expiresInMs),
       ),
     );
     if (sent.kind === "skipped") return 0;
