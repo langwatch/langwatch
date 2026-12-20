@@ -291,6 +291,34 @@ Rule: The agent can declare its working context itself
     Then every queued declaration is posted
     And nothing is left queued
 
+Rule: A Claude Code subagent declares for itself
+
+  # A subagent shares its parent's session id and its shell carries nothing
+  # that names the subagent. Claude Code puts the subagent's agent_id on the
+  # PreToolUse hook it fires before each Bash call, so the plugin's hook, run
+  # only for a call to `langwatch ingest context`, leaves a claim that the
+  # command then takes. The declaration carries the agent_id, and the platform
+  # stamps that subagent's calls with it while the main thread keeps its own.
+
+  @unit
+  Scenario: A subagent's declaration names the subagent it came from
+    Given the PreToolUse hook saw a subagent about to run the declaration
+    When the declaration runs
+    Then the posted record carries that subagent's agent_id
+    And the hook itself posted nothing
+
+  @unit
+  Scenario: A main-thread declaration names no subagent
+    Given the PreToolUse hook saw the main thread about to run the declaration
+    When the declaration runs
+    Then the posted record carries no agent_id
+
+  @unit
+  Scenario: A subagent's declaration does not silence the main thread's
+    Given the main thread declared its context
+    When a subagent declares the same context
+    Then the subagent's declaration is posted too, under its own fingerprint
+
 Rule: The agent is told when to declare
 
   The guidance is one short text with one source in the code, injected through

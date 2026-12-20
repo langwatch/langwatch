@@ -4,8 +4,10 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
+import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
@@ -31,8 +33,10 @@ import {
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
+import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Where Save stands. */
@@ -85,6 +89,7 @@ function isQueryWrong(what: WhatToEvaluate): boolean {
 
 /** A statement still being checked is no issue: Save waits for the check instead. */
 function queryIssueOf(what: WhatToEvaluate): string | undefined {
+  if (hasSpanSlot(what.statement)) return "Pick the span this evaluation reads before saving.";
   return isQueryWrong(what) ? "Fix the query in What to evaluate before saving." : undefined;
 }
 
@@ -98,6 +103,7 @@ function issuesOf({
   sample,
   savedSample,
   queryRefusal,
+  piiUnavailableReason,
 }: {
   name: string;
   what: WhatToEvaluate;
@@ -110,9 +116,11 @@ function issuesOf({
   savedSample: number | undefined;
   /** What the server refused in this very statement on the last save. */
   queryRefusal: string | undefined;
+  /** Why the PII model cannot run for this project, when it cannot. */
+  piiUnavailableReason?: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
-  const endRule = what.level === "conversation" ? what.endRuleIssues : {};
+  const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
     query: queryRefusal ?? queryIssueOf(what),
@@ -123,14 +131,17 @@ function issuesOf({
           judge,
           variables,
           deterministicIssues: what.deterministicIssues,
+          piiUnavailableReason,
+          isBatch: what.isBatch,
           expressions: Object.fromEntries(
             what.parts.variables.map((variable) => [variable.name, variable.expression]),
           ),
         }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
     dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
+    // A batch judges every item it matched; its cap bounds what it spends (ADR-261).
     sample:
-      (sample > 0 && sample <= 1) || sample === savedSample
+      what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
         ? undefined
         : "Sample between 1% and 100% of matches.",
   };
@@ -228,6 +239,7 @@ export function useOnlineEvaluationForm({
   projectId,
   what,
   origin,
+  start,
   onSaved,
   onFailed,
   isFollowUpBlocked,
@@ -235,6 +247,8 @@ export function useOnlineEvaluationForm({
   projectId: string;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
+  /** The template a new evaluation starts from; its save records the template (ADR-265). */
+  start?: TemplateStart | undefined;
   /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
   isFollowUpBlocked?: boolean;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
@@ -246,10 +260,12 @@ export function useOnlineEvaluationForm({
   onFailed: (error: unknown, fallbackTitle: string) => void;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
-  const [name, setName] = useState(monitor?.name ?? "");
-  const [heldJudge, setJudge] = useState<JudgeDraft>(origin?.judge ?? DEFAULT_JUDGE);
+  const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
+  const [heldJudge, setJudge] = useState<JudgeDraft>(
+    origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
+  );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
-  const [dailyCap, setDailyCap] = useState(monitor?.dailyCapUsd ? String(monitor.dailyCapUsd) : "");
+  const [dailyCap, setDailyCap] = useState(initialDailyCapOf({ monitor, start }));
   const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -293,7 +309,12 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(endRule),
     onFailed,
   });
+  const piiUnavailable = usePiiModelUnavailability({
+    projectId,
+    enabled: judge.engine === "pii",
+  });
   const formIssues = issuesOf({
+    piiUnavailableReason: piiUnavailable?.reason,
     name,
     what,
     judge,
@@ -316,15 +337,14 @@ export function useOnlineEvaluationForm({
       projectId,
       name: name.trim(),
       settings: settingsOf({ monitor, isJudgeChanged }),
-      sample,
       executionMode: "ON_MESSAGE",
-      level: what.level,
-      query: what.statement.trim(),
+      ...levelFieldsOf({ what, sample }),
       endRule,
       dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
       evaluatorLabel: label ?? null,
     },
     label,
+    template: start?.ref,
     api,
     onSaved,
     onFailed: refusal.onFailed,
@@ -423,9 +443,22 @@ function useQueryRefusal({
   };
 }
 
-/** The end rule a save sends: a conversation's, or null to clear one at trace level. */
+/**
+ * The level, statement, schedule and sample a save sends. A batch judges every item it matched
+ * (ADR-261), and null clears a schedule a batch-level version stored.
+ */
+function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
+  return {
+    sample: what.isBatch ? 1 : sample,
+    level: what.savedLevel,
+    query: what.statement.trim(),
+    schedule: what.isBatch ? what.schedule : null,
+  };
+}
+
+/** The end rule a save sends: a conversation's, or null to clear one at another level. */
 function sentEndRuleOf(what: WhatToEvaluate) {
-  return what.level === "conversation" ? endRuleOf(what.endRule) : null;
+  return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
 }
 
 /** The form's issues with what the server refused on the last save shown over them. */
@@ -468,14 +501,18 @@ type SaveWriter = Readonly<{
     settings: StoredSettings;
     sample: number;
     executionMode: "ON_MESSAGE";
-    level: EditorLevel;
+    level: MonitorQueryLevel;
     query: string;
     /** Sent at every level: null clears one a conversation-level version stored. */
     endRule: ReturnType<typeof endRuleOf> | null;
+    /** Sent at every level: null clears one a batch-level version stored. */
+    schedule: BatchSchedule | null;
     dailyCapUsd: number | null;
     evaluatorLabel: string | null;
   }>;
   label: string | undefined;
+  /** The template a new evaluation's evaluator records. */
+  template: TemplateStart["ref"] | undefined;
   api: ReturnType<typeof useSaveApi>;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
   onSaved: (saved: {
@@ -521,6 +558,18 @@ function settingsOf({
   const stored = monitor?.parameters;
   if (isJudgeChanged || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
   return stored;
+}
+
+/** A template starts with the 1 USD daily cap Turn on gives it; an edit keeps its own. */
+function initialDailyCapOf({
+  monitor,
+  start,
+}: {
+  monitor: SavedMonitor | undefined;
+  start: TemplateStart | undefined;
+}): string {
+  if (monitor) return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
+  return start ? String(TEMPLATE_DAILY_CAP_USD) : "";
 }
 
 function dailyCapUsdOf(text: string): number | null {
@@ -569,6 +618,7 @@ async function createEvaluatorOnce({
       config: write.config,
       ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...(writer.template ? { template: writer.template } : {}),
     });
     return { id: created.id, write };
   } catch (error) {

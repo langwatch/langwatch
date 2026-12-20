@@ -1,4 +1,4 @@
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { EvaluatorExecutionError, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -47,7 +47,7 @@ describe("an evaluation whose evaluator service is not up", () => {
         data: {
           evaluationId: command.data.evaluationId,
           attempt: 1,
-          error: "Evaluator cannot be reached",
+          error: evaluatorFailureHintOf("evaluator_provider_unavailable"),
         },
       });
       const [event] = events;
@@ -157,7 +157,7 @@ describe("an evaluation whose evaluator service timed out", () => {
           type: "lw.evaluation.reported",
           data: expect.objectContaining({
             status: "error",
-            error: "Evaluator timed out: 504 Gateway Timeout",
+            error: evaluatorFailureHintOf("evaluator_timeout"),
           }),
         }),
       );

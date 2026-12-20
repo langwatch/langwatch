@@ -1,0 +1,86 @@
+Feature: Every evaluator failure is filed under its own cause with a plain message
+  An evaluator failure is filed under one cause of one taxonomy
+  (modules/evaluation/contract/src/evaluator-failure.ts). The stored and shown error is the
+  cause's plain sentence, never the raw exception: a provider body, an internal host name or
+  a stack stays out of it. Error codes, the monitor's auto-pause and the evaluate API's `kind`
+  all read the same causes. A setup problem in the project (a broken key, a disabled or retired
+  model, no credit) is an error the user can see and that can pause the evaluation; a trace
+  that lacks a mapped field is a skip, so neither ever reads as a failed verdict.
+
+  @unit
+  Scenario Outline: Each failure cause lands in its own category with a plain message
+    Given an evaluator that fails with "<raw>"
+    When its error is stored
+    Then it is filed under "<cause>"
+    And the stored text is that cause's plain sentence, without the raw provider text
+
+    Examples:
+      | raw                                                                                                  | cause                        |
+      | Error code: 401 - {'error': {'message': 'Incorrect API key provided: sk-ab**yz', 'code': 'invalid_api_key'}} | evaluator_credential_invalid |
+      | Provider openai is not enabled                                                                       | evaluator_model_disabled     |
+      | The model `gpt-5-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations | evaluator_model_retired      |
+      | Error code: 429 - You exceeded your current quota, please check your plan and billing details. insufficient_quota | evaluator_out_of_credit      |
+      | Your credit balance is too low to access the Anthropic API.                                          | evaluator_out_of_credit      |
+      | Error code: 429 - Rate limit reached for gpt-6-luna                                                  | evaluator_rate_limited       |
+      | Evaluator input is too large, shorten the text sent to this evaluator                                | evaluator_input_too_large    |
+      | This trace has no contexts, so the evaluator skipped it                                              | evaluator_missing_field      |
+      | 400 {"detail":[{"type":"string_type","msg":"Input should be a valid string"}]}                       | evaluator_output_format      |
+      | The judge model answered without calling the verdict tool                                            | evaluator_no_verdict         |
+      | 500 Internal Server Error                                                                            | evaluator_internal_error     |
+
+  @unit
+  Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing
+    Given an error already stored as a cause's plain sentence
+    When it is read back or stored again
+    Then it is filed under the same cause and its text is unchanged
+
+  @unit
+  Scenario: An unnamed failure keeps one plain line of its own message
+    Given a code evaluator that raises ValueError("boom") from a request to http://langevals.svc.cluster.local:5562
+    When its error is stored
+    Then the stored text reads "ValueError: boom" on one line
+    And it names no internal address or host
+
+  @unit
+  Scenario: The evaluate API's kind never grows past the names its SDKs know
+    Given every cause of the taxonomy
+    Then each maps to one of the six kinds the evaluate API published
+
+  @unit
+  Scenario: The error code of a stored message is its cause
+    Given stored error messages of every cause
+    When their error code is read in memory and in ClickHouse
+    Then both read the cause's name, and an unnamed failure reads "other"
+
+  @unit
+  Scenario: A project setup problem is an error, not a skip
+    Given an online evaluation whose provider is not enabled in Model Providers
+    When a trace is evaluated
+    Then the evaluation settles as an error filed under evaluator_model_disabled
+    And it counts toward the monitor's error rate
+
+  @unit
+  Scenario: A trace without a field the evaluator reads is skipped, not failed
+    Given an LLM judge online evaluation that maps contexts
+    And a trace with no contexts
+    When the trace is evaluated
+    Then the evaluation is skipped with "This trace has no contexts, so the evaluator skipped it"
+    And no verdict is recorded
+
+  @unit
+  Scenario: The native judge's failed call names its cause, not only a reference
+    Given an LLM judge whose provider refuses the project's key
+    When the judge call fails
+    Then the result is an error filed under evaluator_credential_invalid with a reference to the log line
+
+  @unit
+  Scenario: An out of credit judge is not retried
+    Given a queued LLM judge whose provider answers 429 insufficient_quota
+    When the judge call fails
+    Then the result is an error filed under evaluator_out_of_credit at once, with no retry
+
+  @unit
+  Scenario: Structured trace output reaches a text evaluator as text
+    Given a trace whose output is a JSON object
+    When a built-in text evaluator reads the output
+    Then the evaluator receives the object as JSON text

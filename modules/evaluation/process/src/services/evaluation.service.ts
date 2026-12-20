@@ -31,6 +31,9 @@ import {
   type EvaluationInputsQuery,
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
+  type EvaluationInputs,
+  OFFLOADED_INPUTS_MARKER_KEY,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -44,7 +47,6 @@ import type {
   EvaluationRetentionLookup,
 } from "../repositories/evaluation.repository.ts";
 import type { MonitorPerformanceRepository } from "../repositories/monitor-performance.repository.ts";
-import { OFFLOADED_INPUTS_MARKER_KEY } from "../rules/evaluation-input-object.rules.ts";
 
 type EvaluationServiceOptions = {
   repository: EvaluationRunRepository;
@@ -207,7 +209,7 @@ export class EvaluationService {
    */
   async findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<EvaluationInputs> {
     const query = evaluationInputsQuerySchema.parse(input);
     const authorization = narrowAuthorizationOrNotFound({
       authorization: input.authorization,
@@ -228,10 +230,12 @@ export class EvaluationService {
     });
     if (read === null || read.inputs === null) return null;
 
-    return this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputs({
       tenantId: read.tenantId,
       inputs: read.inputs,
     });
+    const readable = readStoredEvaluationInputs(inputs);
+    return readable.kind === "preview" ? readable.preview : readable.inputs;
   }
 
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]> {

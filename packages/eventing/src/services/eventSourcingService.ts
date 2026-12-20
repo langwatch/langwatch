@@ -30,6 +30,15 @@ import type {
   EventSourcingServiceOptions,
 } from "./eventSourcingService.types.ts";
 import {
+  type CommandHandoffPayload,
+  commandHandoffMessage,
+  commandHandoffPayloadSchema,
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+  resendRefusedCommand,
+  withCommandHandoff,
+} from "./handoff/commandHandoff.ts";
+import {
   type FailedHandoff,
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
@@ -591,6 +600,10 @@ export class EventSourcingService<
    * to the outbox's backoff and dead letters.
    */
   async redeliverHandoff({ message }: { message: DispatchableMessage }): Promise<void> {
+    if (message.intentType === HANDOFF_COMMAND_INTENT) {
+      await this.redeliverCommand({ message });
+      return;
+    }
     const kind = handoffLaneKindSchema.parse(message.intentType);
     const { scope, lane, eventId, aggregateId } = handoffPayloadSchema.parse(message.payload);
     const event = this.prepareEventForProjection(
@@ -663,7 +676,95 @@ export class EventSourcingService<
    * Gets the command queue dispatchers created during initialization.
    */
   getCommandQueues(): Map<string, EventSourcedQueueProcessor<Record<string, unknown>>> {
-    return this.queueManager.getCommandQueues();
+    const queues = this.queueManager.getCommandQueues();
+    if (!this.handoffStore) return queues;
+    return new Map(
+      [...queues].map(([command, sender]) => [
+        command,
+        withCommandHandoff({
+          sender,
+          pipeline: this.pipelineName,
+          command,
+          record: (refused) => this.recordRefusedCommands(refused),
+          defaultDelayMs: this.queueManager.getCommandDefaultDelay(command),
+          now: nowEpochMs,
+        }),
+      ]),
+    );
+  }
+
+  /**
+   * Records command sends a finished drain refused, one row per send, so the next process
+   * stages them (specs/background/queue-drain-send-gate.feature). A throw means they were not.
+   */
+  private async recordRefusedCommands(refused: readonly CommandHandoffPayload[]): Promise<void> {
+    if (!this.handoffStore || refused.length === 0) return;
+    const traceCarrier: Record<string, string> = {};
+    propagation.inject(otelContext.active(), traceCarrier);
+    const byTenant = new Map<string, CommandHandoffPayload[]>();
+    for (const send of refused) {
+      const tenantId = typeof send.payload.tenantId === "string" ? send.payload.tenantId : "";
+      byTenant.set(tenantId, [...(byTenant.get(tenantId) ?? []), send]);
+    }
+    for (const [tenantId, sends] of byTenant) {
+      const command = sends[0]?.command ?? "";
+      try {
+        await this.handoffStore.appendIntents({
+          ref: {
+            processName: COMMAND_HANDOFF_PROCESS_NAME,
+            projectId: tenantId,
+            processKey: `${this.pipelineName}:command:${command}`,
+          },
+          tenantId,
+          sourceEventId: null,
+          messages: sends.map((send) => commandHandoffMessage({ refused: send, traceCarrier })),
+          now: nowEpochMs(),
+        });
+      } catch (error) {
+        incrementEsHandoffTotal({
+          pipelineName: this.pipelineName,
+          laneKind: HANDOFF_COMMAND_INTENT,
+          outcome: "unrecorded",
+        });
+        this.logger.error(
+          {
+            pipelineName: this.pipelineName,
+            command,
+            sends: sends.length,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          "Command sends refused after the queue drain could not be recorded for re-send; the send fails",
+        );
+        throw error;
+      }
+      incrementEsHandoffTotal({
+        pipelineName: this.pipelineName,
+        laneKind: HANDOFF_COMMAND_INTENT,
+        outcome: "recorded",
+      });
+      this.logger.warn(
+        { pipelineName: this.pipelineName, command, sends: sends.length },
+        "Command sends refused after the queue drain; recorded in the hand-off outbox for re-send",
+      );
+    }
+  }
+
+  /** Stages one recorded command send on this process's open queue; a throw leaves it to retry. */
+  private async redeliverCommand({ message }: { message: DispatchableMessage }): Promise<void> {
+    const refused = commandHandoffPayloadSchema.parse(message.payload);
+    const sender = this.queueManager.getCommandQueues().get(refused.command);
+    if (!sender) {
+      throw new DispatchError({
+        message: `Pipeline "${this.pipelineName}" has no command "${refused.command}" to re-send`,
+        retryable: false,
+      });
+    }
+    await resendRefusedCommand({ refused, sender, now: nowEpochMs() });
+    incrementEsHandoffTotal({
+      pipelineName: this.pipelineName,
+      laneKind: HANDOFF_COMMAND_INTENT,
+      outcome: "redriven",
+    });
   }
 
   /**

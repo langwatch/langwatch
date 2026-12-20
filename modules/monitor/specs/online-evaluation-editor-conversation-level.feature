@@ -1,6 +1,6 @@
 Feature: Conversation level in the online evaluation editor
   Behind release_online_evaluations_editor the editor's level settings offer Conversation next to
-  Trace; Batch is shown and not offered. A conversation-level evaluation reads FROM conversations,
+  Trace, and Batch (online-evaluation-editor-batch-level.feature). A conversation-level evaluation reads FROM conversations,
   outputs TraceId and ConversationId, and is judged once when the conversation ends: on the
   reserved langwatch.conversation.ended attribute, on an "Also ends when" condition over its
   traces, or after quiet minutes. The end rule lives in the level settings, never in the WHERE.
@@ -49,7 +49,7 @@ Feature: Conversation level in the online evaluation editor
   Scenario: A conversation-level evaluation with a query is edited in the editor
     When a member edits a conversation-level evaluation with a query
     Then the editor accepts it
-    And one without a query, or one at batch level, stays in the drawer
+    And one without a query stays in the drawer
 
   @unit
   Scenario: A conversation's untouched prompt follows a new result type
@@ -79,10 +79,10 @@ Feature: Conversation level in the online evaluation editor
     And opening the level settings shows the issue on the quiet minutes field
 
   @integration
-  Scenario: The level settings offer Conversation and leave Batch disabled
+  Scenario: The level settings offer Conversation
     When the member opens the level token in Plain words
     Then Trace and Conversation can be picked
-    And Batch is shown disabled, with no "Soon" label
+    And picking Conversation shows when it ends
 
   @integration
   Scenario: Picking Conversation rewrites the statement over conversations
@@ -141,3 +141,10 @@ Feature: Conversation level in the online evaluation editor
     When the member picks Conversation
     Then the row reads "Conversation <id> · 3 turns" over the short id of its trace
     And the transcript's markdown is not the row title
+
+  @integration
+  Scenario: A judged Test it row keeps its conversation name after Run all
+    Given Test it lists a conversation whose transcript has 3 turns
+    When the member runs every listed row and the test answers
+    Then the judged row still reads "Conversation <id> · 3 turns"
+    And the conversation is the one the run answered, even when the list has moved on to other traces
