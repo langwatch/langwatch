@@ -31,7 +31,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -40,7 +40,7 @@ For a general request such as "test my agent":
 1. Read the agent code, system prompt, tools, and relevant git history.
 2. Identify the behavior most likely to regress.
 3. Create a domain-specific dataset.
-4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates.
+4. Select evaluators that measure the intended behavior, or a comparison when the goal is picking a winner between candidates. Tell the user in one line why each evaluator fits this application.
 5. Create and run a real experiment.
 6. Interpret the results and recommend concrete improvements.
 

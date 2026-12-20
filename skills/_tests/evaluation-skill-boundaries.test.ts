@@ -22,6 +22,14 @@ describe("evaluation skill boundaries", () => {
     expect(source).not.toContain("as_guardrail=True");
   });
 
+  /** @scenario Give a reason for every evaluator an experiment uses */
+  it("asks for a one-line reason per evaluator and keeps single calls on experiments", () => {
+    const source = readSkill("experiments");
+
+    expect(source).toMatch(/one line[^.\n]*why each evaluator/i);
+    expect(source).toMatch(/single input and output[^.\n]*experiment[^.\n]*not a scenario/i);
+  });
+
   /** @scenario Use the online evaluations skill for production monitoring and enforcement */
   it("keeps online evaluations focused on production traffic", () => {
     const source = readSkill("online-evaluations");
