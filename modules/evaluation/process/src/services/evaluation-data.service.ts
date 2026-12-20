@@ -34,6 +34,7 @@ import {
   canonicalMappingsOf,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { EVALUATION_THREAD_READ_MAX_BYTES } from "../rules/evaluation-render-budget.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -230,6 +231,7 @@ export class EvaluationDataService {
             projectId,
             threadIds: [threadId],
             protections,
+            maxBytesPerThread: EVALUATION_THREAD_READ_MAX_BYTES,
           }),
       });
     }
@@ -259,6 +261,7 @@ export class EvaluationDataService {
       projectId,
       threadIds: [threadId],
       protections,
+      maxBytesPerThread: EVALUATION_THREAD_READ_MAX_BYTES,
     });
 
     const result: Record<string, unknown> = {};
