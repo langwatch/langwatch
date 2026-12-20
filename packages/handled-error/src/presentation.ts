@@ -4826,6 +4826,11 @@ const presentations = {
     describe: () =>
       "The judgement was made, but we couldn't record it right now. Try again in a moment.",
   },
+  instant_eval_stalled: {
+    title: "This run stopped making progress",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Start the run again to judge the rest.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never

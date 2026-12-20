@@ -511,6 +511,7 @@ export const APP_ERROR_CODES = [
   "instant_eval_questions_too_long",
   "instant_eval_row_cap_exceeded",
   "instant_eval_spend_not_recorded",
+  "instant_eval_stalled",
   "insufficient_permissions",
   "internal_error",
   "invalid_action_params",
