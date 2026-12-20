@@ -1092,6 +1092,7 @@ export const APP_ERROR_CODES = [
   "trigger_filter_key_required",
   "trigger_filter_monitor_required",
   "trigger_filter_query_invalid",
+  "trigger_filter_value_unmatchable",
   "trigger_filters_required",
   "trigger_filters_unsupported",
   "trigger_graph_immutable",

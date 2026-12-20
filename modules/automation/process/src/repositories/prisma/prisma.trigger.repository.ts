@@ -10,8 +10,10 @@ import {
 } from "@langwatch/automation-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
+import { toDate } from "@langwatch/time";
 import { z } from "zod";
 
+import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
 import type { AutomationClock } from "../automation.repositories.ts";
 import {
   TriggerRepository,
@@ -167,7 +169,18 @@ export class PrismaTriggerRepository extends TriggerRepository {
       data: [input],
       skipDuplicates: true,
     });
-    return result.count === 1;
+    if (result.count === 1) return true;
+    const now = toDate(this.clock.now());
+    const cutoff = toDate(traceFireReuseCutoff(this.clock.now()));
+    const renewed = await this.database.$executeRaw`
+      UPDATE "TriggerSent"
+         SET "createdAt" = ${now}, "updatedAt" = ${now}
+       WHERE "projectId" = ${input.projectId}
+         AND "triggerId" = ${input.triggerId}
+         AND "traceId" = ${input.traceId}
+         AND "createdAt" < ${cutoff}
+    `;
+    return renewed === 1;
   }
   async isSendClaimed(input: {
     triggerId: string;
@@ -176,7 +189,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
   }): Promise<boolean> {
     return (
       (await this.database.triggerSent.findFirst({
-        where: input,
+        where: { ...input, createdAt: { gte: toDate(traceFireReuseCutoff(this.clock.now())) } },
         select: { id: true },
       })) !== null
     );
@@ -205,6 +218,7 @@ export class PrismaTriggerRepository extends TriggerRepository {
         triggerId: input.triggerId,
         projectId: input.projectId,
         traceId: { in: input.traceIds },
+        createdAt: { gte: toDate(traceFireReuseCutoff(this.clock.now())) },
       },
       select: { traceId: true },
     });

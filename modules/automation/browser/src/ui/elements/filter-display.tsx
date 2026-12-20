@@ -121,21 +121,61 @@ const UnkeyedFilterChip = ({ chip }: { chip: Extract<FilterChip, { kind: "unkeye
   </Tooltip>
 );
 
+type ConditionChip = Extract<FilterChip, { kind: "condition" }>;
+
+/** A condition whose stored value no result can hold, so it never matches. */
+const UnmatchableFilterChip = ({ chip }: { chip: ConditionChip }) => (
+  <Tooltip
+    content={
+      <Text textStyle="xs">
+        No evaluation result can hold {chip.unmatchable}, so this automation never fires. Edit the
+        condition to a state from the list, or a score range written as two numbers, the lower
+        first.
+      </Text>
+    }
+    positioning={{ placement: "top" }}
+    showArrow
+  >
+    <Box width="100%" data-testid="unmatchable-filter-chip">
+      <FilterContainer tone="warning">
+        <FilterLabel label={chip.label} keys={chip.keys} />
+        <Box padding={1} minWidth={0} color="orange.fg" overflowWrap="anywhere">
+          never matches: {chip.unmatchable}
+        </Box>
+      </FilterContainer>
+    </Box>
+  </Tooltip>
+);
+
+/** One chip, in the shape its condition needs. */
+const ChipOf = ({
+  chip,
+  hasBorder,
+  shouldClampValues,
+}: { chip: FilterChip } & Omit<FilterDisplayProps, "filters">) => {
+  if (chip.kind === "unkeyed") return <UnkeyedFilterChip chip={chip} />;
+  if (chip.unmatchable) return <UnmatchableFilterChip chip={chip} />;
+  return (
+    <FilterContainer hasBorder={hasBorder}>
+      <FilterLabel label={chip.label} keys={chip.keys} />
+      <FilterValue shouldClamp={shouldClampValues}>{chip.value}</FilterValue>
+    </FilterContainer>
+  );
+};
+
 export const FilterDisplay = ({
   filters,
   hasBorder = false,
   shouldClampValues = true,
 }: FilterDisplayProps) => (
   <>
-    {filterChipsOf(filters).map((chip) =>
-      chip.kind === "unkeyed" ? (
-        <UnkeyedFilterChip key={chip.id} chip={chip} />
-      ) : (
-        <FilterContainer key={chip.id} hasBorder={hasBorder}>
-          <FilterLabel label={chip.label} keys={chip.keys} />
-          <FilterValue shouldClamp={shouldClampValues}>{chip.value}</FilterValue>
-        </FilterContainer>
-      ),
-    )}
+    {filterChipsOf(filters).map((chip) => (
+      <ChipOf
+        key={chip.id}
+        chip={chip}
+        hasBorder={hasBorder}
+        shouldClampValues={shouldClampValues}
+      />
+    ))}
   </>
 );

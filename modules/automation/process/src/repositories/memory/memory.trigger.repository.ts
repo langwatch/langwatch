@@ -8,8 +8,9 @@ import {
   type AutomationUsageCount,
 } from "@langwatch/automation-contract";
 import { generate } from "@langwatch/ksuid";
-import { nowInstant, toDate } from "@langwatch/time";
+import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
 import {
   TriggerRepository,
   type ReportScheduleTarget,
@@ -86,6 +87,8 @@ export class MemoryTriggerRepository extends TriggerRepository {
 
   claimSend(input: { triggerId: string; traceId: string; projectId: string }): Promise<boolean> {
     if (this.claimed(input)) return Promise.resolve(false);
+    const kept = this.memory.sends.filter((send) => !sameSend(send, input));
+    this.memory.sends.splice(0, this.memory.sends.length, ...kept);
     this.memory.sends.push({ ...input, createdAt: nowInstant() });
     return Promise.resolve(true);
   }
@@ -123,7 +126,8 @@ export class MemoryTriggerRepository extends TriggerRepository {
         (send) =>
           send.triggerId === input.triggerId &&
           send.projectId === input.projectId &&
-          input.traceIds.includes(send.traceId),
+          input.traceIds.includes(send.traceId) &&
+          isCurrentSend(send),
       )
       .map((send) => send.traceId);
     return Promise.resolve(new Set(claimed));
@@ -364,12 +368,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
   }
 
   private claimed(input: { triggerId: string; traceId: string; projectId: string }): boolean {
-    return this.memory.sends.some(
-      (send) =>
-        send.triggerId === input.triggerId &&
-        send.traceId === input.traceId &&
-        send.projectId === input.projectId,
-    );
+    return this.memory.sends.some((send) => sameSend(send, input) && isCurrentSend(send));
   }
 
   /** A write stores an object, as the live tier does, so the column no longer holds text. */
@@ -394,4 +393,19 @@ export class MemoryTriggerRepository extends TriggerRepository {
   private write(row: Trigger): void {
     this.memory.triggers.set(row.id, row);
   }
+}
+
+type SendKey = { triggerId: string; traceId: string; projectId: string };
+
+function sameSend(send: SendKey, input: SendKey): boolean {
+  return (
+    send.triggerId === input.triggerId &&
+    send.traceId === input.traceId &&
+    send.projectId === input.projectId
+  );
+}
+
+/** A fire older than the reuse window belongs to an earlier trace with the same id. */
+function isCurrentSend(send: { createdAt: Instant }): boolean {
+  return send.createdAt.epochMilliseconds >= traceFireReuseCutoff(nowInstant()).epochMilliseconds;
 }

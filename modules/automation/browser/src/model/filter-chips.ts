@@ -3,6 +3,7 @@ import {
   type FilterDefinition,
   type FilterField,
 } from "@langwatch/analytics-filters";
+import { findUnmatchableFilterValues } from "@langwatch/automation-contract";
 
 /**
  * One chip per condition a stored structured filter states. A keyed field
@@ -17,6 +18,8 @@ export type FilterChip =
       /** The key (and subkey) a keyed field selects by; empty otherwise. */
       keys: string[];
       value: string;
+      /** The stored values no result can hold, when the condition can never match. */
+      unmatchable?: string;
     }
   | {
       kind: "unkeyed";
@@ -158,5 +161,14 @@ export function filterChipsOf(filters: string | Record<string, unknown>): Filter
     }
   }
   if (!isRecord(parsed)) return [];
-  return Object.entries(parsed).flatMap(([field, value]) => chipsOfField({ field, value }));
+  const unmatchable = findUnmatchableFilterValues(parsed);
+  return Object.entries(parsed).flatMap(([field, value]) =>
+    chipsOfField({ field, value }).map((chip) => {
+      if (chip.kind !== "condition") return chip;
+      const values = unmatchable
+        .filter((found) => found.field === field && found.keys.join(":") === chip.keys.join(":"))
+        .map((found) => found.value);
+      return values.length > 0 ? { ...chip, unmatchable: values.join(", ") } : chip;
+    }),
+  );
 }
