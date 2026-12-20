@@ -5,7 +5,7 @@ import json
 import httpx
 import numpy as np
 
-from langwatch.evaluation import _prepare_data
+from langwatch.evaluation import _prepare_data, evaluate
 
 
 def _encode(data):
@@ -22,7 +22,7 @@ class TestMissingValues:
         )
 
         assert body["data"]["output"] is None
-        assert body["data"]["contexts"] == ["a", None]
+        assert body["data"]["contexts"] == ["a", ""]
 
     # @scenario "Numpy and other non-JSON values are sent as their JSON form"
     def test_sends_numpy_and_unknown_values_as_json(self):
@@ -34,3 +34,12 @@ class TestMissingValues:
 
         assert body["data"]["input"] == 3
         assert body["data"]["output"] == "opaque"
+
+    # @scenario "A value that cannot be encoded returns an error result"
+    def test_returns_an_error_result_for_unencodable_data(self):
+        cyclic: dict = {"input": "q"}
+        cyclic["self"] = cyclic
+
+        result = evaluate("langevals/exact_match", data=cyclic)
+
+        assert result.status == "error"

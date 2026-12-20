@@ -184,14 +184,17 @@ def evaluate(
     with langwatch.span(
         name=name or slug, type="guardrail" if as_guardrail else "evaluation"
     ) as span:
-        request_params = _prepare_data(
-            slug=slug,
-            name=name,
-            data=data,
-            settings=settings,
-            span=span,
-            as_guardrail=as_guardrail,
-        )
+        try:
+            request_params = _prepare_data(
+                slug=slug,
+                name=name,
+                data=data,
+                settings=settings,
+                span=span,
+                as_guardrail=as_guardrail,
+            )
+        except Exception as e:
+            return _handle_exception(e, span, as_guardrail)
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
@@ -249,14 +252,17 @@ async def async_evaluate(
     with langwatch.span(
         name=name or slug, type="guardrail" if as_guardrail else "evaluation"
     ) as span:
-        request_params = _prepare_data(
-            slug=slug,
-            name=name,
-            data=data,
-            settings=settings,
-            span=span,
-            as_guardrail=as_guardrail,
-        )
+        try:
+            request_params = _prepare_data(
+                slug=slug,
+                name=name,
+                data=data,
+                settings=settings,
+                span=span,
+                as_guardrail=as_guardrail,
+            )
+        except Exception as e:
+            return _handle_exception(e, span, as_guardrail)
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
@@ -356,9 +362,29 @@ def _prepare_data(
     }
 
 
+class _EvaluateRequestEncoder(SerializableWithStringFallback):
+    """Sends numpy scalars and arrays as plain numbers and lists."""
+
+    def default(self, o: Any) -> Any:
+        if hasattr(o, "dtype") and hasattr(o, "tolist"):
+            return self.encode_safe(o.tolist())
+        return super().default(o)
+
+    def encode_safe(self, value: Any) -> Any:
+        return json.loads(json.dumps(value, cls=SerializableWithStringFallback))
+
+
+_CONTEXT_FIELDS = ("contexts", "expected_contexts")
+
+
 def _json_safe(value: Any) -> Any:
     """Turn pandas NaN into None and non-JSON values (numpy, objects) into JSON."""
-    return json.loads(json.dumps(value, cls=SerializableWithStringFallback))
+    safe = json.loads(json.dumps(value, cls=_EvaluateRequestEncoder))
+    if isinstance(safe, dict):
+        for field in _CONTEXT_FIELDS:
+            if isinstance(safe.get(field), list):
+                safe[field] = ["" if item is None else item for item in safe[field]]
+    return safe
 
 
 def _handle_response(
