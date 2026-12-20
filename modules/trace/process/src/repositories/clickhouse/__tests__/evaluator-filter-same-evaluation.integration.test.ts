@@ -35,6 +35,14 @@ const X_FAILED_Y_PASSED = `trace-x-failed-y-passed-${nanoid()}`;
 const X_SCHEDULED_THEN_FAILED = `trace-x-scheduled-then-failed-${nanoid()}`;
 /** X ran twice: one run passed, the other failed. */
 const X_RAN_TWICE = `trace-x-ran-twice-${nanoid()}`;
+/** Holds two topic clustering evaluations, the project's default and a second one. */
+const topicsTenantId = `test-eval-scope-topics-${nanoid()}`;
+const DEFAULT_TOPICS = "monitor_default_topics";
+const SUPPORT_TOPICS = "monitor_support_topics";
+/** The second topic evaluation names Billing and refunds, the default names Account access. */
+const SUPPORT_BILLING = `trace-support-billing-${nanoid()}`;
+/** The default topic evaluation names Billing and refunds, the second names Account access. */
+const DEFAULT_BILLING = `trace-default-billing-${nanoid()}`;
 
 function traceRow(traceId: string, tenant = tenantId) {
   return {
@@ -65,6 +73,7 @@ function evaluationRow({
   passed,
   score,
   label = null,
+  evaluatorType = "custom/test",
   tenant = tenantId,
   evaluationId = `eval-${nanoid()}`,
   status = "processed",
@@ -75,6 +84,7 @@ function evaluationRow({
   passed: 0 | 1 | null;
   score: number | null;
   label?: string | null;
+  evaluatorType?: string;
   tenant?: string;
   evaluationId?: string;
   status?: string;
@@ -86,7 +96,7 @@ function evaluationRow({
     EvaluationId: evaluationId,
     Version: "v1",
     EvaluatorId: evaluatorId,
-    EvaluatorType: "custom/test",
+    EvaluatorType: evaluatorType,
     EvaluatorName: evaluatorId,
     TraceId: traceId,
     IsGuardrail: 0,
@@ -231,6 +241,34 @@ beforeAll(async () => {
     format: "JSONEachRow",
     clickhouse_settings: settings,
   });
+
+  await ch.insert({
+    table: "trace_summaries",
+    values: [SUPPORT_BILLING, DEFAULT_BILLING].map((traceId) => traceRow(traceId, topicsTenantId)),
+    format: "JSONEachRow",
+    clickhouse_settings: settings,
+  });
+  const topic = (traceId: string, evaluatorId: string, label: string) =>
+    evaluationRow({
+      tenant: topicsTenantId,
+      traceId,
+      evaluatorId,
+      evaluatorType: "langwatch/topic_clustering",
+      passed: null,
+      score: null,
+      label,
+    });
+  await ch.insert({
+    table: "evaluation_runs",
+    values: [
+      topic(SUPPORT_BILLING, SUPPORT_TOPICS, "Billing and refunds"),
+      topic(SUPPORT_BILLING, DEFAULT_TOPICS, "Account access"),
+      topic(DEFAULT_BILLING, SUPPORT_TOPICS, "Account access"),
+      topic(DEFAULT_BILLING, DEFAULT_TOPICS, "Billing and refunds"),
+    ],
+    format: "JSONEachRow",
+    clickhouse_settings: settings,
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -332,6 +370,18 @@ describe.skipIf(!clickHouseConfigured)(
           }),
         ).toBeNull();
         expect(await matching(filter, tenant)).toEqual(kept);
+      });
+    });
+
+    describe("when another topic evaluation names the same topic on other traces", () => {
+      /** @scenario "A topic evaluation's topic is a filter value" */
+      it("matches only the traces the named topic evaluation put under it", async () => {
+        expect(
+          await matching(
+            `evaluator:${SUPPORT_TOPICS} AND evaluatorLabel:"Billing and refunds"`,
+            topicsTenantId,
+          ),
+        ).toEqual([SUPPORT_BILLING]);
       });
     });
 

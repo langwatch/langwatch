@@ -216,3 +216,24 @@ export function judgeCostOf({
   }
   return { priced: true, usd: estimateModelCost(input, catalogueRates) };
 }
+
+/**
+ * The temperature a judge call sends: none where the catalogue says the model refuses one; for a
+ * deterministic call 0, only where the catalogue says the model accepts one. A model the
+ * catalogue does not know keeps the caller's own temperature and gets no deterministic one.
+ */
+export function judgeTemperatureOptionOf({
+  model,
+  temperature,
+  deterministic,
+}: {
+  model: string;
+  temperature: number | undefined;
+  deterministic: boolean | undefined;
+}): { temperature?: number } {
+  const supported = pickModelMetadata(model)?.supportedParameters ?? [];
+  const accepts = supported.includes("temperature");
+  if (supported.length > 0 && !accepts) return {};
+  if (temperature !== undefined) return { temperature };
+  return deterministic && accepts ? { temperature: 0 } : {};
+}

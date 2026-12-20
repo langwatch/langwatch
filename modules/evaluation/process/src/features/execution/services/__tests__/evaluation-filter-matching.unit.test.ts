@@ -324,112 +324,98 @@ describe("EvaluationFilterMatchingService.matchesEvaluationFilters", () => {
     });
   });
 
-  describe("when filtering by evaluations.score", () => {
-    // A numeric range [min, max], as the trace list's ClickHouse filter reads it.
-    it("matches a score inside the range", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.73 })];
+  describe("when filtering by evaluations.score (double-keyed)", () => {
+    it("matches when score equals filter value", () => {
+      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.85 })];
       const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0", "1"] } },
+        "evaluations.score": { "eval-abc": { score: ["0.85"] } },
       };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(true);
+      expect(
+        SUBJECT.matchesEvaluationFilters({
+          evaluations: evals,
+          filters: filters,
+        }),
+      ).toBe(true);
     });
 
-    it("matches a score inside the range for the single-keyed shape", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.73 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": ["0", "1"] },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(true);
-    });
-
-    it("matches nothing for a non-decimal bound", () => {
+    it("does not match when score differs", () => {
       const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.5 })];
       const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0x0", "0x1"] } },
+        "evaluations.score": { "eval-abc": { score: ["0.85"] } },
       };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches a score on the range boundary", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 1 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0", "1"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(true);
-    });
-
-    it("does not match a score outside the range", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.5 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0.6", "0.9"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches nothing for an inverted range", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.5 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["1", "0"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches nothing for a non-numeric range", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.5 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["low", "high"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches nothing for a bound with trailing non-numeric text", () => {
-      // parseFloat would read "0.6x" as 0.6 and fire.
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.7 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0.6x", "0.9"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches nothing for a blank bound", () => {
-      // Number("") is 0, so a blank bound must not read as a 0 boundary.
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.7 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["", "0.9"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
-    });
-
-    it("matches nothing when the range has fewer than two bounds", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", score: 0.5 })];
-      const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0.5"] } },
-      };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
+      expect(
+        SUBJECT.matchesEvaluationFilters({
+          evaluations: evals,
+          filters: filters,
+        }),
+      ).toBe(false);
     });
 
     it("does not match a score attached to an errored run", () => {
-      const evals = [makeEval({ evaluatorId: "eval-abc", status: "error", score: 0.73 })];
+      const evals = [makeEval({ evaluatorId: "eval-abc", status: "error", score: 0.85 })];
       const filters: TriggerFilters = {
-        "evaluations.score": { "eval-abc": { score: ["0", "1"] } },
+        "evaluations.score": { "eval-abc": { score: ["0.85"] } },
       };
-      expect(SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: filters })).toBe(
-        false,
-      );
+      expect(
+        SUBJECT.matchesEvaluationFilters({
+          evaluations: evals,
+          filters: filters,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe("when filtering by an evaluations.score range", () => {
+    const rangeOf = (bounds: string[]): TriggerFilters => ({
+      "evaluations.score": { "eval-abc": { score: bounds } },
+    });
+    const scoring = (score: number) => [makeEval({ evaluatorId: "eval-abc", score })];
+
+    /** @scenario "A score range condition fires for a score between its bounds" */
+    it("matches a score between the bounds and on a bound, not outside them", () => {
+      const filters = rangeOf(["0.2", "0.8"]);
+      const match = (score: number) =>
+        SUBJECT.matchesEvaluationFilters({ evaluations: scoring(score), filters });
+      expect(match(0.5)).toBe(true);
+      expect(match(0.8)).toBe(true);
+      expect(match(0.2)).toBe(true);
+      expect(match(0.9)).toBe(false);
+    });
+
+    /** @scenario "A score range reads its bounds as the match preview does" */
+    it("parses each bound the way the preview's range does", () => {
+      const filters = rangeOf(["0.10", "1e0"]);
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters })).toBe(true);
+      const hexLike = rangeOf(["0x1", "0.6"]);
+      expect(
+        SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters: hexLike }),
+      ).toBe(true);
+    });
+
+    /** @scenario "A score range whose bounds cannot hold matches nothing" */
+    it("matches nothing when the bounds are reversed or not numbers", () => {
+      for (const bounds of [
+        ["0.8", "0.2"],
+        ["low", "0.8"],
+        ["0.1", "0.5", "0.9"],
+      ]) {
+        expect(
+          SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters: rangeOf(bounds) }),
+        ).toBe(false);
+      }
+    });
+
+    it("reads the single-keyed shape as the same range", () => {
+      const filters: TriggerFilters = { "evaluations.score": { "eval-abc": ["0.2", "0.8"] } };
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters })).toBe(true);
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.9), filters })).toBe(false);
+    });
+
+    it("does not match an errored run whose score is inside the range", () => {
+      const evals = [makeEval({ evaluatorId: "eval-abc", status: "error", score: 0.5 })];
+      expect(
+        SUBJECT.matchesEvaluationFilters({ evaluations: evals, filters: rangeOf(["0.2", "0.8"]) }),
+      ).toBe(false);
     });
   });
 

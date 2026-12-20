@@ -4816,6 +4816,11 @@ const presentations = {
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
   },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never
@@ -5307,6 +5312,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5933,6 +5943,14 @@ const presentations = {
     describe: () =>
       "Check it against the query syntax the traces view uses. It was not " +
       "saved, so nothing has changed.",
+  },
+
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
   },
 
   graph_alert_incomplete: {

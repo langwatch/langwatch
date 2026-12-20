@@ -7,11 +7,13 @@
 import { formatCurrency } from "@langwatch/design-system/format-currency";
 import {
   ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS,
+  type OnlineEvaluationResults,
   type OnlineEvaluationResultTotals,
   type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
 import {
   engineRunsCode,
+  evaluatorModelsOf,
   readEvaluatorEngine,
   PII_DETECTION_EVALUATOR,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -34,6 +36,8 @@ export type OnlineEvaluationSummaryRow = {
   autoPausedReason: string | null;
   executionMode: string;
   createdByName: string | null;
+  /** Epoch milliseconds; null when the list did not carry it. */
+  createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
 };
@@ -92,6 +96,11 @@ export function engineBadgeOf({
   }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
+/** The models an evaluation's evaluator calls, which its own settings name at run time. */
+export function evaluationModelsOf(evaluator: { type: string; config: unknown } | null): string[] {
+  return evaluator ? evaluatorModelsOf(evaluator) : [];
 }
 
 /** How a deterministic evaluation's verdicts read as matches: a match fails, or a match passes. */
@@ -183,6 +192,40 @@ export function notJudgedWordsOf({
     ...(totals.skipped > 0 ? [`${judgedCountOf({ value: totals.skipped, level })} skipped`] : []),
   ];
   return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
+export type FailureReasonGroup = {
+  status: "error" | "skipped";
+  title: string;
+  reasons: { message: string; count: string }[];
+};
+
+/** Why results were not judged, errors before skips, each count in the level's noun. */
+export function failureReasonGroupsOf({
+  reasons,
+  level,
+}: {
+  reasons: OnlineEvaluationResults["failureReasons"];
+  level?: string | undefined;
+}): FailureReasonGroup[] {
+  const groups: { status: FailureReasonGroup["status"]; title: string }[] = [
+    { status: "error", title: "Failed with an error" },
+    { status: "skipped", title: "Skipped" },
+  ];
+  return groups.flatMap(({ status, title }) => {
+    const shown = (reasons ?? []).filter((reason) => reason.status === status);
+    if (shown.length === 0) return [];
+    return [
+      {
+        status,
+        title,
+        reasons: shown.map((reason) => ({
+          message: reason.message,
+          count: judgedCountOf({ value: reason.count, level }),
+        })),
+      },
+    ];
+  });
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;

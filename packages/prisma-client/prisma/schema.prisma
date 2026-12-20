@@ -2980,9 +2980,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String

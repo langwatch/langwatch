@@ -1,4 +1,3 @@
-import { parseScoreRange } from "@langwatch/analytics-contract";
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 
 /** The legacy filter fields only answerable once a trace's evaluations have run. */
@@ -114,6 +113,20 @@ function hasVerdict(e: EvaluationRunData): boolean {
   return e.status === "processed";
 }
 
+/**
+ * Two values are a range, both bounds included and read as the match preview reads them; one value
+ * is the legacy exact score. Bounds that are not two finite numbers, lower first, match nothing.
+ */
+function scoreHolds({ score, values }: { score: number; values: unknown[] }): boolean {
+  const bounds = values.map((value) => Number.parseFloat(String(value)));
+  if (!bounds.every(Number.isFinite)) return false;
+  const [min, max] = bounds;
+  if (min === undefined) return false;
+  if (bounds.length === 1) return score === min;
+  if (bounds.length !== 2 || max === undefined || min > max) return false;
+  return score >= min && score <= max;
+}
+
 function matchEvaluatorIdFilter(
   evaluations: EvaluationRunData[],
   field: string,
@@ -162,7 +175,9 @@ function matchEvaluationValues(
       );
 
     case "evaluations.score":
-      return matchScoreRange(evaluations, values);
+      return evaluations.some(
+        (e) => hasVerdict(e) && e.score !== null && scoreHolds({ score: e.score, values }),
+      );
 
     case "evaluations.state":
       return evaluations.some((e) => values.includes(e.status));
@@ -173,14 +188,4 @@ function matchEvaluationValues(
     default:
       return false;
   }
-}
-
-/** Range [min, max], parsed as the trace list's ClickHouse filter is; a bad range matches none. */
-function matchScoreRange(evaluations: EvaluationRunData[], values: unknown[]): boolean {
-  const range = parseScoreRange(values);
-  if (!range) return false;
-  const { min, max } = range;
-  return evaluations.some(
-    (e) => hasVerdict(e) && e.score !== null && e.score >= min && e.score <= max,
-  );
 }

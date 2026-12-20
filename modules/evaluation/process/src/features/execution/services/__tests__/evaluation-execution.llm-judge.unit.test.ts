@@ -489,6 +489,27 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
     });
 
+    /** @scenario "The judge asks for a deterministic verdict" */
+    it("asks every judge type for a deterministic verdict", async () => {
+      const passFail = buildService();
+      const score = buildService({ answer: async () => ({ reasoning: "Fine.", score: 0.5 }) });
+      const category = buildService({
+        answer: async () => ({ reasoning: "Done.", label: "solved" }),
+      });
+
+      await passFail.service.execute(judgeRun);
+      await score.service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+      await category.service.execute(categoryRun);
+
+      for (const { calls } of [passFail, score, category]) {
+        expect(calls[0]?.deterministic).toBe(true);
+      }
+    });
+
     it("names a number for a score judge", async () => {
       const { service, calls } = buildService({
         answer: async () => ({ reasoning: "Mostly right.", score: 0.8 }),

@@ -11,15 +11,22 @@ import type {
   LangWatchQLProtections,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
-import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  evaluationReportedEventDataSchema,
+  type ExecuteEvaluationCommandData,
+} from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../../../__tests__/support/erased-traces.fixture.ts";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
+import { EvaluationReportedEventService } from "../../../../services/evaluation-reported-event.service.ts";
+import { EvaluationBatchItemInputsService } from "../evaluation-batch-item-inputs.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 const clickHouseUrl =
@@ -122,10 +129,8 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     }),
   });
 
-  async function runWindow(input: { query: string; plan: MonitorMatchPlan }) {
-    const windows = MemoryEvaluationBatchWindowRepository.create();
-    const sent: ExecuteEvaluationCommandData[] = [];
-    const monitor = buildMonitor({
+  const monitorOf = (input: { query: string; plan: MonitorMatchPlan }) =>
+    buildMonitor({
       id: "monitor-batch",
       projectId: project,
       executionMode: "ON_MESSAGE",
@@ -135,6 +140,11 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       matchPlan: input.plan,
       schedule: { cron: "0 0 * * *", timezone: "UTC" },
     });
+
+  async function runWindow(input: { query: string; plan: MonitorMatchPlan }) {
+    const windows = MemoryEvaluationBatchWindowRepository.create();
+    const sent: ExecuteEvaluationCommandData[] = [];
+    const monitor = monitorOf(input);
     await EvaluationBatchRunService.create({
       windows,
       flag: { isOnStrictly: async () => true },
@@ -254,5 +264,48 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       { traceId: `${project}-c2-t1`, threadId: `${project}-c2` },
     ]);
     expect(windows).toEqual([expect.objectContaining({ status: "judged", matched: 2, sent: 2 })]);
+  });
+
+  /** @scenario "A window's items store previews and read their full inputs back over ClickHouse" */
+  it("stores about 16 KiB per item and reads the 100 KiB of variables back from the trace", async () => {
+    const question = (id: string) => `${id} `.repeat(40_000).slice(0, 100 * 1024);
+    await client.insert({
+      table: `${DATABASE}.traces`,
+      format: "JSONEachRow",
+      values: ["t1", "t2"].map((id) => ({
+        TenantId: project,
+        TraceId: `${project}-${id}`,
+        OccurredAt: chTime(START + 60_000),
+        CapturedInput: question(id),
+      })),
+    });
+    const input = { query: TRACES_QUERY, plan: planOf("CapturedInput") };
+    const { sent } = await runWindow(input);
+    const reporter = EvaluationReportedEventService.create({
+      inputsOffload: {
+        offload: async () => {
+          throw new Error("a batch item's inputs are never offloaded");
+        },
+      },
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+    });
+    const reader = EvaluationBatchItemInputsService.create({
+      stored: { resolveInputs: async ({ inputs }) => inputs },
+      monitors: createApiFixture<MonitorApi>({ findById: async () => monitorOf(input) }),
+      analytics,
+    });
+
+    expect(sent).toHaveLength(2);
+    for (const item of sent) {
+      const variables = item.microbatch?.variables ?? {};
+      const [event] = await reporter.emit(item, { status: "processed", inputs: variables });
+      const stored = evaluationReportedEventDataSchema.parse(event!.data).inputs ?? {};
+      const fullBytes = Buffer.byteLength(JSON.stringify(variables), "utf8");
+      const storedBytes = Buffer.byteLength(JSON.stringify(stored), "utf8");
+
+      expect(fullBytes).toBeGreaterThan(100 * 1024);
+      expect(storedBytes).toBeLessThan(16 * 1024 + 512);
+      expect(await reader.resolveInputs({ tenantId: project, inputs: stored })).toEqual(variables);
+    }
   });
 });
