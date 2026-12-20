@@ -334,6 +334,44 @@ describe("ModelProviderJudgeStructuredService", () => {
     });
   });
 
+  describe("when a deterministic judge runs on a Bedrock or Azure id", () => {
+    /** @scenario "A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves" */
+    it("runs at temperature 0 where the served model accepts one and sends none where it refuses", async () => {
+      const cases = [
+        ["bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0", 0],
+        ["bedrock/global.openai.gpt-6-luna", undefined],
+        ["bedrock/eu.amazon.nova-micro-v1:0", 0],
+        ["azure/gpt-6-luna", undefined],
+      ] as const;
+      for (const [model, temperature] of cases) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect({ model, temperature: provider.doGenerateCalls[0]?.temperature }).toEqual({
+          model,
+          temperature,
+        });
+      }
+    });
+  });
+
+  /** @scenario "A Nova judge on Bedrock is priced from the catalogue" */
+  it("prices a Nova judge on a Bedrock inference profile at the catalogue's Nova rate", async () => {
+    const { judge } = harness({ model: "bedrock/eu.amazon.nova-micro-v1:0" });
+
+    const answer = await judge(request);
+
+    const [rate] = findMatchingModelCost("amazon/nova-micro-v1", getStaticModelCostRates());
+    expect(rate).toBeDefined();
+    const expected =
+      1_000 * (rate?.inputCostPerToken ?? 0) +
+      200 * (rate?.cacheReadCostPerToken ?? rate?.inputCostPerToken ?? 0) +
+      80 * (rate?.outputCostPerToken ?? 0);
+    expect(answer.costUsd).not.toBeNull();
+    expect(answer.costUsd).toBeCloseTo(expected, 10);
+  });
+
   describe("when a caller names a temperature", () => {
     /** @scenario "A temperature the catalogue says the model refuses is left out of the call" */
     it("leaves it out for a model that refuses one and keeps it for one the catalogue does not know", async () => {

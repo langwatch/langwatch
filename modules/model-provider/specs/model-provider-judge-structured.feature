@@ -97,6 +97,19 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the model call carries no temperature, so the provider does not refuse the call
 
   @unit
+  Scenario: A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves
+    Given a judge model named by a Bedrock inference profile or an Azure deployment of a catalogued model
+    When a caller asks for a deterministic verdict
+    Then the model call carries temperature 0 when that model's entry lists temperature
+    And carries none when the entry does not list it
+
+  @unit
+  Scenario: A Nova judge on Bedrock is priced from the catalogue
+    Given a judge model named by a Bedrock inference profile of an Amazon Nova model
+    When the evaluation module asks for a verdict
+    Then the answer carries the cost the catalogue's Nova rate gives
+
+  @unit
   Scenario: A temperature the catalogue says the model refuses is left out of the call
     Given a judge model whose catalogue entry does not list temperature
     When a caller asks for a verdict at temperature 0

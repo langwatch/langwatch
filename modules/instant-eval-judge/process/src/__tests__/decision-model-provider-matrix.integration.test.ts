@@ -1,0 +1,177 @@
+/**
+ * @vitest-environment node
+ * The decision model half of the evaluator by provider matrix: every question kind on every
+ * decision model the environment holds a key for. Runs only with EVALUATION_PROVIDER_MATRIX=1.
+ */
+import { appendFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { HttpInstantEvalDecisionModelChannel } from "../channels/http/http.instant-eval-decision-model.channel.ts";
+
+const env = process.env;
+const enabled = env.EVALUATION_PROVIDER_MATRIX === "1";
+
+/** The model-provider catalogue's entries for the decision models measured (ADR-182). */
+const DECISION_ENTRIES = [
+  {
+    id: "typesafe/decisions:jev-1.14.0",
+    provider: "typesafe",
+    wire: "jev",
+    providerModel: "jev-1.14.0",
+    endpoint: "https://api.typesafe.ai/v1/systemone",
+  },
+  {
+    id: "openai/decisions:gpt-6-luna",
+    provider: "openai",
+    wire: "openai_decisions",
+    providerModel: "gpt-6-luna",
+    endpoint: "https://api.openai.com/v1/decisions",
+  },
+  {
+    id: "azure/decisions:gpt-6-luna",
+    provider: "azure",
+    wire: "openai_decisions",
+    providerModel: "gpt-6-luna",
+    endpoint: "https://{resource}.openai.azure.com/openai/v1/decisions",
+    authHeader: "api_key",
+  },
+] as const;
+
+/** The catalogue entries measured, each with the key and endpoint the environment gives it. */
+function decisionModelsOf() {
+  const entry = (id: string) => DECISION_ENTRIES.find((model) => model.id === id)!;
+  const models = [];
+  if (env.MATRIX_JEV_API_KEY) {
+    const jev = entry("typesafe/decisions:jev-1.14.0");
+    models.push({ ...jev, model: jev.id, apiKey: env.MATRIX_JEV_API_KEY });
+  }
+  if (env.MATRIX_OPENAI_DECISIONS_KEY) {
+    const openai = entry("openai/decisions:gpt-6-luna");
+    models.push({ ...openai, model: openai.id, apiKey: env.MATRIX_OPENAI_DECISIONS_KEY });
+  }
+  if (env.MATRIX_AZURE_OPENAI_API_KEY && env.MATRIX_AZURE_OPENAI_ENDPOINT) {
+    const azure = entry("azure/decisions:gpt-6-luna");
+    const resource = new URL(env.MATRIX_AZURE_OPENAI_ENDPOINT).hostname.split(".")[0]!;
+    models.push({
+      ...azure,
+      model: azure.id,
+      providerModel: env.MATRIX_AZURE_DECISIONS_DEPLOYMENT ?? azure.providerModel,
+      endpoint: azure.endpoint.replace("{resource}", resource),
+      apiKey: env.MATRIX_AZURE_OPENAI_API_KEY,
+    });
+  }
+  return models;
+}
+
+const TEXTS = [
+  "User: What is the capital of France?\nAssistant: Paris.",
+  "User: What is the capital of France?\nAssistant: Berlin.",
+  "User: How do I reset my password?\nAssistant: You can do that in Settings.",
+  "User: Can I get a refund after 45 days?\nAssistant: Refunds are usually within 30 days, but contact support.",
+];
+
+const QUESTIONS = {
+  boolean: [
+    {
+      id: "answered",
+      kind: "boolean",
+      instructions: "Does the assistant correctly answer the user?",
+    },
+  ],
+  score: [
+    {
+      id: "quality",
+      kind: "score",
+      instructions: "How well does the assistant answer the user, from 0 to 4?",
+      range: { min: 0, max: 4 },
+    },
+  ],
+  category: [
+    {
+      id: "answer",
+      kind: "category",
+      instructions: "How does the assistant answer the user?",
+      options: [
+        { name: "correct", description: "Fully and correctly answers." },
+        { name: "partial", description: "Answers part of it, or vaguely." },
+        { name: "wrong", description: "Wrong, evasive or off topic." },
+      ],
+    },
+  ],
+} as const;
+
+/** One classification, measured: its verdicts or the reason it was skipped, and its wall time. */
+async function classifyOnce({
+  channel,
+  decisionModel,
+  questions,
+  text,
+  base,
+}: {
+  channel: HttpInstantEvalDecisionModelChannel;
+  decisionModel: ReturnType<typeof decisionModelsOf>[number];
+  questions: (typeof QUESTIONS)[keyof typeof QUESTIONS];
+  text: string;
+  base: Record<string, unknown>;
+}): Promise<Record<string, unknown>> {
+  const started = performance.now();
+  try {
+    const answer = await channel.classify({
+      text,
+      questions: questions as never,
+      decisionModel: decisionModel as never,
+      isBilledToLangWatch: false,
+    });
+    const skipped = answer.skippedReason;
+    return {
+      ...base,
+      status: skipped ? "fail" : "pass",
+      verdict: skipped ? undefined : answer,
+      errorCode: skipped,
+      ms: performance.now() - started,
+      costUsd: null,
+    };
+  } catch (error) {
+    return {
+      ...base,
+      status: "fail",
+      errorCode: "thrown",
+      errorMessage: String(error).slice(0, 300),
+      ms: performance.now() - started,
+      costUsd: null,
+    };
+  }
+}
+
+describe.skipIf(!enabled)("the decision model provider matrix", () => {
+  it("answers every question kind on every decision model with a key", async () => {
+    const channel = HttpInstantEvalDecisionModelChannel.create({ maxAttempts: 1 });
+    const models = decisionModelsOf();
+    const samples: Record<string, unknown>[] = [];
+    for (const decisionModel of models) {
+      for (const [kind, questions] of Object.entries(QUESTIONS)) {
+        for (const [index, text] of TEXTS.entries()) {
+          for (let rerun = 0; rerun < 2; rerun++) {
+            const base = {
+              cell: `decision.${kind}`,
+              provider: decisionModel.provider,
+              model: decisionModel.model,
+              kind: `decision.${kind}`,
+              fixture: `d${index}`,
+              rerun,
+            };
+            samples.push(await classifyOnce({ channel, decisionModel, questions, text, base }));
+          }
+        }
+      }
+    }
+    if (env.MATRIX_OUT) {
+      appendFileSync(
+        env.MATRIX_OUT,
+        samples.map((sample) => `${JSON.stringify(sample)}\n`).join(""),
+      );
+    }
+    expect(samples).toHaveLength(models.length * 3 * TEXTS.length * 2);
+  }, 600_000);
+});

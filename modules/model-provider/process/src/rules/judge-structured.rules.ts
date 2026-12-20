@@ -11,7 +11,7 @@ import {
   type JudgePromptCacheTtl,
   type JudgeUsage,
   type ModelCostRate,
-  pickModelMetadata,
+  pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
@@ -129,7 +129,7 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = pickModelMetadata(model);
+  const metadata = pickServedModelMetadata(model);
   if (!metadata) return [];
   const carried = new Set(
     messages.flatMap((message) =>
@@ -231,7 +231,7 @@ export function judgeTemperatureOptionOf({
   temperature: number | undefined;
   deterministic: boolean | undefined;
 }): { temperature?: number } {
-  const supported = pickModelMetadata(model)?.supportedParameters ?? [];
+  const supported = pickServedModelMetadata(model)?.supportedParameters ?? [];
   const accepts = supported.includes("temperature");
   if (supported.length > 0 && !accepts) return {};
   if (temperature !== undefined) return { temperature };
