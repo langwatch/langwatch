@@ -6,6 +6,7 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorTemplateSchema } from "./evaluator-template.ts";
 import {
   assignEvaluatorLabelInputSchema,
   evaluatorLabelSchema,
@@ -17,6 +18,7 @@ import {
   evaluatorApiCopyInputSchema,
   evaluatorApiCreateInputSchema,
   evaluatorApiEvaluatorIdInputSchema,
+  evaluatorApiUseWorkflowVersionInputSchema,
   evaluatorApiEvaluatorInputSchema,
   evaluatorApiProjectInputSchema,
   evaluatorApiPushToCopiesInputSchema,
@@ -51,12 +53,22 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiSlugInputSchema)
   .withOutput(evaluatorSchema.nullable())
 
+  /** Every shipped evaluator template, in gallery order (ADR-265). */
+  .query("listTemplates")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorTemplateSchema.array())
+
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)
   .withOutput(evaluatorSchema)
 
   .mutation("update")
   .withInput(evaluatorApiUpdateInputSchema)
+  .withOutput(evaluatorSchema)
+
+  /** Moves a workflow evaluator to the workflow version it names, or the published one. */
+  .mutation("useWorkflowVersion")
+  .withInput(evaluatorApiUseWorkflowVersionInputSchema)
   .withOutput(evaluatorSchema)
 
   /** The workflow the archive confirmation names; the monitors are read from monitor. */

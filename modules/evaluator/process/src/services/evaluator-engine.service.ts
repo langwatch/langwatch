@@ -215,6 +215,11 @@ export class EvaluatorEngineService {
     return kept.length > 0 ? kept : void 0;
   }
 
+  /** Whether the project has the online evaluations editor on; false when it cannot be read. */
+  isRecording(projectId: string): Promise<boolean> {
+    return this.#isRecording(projectId);
+  }
+
   async #isRecording(projectId: string): Promise<boolean> {
     try {
       const organizationId = await this.#deps.projects.findOrganizationId(projectId);

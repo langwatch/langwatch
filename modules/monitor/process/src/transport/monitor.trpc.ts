@@ -71,4 +71,14 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .procedure("describeQuery")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.describeQuery(input))
+
+    .procedure("applyTemplates")
+    .spends()
+    .runsCode()
+    .withPermission("evaluations:create")
+    .handle(({ app, input, actor }) => app.applyTemplates({ ...input, ...monitorWriterOf(actor) }))
+
+    .procedure("templateSpanNames")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.findTemplateSpanNames({ projectId: input.projectId }))
     .build();

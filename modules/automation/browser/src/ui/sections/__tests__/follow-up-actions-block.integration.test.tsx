@@ -94,7 +94,13 @@ function renderBlock(
     monitorId,
     showIssues = false,
     permissions = EDITOR,
-  }: { monitorId?: string; showIssues?: boolean; permissions?: readonly string[] } = {
+    isBatch = false,
+  }: {
+    monitorId?: string;
+    showIssues?: boolean;
+    permissions?: readonly string[];
+    isBatch?: boolean;
+  } = {
     monitorId: MONITOR,
   },
 ) {
@@ -114,6 +120,7 @@ function renderBlock(
             registered.save = save;
           }}
           showIssues={showIssues}
+          isBatch={isBatch}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
@@ -543,6 +550,16 @@ describe("FollowUpActionsBlock", () => {
       expect(registered.save).toBeUndefined();
     });
 
+    /** @scenario "A member who cannot edit automations sees the follow-up actions read-only" */
+    it("shows the stored alert, not a batch replacement, when the draft moves to batch level", async () => {
+      reads.followUps = [slackOnFail];
+      renderBlock({ monitorId: MONITOR, permissions: ["triggers:view"], isBatch: true });
+
+      expect(await screen.findByTestId("follow-up-Send alert")).toHaveTextContent(
+        "#refunds · every fail, grouped every 15 min",
+      );
+    });
+
     /** @scenario "Saving the evaluation keeps an action's stored name" */
     it("re-saves a changed action under the name it was stored with", async () => {
       reads.followUps = [{ ...slackOnFail, name: "Page the refunds team" }];
@@ -632,6 +649,69 @@ describe("FollowUpActionsBlock", () => {
         projectId: "proj-1",
         triggerId: "trigger-2",
       });
+    });
+  });
+
+  describe("given a batch-level evaluation", () => {
+    /** @scenario "At batch level the alert offers the batch conditions and saves a batch alert" */
+    it("offers only the alert on the batch results and saves its batch rule", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
+      expect(screen.queryByRole("checkbox", { name: "Add to dataset" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("checkbox", { name: "Add a label" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+
+      const when = screen.getByRole("combobox", { name: "When a batch settles and" });
+      expect(when).toHaveValue("pass_rate");
+      expect(
+        within(when)
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual([
+        "the pass rate is under",
+        "the average score is under",
+        "fewer are judged than",
+        "the batch stops early",
+      ]);
+      expect(screen.getByRole("textbox", { name: "Pass rate line, percent" })).toHaveValue("90");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          name: "Refunds: batch alert",
+          action: "SEND_EMAIL",
+          valueAlert: expect.objectContaining({
+            operator: "lt",
+            threshold: 0.9,
+            batch: { metric: "pass_rate" },
+          }),
+        }),
+      ]);
+    });
+
+    /** @scenario "An alert saved at another level becomes a batch alert when the evaluation moves to batch level" */
+    it("saves a stored every-fail alert as a batch alert that replaces it", async () => {
+      reads.followUps = [slackOnFail];
+      const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
+
+      expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
+        "a batch's pass rate under 90%",
+      );
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          replaces: "trigger-1",
+          name: "Refunds: batch alert",
+          valueAlert: expect.objectContaining({ batch: { metric: "pass_rate" } }),
+        }),
+      ]);
     });
   });
 });

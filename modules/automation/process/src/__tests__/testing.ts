@@ -170,7 +170,12 @@ export function createAutomationTestRuntime(): {
 
 /** The editor flag as a trigger reads it, fixed on or off for the test. */
 export function fixedQueryFlag(on: boolean): TriggerQueryFlag {
-  return { isOn: async () => on };
+  return { isOn: async () => on, readState: async () => (on ? "on" : "off") };
+}
+
+/** The editor flag when its organization or flag store cannot be read. */
+export function unreadableQueryFlag(): TriggerQueryFlag {
+  return { isOn: async () => false, readState: async () => "unreadable" };
 }
 
 /** A rows plan over traces whose settled-trace conditions are `traceFilter`. */

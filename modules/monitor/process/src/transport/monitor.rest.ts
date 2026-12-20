@@ -15,6 +15,9 @@ import {
 } from "@langwatch/api/rest";
 import {
   MonitorApi,
+  monitorAppliedTemplatesSchema,
+  monitorApplyTemplatesInputSchema,
+  monitorTemplateSpanNamesSchema,
   monitorRestCreateInputSchema,
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
@@ -118,6 +121,36 @@ export function createMonitorsRest(): Readonly<{
         (await app.listForReaders({ projectId: scope.id })).map((monitor) =>
           monitorWire({ app, projectSlug: project.projectSlug, monitor }),
         ),
+      )
+
+      .get("/template-span-names", "getApiMonitorsTemplateSpanNames")
+      .withPermission("evaluations:view")
+      .withOutput(monitorTemplateSpanNamesSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "List template span names",
+        description:
+          "List the tool span names the project sent in the last 7 days, most sent first, to fill a template that reads a span.",
+      })
+      .handle(({ app, scope }) => app.findTemplateSpanNames({ projectId: scope.id }))
+
+      .post("/templates/apply", "postApiMonitorsTemplatesApply")
+      .spends()
+      .runsCode()
+      .keepsRecords()
+      .withAudit("monitors.applyTemplates")
+      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withPermission("evaluations:create")
+      .withOutput(monitorAppliedTemplatesSchema)
+      .withStatus(201)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Turn on templates",
+        description:
+          "Turn evaluator templates on: each becomes an evaluator and an online evaluation running on every match with a 1 USD daily cap. Every template is checked first, so a refusal in the checks creates nothing; a refusal while creating tries to remove what the request already turned on, best effort, and logs anything left. A template that reads a span needs `span`; without it the request answers 422 monitor_template_needs_span.",
+      })
+      .handle(({ app, input, scope, actor }) =>
+        app.applyTemplates({ ...input, projectId: scope.id, ...monitorWriterOf(actor) }),
       )
 
       .get("/:id", "getApiMonitorsById")

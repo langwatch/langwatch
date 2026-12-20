@@ -165,7 +165,8 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       await afterwards(() => view.getByText("open").click());
       expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
       await afterwards(() => inFlight()[0]!.resolve());
-      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]);
+      // The freed slot reaches e6 over a few renders; a loaded runner needs more than one tick.
+      await vi.waitFor(() => expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]));
     });
   });
 

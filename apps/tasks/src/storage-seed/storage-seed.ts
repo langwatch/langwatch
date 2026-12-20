@@ -426,8 +426,8 @@ export async function storageSeed({ connections, chain, environment }: TaskInput
       id: MODEL_DEFAULT_CONFIG_ID,
       organizationId: organization.id,
       config: {
-        DEFAULT: "openai/gpt-5-mini",
-        FAST: "openai/gpt-5-mini",
+        DEFAULT: "openai/gpt-6-luna",
+        FAST: "openai/gpt-6-luna",
         EMBEDDINGS: "openai/text-embedding-3-small",
       },
     },

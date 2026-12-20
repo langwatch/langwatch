@@ -716,11 +716,14 @@ export class PrismaProcessStore implements ProcessStore {
     now: number;
     nextAttemptAt: number;
     dead: boolean;
+    refundAttempt?: boolean;
   }): Promise<{ applied: boolean }> {
     const status = params.dead ? "dead" : "pending";
+    const refund = params.refundAttempt ? 1 : 0;
     const updated = await this.#prisma.$executeRaw`
       UPDATE "ProcessManagerOutbox"
          SET "status" = ${status}::"ProcessManagerOutboxStatus",
+             "attempts" = GREATEST("attempts" - ${refund}, 0),
              "nextAttemptAt" = ${asDate(params.nextAttemptAt)},
              "leasedUntil" = NULL,
              "leaseToken" = NULL,
