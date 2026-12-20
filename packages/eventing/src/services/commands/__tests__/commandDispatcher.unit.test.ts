@@ -516,7 +516,11 @@ describe("processCommandBatch", () => {
           payloads: [payloadFor(0), payloadFor(1)],
           handler: {
             handle: vi.fn(),
-            handleBatch: async () => [[makeValidEvent()], undefined as unknown as Event[]],
+            handleBatch: async () => {
+              const answer: Event[][] = [[makeValidEvent()]];
+              answer.length = 2;
+              return answer;
+            },
           },
         });
 
