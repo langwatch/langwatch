@@ -11677,7 +11677,7 @@
           "type": "Float",
           "kind": "scalar",
           "isList": false,
-          "isOptional": false,
+          "isOptional": true,
           "documentation": ""
         },
         {
@@ -11695,7 +11695,7 @@
           "type": "Boolean",
           "kind": "scalar",
           "isList": false,
-          "isOptional": false,
+          "isOptional": true,
           "documentation": ""
         },
         {
