@@ -66,7 +66,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:create")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -85,7 +85,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:update")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
       id: input.id,
@@ -142,7 +142,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("delete")
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:delete")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().archive({
       id: input.id,
