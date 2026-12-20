@@ -220,6 +220,17 @@ describe("OtlpSpanPiiRedactionService packing a span's listed values", () => {
 
       expect(process.single.calls[1]).toEqual(["note: Contact:\nJordan"]);
     });
+
+    /** @scenario "A short line of a multi-line listed value is never reused" */
+    it("never reuses the short line when the value's other line has no letter or digit", async () => {
+      const { process, redact } = spanRedaction({ fields: ["note"] });
+
+      await redact({ note: "[]\nJordan" }, "span-1");
+      await settled();
+      await redact({ note: "Jordan" }, "span-2");
+
+      expect(process.single.calls[1]).toEqual(["note: Jordan"]);
+    });
   });
 
   describe("given 200 spans shaped like the field rule's traffic", () => {

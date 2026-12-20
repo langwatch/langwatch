@@ -51,7 +51,7 @@ export type LineAnswer = Readonly<{
 /**
  * Whether a line is asked for and kept: one long enough to reuse alone, or a listed field's whole
  * value on one line, which follows its key in the packed text. A short line of a multi-line value
- * reaches the model bare, so it is always sent (ADR-207 decisions 16 and 17).
+ * reaches the model bare, so it is always sent (ADR-207 decisions 16 and 18).
  */
 export function isKeptLine({
   layout,
@@ -64,7 +64,7 @@ export function isKeptLine({
 }): boolean {
   if (segment.kind === "cacheable") return true;
   if (segment.kind !== "short" || field === undefined) return false;
-  return layout.segments.filter(({ kind }) => kind !== "inert").length === 1;
+  return layout.segments.length === 1;
 }
 
 /** A cleared batch, how many ranges it masked, and the line answers worth keeping. */
