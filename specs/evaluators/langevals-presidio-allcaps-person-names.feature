@@ -313,6 +313,16 @@ Feature: A name written in capitals is still redacted
       When the content is analysed for personal information
       Then the whole name is reported as a person
 
+    @unit
+    Scenario: A capitalised surname before a comma and a forename is harvested
+      Given a surname written wholly in capitals, then a comma, then an ordinary forename the first pass reports
+      And person and location detection are both switched on
+      When the content is analysed for personal information
+      Then the surname and the forename are reported as one person, counted once
+      And a surname of several words or with an apostrophe is reported whole, as "DE LA CRUZ" or "O'BRIEN"
+      And a lone capitalised word with no person after it is still not reported
+      And words that are no surname before the comma, as in "do Friday", "SAP CRM", "HR SUPPORT", "PLEASE NOTE", "THE END" or "ACME CORP", are not reported
+
   Rule: One person is counted once
 
     @unit

@@ -10,6 +10,8 @@ import {
   evaluatorSchema,
   type Evaluator,
   type EvaluatorApi,
+  type EvaluatorField,
+  type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -66,6 +68,25 @@ export class FakeMonitorEvaluators {
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     return this.#known.has(input.id) ? this.getById(input) : undefined;
+  }
+
+  /** Evaluators that read named inputs: their type and the input fields they declare. */
+  readonly withInputs: Record<string, { type: "workflow" | "code"; fields: EvaluatorField[] }> = {};
+
+  async findByIdWithFields(input: {
+    id: string;
+    projectId: string;
+  }): Promise<EvaluatorWithFields | undefined> {
+    const row = await this.findById(input);
+    if (!row) return undefined;
+    const declared = this.withInputs[input.id];
+
+    return {
+      ...row,
+      ...(declared ? { type: declared.type } : {}),
+      fields: declared?.fields ?? [],
+      outputFields: [],
+    };
   }
 
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
@@ -187,6 +208,7 @@ export function createMonitorTestApp(
         createApiFixture<EvaluatorApi>({
           getById: (scope) => evaluators.getById(scope),
           findById: (scope) => evaluators.findById(scope),
+          findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),

@@ -6,9 +6,6 @@ const EVALUATION_INPUT_RETENTION_CLASS_DAYS = [90, 180, 365, 730] as const;
 
 const INDEFINITE_RETENTION_CLASS = "r-indefinite" as const;
 
-/** The field an offloaded inputs payload is replaced by in a run and its events. */
-export const OFFLOADED_INPUTS_MARKER_KEY = "__lw_stored_object" as const;
-
 export type EvaluationInputRetentionClass =
   | `r${(typeof EVALUATION_INPUT_RETENTION_CLASS_DAYS)[number]}`
   | typeof INDEFINITE_RETENTION_CLASS;

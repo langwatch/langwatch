@@ -8,11 +8,13 @@ import {
   ModelProviderUnavailableError,
   type PrivateEndpointsHeaders,
 } from "@langwatch/model-provider-contract";
-import type { LanguageModel } from "ai";
+import type { EmbeddingModel, LanguageModel } from "ai";
 
 import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import {
+  embeddingHandleForParameters,
   type ExecutionDialect,
+  rowNamesModel,
   handleForParameters,
   speaksAnthropicMessages,
 } from "../rules/execution-handle.rules.ts";
@@ -193,19 +195,45 @@ export class ModelProviderExecutionHandleService {
     return (await ModelProviderExecutionHandleService.prepareVercelAIModel(input)).handle;
   }
 
-  /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
-  static async prepareVercelAIModel(
-    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
-  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
-    const { projectId, model, featureKey = "prompt.create_default" } = input;
-    const project = await input.projects.findWithTeam(projectId);
+  /** The embeddings handle and the model the cascade resolved for an embeddings feature. */
+  static async prepareEmbeddingModel(
+    input: ModelProviderExecutionHandleInput &
+      ModelProviderExecutionHandleOptions & { featureKey: string },
+  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+    const { projectId } = input;
+    const resolved = await ModelProviderExecutionHandleService.resolveProvider(input);
+    const handle = embeddingHandleForParameters({
+      providerKey: resolved.providerKey,
+      model: resolved.model,
+      parameters: await prepareLitellmParams(input.modelProviders, null, {
+        model: resolved.model,
+        modelProvider: resolved.modelProvider,
+        projectId,
+      }),
+      executionProxyBaseUrl: input.executionProxyBaseUrl,
+      internalSecret: input.nlpInternalSecret,
+      privateEndpointsHeaders:
+        input.privateEndpointsHeaders ??
+        (await input.privateEndpoints?.headersForProject({ projectId })),
+    });
+    // An empty id leaves the spend ledger to name the row execution picked.
+    const modelProviderId = rowNamesModel({ row: resolved.modelProvider, model: resolved.model })
+      ? resolved.modelProvider.id
+      : "";
+    return { handle, model: resolved.model, modelProviderId };
+  }
 
+  /** The model the cascade resolved and its enabled provider row; refuses a missing one. */
+  private static async resolveProvider(
+    input: ModelProviderExecutionHandleInput &
+      ModelProviderExecutionHandleOptions & { featureKey: string },
+  ): Promise<{ model: string; providerKey: string; modelProvider: LegacyModelProviderExecution }> {
+    const { projectId, model, featureKey } = input;
+    const project = await input.projects.findWithTeam(projectId);
     if (!project) {
       throw new Error("Project not found");
     }
-
     const modelProviders = await getProjectModelProviders(input.modelProviders, projectId);
-
     const model_ = await resolveModel({
       explicit: model,
       projectId,
@@ -213,17 +241,27 @@ export class ModelProviderExecutionHandleService {
       modelProviders,
       modelProviderService: input.modelProviders,
     });
-
     const providerKey = model_.split("/")[0] ?? "";
     const modelProvider = modelProviders[providerKey];
-
     if (!modelProvider) {
       throw new ModelProviderUnavailableError({ providerKey, reason: "not_configured" });
     }
-
     if (!modelProvider.enabled) {
       throw new ModelProviderUnavailableError({ providerKey, reason: "disabled" });
     }
+    return { model: model_, providerKey, modelProvider };
+  }
+
+  /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
+  static async prepareVercelAIModel(
+    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
+  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
+    const { projectId, featureKey = "prompt.create_default" } = input;
+    const {
+      model: model_,
+      providerKey,
+      modelProvider,
+    } = await ModelProviderExecutionHandleService.resolveProvider({ ...input, featureKey });
 
     // Codex never goes through the nlpgo chat-completions proxy: the codex
     // backend is Responses-only and its OAuth session lives at the AI
@@ -277,6 +315,12 @@ export class ModelProviderExecutionHandleService {
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
     return ModelProviderExecutionHandleService.getVercelAIModel({ ...this.options, ...input });
+  }
+
+  resolveEmbedding(
+    input: ModelProviderExecutionHandleInput & { featureKey: string },
+  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+    return ModelProviderExecutionHandleService.prepareEmbeddingModel({ ...this.options, ...input });
   }
 
   resolveWithModel(

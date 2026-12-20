@@ -4,6 +4,8 @@ import {
   type SerializedHandledError,
 } from "@langwatch/handled-error";
 
+import { countWordsOf, evaluationScoreScaleOf } from "./evaluation-score-scale.ts";
+
 function readSerializedDomainError(candidate: unknown): SerializedHandledError | undefined {
   const result = serializedHandledErrorSchema.safeParse(candidate);
   return result.success ? result.data : undefined;
@@ -185,6 +187,8 @@ export interface EvalChipInput {
    * — see {@link EvalChipDisplay.categoryLabel}.
    */
   scoreType?: "numeric" | "boolean" | "categorical" | null;
+  /** The evaluator's type, where the caller knows it: it says what a count score counts. */
+  evaluatorType?: string | null;
 }
 
 /** Normalized chip-display contract — single source of truth for both
@@ -260,6 +264,19 @@ export function formatEvalScoreText(score: number | boolean | null | undefined):
   return score <= 1 ? score.toFixed(2) : score.toFixed(1);
 }
 
+/** A chip's score on its evaluator's own scale: a count reads "2 found", not "2.0". */
+function scaledScoreTextOf({
+  score,
+  evaluatorType,
+}: {
+  score: number;
+  evaluatorType: string | null | undefined;
+}): string | null {
+  const scale = evaluationScoreScaleOf(evaluatorType);
+  if (scale?.kind === "count") return countWordsOf({ count: score, noun: scale.noun });
+  return formatEvalScoreText(score);
+}
+
 /**
  * Resolve any evaluation result variant into the chip-display contract. Centralized so
  * the trace-table chip, the drawer header chip and any future surface (Evals accordion
@@ -271,7 +288,7 @@ export function getEvalChipDisplay(input: EvalChipInput): EvalChipDisplay {
   const categoryLabel = resolveCategoryLabel({ input, noVerdict });
   const scoreText =
     categoryLabel == null && typeof input.score === "number"
-      ? formatEvalScoreText(input.score)
+      ? scaledScoreTextOf({ score: input.score, evaluatorType: input.evaluatorType })
       : null;
 
   return {

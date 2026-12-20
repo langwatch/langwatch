@@ -1,10 +1,16 @@
 import { moduleApi } from "@langwatch/module";
 
 import type {
+  MonitorBatchSchedule,
   MonitorDescribeQueryInput,
   MonitorQueryDescription,
   MonitorStoredQuerySetting,
 } from "./monitor-query.ts";
+import type {
+  MonitorAppliedTemplates,
+  MonitorApplyTemplatesInput,
+  MonitorTemplateSpanNames,
+} from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
   Monitor,
@@ -56,6 +62,15 @@ export interface MonitorApi {
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+  /**
+   * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
+   * every one can be made (ADR-265).
+   * @throws MonitorTemplatesNotEnabledError without release_online_evaluations_editor.
+   * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
+   */
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** The tool span names the project sent in the last 7 days, most sent first. */
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
   findById(input: MonitorIdInput): Promise<MonitorWithEvaluator | undefined>;
   /** The project's monitor carrying this slug, or none. */
@@ -76,6 +91,11 @@ export interface MonitorApi {
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+  /**
+   * Every enabled, per-message batch evaluation with a query and a readable schedule, across
+   * projects, oldest id first, for the batch clock (ADR-261).
+   */
+  listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
   /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(

@@ -1,11 +1,12 @@
-/**
- * The cost strip's figures for the statement being edited: counted by
- * evaluations.estimateOnlineEvaluationCost once the statement parses and typing pauses (ADR-243).
- */
 import {
   ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
   type OnlineEvaluationEstimate,
 } from "@langwatch/evaluation-contract";
+/**
+ * The cost strip's figures for the statement being edited: counted by
+ * evaluations.estimateOnlineEvaluationCost once the statement parses and typing pauses (ADR-243).
+ */
+import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
@@ -15,7 +16,7 @@ const UNPICKED_ENGINE = { kind: "decision" } as const;
 
 /** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
 export type EstimatedEngine = Readonly<{
-  kind: "llm_judge" | "decision" | "code" | "query";
+  kind: "llm_judge" | "decision" | "code" | "query" | "pii" | "specialised";
   model?: string;
   prompt?: string;
   questions?: number;
@@ -44,7 +45,7 @@ export function useOnlineEvaluationEstimate({
   projectId: string;
   statement: string;
   /** The level the statement is written for; a conversation counts conversations. */
-  level?: "trace" | "conversation";
+  level?: MonitorQueryLevel;
   /** Whether describe accepted this statement; a refused one is never counted. */
   parses: boolean;
   /** The engine How to judge picked; absent, priced as the hosted decision model. */
@@ -59,7 +60,7 @@ export function useOnlineEvaluationEstimate({
   });
   const settled = JSON.parse(debounced) as {
     statement: string;
-    level: "trace" | "conversation";
+    level: MonitorQueryLevel;
     engine: EstimatedEngine | null;
     sample: number;
   };

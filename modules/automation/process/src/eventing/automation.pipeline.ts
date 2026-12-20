@@ -9,10 +9,13 @@ import {
   triggerMatchRecordedEventDataSchema,
 } from "@langwatch/automation-contract";
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_TYPE,
+  evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isBackfillEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -38,6 +41,7 @@ import {
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import type { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
 import type { AutomationIntentRetentionRepository } from "../repositories/automation-intent-retention.repository.ts";
 import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import {
@@ -210,6 +214,8 @@ export interface AutomationsPipelineDeps {
   >;
   /** Removes or copies an online evaluation's follow-up actions from monitor's facts. */
   followUps: Pick<TriggerFollowUpLifecycleService, "deleteForMonitor" | "copyForReplica">;
+  /** Alerts on a settled window of a batch-level online evaluation (ADR-263). */
+  batchAlerts: Pick<BatchAlertService, "handleWindowSettled">;
 }
 
 /** Main's trigger-match settle windows: trace 30s, evaluation 10s with a 30s dedup. */
@@ -252,6 +258,18 @@ const GRAPH_ACTIVITY_OPTIONS = {
     replace: false,
   },
   groupKeyFn: graphTriggerActivityGroupKey,
+};
+
+/** Evaluation reports sweep like any activity, but a backfill result holds its own dedup slot. */
+const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
+  ...GRAPH_ACTIVITY_OPTIONS,
+  deduplication: {
+    ...GRAPH_ACTIVITY_OPTIONS.deduplication,
+    makeId: (event: Event) =>
+      isBackfillEvaluationReport(event)
+        ? `${graphTriggerActivityGroupKey(event)}:history:${event.aggregateId}`
+        : graphTriggerActivityGroupKey(event),
+  },
 };
 
 /** The whole process-manager topology, factored out so its inferred return type can be named. */
@@ -580,13 +598,16 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("evaluationReportedGraphActivity", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
-      handle: (_data, context) =>
-        deps.peerReactions.handleEvaluationGraphTriggerActivity(
+      data: evaluationReportedEventDataSchema.pick({ origin: true }),
+      options: EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS,
+      // A result written for history is no new activity, so it sweeps no graph trigger.
+      handle: async (data, context) => {
+        if (data.origin === "backfill") return;
+        await deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt },
           { tenantId: context.tenantId },
-        ),
+        );
+      },
     })
     // The delete re-reads the triggers still naming the monitor, so a redelivery writes nothing.
     .withPeerSubscriber("monitorDeletedFollowUps", {
@@ -608,6 +629,13 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
           actorId,
         });
       },
+    })
+    // A window opens its own incident, so a redelivered fact finds it and sends nothing twice.
+    .withPeerSubscriber("evaluationBatchWindowSettledAlerts", {
+      eventType: EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+      data: evaluationBatchWindowSettledEventDataSchema,
+      handle: ({ tenantId: _tenantId, occurredAt: _occurredAt, ...window }) =>
+        deps.batchAlerts.handleWindowSettled(window),
     })
     .withLaneAliases(MAIN_TRIGGER_LANE_ALIASES);
   return (deps.tenantRetention ? pipeline.withRetention(deps.tenantRetention) : pipeline).build();
