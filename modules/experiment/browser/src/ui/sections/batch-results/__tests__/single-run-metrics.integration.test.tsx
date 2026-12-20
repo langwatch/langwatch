@@ -30,6 +30,15 @@ const rows = [0.2, 0.6, 1].map((score, index) => ({
   },
 }));
 
+/** Every metric here grows 1:2:3 across rows, so its average sits on the middle row's dot. */
+const expectAverageLineBehindDots = (strip: HTMLElement) => {
+  const line = within(strip).getByTestId("metric-average-line");
+  const dots = within(strip).getAllByTestId("metric-dot");
+  expect(line.getAttribute("y1")).toBe(line.getAttribute("y2"));
+  expect(line.getAttribute("y1")).toBe(dots[1]!.getAttribute("cy"));
+  expect(line.compareDocumentPosition(dots[0]!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+};
+
 describe("SingleRunMetricsStrip", () => {
   afterEach(cleanup);
 
@@ -49,9 +58,7 @@ describe("SingleRunMetricsStrip", () => {
       expect(within(column).getAllByTestId("metric-dot")).toHaveLength(3);
       expect(within(column).getByTestId("metric-average")).toHaveTextContent(average);
       const strip = column.querySelector("svg");
-      const averageLine = within(column).getByTestId("metric-average-line");
-      const firstDot = within(column).getAllByTestId("metric-dot")[0]!;
-      expect(averageLine.compareDocumentPosition(firstDot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expectAverageLineBehindDots(column);
       expect(strip?.compareDocumentPosition(within(column).getByTestId("metric-average"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
@@ -60,9 +67,11 @@ describe("SingleRunMetricsStrip", () => {
     const cost = screen.getByTestId("single-run-metrics-cost");
     expect(within(cost).getAllByTestId("metric-dot")).toHaveLength(3);
     expect(within(cost).getByTestId("metric-average")).toHaveTextContent("$0.02");
+    expectAverageLineBehindDots(cost);
     const latency = screen.getByTestId("single-run-metrics-latency");
     expect(within(latency).getAllByTestId("metric-dot")).toHaveLength(3);
     expect(within(latency).getByTestId("metric-average")).toHaveTextContent("200ms");
+    expectAverageLineBehindDots(latency);
 
     rerender(<SingleRunMetricsStrip metrics={metrics} visible={false} />);
     expect(screen.queryByTestId("single-run-metrics")).not.toBeInTheDocument();
