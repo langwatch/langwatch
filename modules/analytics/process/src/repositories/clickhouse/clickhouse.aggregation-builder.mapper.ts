@@ -501,13 +501,15 @@ function translateSeries({
   index,
   params,
   spanAnalytics,
+  evaluationRows,
 }: {
   series: AnalyticsSeries;
   index: number;
   params: Record<string, unknown>;
   spanAnalytics: SpanAnalyticsSource;
+  evaluationRows: string | undefined;
 }): SeriesMetric {
-  const translation = translateSeriesMetric({ series, index });
+  const translation = translateSeriesMetric({ series, index, evaluationRows });
   const seriesCondition = translateSeriesCondition({ series, params, spanAnalytics });
   if (series.asPercent && seriesCondition && translation.requiresSubquery) {
     throw new SeriesPercentageUnsupportedError();
@@ -554,6 +556,40 @@ function quoteIdentifier(identifier: string): string {
     return `\`${identifier}\``;
   }
   return identifier;
+}
+
+/** The verdict bucket of a joined evaluation row, its state first: see the verdict group-by. */
+const VERDICT_BUCKET = `multiIf(
+  ${tableAliases.evaluation_runs}.Status = 'error', 'error',
+  ${tableAliases.evaluation_runs}.Status = 'scheduled' OR ${tableAliases.evaluation_runs}.Status = 'in_progress', 'processing',
+  ${tableAliases.evaluation_runs}.Status = 'skipped', 'skipped',
+  ${tableAliases.evaluation_runs}.Passed IS NULL, 'unknown',
+  ${tableAliases.evaluation_runs}.Passed = 1, 'passed',
+  'failed'
+)`;
+
+/** A joined evaluation row's label, NULL when it is empty or the result was not processed. */
+const PROCESSED_LABEL = `if(${tableAliases.evaluation_runs}.Status != 'processed' OR ${tableAliases.evaluation_runs}.Label = '', NULL, ${tableAliases.evaluation_runs}.Label)`;
+
+/** The grouped evaluator's own rows, narrowed further by the query's evaluation predicate. */
+function evaluatorRowCondition({ evaluationRows }: { evaluationRows?: string }): string {
+  const ofEvaluator = `${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String}`;
+  return evaluationRows ? `${ofEvaluator} AND ${evaluationRows}` : ofEvaluator;
+}
+
+/**
+ * An online evaluation's own processed results, as its results list counts them (ADR-245); a
+ * target without Origin yet (NO-HOLDS) tells guardrails apart by IsGuardrail. Empty when the
+ * read counts every result.
+ */
+function onlineEvaluationRows(input: TimeseriesQueryInput): string {
+  if (!input.onlineResultsOnly) return "";
+  const er = tableAliases.evaluation_runs;
+  const online =
+    input.evaluationOriginColumn === false
+      ? `${er}.IsGuardrail = 0`
+      : `(${er}.Origin = 'online' OR ${er}.Origin = 'backfill' OR (${er}.Origin IS NULL AND ${er}.IsGuardrail = 0))`;
+  return `${er}.Status = 'processed' AND ${online}`;
 }
 
 /**
@@ -712,7 +748,9 @@ function spanModelPartitionMissExpr(): string {
  * Registry of groupBy expression builders by field type.
  * @param groupByKey - Optional key to filter results (e.g., specific evaluator ID)
  */
-const groupByExpressions: Partial<Record<string, (groupByKey?: string) => GroupByExpression>> = {
+const groupByExpressions: Partial<
+  Record<string, (groupByKey?: string, evaluationRows?: string) => GroupByExpression>
+> = {
   "topics.topics": () => ({
     column: `${tableAliases.trace_summaries}.TopicId`,
     requiredJoins: [],
@@ -768,31 +806,23 @@ const groupByExpressions: Partial<Record<string, (groupByKey?: string) => GroupB
     handlesUnknown: true,
   }),
 
-  "evaluations.evaluation_passed": (groupByKey) => ({
-    // Score-only evaluators (issue #2674): when filtered to a specific evaluator via
-    // groupByKey, rows that ran successfully (Status='processed') but have Passed IS NULL
-    // (a numeric score, no pass/fail threshold) are bucketed as 'unknown' instead of being
-    // dropped by `HAVING group_key IS NOT NULL`. Foreign-evaluator rows still hit ELSE NULL.
+  // A bucket per result state: errored, still processing and skipped results keep their own,
+  // and 'unknown' holds only processed results with no verdict (score-only). With a groupByKey,
+  // rows of other evaluators, or outside the query's evaluation predicate, are NULL and dropped.
+  "evaluations.evaluation_passed": (groupByKey, evaluationRows) => ({
     column: groupByKey
-      ? `CASE
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NOT NULL AND ${tableAliases.evaluation_runs}.Passed = 1 THEN 'passed'
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NOT NULL AND ${tableAliases.evaluation_runs}.Passed = 0 THEN 'failed'
-        WHEN ${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed' AND ${tableAliases.evaluation_runs}.Passed IS NULL THEN 'unknown'
-        ELSE NULL
-      END`
-      : `CASE
-      WHEN ${tableAliases.evaluation_runs}.Passed = 1 THEN 'passed'
-      WHEN ${tableAliases.evaluation_runs}.Passed = 0 THEN 'failed'
-      ELSE 'unknown'
-    END`,
+      ? `if(${evaluatorRowCondition({ evaluationRows })}, ${VERDICT_BUCKET}, NULL)`
+      : VERDICT_BUCKET,
     requiredJoins: ["evaluation_runs"],
     handlesUnknown: true,
   }),
 
-  "evaluations.evaluation_label": (groupByKey) => ({
+  // An empty label, or a result that was not processed, is no label: it reads as NULL, which
+  // lands in the 'unknown' bucket, as the slim evaluation read counts it.
+  "evaluations.evaluation_label": (groupByKey, evaluationRows) => ({
     column: groupByKey
-      ? `if(${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String} AND ${tableAliases.evaluation_runs}.Status = 'processed', ${tableAliases.evaluation_runs}.Label, '')`
-      : `${tableAliases.evaluation_runs}.Label`,
+      ? `if(${evaluatorRowCondition({ evaluationRows })} AND ${tableAliases.evaluation_runs}.Status = 'processed', ${PROCESSED_LABEL}, '')`
+      : PROCESSED_LABEL,
     requiredJoins: ["evaluation_runs"],
   }),
 
@@ -864,6 +894,10 @@ export interface TimeseriesQueryInput {
   negateFilters?: boolean;
   /** Trace origins left out of the count, ANDed after the filters, never negated. */
   excludeOrigins?: string[];
+  /** Count only an online evaluation's own processed results (see onlineEvaluationRows). */
+  onlineResultsOnly?: boolean;
+  /** Whether the target's evaluation_runs carries Origin yet; absent, it is taken to. */
+  evaluationOriginColumn?: boolean;
   /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
   spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }
@@ -958,14 +992,14 @@ const defaultGroupByExpression: GroupByExpression = {
   requiredJoins: [],
 };
 
-/**
- * Get the groupBy column expression for a group field.
- * @param groupBy - The field to group by
- * @param groupByKey - Optional key to filter results (e.g., specific evaluator ID)
- */
-function getGroupByExpression(groupBy: string, groupByKey?: string): GroupByExpression {
-  const builder = groupByExpressions[groupBy];
-  return builder ? builder(groupByKey) : defaultGroupByExpression;
+/** The group-by column for the input's group field, narrowed to its groupByKey evaluator. */
+function getGroupByExpression(
+  input: TimeseriesQueryInput & { groupBy: string },
+): GroupByExpression {
+  const builder = groupByExpressions[input.groupBy];
+  return builder
+    ? builder(input.groupByKey, onlineEvaluationRows(input))
+    : defaultGroupByExpression;
 }
 
 /**
@@ -975,9 +1009,11 @@ function getGroupByExpression(groupBy: string, groupByKey?: string): GroupByExpr
 function translateSeriesMetric({
   series,
   index,
+  evaluationRows,
 }: {
   series: TimeseriesQueryInput["series"][number];
   index: number;
+  evaluationRows: string | undefined;
 }): MetricTranslation {
   const common = {
     metric: series.metric,
@@ -985,6 +1021,7 @@ function translateSeriesMetric({
     index,
     key: series.key,
     subkey: series.subkey,
+    evaluationRows,
   };
   if (!series.pipeline) return translateMetric(common);
   return translatePipelineAggregation({
@@ -1052,7 +1089,7 @@ function resolveTimeseriesGroupBy(input: TimeseriesQueryInput): {
       requiredJoins: [],
     };
   }
-  const groupByExpr = getGroupByExpression(input.groupBy, input.groupByKey);
+  const groupByExpr = getGroupByExpression({ ...input, groupBy: input.groupBy });
   return {
     groupByColumn: groupByExpr.column,
     usesArrayJoin: groupByExpr.usesArrayJoin ?? false,
@@ -1076,7 +1113,13 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
   const spanAnalytics = timeseriesSpanAnalytics(input);
   const seriesFilterParams: Record<string, unknown> = { ...spanAnalyticsJoinParams(spanAnalytics) };
   const metricTranslations = input.series.map((series, index) =>
-    translateSeries({ series, index, params: seriesFilterParams, spanAnalytics }),
+    translateSeries({
+      series,
+      index,
+      params: seriesFilterParams,
+      spanAnalytics,
+      evaluationRows: onlineEvaluationRows(input),
+    }),
   );
   for (const translation of metricTranslations) {
     for (const join of translation.requiredJoins) allJoins.add(join);
@@ -1691,6 +1734,7 @@ function traceIdPipelinesAsSimpleMetrics({
         index: i,
         key: series.key,
         subkey: series.subkey,
+        evaluationRows: onlineEvaluationRows(input),
       });
       // Swap alias to match the pipeline translation's alias (they're identical
       // for trace_id pipelines, but be explicit for clarity)
@@ -2692,7 +2736,7 @@ function buildSimpleMetricsCte({
     for (const j of m.requiredJoins) simpleJoins.add(j);
   }
   if (input.groupBy) {
-    const gExpr = getGroupByExpression(input.groupBy, input.groupByKey);
+    const gExpr = getGroupByExpression({ ...input, groupBy: input.groupBy });
     for (const j of gExpr.requiredJoins) simpleJoins.add(j);
   }
   // Include filter joins by re-translating (idempotent, no side effects

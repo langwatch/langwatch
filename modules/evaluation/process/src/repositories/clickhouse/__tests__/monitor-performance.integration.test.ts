@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/analytics/evaluation-pass-rate-consistency.feature
  * @see modules/evaluation/specs/category-evaluator-performance.feature
+ * @see modules/analytics/specs/evaluation-charts-match-results.feature
  * The Online Evaluations table loads every monitor's trend in one bounded ClickHouse read.
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -121,6 +122,28 @@ function categorySeeds(): SeededEvaluation[] {
   ];
 }
 
+const callerMonitorId = `${tenantId}-caller`;
+
+/** Two online passes, then a failed guardrail call and a failed evaluate call under the same id. */
+function callerSeeds(): SeededEvaluation[] {
+  const at = currentStartMs + DAY_MS + DAY_MS / 2;
+  const run = (seed: Partial<SeededEvaluation>): SeededEvaluation => ({
+    traceId: `${callerMonitorId}-trace-${generate("test").toString()}`,
+    traceOccurredAtMs: at,
+    scheduledAtMs: at,
+    evaluatorId: callerMonitorId,
+    score: null,
+    passed: 1,
+    ...seed,
+  });
+  return [
+    run({ origin: "online" }),
+    run({ origin: null }),
+    run({ passed: 0, origin: null, isGuardrail: true }),
+    run({ passed: 0, origin: "evaluate" }),
+  ];
+}
+
 describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
   beforeAll(async () => {
     clickHouse = await startMigratedClickHouse();
@@ -136,6 +159,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
           previousStartMs,
         }),
         ...categorySeeds(),
+        ...callerSeeds(),
       ],
     });
     const routed = countingQueryClient(clickHouse);
@@ -189,6 +213,15 @@ describe.skipIf(!clickHouseUrl)("online evaluation monitor performance", () => {
         current: null,
         previous: null,
       },
+    ]);
+  }, 60_000);
+
+  /** @scenario "An online evaluation's chart leaves out evaluate and guardrail calls under its id" */
+  it("counts only the monitor's own online runs, as its results list does", async () => {
+    const performance = await readPerformance([{ id: callerMonitorId, isGuardrail: true }]);
+
+    expect(performance).toEqual([
+      { monitorId: callerMonitorId, metric: "pass_rate", points: [1], current: 1, previous: null },
     ]);
   }, 60_000);
 

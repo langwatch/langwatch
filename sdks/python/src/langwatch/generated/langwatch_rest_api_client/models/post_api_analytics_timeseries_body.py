@@ -31,6 +31,7 @@ class PostApiAnalyticsTimeseriesBody:
         exclude_origins (list[str] | Unset):
         group_by (str | Unset):
         group_by_key (str | Unset):
+        online_results_only (bool | Unset):
         time_scale (int | Literal['full'] | Unset):
         should_skip_previous_period (bool | Unset):
     """
@@ -46,6 +47,7 @@ class PostApiAnalyticsTimeseriesBody:
     exclude_origins: list[str] | Unset = UNSET
     group_by: str | Unset = UNSET
     group_by_key: str | Unset = UNSET
+    online_results_only: bool | Unset = UNSET
     time_scale: int | Literal["full"] | Unset = UNSET
     should_skip_previous_period: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -84,6 +86,8 @@ class PostApiAnalyticsTimeseriesBody:
 
         group_by_key = self.group_by_key
 
+        online_results_only = self.online_results_only
+
         time_scale: int | Literal["full"] | Unset
         if isinstance(self.time_scale, Unset):
             time_scale = UNSET
@@ -116,6 +120,8 @@ class PostApiAnalyticsTimeseriesBody:
             field_dict["groupBy"] = group_by
         if group_by_key is not UNSET:
             field_dict["groupByKey"] = group_by_key
+        if online_results_only is not UNSET:
+            field_dict["onlineResultsOnly"] = online_results_only
         if time_scale is not UNSET:
             field_dict["timeScale"] = time_scale
         if should_skip_previous_period is not UNSET:
@@ -168,6 +174,8 @@ class PostApiAnalyticsTimeseriesBody:
 
         group_by_key = d.pop("groupByKey", UNSET)
 
+        online_results_only = d.pop("onlineResultsOnly", UNSET)
+
         def _parse_time_scale(data: object) -> int | Literal["full"] | Unset:
             if isinstance(data, Unset):
                 return data
@@ -193,6 +201,7 @@ class PostApiAnalyticsTimeseriesBody:
             exclude_origins=exclude_origins,
             group_by=group_by,
             group_by_key=group_by_key,
+            online_results_only=online_results_only,
             time_scale=time_scale,
             should_skip_previous_period=should_skip_previous_period,
         )

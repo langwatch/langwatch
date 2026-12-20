@@ -3514,6 +3514,7 @@ export interface operations {
                     }[];
                     groupBy?: string;
                     groupByKey?: string;
+                    onlineResultsOnly?: boolean;
                     timeScale?: "full" | number;
                     timeZone: string;
                     shouldSkipPreviousPeriod?: boolean;

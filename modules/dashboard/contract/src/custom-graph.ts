@@ -74,6 +74,8 @@ const customGraphInputSchemaDefinition = z.object({
   series: z.array(customGraphSeriesSchema),
   groupBy: z.optional(analyticsChartGroupSchema),
   groupByKey: z.optional(z.string()),
+  /** Count only an online evaluation's own processed results, as its results list does. */
+  onlineResultsOnly: z.optional(z.boolean()),
   includePrevious: z.boolean(),
   timeScale: z.union([z.literal("full"), z.number()]),
   connected: z.optional(z.boolean()),

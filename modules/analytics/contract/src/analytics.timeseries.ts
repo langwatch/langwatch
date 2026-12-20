@@ -62,6 +62,8 @@ const analyticsTimeseriesInputSchemaDefinition = z
     series: z.array(analyticsSeriesSchema),
     groupBy: z.string().min(1).optional(),
     groupByKey: z.string().optional(),
+    /** Count only results an online evaluation ran itself, as its results list does. */
+    onlineResultsOnly: z.boolean().optional(),
     timeScale: z.union([z.literal("full"), z.number().int()]).optional(),
     timeZone: z.string(),
     shouldSkipPreviousPeriod: z.boolean().optional(),

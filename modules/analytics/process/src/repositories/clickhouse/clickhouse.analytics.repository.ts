@@ -10,6 +10,7 @@ import {
 import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
+  ClickHouseColumns,
   type ClickHouseQueryClient,
   keepingArchivedTraces,
   tenantScopeKey,
@@ -110,13 +111,26 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
   }): ClickHouseAnalyticsRepository {
     return new ClickHouseAnalyticsRepository(
       new AuthorizedClickHouse({ resolveClient: () => Promise.resolve(options.clickhouse) }),
+      options.clickhouse,
     );
   }
 
   private readonly logger = createLogger("langwatch:analytics:timeseries-repository");
 
-  private constructor(private readonly authorized: AuthorizedClickHouse) {
+  private constructor(
+    private readonly authorized: AuthorizedClickHouse,
+    private readonly clickhouse: Pick<ClickHouseQueryClient, "columns">,
+  ) {
     super();
+  }
+
+  /** Whether the project's target has evaluation_runs.Origin (goose 00141) yet (NO-HOLDS). */
+  private async hasEvaluationOrigin({ projectId }: { projectId: string }): Promise<boolean> {
+    const missing = "CAST(NULL AS Nullable(String))";
+    const selected = await this.clickhouse
+      .columns({ tenantId: projectId })
+      .select({ table: "evaluation_runs", columns: { Origin: missing } });
+    return !selected.startsWith(missing);
   }
 
   tableFor(input: AnalyticsTimeseriesInput, scope?: AnalyticsTableReadScope): AnalyticsTable {
@@ -149,17 +163,17 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       traceIds: query.input.traceIds,
       negateFilters: query.input.negateFilters,
       excludeOrigins: query.input.excludeOrigins,
+      onlineResultsOnly: query.input.onlineResultsOnly,
+      evaluationOriginColumn: query.input.onlineResultsOnly
+        ? await this.hasEvaluationOrigin({ projectId })
+        : undefined,
       spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
-    const built = build(builderInput);
-    // Cost and token sums keep an archived trace's cost in every chart (ADR-217 §4).
-    const statement = keepsArchivedTraces(query.input)
-      ? keepingArchivedTraces(built.sql)
-      : built.sql;
-
-    try {
-      const response = await client.query({
-        query: statement,
+    const read = (input: TimeseriesQueryInput) => {
+      const built = build(input);
+      return client.query({
+        // Cost and token sums keep an archived trace's cost in every chart (ADR-217 §4).
+        query: keepsArchivedTraces(query.input) ? keepingArchivedTraces(built.sql) : built.sql,
         query_params: built.params,
         format: "JSONEachRow",
         clickhouse_settings: {
@@ -172,6 +186,17 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
                 result_overflow_mode: "throw",
               }),
         },
+      });
+    };
+
+    try {
+      // An unreadable column list names Origin; a target that then lacks it reads without it.
+      const response = await read(builderInput).catch((error: unknown) => {
+        const retries =
+          builderInput.evaluationOriginColumn === true &&
+          ClickHouseColumns.isMissing({ error, column: "Origin" });
+        if (!retries) throw error;
+        return read({ ...builderInput, evaluationOriginColumn: false });
       });
       const rows = await response.json();
       const result = parseTimeseriesRows({

@@ -125,6 +125,11 @@ const timeseriesInputSchemaDefinition = z.object({
   series: z.array(seriesInputSchema),
   groupBy: z.optional(z.string().min(1)),
   groupByKey: z.optional(z.string()),
+  /**
+   * Count only the processed results an online evaluation ran itself (online and backfill), as
+   * its results list does: SDK, guardrail and evaluate calls filed under the same id are left out.
+   */
+  onlineResultsOnly: z.optional(z.boolean()),
   timeScale: z.optional(z.union([z.literal("full"), z.number().int()])),
   timeZone: z.string(),
   /** Leave the previous period out of the scan; `previousPeriod` then comes back empty. */
