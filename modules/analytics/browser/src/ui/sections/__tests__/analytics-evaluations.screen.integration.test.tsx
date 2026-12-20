@@ -1,16 +1,20 @@
 /**
  * @vitest-environment jsdom
  * The Evaluators tab draws a card for every evaluator with results, monitor or not, and a
- * monitor's cards ask only for its online evaluation's own results.
+ * monitor's cards ask only for its online evaluation's own results. The evaluator options come
+ * from the analytics transport, answered from the test.
  * @see modules/analytics/specs/evaluation-charts-match-results.feature
  */
 
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import type { CustomGraphInput } from "@langwatch/dashboard-contract";
-import { screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import type * as UseDashboards from "../../../behavior/use-dashboards.ts";
-import { renderWithAnalyticsHost } from "../../../testing.tsx";
+import { AnalyticsTestHarness, StubAnalyticsHost } from "../../../testing.tsx";
 
 type Option = { field: string; label: string; count: number };
 
@@ -23,15 +27,6 @@ vi.mock("../../../behavior/use-dashboards.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof UseDashboards>()),
   useProjectMonitors: () => ({ data: state.monitors }),
 }));
-vi.mock("../../../behavior/use-filter-options.ts", () => ({
-  useFilterOptions: ({ field }: { field: string }) => ({
-    data: { options: state.options[field] ?? [] },
-  }),
-}));
-vi.mock("../filter-sidebar.tsx", () => ({ FilterSidebar: () => null }));
-vi.mock("../analytics-layout.tsx", () => ({
-  default: ({ children }: { children: unknown }) => children,
-}));
 vi.mock("../custom-graph.tsx", () => ({
   CustomGraph: ({ input }: { input: CustomGraphInput }) => (
     <div data-testid="graph" data-graph={JSON.stringify(input)} />
@@ -39,6 +34,34 @@ vi.mock("../custom-graph.tsx", () => ({
 }));
 
 import AnalyticsEvaluationsScreen from "../analytics/analytics-evaluations.screen.tsx";
+
+/** Answers each filter field's options from the test state; every other read is empty. */
+function answer(call: UiProcedureCall): Promise<unknown> {
+  if (call.path === "analytics.dataForFilter") {
+    const { field } = call.input as { field: string };
+    return Promise.resolve({ options: state.options[field] ?? [] });
+  }
+  if (call.path === "topics.getTopicCounts") {
+    return Promise.resolve({ topicCounts: [], subtopicCounts: [] });
+  }
+  return Promise.reject(new Error(`No test answer for ${call.path}`));
+}
+
+function renderScreen() {
+  const host = new StubAnalyticsHost({ project });
+  render(
+    <AnalyticsTestHarness host={host}>
+      <analyticsApi.Provider
+        client={answeringUiTransport(answer)}
+        queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+      >
+        <AnalyticsEvaluationsScreen />
+      </analyticsApi.Provider>
+    </AnalyticsTestHarness>,
+  );
+}
+
+afterEach(cleanup);
 
 const project = {
   id: "proj-1",
@@ -56,7 +79,7 @@ const SDK_EVALUATOR: Option = {
 
 const graphs = (): CustomGraphInput[] =>
   screen
-    .getAllByTestId("graph")
+    .queryAllByTestId("graph")
     .map((node) => JSON.parse(node.getAttribute("data-graph") ?? "{}") as CustomGraphInput);
 
 const graphsOf = (evaluatorId: string) =>
@@ -70,7 +93,7 @@ beforeEach(() => {
 describe("the Evaluators tab", () => {
   describe("given a monitor and an SDK evaluator that is no monitor", () => {
     /** @scenario "The Evaluators tab shows a card for every evaluator with results" */
-    it("draws a card for each, and only the monitor's ask for online results", () => {
+    it("draws a card for each, and only the monitor's ask for online results", async () => {
       state.monitors = [
         { id: "monitor_1", name: "Faithfulness", checkType: "ragas/faithfulness", enabled: true },
       ];
@@ -82,8 +105,9 @@ describe("the Evaluators tab", () => {
         "evaluations.evaluator_id.has_passed": [SDK_EVALUATOR],
       };
 
-      renderWithAnalyticsHost(<AnalyticsEvaluationsScreen />, { project });
+      renderScreen();
 
+      await waitFor(() => expect(graphsOf(SDK_EVALUATOR.field)).toHaveLength(3));
       expect(screen.getByText("Overall Health")).toBeInTheDocument();
       expect(screen.getAllByText("Faithfulness").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Toxicity").length).toBeGreaterThan(0);
@@ -102,14 +126,15 @@ describe("the Evaluators tab", () => {
 
   describe("given SDK evaluation results and no monitors", () => {
     /** @scenario "The Evaluators tab shows the overall cards for a project with results but no monitors" */
-    it("shows the overall cards and the SDK evaluator's card, not the empty banner", () => {
+    it("shows the overall cards and the SDK evaluator's card, not the empty banner", async () => {
       state.options = {
         "evaluations.evaluator_id": [SDK_EVALUATOR],
         "evaluations.evaluator_id.has_score": [SDK_EVALUATOR],
       };
 
-      renderWithAnalyticsHost(<AnalyticsEvaluationsScreen />, { project });
+      renderScreen();
 
+      await waitFor(() => expect(graphsOf(SDK_EVALUATOR.field)).toHaveLength(2));
       expect(screen.getByText("Overall Health")).toBeInTheDocument();
       expect(screen.getAllByText("Toxicity").length).toBeGreaterThan(0);
       expect(graphsOf(SDK_EVALUATOR.field).map((graph) => graph.graphId)).toEqual([

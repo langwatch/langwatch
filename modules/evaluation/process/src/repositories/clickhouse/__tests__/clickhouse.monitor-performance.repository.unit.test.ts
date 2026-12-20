@@ -78,12 +78,18 @@ describe("ClickHouseMonitorPerformanceRepository", () => {
     const queries: string[] = [];
     const client: EvaluationClickHouseClient = {
       insert: async () => undefined,
+      // The live session runs the statement only when json() asks for its rows.
       query: async (request: EvaluationClickHouseQuery) => {
         queries.push(String(request.query));
-        if (queries.length === 1) {
-          throw new Error("Code: 47. Unknown expression identifier `Origin` in scope SELECT");
-        }
-        return { json: async <T>() => [] as T[] };
+        const attempt = queries.length;
+        return {
+          json: async <T>() => {
+            if (attempt === 1) {
+              throw new Error("Code: 47. Unknown expression identifier `Origin` in scope SELECT");
+            }
+            return [] as T[];
+          },
+        };
       },
     };
     const repository = ClickHouseMonitorPerformanceRepository.create({

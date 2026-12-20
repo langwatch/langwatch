@@ -114,6 +114,29 @@ export function monitorPeriodLabel({
   return `${format(startDate, "MMM d")} - ${format(endDate, "MMM d, yyyy")}`;
 }
 
+/**
+ * A chart row key's series and group: the configured series key it ends with, so a group name
+ * holding ">" (such as "score > 0.5") stays whole. Keys that name no configured series fall back
+ * to a series whose key starts with the row key's last part.
+ */
+export function seriesOfRowKey<S>({
+  seriesByKey,
+  rowKey,
+}: {
+  seriesByKey: Readonly<Record<string, S>>;
+  rowKey: string;
+}): { series: S | undefined; groupKey: string | undefined } {
+  const split = splitRowKey({ rowKey, configuredKeys: Object.keys(seriesByKey) });
+  const exact = seriesByKey[split.seriesKey];
+  if (exact !== undefined) return { series: exact, groupKey: split.group };
+
+  const cut = rowKey.lastIndexOf(">");
+  const groupKey = cut >= 0 ? rowKey.slice(0, cut) : undefined;
+  const seriesKey = cut >= 0 ? rowKey.slice(cut + 1) : rowKey;
+  const matchingKey = Object.keys(seriesByKey).find((key) => key.startsWith(`${seriesKey}/`));
+  return { series: matchingKey ? seriesByKey[matchingKey] : undefined, groupKey };
+}
+
 /** A row key as its group and configured series key, matched by the known series suffix. */
 function splitRowKey({
   rowKey,

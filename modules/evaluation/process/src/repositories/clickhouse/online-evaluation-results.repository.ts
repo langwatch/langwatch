@@ -1,8 +1,4 @@
-import {
-  type ClickHouseClientResolver,
-  ClickHouseColumns,
-  withoutRemovedTraces,
-} from "@langwatch/clickhouse-client";
+import { type ClickHouseClientResolver, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -10,6 +6,7 @@ import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
+import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationBatchCountsQuery,
@@ -25,7 +22,10 @@ import {
   type OnlineEvaluationTopicWindow,
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
-import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+import {
+  type EvaluationClickHouseResolver,
+  lateColumnsOf,
+} from "./clickhouse.evaluation-session.store.ts";
 
 const logger = createLogger("langwatch:evaluation:clickhouse.online-evaluation-results");
 
@@ -40,19 +40,12 @@ const RESULTS_CLICKHOUSE_SETTINGS = {
 /** Goose 00137, 00141 and 00144 columns, read as NULL while the target lacks them (NO-HOLDS). */
 const LATE_COLUMNS = {
   EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
-  Origin: "CAST(NULL AS Nullable(String))",
+  ...ORIGIN_LATE_COLUMN,
   CostUsd: "CAST(NULL AS Nullable(Float64))",
   JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
   JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
   ConversationId: "CAST(NULL AS Nullable(String))",
 } as const;
-
-/**
- * Only `online` and `backfill` count: `audit` and `evaluate` (a plain evaluate call) never do.
- * A run without an origin predates the column. Under a monitor id it is the online runtime's,
- * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
- */
-const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
 
 /** The run's second, and its zone's offset then; an hour is the run's own wall-clock hour. */
 const RUN_SECOND = "toUnixTimestamp(toDateTime(ScheduledAt))";
@@ -652,19 +645,14 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
   }
 
   /** The late columns the tenant's own target answers, the missing ones as NULL. */
-  private async lateColumns({
+  private lateColumns({
     tenantId,
     columns = LATE_COLUMNS,
   }: {
     tenantId: string;
     columns?: Readonly<Record<string, string>>;
   }): Promise<string> {
-    const input = { table: TABLE_NAME, alias: RUNS, columns };
     const { resolveQueryClient } = this.options;
-    if (!resolveQueryClient) return ClickHouseColumns.named(input);
-    // An unreachable client names every column; the read itself then fails as it would have.
-    const client = await resolveQueryClient(tenantId).catch(() => undefined);
-    if (!client) return ClickHouseColumns.named(input);
-    return client.columns({ tenantId }).select(input);
+    return lateColumnsOf({ resolveQueryClient, tenantId, table: TABLE_NAME, alias: RUNS, columns });
   }
 }

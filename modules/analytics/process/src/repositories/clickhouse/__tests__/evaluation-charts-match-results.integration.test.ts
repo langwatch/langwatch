@@ -303,4 +303,16 @@ describe("given a category evaluator with a labelled and an empty-labelled resul
       });
     });
   });
+
+  describe("when every evaluator's traces are counted grouped by label, with no evaluator picked", () => {
+    /** @scenario "An empty label is counted under no label on a chart that picks no evaluator" */
+    it("counts the empty label, and every result without a label, in the no label bucket", async () => {
+      const result = await read({ series: [traces], groupBy: "evaluations.evaluation_label" });
+
+      expect(groupsOf(result, "evaluations.evaluation_label", traces)).toEqual({
+        positive: 1,
+        unknown: SEEDED.length - 1,
+      });
+    });
+  });
 });

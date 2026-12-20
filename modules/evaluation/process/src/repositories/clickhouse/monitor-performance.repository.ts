@@ -7,6 +7,7 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import { evaluatorErrorCodeSql } from "../../rules/evaluator-error-code.rules.ts";
 import { compareProjectEvaluators } from "../../rules/evaluator-project-usage.rules.ts";
 import {
@@ -24,7 +25,10 @@ import {
   type MonitorPerformanceBucket,
   type MonitorPerformanceBucketQuery,
 } from "../monitor-performance.repository.ts";
-import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+import {
+  type EvaluationClickHouseResolver,
+  lateColumnsOf,
+} from "./clickhouse.evaluation-session.store.ts";
 
 /** A moment as a ClickHouse statement carries it. The client serialises this into
  *  `DateTime64(3)`; an instant serialises to `{}`, so the conversion is here. */
@@ -61,15 +65,6 @@ function validateTimeZone(value: string): string {
     return "UTC";
   }
 }
-
-/** Goose 00141's Origin, read as NULL while the tenant's target lacks it (NO-HOLDS). */
-const ORIGIN_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
-
-/**
- * Only the online evaluation's own runs count, as its results list counts them (ADR-245): online
- * or backfill, or one predating the origin column that is not a guardrail.
- */
-const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
 
 const queryForTimeZone = ({ timeZone, origin }: { timeZone: string; origin: string }): string => `
   SELECT
@@ -280,12 +275,14 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
   }
 
   /** Origin, or its NULL default while the tenant's target lacks the column. */
-  private async originColumn({ tenantId }: { tenantId: string }): Promise<string> {
-    const input = { table: "evaluation_runs", columns: ORIGIN_COLUMN };
+  private originColumn({ tenantId }: { tenantId: string }): Promise<string> {
     const { resolveQueryClient } = this.options;
-    const client = await resolveQueryClient?.(tenantId).catch(() => undefined);
-    if (!client) return ClickHouseColumns.named(input);
-    return client.columns({ tenantId }).select(input);
+    return lateColumnsOf({
+      resolveQueryClient,
+      tenantId,
+      table: "evaluation_runs",
+      columns: ORIGIN_LATE_COLUMN,
+    });
   }
 
   async findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]> {
@@ -295,8 +292,8 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       "ClickHouseMonitorPerformanceRepository.findBuckets",
     );
     const client = await this.options.resolveClient(input.tenantId);
-    const read = (origin: string) =>
-      client.query({
+    const read = async (origin: string) => {
+      const result = await client.query({
         query: queryForTimeZone({ timeZone: input.timeZone, origin }),
         query_params: {
           tenantId: input.tenantId,
@@ -308,26 +305,27 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         format: "JSONEachRow",
         clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
       });
+      // The session runs the statement when its rows are asked for, so json() is the read.
+      return result.json<ClickHouseMonitorPerformanceRow>();
+    };
     try {
       // An unreadable column list names Origin; a target that then lacks it reads the default.
-      const result = await read(await this.originColumn({ tenantId: input.tenantId })).catch(
+      const rows = await read(await this.originColumn({ tenantId: input.tenantId })).catch(
         (error: unknown) => {
           if (!ClickHouseColumns.isMissing({ error, column: "Origin" })) throw error;
-          return read(ClickHouseColumns.named({ columns: ORIGIN_COLUMN, has: () => false }));
+          return read(ClickHouseColumns.named({ columns: ORIGIN_LATE_COLUMN, has: () => false }));
         },
       );
-      return (await result.json<ClickHouseMonitorPerformanceRow>()).map(
-        (row): MonitorPerformanceBucket => ({
-          evaluatorId: row.EvaluatorId,
-          period: row.Period,
-          day: row.Day,
-          scoreSum: Number(row.ScoreSum),
-          scoreCount: Number(row.ScoreCount),
-          passSum: Number(row.PassSum),
-          passCount: Number(row.PassCount),
-          labelCounts: toLabelCounts(row.LabelCounts),
-        }),
-      );
+      return rows.map((row): MonitorPerformanceBucket => ({
+        evaluatorId: row.EvaluatorId,
+        period: row.Period,
+        day: row.Day,
+        scoreSum: Number(row.ScoreSum),
+        scoreCount: Number(row.ScoreCount),
+        passSum: Number(row.PassSum),
+        passCount: Number(row.PassCount),
+        labelCounts: toLabelCounts(row.LabelCounts),
+      }));
     } catch (error) {
       logger.warn(
         {

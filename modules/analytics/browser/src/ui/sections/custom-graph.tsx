@@ -85,6 +85,7 @@ import {
 import { describeError } from "../../model/describe-error.ts";
 import {
   monitorPeriodLabel,
+  seriesOfRowKey,
   summarizeMonitorSeries,
   type MonitorSeriesSummary,
 } from "../../model/monitor-summary.ts";
@@ -1275,32 +1276,8 @@ const pieChartPercentageLabel = (props: PieLabelRenderProps) => {
   );
 };
 
-const getSeries = (seriesByKey: Record<string, Series>, aggKey: string) => {
-  let groupKey: string | undefined;
-  let seriesKey = aggKey;
-
-  const parts = aggKey.split(">");
-  if (parts.length === 2) {
-    groupKey = parts[0];
-    seriesKey = parts[1]!;
-  }
-
-  // Try exact match first
-  let series = seriesByKey[seriesKey];
-
-  // If no exact match, try to find a series that starts with the seriesKey
-  // This handles cases where the aggKey doesn't include the series.key suffix
-  if (!series) {
-    const matchingKey = Object.keys(seriesByKey).find(
-      (key) => key.startsWith(seriesKey + "/") || key === seriesKey,
-    );
-    if (matchingKey) {
-      series = seriesByKey[matchingKey];
-    }
-  }
-
-  return { series, groupKey };
-};
+const getSeries = (seriesByKey: Record<string, Series>, aggKey: string) =>
+  seriesOfRowKey({ seriesByKey, rowKey: aggKey });
 
 const shapeDataForGraph = (input: CustomGraphInput, timeseries: TimeseriesQuery) => {
   const flattenCurrentPeriod =

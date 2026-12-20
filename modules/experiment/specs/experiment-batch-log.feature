@@ -69,6 +69,20 @@ Feature: Experiment records the SDK's batch result log
     Then the verdict is reported with no trace
 
   @unit
+  Scenario: An SDK verdict whose matching rows mix traced and untraced rows is left unlinked
+    Given an older SDK logs a verdict with no trace id and no target
+    And one dataset row at its index carries a trace id and another carries none
+    When the batch is recorded
+    Then the verdict is reported with no trace
+
+  @unit
+  Scenario: An SDK verdict with an empty or all-zero trace id is reported against its row's trace
+    Given an SDK logs a verdict whose trace id is empty, or all zeros, because no span was active
+    And the dataset row at the same index carries a trace id
+    When the batch is recorded
+    Then the verdict is reported with the trace of its row
+
+  @unit
   Scenario: A large SDK batch matches each verdict to its row without rescanning the dataset
     Given an SDK logs thousands of dataset rows and verdicts in one batch
     When the batch is recorded

@@ -568,6 +568,9 @@ const VERDICT_BUCKET = `multiIf(
   'failed'
 )`;
 
+/** A joined evaluation row's label, NULL when it is empty or the result was not processed. */
+const PROCESSED_LABEL = `if(${tableAliases.evaluation_runs}.Status != 'processed' OR ${tableAliases.evaluation_runs}.Label = '', NULL, ${tableAliases.evaluation_runs}.Label)`;
+
 /** The grouped evaluator's own rows, narrowed further by the query's evaluation predicate. */
 function evaluatorRowCondition({ evaluationRows }: { evaluationRows?: string }): string {
   const ofEvaluator = `${tableAliases.evaluation_runs}.EvaluatorId = {groupByKey:String}`;
@@ -579,7 +582,7 @@ function evaluatorRowCondition({ evaluationRows }: { evaluationRows?: string }):
  * target without Origin yet (NO-HOLDS) tells guardrails apart by IsGuardrail. Empty when the
  * read counts every result.
  */
-export function onlineEvaluationRows(input: TimeseriesQueryInput): string {
+function onlineEvaluationRows(input: TimeseriesQueryInput): string {
   if (!input.onlineResultsOnly) return "";
   const er = tableAliases.evaluation_runs;
   const online =
@@ -814,11 +817,12 @@ const groupByExpressions: Partial<
     handlesUnknown: true,
   }),
 
-  // An empty label is no label: it reads as NULL, which lands in the 'unknown' bucket.
+  // An empty label, or a result that was not processed, is no label: it reads as NULL, which
+  // lands in the 'unknown' bucket, as the slim evaluation read counts it.
   "evaluations.evaluation_label": (groupByKey, evaluationRows) => ({
     column: groupByKey
-      ? `if(${evaluatorRowCondition({ evaluationRows })} AND ${tableAliases.evaluation_runs}.Status = 'processed', if(${tableAliases.evaluation_runs}.Label = '', NULL, ${tableAliases.evaluation_runs}.Label), '')`
-      : `${tableAliases.evaluation_runs}.Label`,
+      ? `if(${evaluatorRowCondition({ evaluationRows })} AND ${tableAliases.evaluation_runs}.Status = 'processed', ${PROCESSED_LABEL}, '')`
+      : PROCESSED_LABEL,
     requiredJoins: ["evaluation_runs"],
   }),
 

@@ -246,6 +246,64 @@ describe("given an SDK logs evaluation results for rows that produced traces", (
     });
   });
 
+  describe("when a verdict with no target matches one traced row and one untraced row", () => {
+    /** @scenario "An SDK verdict whose matching rows mix traced and untraced rows is left unlinked" */
+    it("reports it with no trace", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [
+            { index: 0, target_id: "a", entry: {}, trace_id: "trace-0a" },
+            { index: 0, target_id: "b", entry: {} },
+          ],
+          evaluations: [{ evaluator: "exact", index: 0, status: "processed", score: 1 }],
+        },
+      });
+
+      expect(calls.find(([name]) => name === "reportEvaluation")?.[1]).toMatchObject({
+        traceId: undefined,
+      });
+    });
+  });
+
+  describe("when a verdict carries an empty or all-zero trace id", () => {
+    /** @scenario "An SDK verdict with an empty or all-zero trace id is reported against its row's trace" */
+    it("reports it with the trace of its row", async () => {
+      const { service, calls } = recordingBatchLog();
+
+      await service.log({
+        projectId: PROJECT_ID,
+        params: {
+          experiment_slug: "nightly",
+          run_id: "run-1",
+          dataset: [
+            { index: 0, entry: {}, trace_id: "trace-0" },
+            { index: 1, entry: {}, trace_id: "trace-1" },
+          ],
+          evaluations: [
+            { evaluator: "exact", index: 0, status: "processed", score: 1, trace_id: "" },
+            {
+              evaluator: "exact",
+              index: 1,
+              status: "processed",
+              score: 1,
+              trace_id: "0".repeat(32),
+            },
+          ],
+        },
+      });
+
+      const reported = calls
+        .filter(([name]) => name === "reportEvaluation")
+        .map(([, input]) => input.traceId);
+      expect(reported).toEqual(["trace-0", "trace-1"]);
+    });
+  });
+
   describe("when the verdict's dataset row arrived in an earlier upload part", () => {
     /** @scenario "An SDK verdict whose row arrived in an earlier upload part is left unlinked" */
     it("reports it with no trace", async () => {

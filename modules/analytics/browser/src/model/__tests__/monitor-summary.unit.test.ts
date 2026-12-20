@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   monitorPeriodLabel,
+  seriesOfRowKey,
   summarizeMonitor,
   summarizeMonitorSeries,
 } from "../monitor-summary.ts";
@@ -188,6 +189,28 @@ describe("given a monitor chart with two series", () => {
         isPassRate: false,
         scoreLabel: "Average Score",
         maxValue: 3,
+      });
+    });
+  });
+});
+
+describe("given a chart grouped by a value that holds the key delimiter", () => {
+  const seriesByKey = { [KEY]: { name: "Score" }, [PASS]: { name: "Pass rate" } };
+
+  describe("when a row key is matched to its series", () => {
+    /** @scenario "A chart series keeps a group name that holds the key delimiter" */
+    it("finds the series by its configured key and keeps the whole group name", () => {
+      expect(seriesOfRowKey({ seriesByKey, rowKey: `score > 0.5>${PASS}` })).toEqual({
+        series: { name: "Pass rate" },
+        groupKey: "score > 0.5",
+      });
+    });
+
+    /** @scenario "A chart series keeps a group name that holds the key delimiter" */
+    it("reads an ungrouped key as its series with no group", () => {
+      expect(seriesOfRowKey({ seriesByKey, rowKey: KEY })).toEqual({
+        series: { name: "Score" },
+        groupKey: undefined,
       });
     });
   });

@@ -2,6 +2,8 @@ Feature: Evaluation charts agree with the evaluation results lists
   The analytics Evaluators tab and custom charts read evaluation_runs. A monitor's cards count
   the same results its online evaluation results list counts, every evaluator with results gets
   a card, and every result state keeps a bucket of its own when a chart groups by verdict.
+  Charts place each result on its trace's day, while the results list orders by when the result
+  was scheduled: a backfill run today over last month's traces shows on last month's days.
 
   @integration
   Scenario: A monitor's charts count only its online evaluation's processed results
@@ -37,6 +39,12 @@ Feature: Evaluation charts agree with the evaluation results lists
     Given a category evaluator with one result labelled "positive" and one with an empty label
     When its traces are counted grouped by label
     Then the empty label is counted in the no label bucket, not dropped
+
+  @integration
+  Scenario: An empty label is counted under no label on a chart that picks no evaluator
+    Given results with a "positive" label, an empty label, no label, and results not yet processed
+    When traces are counted grouped by label with no evaluator picked
+    Then every result without a usable label is counted in the no label bucket, as the slim table counts it
 
   @unit
   Scenario: Grouping by verdict on the evaluation slim table keeps result states apart
@@ -77,6 +85,18 @@ Feature: Evaluation charts agree with the evaluation results lists
     Then the trace explorer narrows to the clicked label or verdict, whatever the evaluator type
 
   @unit
+  Scenario: A click on a result state bucket opens the traces in that state
+    Given an evaluator card that draws verdicts
+    When its errored, skipped or processing bucket is clicked
+    Then the trace explorer opens the evaluator's results in that state, with no verdict filter
+
+  @unit
+  Scenario: A click on the No label bucket opens the evaluator's processed results
+    Given an evaluator card that draws labels
+    When its No label bucket is clicked
+    Then the trace explorer opens the evaluator's processed results, not the literal label "unknown"
+
+  @unit
   Scenario: Verdict and label buckets are named for what they hold
     Given a chart grouped by verdict or by label
     Then the errored, processing and skipped buckets read "Errored", "Processing" and "Skipped"
@@ -88,3 +108,9 @@ Feature: Evaluation charts agree with the evaluation results lists
     When its headline is summarised
     Then each series gets its own value, maximum and colour
     And a group label never changes which series or metric a value belongs to
+
+  @unit
+  Scenario: A chart series keeps a group name that holds the key delimiter
+    Given a chart grouped by a value such as "score > 0.5"
+    When a row key is matched to its series for the headline and legend name
+    Then the series is found by its configured key and the group keeps its whole name
