@@ -70,6 +70,8 @@ class SerializableWithStringFallback(SerializableAndPydanticEncoder):
                 result = o.model_dump(exclude_unset=True)
             elif isinstance(o, set):
                 result = list(o)
+            elif hasattr(o, "dtype") and hasattr(o, "tolist"):
+                result = o.tolist()
             else:
                 result = super().default(o)
             return _sanitize_nan(result)

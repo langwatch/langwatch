@@ -24,6 +24,7 @@ This module also provides backward compatibility for the deprecated evaluation/e
 For batch experiments, use `langwatch.experiment` instead.
 """
 import builtins
+import json
 import warnings
 from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKING
 from uuid import UUID
@@ -47,6 +48,7 @@ from langwatch.attributes import AttributeKey
 from langwatch.utils.auth import build_request_headers
 from langwatch.utils.evaluate_stream import EVALUATE_ACCEPT, settled_evaluate_response
 from langwatch.utils.exceptions import better_raise_for_status
+from langwatch.utils.transformation import SerializableWithStringFallback
 from pydantic import BaseModel
 
 from langwatch.types import (
@@ -343,8 +345,8 @@ def _prepare_data(
                 )
             ),
             "name": name,
-            "data": dataDict,
-            "settings": settings,
+            "data": _json_safe(dataDict),
+            "settings": _json_safe(settings),
             "as_guardrail": as_guardrail,
         },
         "headers": {
@@ -352,6 +354,11 @@ def _prepare_data(
             "Accept": EVALUATE_ACCEPT,
         },
     }
+
+
+def _json_safe(value: Any) -> Any:
+    """Turn pandas NaN into None and non-JSON values (numpy, objects) into JSON."""
+    return json.loads(json.dumps(value, cls=SerializableWithStringFallback))
 
 
 def _handle_response(

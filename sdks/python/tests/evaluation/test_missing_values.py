@@ -1,0 +1,36 @@
+"""Evaluation requests built from pandas rows must encode as valid JSON."""
+
+import json
+
+import httpx
+import numpy as np
+
+from langwatch.evaluation import _prepare_data
+
+
+def _encode(data):
+    params = _prepare_data(slug="langevals/exact_match", name=None, data=data)
+    request = httpx.Request("POST", params["url"], json=params["json"])
+    return json.loads(request.content)
+
+
+class TestMissingValues:
+    # @scenario "A NaN cell is sent as null"
+    def test_sends_nan_cells_as_null(self):
+        body = _encode(
+            {"input": "q", "output": float("nan"), "contexts": ["a", float("nan")]}
+        )
+
+        assert body["data"]["output"] is None
+        assert body["data"]["contexts"] == ["a", None]
+
+    # @scenario "Numpy and other non-JSON values are sent as their JSON form"
+    def test_sends_numpy_and_unknown_values_as_json(self):
+        class Opaque:
+            def __str__(self):
+                return "opaque"
+
+        body = _encode({"input": np.int64(3), "output": Opaque()})
+
+        assert body["data"]["input"] == 3
+        assert body["data"]["output"] == "opaque"
