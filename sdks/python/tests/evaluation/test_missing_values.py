@@ -18,11 +18,17 @@ class TestMissingValues:
     # @scenario "A NaN cell is sent as null"
     def test_sends_nan_cells_as_null(self):
         body = _encode(
-            {"input": "q", "output": float("nan"), "contexts": ["a", float("nan")]}
+            {
+                "input": "q",
+                "output": float("nan"),
+                "contexts": ["a", float("nan")],
+                "expected_contexts": [None, "b"],
+            }
         )
 
         assert body["data"]["output"] is None
         assert body["data"]["contexts"] == ["a", ""]
+        assert body["data"]["expected_contexts"] == ["", "b"]
 
     # @scenario "Numpy and other non-JSON values are sent as their JSON form"
     def test_sends_numpy_and_unknown_values_as_json(self):
