@@ -103,6 +103,7 @@ describe("the monitors tRPC namespace", () => {
       const { router } = mount();
 
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
+        "applyTemplates",
         "copy",
         "create",
         "delete",
@@ -110,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
         "getAllForProject",
         "getById",
         "isNameAvailable",
+        "templateSpanNames",
         "toggle",
         "update",
       ]);
@@ -133,6 +135,56 @@ describe("the monitors tRPC namespace", () => {
         caller.create({ ...createInput, checkType: "workflow", settings: {} }),
       ).resolves.toMatchObject({ checkType: "workflow" });
       await expect(repository.findAll({ projectId: PROJECT_ID })).resolves.toHaveLength(1);
+    });
+  });
+
+  describe("when a monitor's evaluator holds an engine a later release added", () => {
+    const evaluatorOf = (id: string, engine: unknown) => {
+      const stored = {
+        id,
+        projectId: PROJECT_ID,
+        name: id,
+        slug: null,
+        type: "evaluator",
+        config: { evaluatorType: "presidio/pii_detection", settings: {} },
+        engine,
+        workflowId: null,
+        copiedFromEvaluatorId: null,
+        archivedAt: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      };
+      // wrong-typed input: a stored engine of a kind this release's types do not hold
+      return stored as unknown as MonitorWithEvaluator["evaluator"];
+    };
+
+    /** @scenario A monitor whose evaluator holds an engine this release does not know still lists */
+    it("lists every monitor, reading that evaluator's engine as none", async () => {
+      const { caller } = mount({
+        seed: [
+          { ...seeded, evaluator: evaluatorOf("evaluator-1", { kind: "from_a_later_release" }) },
+          {
+            ...seeded,
+            id: "monitor-2",
+            slug: "second-monitor-2",
+            name: "Second",
+            evaluator: evaluatorOf("evaluator-1", {
+              kind: "specialised",
+              evaluatorType: "presidio/pii_detection",
+            }),
+          },
+        ],
+      });
+
+      const monitors = await caller.getAllForProject({ projectId: PROJECT_ID });
+
+      expect(monitors.map((monitor) => monitor.id).toSorted()).toEqual(["monitor-1", "monitor-2"]);
+      const byId = new Map(monitors.map((monitor) => [monitor.id, monitor]));
+      expect(byId.get("monitor-1")?.evaluator?.engine).toBeNull();
+      expect(byId.get("monitor-2")?.evaluator?.engine).toEqual({
+        kind: "specialised",
+        evaluatorType: "presidio/pii_detection",
+      });
     });
   });
 

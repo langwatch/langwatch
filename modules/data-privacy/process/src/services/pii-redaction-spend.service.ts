@@ -95,8 +95,11 @@ export class PiiRedactionSpendService {
 
   private constructor(private readonly deps: PiiRedactionSpendDeps) {}
 
-  /** Never throws: a call that cannot be billed is logged with its amounts, not failed. */
-  async record(call: PiiRedactionAnsweredCall): Promise<void> {
+  /**
+   * Never throws: a call that cannot be billed is logged with its amounts, not failed.
+   * Says whether its fact was written, so a caller reports a price only when it was billed.
+   */
+  async record(call: PiiRedactionAnsweredCall): Promise<{ billed: boolean }> {
     const key = this.deps.requestIdKey;
     if (key === void 0) {
       this.deps.log.error(
@@ -110,7 +113,7 @@ export class PiiRedactionSpendService {
         },
         "PII redaction model call not billed: no key pepper to derive its request id from",
       );
-      return;
+      return { billed: false };
     }
     const fact = piiRedactionSpendFact({
       organizationId: call.organizationId,
@@ -125,6 +128,7 @@ export class PiiRedactionSpendService {
 
     try {
       await this.#write(fact);
+      return { billed: true };
     } catch (error) {
       const fields = {
         organizationId: fact.organizationId,
@@ -139,12 +143,13 @@ export class PiiRedactionSpendService {
           fields,
           "Free PII redaction call not recorded: shutdown closed queue staging",
         );
-        return;
+        return { billed: false };
       }
       this.deps.log.error(
         { ...fields, errorName: error instanceof Error ? error.name : typeof error },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
+      return { billed: false };
     }
   }
 

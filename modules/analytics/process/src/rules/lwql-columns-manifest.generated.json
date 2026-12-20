@@ -2036,6 +2036,11 @@
           "name": "JudgeCacheReadTokens",
           "type": "Nullable(UInt64)",
           "comment": ""
+        },
+        {
+          "name": "BatchPeriodEnd",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
         }
       ]
     },

@@ -404,6 +404,7 @@ The `langwatch` npm package is published with [npm provenance attestations](http
 - [ ] TLS enabled on Ingress (HTTPS only)
 - [ ] Database connections use TLS (`?sslmode=require`)
 - [ ] PostgreSQL, ClickHouse, Redis in private subnets (no public access)
+- [ ] Docker Compose: datastore ports published on `127.0.0.1` only, `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD` set in `.env` (see [Docker Compose](/self-hosting/deployment/docker-compose#services))
 - [ ] Network policies restrict pod-to-pod traffic
 - [ ] S3 buckets have public access blocked
 - [ ] ClickHouse backups enabled and tested

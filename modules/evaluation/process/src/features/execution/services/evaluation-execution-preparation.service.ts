@@ -155,12 +155,25 @@ export class EvaluationExecutionPreparationService {
       return skip;
     }
 
-    if (!this.isSampled(data, monitor.sample)) {
+    // One flag read decides both the sample and the route, so a conversation stays on one path.
+    const microbatchFlag = this.deps.queryMatch?.microbatchFlagFor({ projectId: data.tenantId });
+    const byConversation =
+      (await this.deps.queryMatch?.samplesByConversation({
+        data,
+        monitor: live,
+        microbatchFlag,
+      })) ?? false;
+    if (!this.isSampled({ data, monitor, byConversation })) {
       return drop("Excluded by sampling");
     }
 
     const match: EvaluationQueryMatch = this.deps.queryMatch
-      ? await this.deps.queryMatch.decide({ data, monitor: live, judgedBy: monitor })
+      ? await this.deps.queryMatch.decide({
+          data,
+          monitor: live,
+          judgedBy: monitor,
+          microbatchFlag,
+        })
       : { kind: "preconditions" };
     const decided = await this.decidedByMatch({
       data,
@@ -413,12 +426,23 @@ export class EvaluationExecutionPreparationService {
     return { kind: "reported-skip", details: UNCONFIRMED_ORGANIZATION_SKIP_DETAILS, resolved };
   }
 
-  private isSampled(data: ExecuteEvaluationCommandData, sample: number): boolean {
+  private isSampled({
+    data,
+    monitor,
+    byConversation,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    /** The run takes the conversation path: its query runs and the flags are on. */
+    byConversation: boolean;
+  }): boolean {
+    const { sample } = monitor;
     // A retry or a micro-batch match was picked before; keep it even if the rate changed since.
     if ((data.attempt ?? 1) > 1 || data.microbatch) return true;
 
+    // A conversation-level query samples whole conversations (ADR-260 decision 7).
     const sampled = isEvaluationSampled({
-      traceId: data.traceId,
+      traceId: byConversation ? `conversation:${data.threadId}` : data.traceId,
       monitorId: data.evaluatorId,
       sample,
     });

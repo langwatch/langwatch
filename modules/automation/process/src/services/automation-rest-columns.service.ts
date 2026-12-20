@@ -48,6 +48,7 @@ import {
 import {
   assertNoGraphRuleBesideValue,
   readValueAlertRule,
+  valueAlertActionParams,
   valueAlertActionParamsUpdate,
 } from "../rules/value-alert.rules.ts";
 import {
@@ -221,6 +222,7 @@ export class AutomationRestColumnsService {
       action: input.action,
       stated: input.valueAlert,
       stored: undefined,
+      owner: { monitorId: planned.monitorId, customGraphId: input.customGraphId ?? null },
     });
     const delivery = await this.persistedDelivery({
       action: input.action,
@@ -236,7 +238,7 @@ export class AutomationRestColumnsService {
       alertType: input.alertType ?? null,
       filters: {},
       filterQuery: null,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       ...templateColumns(input.templates),
     };
   }
@@ -334,6 +336,7 @@ export class AutomationRestColumnsService {
     input,
     actorId,
     matchPlan,
+    monitorId,
   }: {
     projectId: string;
     stored: Trigger;
@@ -341,6 +344,8 @@ export class AutomationRestColumnsService {
     actorId: string;
     /** The plan this save writes: null clears it, undefined keeps the stored one. */
     matchPlan?: TriggerMatchPlan | null;
+    /** The evaluation the trigger follows once this save is stored, null when none. */
+    monitorId: string | null;
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
     const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
     if (plan?.shape === "value" || input.valueAlert !== undefined) {
@@ -363,7 +368,14 @@ export class AutomationRestColumnsService {
               actorId,
               stored: stored.actionParams,
             });
-      return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
+      return valueAlertActionParamsUpdate({
+        stored,
+        plan,
+        matchPlan,
+        monitorId,
+        input,
+        delivery,
+      });
     }
     const statedRule = readStatedRule({ stored, input });
     const rule =

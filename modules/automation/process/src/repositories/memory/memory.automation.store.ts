@@ -36,6 +36,7 @@ interface StoredValueAlertIncident {
   groupKey: string;
   createdAt: Instant;
   resolvedAt: Instant | null;
+  sendPendingAt: Instant | null;
 }
 
 /**

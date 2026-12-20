@@ -15,7 +15,7 @@ import {
   triggerActionSchema,
   triggerTemplateDraftSchema,
 } from "./trigger.ts";
-import { valueAlertRuleSchema } from "./value-alert.ts";
+import { valueAlertRuleWireSchema } from "./value-alert.ts";
 
 /**
  * Transport input schemas for the automation authoring and activity surfaces; separate
@@ -386,7 +386,7 @@ const automationApiUpsertInputSchemaDefinition = z.object({
   /** The online evaluation this automation follows up on; only beside a query naming it. */
   monitorId: z.string().nullable().optional(),
   /** The rule a value query fires by, merged into actionParams; only beside a value query. */
-  valueAlert: valueAlertRuleSchema.optional(),
+  valueAlert: valueAlertRuleWireSchema.optional(),
 });
 export interface AutomationApiUpsertInputSchema extends Named<
   typeof automationApiUpsertInputSchemaDefinition
@@ -478,6 +478,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("alert"), sweepIntervalMs: z.number() }),
   /** A value alert: its query is checked on a cadence set by its window. */
   z.object({ kind: z.literal("value"), checkIntervalMs: z.number() }),
+  /** A batch alert: checked once each time a batch of its online evaluation settles. */
+  z.object({ kind: z.literal("batch") }),
 ]);
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;
