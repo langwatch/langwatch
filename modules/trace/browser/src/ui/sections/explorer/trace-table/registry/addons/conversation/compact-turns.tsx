@@ -465,7 +465,7 @@ const CountChip: React.FC<{
   </HStack>
 );
 
-const EvaluationChip: React.FC<{
+export const EvaluationChip: React.FC<{
   evaluations: TraceListItem["evaluations"];
 }> = ({ evaluations }) => {
   const tally = tallyEvaluationVerdicts({ evaluations });

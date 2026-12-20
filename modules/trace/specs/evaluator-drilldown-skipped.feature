@@ -16,7 +16,7 @@ Feature: The evaluator drilldown lets you filter skipped evaluations
     When its drilldown renders
     Then no Skipped row is shown
 
-  @unit
+  @integration
   Scenario: The drilldown counts each evaluation once, by its latest result
     Given an evaluation stored first as skipped and later as passed
     When the evaluator's outcome counts are read

@@ -42,7 +42,6 @@ type EvaluationGroup = {
   skipped: BatchEvaluation[];
   unknown: BatchEvaluation[];
 };
-type Metric = LegacyBatchMetric;
 
 const CSV_FIELDS = [
   "Dataset",
@@ -99,11 +98,6 @@ const groupByEvaluation = (evaluations: BatchEvaluation[]): Record<string, Evalu
   return groups;
 };
 
-const metricOf = (group: EvaluationGroup): Metric => legacyBatchMetricOf(group);
-
-const averageOf = (group: EvaluationGroup, metric: Metric) =>
-  legacyBatchAverageOf({ processed: group.processed, metric });
-
 const StatusDot = ({ color }: { color: string }) => (
   <Box
     display="inline-block"
@@ -122,9 +116,9 @@ const EvaluationSummaryCard = ({
 }: {
   name: string;
   group: EvaluationGroup;
-  metric: Metric;
+  metric: LegacyBatchMetric;
 }) => {
-  const score = averageOf(group, metric);
+  const score = legacyBatchAverageOf({ processed: group.processed, metric });
   return (
     <Card padding="lg">
       <VStack align="start" justify="center" height="full" gap={2}>
@@ -199,12 +193,12 @@ const ClampedTextCell = ({ text }: { text: string }) => (
 
 const EvaluationRow = ({
   evaluation,
-  isScore,
+  metric,
   hasExpectedOutput,
   hasDetails,
 }: {
   evaluation: BatchEvaluation;
-  isScore: boolean;
+  metric: LegacyBatchMetric;
   hasExpectedOutput: boolean;
   hasDetails: boolean;
 }) => (
@@ -214,8 +208,12 @@ const EvaluationRow = ({
     {hasExpectedOutput && <ClampedTextCell text={dataTextOf(evaluation, "expected_output")} />}
     <Table.Cell color={STATUS_COLORS.get(evaluation.status)}>{evaluation.status}</Table.Cell>
     {evaluation.status === "processed" ? (
-      <Table.Cell textAlign="center" fontWeight="500" color={resultColor({ isScore, evaluation })}>
-        {resultLabel({ isScore, evaluation })}
+      <Table.Cell
+        textAlign="center"
+        fontWeight="500"
+        color={legacyBatchResultColor({ metric, evaluation })}
+      >
+        {legacyBatchResultLabel({ metric, evaluation })}
       </Table.Cell>
     ) : (
       <Table.Cell textAlign="center">-</Table.Cell>
@@ -243,7 +241,7 @@ const EvaluationTable = ({
 }: {
   name: string;
   group: EvaluationGroup;
-  metric: Metric;
+  metric: LegacyBatchMetric;
 }) => {
   const hasExpectedOutput = group.all.some((evaluation) =>
     readKey(evaluation.data, "expected_output"),
@@ -275,7 +273,7 @@ const EvaluationTable = ({
               <EvaluationRow
                 key={i}
                 evaluation={evaluation}
-                isScore={metric === "score"}
+                metric={metric}
                 hasExpectedOutput={hasExpectedOutput}
                 hasDetails={hasDetails}
               />
@@ -341,7 +339,12 @@ export default function BatchEvaluation({
         gap={6}
       >
         {groups.map(([name, group]) => (
-          <EvaluationSummaryCard key={name} name={name} group={group} metric={metricOf(group)} />
+          <EvaluationSummaryCard
+            key={name}
+            name={name}
+            group={group}
+            metric={legacyBatchMetricOf(group)}
+          />
         ))}
         <StatCard
           title="Evaluations Cost"
@@ -380,7 +383,12 @@ export default function BatchEvaluation({
           )}
           {showGroups &&
             groups.map(([name, group]) => (
-              <EvaluationTable key={name} name={name} group={group} metric={metricOf(group)} />
+              <EvaluationTable
+                key={name}
+                name={name}
+                group={group}
+                metric={legacyBatchMetricOf(group)}
+              />
             ))}
         </VStack>
       </Box>
@@ -398,24 +406,4 @@ function statusBucket(status: string): "processed" | "error" | "skipped" | "unkn
   if (status === "error") return "error";
   if (status === "skipped") return "skipped";
   return "unknown";
-}
-
-function resultColor({
-  isScore,
-  evaluation,
-}: {
-  isScore: boolean;
-  evaluation: BatchEvaluation;
-}): string {
-  return legacyBatchResultColor({ metric: isScore ? "score" : "passed", evaluation });
-}
-
-function resultLabel({
-  isScore,
-  evaluation,
-}: {
-  isScore: boolean;
-  evaluation: BatchEvaluation;
-}): string {
-  return legacyBatchResultLabel({ metric: isScore ? "score" : "passed", evaluation });
 }

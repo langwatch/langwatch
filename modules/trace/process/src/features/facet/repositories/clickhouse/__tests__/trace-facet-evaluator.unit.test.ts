@@ -55,7 +55,6 @@ describe("traceFacetEvaluatorRepository.buildEvaluatorFacetQuery", () => {
         expect(sql).toMatch(/1,\s*10\s*\)\s*AS label_values/);
       });
 
-      /** @scenario "The drilldown counts each evaluation once, by its latest result" */
       it("aggregates only the latest stored version of each evaluation", () => {
         const { sql } = EVALUATOR_FACET.queryBuilder(ctx());
         expect(sql).toMatch(
