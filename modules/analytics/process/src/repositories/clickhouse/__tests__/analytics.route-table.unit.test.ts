@@ -203,3 +203,19 @@ describe("Analytics timeseries route table", () => {
     );
   });
 });
+
+describe("given a chart narrowed to one evaluator or to online results", () => {
+  const series = [{ metric: "evaluations.evaluation_runs", aggregation: "cardinality" as const }];
+
+  /** @scenario "A chart narrowed to one evaluator or to online results is read from evaluation_runs" */
+  it("reads from evaluation_runs, the only table holding the evaluator and its origin", () => {
+    expect(
+      pickAnalyticsTable({
+        series,
+        groupBy: "evaluations.evaluation_passed",
+        groupByKey: "monitor_1",
+      }),
+    ).toBe("evaluation_runs");
+    expect(pickAnalyticsTable({ series, onlineResultsOnly: true })).toBe("evaluation_runs");
+  });
+});

@@ -65,12 +65,15 @@ def test_valid_format_evaluator_python():
 
 
 def test_valid_format_evaluator_python_whitespace_only():
+    # Whitespace is output that was produced, so it fails instead of skipping.
     entry = ValidFormatEntry(output="   \n\t\n  ")
     evaluator = ValidFormatEvaluator(settings=ValidFormatSettings(format="python"))
     result = evaluator.evaluate(entry)
 
-    assert result.status == "skipped"
-    assert "Output is empty" in result.details  # type: ignore
+    assert result.status == "processed"
+    assert result.passed == False
+    assert result.score == 0
+    assert "only whitespace" in result.details  # type: ignore
 
 
 def test_valid_format_evaluator_python_comment_only():
@@ -91,8 +94,10 @@ def test_valid_format_evaluator_sql_whitespace_only():
     evaluator = ValidFormatEvaluator(settings=ValidFormatSettings(format="sql"))
     result = evaluator.evaluate(entry)
 
-    assert result.status == "skipped"
-    assert "Output is empty" in result.details  # type: ignore
+    assert result.status == "processed"
+    assert result.passed == False
+    assert result.score == 0
+    assert "only whitespace" in result.details  # type: ignore
 
 
 def test_valid_format_evaluator_sql():

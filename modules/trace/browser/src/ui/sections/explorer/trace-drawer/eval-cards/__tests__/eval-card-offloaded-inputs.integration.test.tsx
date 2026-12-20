@@ -174,3 +174,54 @@ describe("EvalCard given ordinary inputs whose fields look like a preview", () =
     });
   });
 });
+
+/** What a batch item's run stores in place of its inputs (ADR-267). */
+const batchItemMarker = {
+  __lw_stored_object: {
+    id: "",
+    sizeBytes: 40,
+    sha256: null,
+    preview: '{"input":"what is the refund policy?"}',
+    truncatedPreview: false,
+    batchItem: {
+      monitorId: "monitor-1",
+      traceId: "trace-1",
+      conversationId: null,
+      periodStartMs: 1_700_000_000_000,
+      periodEndMs: 1_700_003_600_000,
+    },
+  },
+};
+
+describe("EvalCard given a batch-level result that stored only its preview", () => {
+  describe("when the card's details are expanded", () => {
+    /** @scenario "A batch-level result shows the inputs read again from its trace" */
+    it("asks evaluation for the inputs and shows them in full", () => {
+      answerWith({ input: "what is the refund policy? and the rest of the trace" });
+
+      renderWithDesignSystem(<EvalCard eval_={{ ...baseEval, inputs: batchItemMarker }} />);
+      fireEvent.click(screen.getByText("Show details"));
+
+      expect(getEvaluationInputsUseQueryMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ evaluationId: "eval-1" }),
+        expect.objectContaining({ enabled: true }),
+      );
+      expect(
+        screen.getByText("what is the refund policy? and the rest of the trace"),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("__lw_stored_object")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A batch-level result shows the inputs read again from its trace" */
+    it("shows the preview when the server answers only the stored marker", () => {
+      answerWith(batchItemMarker);
+
+      renderWithDesignSystem(<EvalCard eval_={{ ...baseEval, inputs: batchItemMarker }} />);
+      fireEvent.click(screen.getByText("Show details"));
+
+      expect(screen.getByText('{"input":"what is the refund policy?"}')).toBeInTheDocument();
+      expect(screen.queryByText("__lw_stored_object")).not.toBeInTheDocument();
+      expect(screen.queryByText("batchItem")).not.toBeInTheDocument();
+    });
+  });
+});

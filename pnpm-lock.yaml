@@ -10965,6 +10965,9 @@ importers:
       '@langwatch/gateway-contract':
         specifier: workspace:*
         version: link:../../gateway/contract
+      '@langwatch/group-queue':
+        specifier: workspace:*
+        version: link:../../../packages/group-queue
       '@langwatch/instant-eval-judge-contract':
         specifier: workspace:*
         version: link:../contract

@@ -29,6 +29,7 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
         has_score (bool):
         distinct_scores (float):
         has_label (bool):
+        skipped_count (float | Unset):
         label_values (list[GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregatesLabelValuesItem] |
             Unset):
     """
@@ -41,6 +42,7 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
     has_score: bool
     distinct_scores: float
     has_label: bool
+    skipped_count: float | Unset = UNSET
     label_values: (
         list[GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregatesLabelValuesItem] | Unset
     ) = UNSET
@@ -65,6 +67,8 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
 
         has_label = self.has_label
 
+        skipped_count = self.skipped_count
+
         label_values: list[dict[str, Any]] | Unset = UNSET
         if not isinstance(self.label_values, Unset):
             label_values = []
@@ -86,6 +90,8 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
                 "hasLabel": has_label,
             }
         )
+        if skipped_count is not UNSET:
+            field_dict["skippedCount"] = skipped_count
         if label_values is not UNSET:
             field_dict["labelValues"] = label_values
 
@@ -124,6 +130,8 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
 
         has_label = d.pop("hasLabel")
 
+        skipped_count = d.pop("skippedCount", UNSET)
+
         _label_values = d.pop("labelValues", UNSET)
         label_values: (
             list[GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregatesLabelValuesItem] | Unset
@@ -148,6 +156,7 @@ class GetApiTracesFacetsResponse200Type0FacetsItemType0TopValuesItemAggregates:
             has_score=has_score,
             distinct_scores=distinct_scores,
             has_label=has_label,
+            skipped_count=skipped_count,
             label_values=label_values,
         )
 

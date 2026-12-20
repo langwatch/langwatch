@@ -49,9 +49,18 @@ class ValidFormatEvaluator(
     is_guardrail = True
 
     def evaluate(self, entry: ValidFormatEntry) -> SingleEvaluationResult:
-        # A blank completion is empty whatever its whitespace, for every format.
-        if not entry.output or not entry.output.strip():
+        if not entry.output:
+            # An empty string is how a trace with no output arrives; like
+            # every evaluator missing its input, this one skips it.
             return EvaluationResultSkipped(details="Output is empty")
+        if not entry.output.strip():
+            # Whitespace is output that was produced, and a guardrail reads a
+            # skip as a pass, so it fails in every format instead.
+            return ValidFormatResult(
+                score=0,
+                passed=False,
+                details=f"Invalid {self.settings.format}: the output is only whitespace",
+            )
 
         if self.settings.format == "json":
             try:
@@ -103,17 +112,16 @@ class ValidFormatEvaluator(
                 )
         elif self.settings.format == "python":
             try:
-                parsed_module = ast.parse(entry.output)
+                module = ast.parse(entry.output)
             except Exception as e:
                 return ValidFormatResult(
                     score=0, passed=False, details=f"Invalid Python: {e}"
                 )
-            # Comment-only source parses to an empty module; no statements is not Python output.
-            if not parsed_module.body:
+            if not module.body:
                 return ValidFormatResult(
                     score=0,
                     passed=False,
-                    details="Invalid Python: no statements (comment-only output)",
+                    details="Invalid Python: no code, only comments",
                 )
         elif self.settings.format == "sql":
             try:
@@ -124,10 +132,16 @@ class ValidFormatEvaluator(
                         details="Invalid SQL: Detected JSON instead of SQL string",
                     )
                 except Exception:
-                    sqlglot.parse(entry.output)
+                    statements = sqlglot.parse(entry.output)
             except Exception as e:
                 return ValidFormatResult(
                     score=0, passed=False, details=f"Invalid SQL: {e}"
+                )
+            if not any(statement is not None for statement in statements):
+                return ValidFormatResult(
+                    score=0,
+                    passed=False,
+                    details="Invalid SQL: no statement, only comments",
                 )
 
         return ValidFormatResult(score=1, passed=True)
