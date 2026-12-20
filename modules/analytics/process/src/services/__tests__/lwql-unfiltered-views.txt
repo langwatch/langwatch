@@ -21,6 +21,8 @@ coding_tool_results
 coding_tool_results__floor
 coding_trace_sessions
 coding_trace_sessions__floor
+conversations
+conversations__floor
 costs
 custom_graphs
 custom_llm_model_costs

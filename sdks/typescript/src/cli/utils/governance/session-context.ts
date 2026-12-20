@@ -79,6 +79,13 @@ export function sessionTitleFromPrompt(text: string): string | null {
   return collapsed.slice(0, MAX_PROMPT_TITLE_CHARS);
 }
 
+/**
+ * The key a subagent's id rides on. Claude Code stamps the same key on every
+ * call and tool event a subagent makes, which is what lets the platform pair
+ * a declaration with the calls it covers.
+ */
+const SUBAGENT_ID_ATTR = "agent_id";
+
 /** INFO, from the OTel log data model severity numbers. */
 const SEVERITY_INFO = 9;
 
@@ -264,6 +271,7 @@ export function buildSessionContextLogPayload({
   parentSessionId,
   auxiliary,
   placeholderName,
+  subagentId,
   attributes: customAttributes,
   attributesFromPrompt = false,
 }: {
@@ -283,6 +291,12 @@ export function buildSessionContextLogPayload({
   auxiliary?: boolean;
   /** Claude's made-up placeholder for an unnamed session, so the platform can drop it. */
   placeholderName?: string | null;
+  /**
+   * The subagent that declared this context from its own shell, under the
+   * key Claude Code stamps on that subagent's calls, so the platform charges
+   * those calls here and leaves the main thread's stamp alone.
+   */
+  subagentId?: string | null;
   /**
    * The custom attributes in effect from this record on, replacing the set
    * before it. `{}` clears; absent leaves the set as it was.
@@ -326,6 +340,9 @@ export function buildSessionContextLogPayload({
   }
   if (placeholderName) {
     attributes.push(attribute({ key: SESSION_PLACEHOLDER_NAME_ATTR, value: placeholderName }));
+  }
+  if (subagentId) {
+    attributes.push(attribute({ key: SUBAGENT_ID_ATTR, value: subagentId }));
   }
   if (customAttributes) {
     attributes.push(

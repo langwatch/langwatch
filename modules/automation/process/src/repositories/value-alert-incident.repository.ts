@@ -1,7 +1,17 @@
 import type { Instant } from "@langwatch/time";
 
-/** One open incident of an alert on a query's value; `groupKey` "" names the ungrouped one. */
-export type ValueAlertIncident = Readonly<{ id: string; groupKey: string }>;
+/**
+ * One open incident of an alert on a query's value; `groupKey` "" names the ungrouped one.
+ * `sendPendingAt` is set while its notification has not been sent, null once it has.
+ */
+export type ValueAlertIncident = Readonly<{
+  id: string;
+  groupKey: string;
+  sendPendingAt: Instant | null;
+}>;
+
+/** What reclaiming a group's open claim found: the claim to send again, or why there is none. */
+export type ValueAlertReclaim = ValueAlertIncident | "sent" | "pending";
 
 /** When one group's incident last resolved, which its cooldown counts from. */
 export type ValueAlertResolution = Readonly<{ groupKey: string; resolvedAt: Instant }>;
@@ -27,12 +37,34 @@ export abstract class ValueAlertIncidentRepository {
     triggerId: string;
     groupKey: string;
   }): Promise<string | null>;
-  /** Opens the group's incident; "already-claimed" when another check opened it first. */
+  /**
+   * Opens the group's incident; "already-claimed" when another check opened it first. A claim
+   * made to send a notification carries `sendPendingAt` until `markSent` clears it.
+   */
   abstract claimOpen(input: {
     projectId: string;
     triggerId: string;
     groupKey: string;
+    sendPendingAt?: Instant;
   }): Promise<ValueAlertIncident | "already-claimed">;
-  abstract deleteOpenClaim(input: { id: string; projectId: string }): Promise<void>;
+  /** Takes over the group's open claim when its send is pending since before `staleBefore`. */
+  abstract reclaimStale(input: {
+    projectId: string;
+    triggerId: string;
+    groupKey: string;
+    staleBefore: Instant;
+    now: Instant;
+  }): Promise<ValueAlertReclaim>;
+  /**
+   * The claim's notification went out, or will never be retried: it is no longer pending. This
+   * and `deleteOpenClaim` act only while the claim is still the one made at `claimedAt`, so a
+   * sender whose claim was taken over never undoes its successor's.
+   */
+  abstract markSent(input: { id: string; projectId: string; claimedAt: Instant }): Promise<void>;
+  abstract deleteOpenClaim(input: {
+    id: string;
+    projectId: string;
+    claimedAt: Instant;
+  }): Promise<void>;
   abstract markResolved(input: { id: string; projectId: string; now: Instant }): Promise<void>;
 }

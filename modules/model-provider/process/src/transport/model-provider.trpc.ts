@@ -112,6 +112,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
           input.customEmbeddingsModels,
           "embedding",
         ),
+        clearedSecrets: input.clearedSecrets,
         extraHeaders: input.extraHeaders,
         defaultModel: input.defaultModel,
         routingHandle: input.routingHandle,
@@ -297,6 +298,8 @@ type CanonicalProvider = {
   customKeys: Record<string, unknown> | null;
   customModels: { id: string; label: string; type: string }[];
   customEmbeddingsModels: { id: string; label: string; type: string }[];
+  /** Masked by the query service before it gets here. */
+  extraHeaders?: { key: string; value: string }[] | null;
   models?: string[] | null;
   embeddingsModels?: string[] | null;
   /** Where the provider is attached; `filterProvidersByScope` reads it directly. */
@@ -338,6 +341,7 @@ function toListEntry(provider: CanonicalProvider): ModelProviderListEntry {
       displayName: model.label,
       mode: "embedding" as const,
     })),
+    extraHeaders: provider.extraHeaders ?? [],
     langySkipPermissionsModels: provider.langySkipPermissionsModels ?? null,
     rateLimitRpm: provider.rateLimitRpm ?? null,
     rateLimitTpm: provider.rateLimitTpm ?? null,

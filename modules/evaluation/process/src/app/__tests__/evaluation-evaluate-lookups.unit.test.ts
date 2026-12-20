@@ -118,6 +118,7 @@ describe("given an evaluate call names a monitor by slug", () => {
           checkType: "azure/content_safety",
           parameters: { severity: 3 },
           enabled: false,
+          evaluatorId: null,
           evaluatorVersion: null,
           verdictEngine: null,
         });

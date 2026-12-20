@@ -3,18 +3,27 @@ import {
   ClickHouseColumns,
   withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
+import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
+import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
 import {
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
   type OnlineEvaluationResultGranularity,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
+  type OnlineEvaluationTopicCountsQuery,
+  type OnlineEvaluationTopicOutcomeQuery,
+  type OnlineEvaluationTopicOverlap,
+  type OnlineEvaluationTopicWindow,
+  type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
 
@@ -35,6 +44,7 @@ const LATE_COLUMNS = {
   CostUsd: "CAST(NULL AS Nullable(Float64))",
   JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
   JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
 } as const;
 
 /**
@@ -78,7 +88,9 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 9) AS CostUsd,
     tupleElement(Latest, 10) AS IsGuardrail,
     tupleElement(Latest, 11) AS JudgeInputTokens,
-    tupleElement(Latest, 12) AS JudgeCacheReadTokens
+    tupleElement(Latest, 12) AS JudgeCacheReadTokens,
+    tupleElement(Latest, 13) AS ConversationId,
+    EvaluationId
   FROM (
     SELECT
       EvaluationId,
@@ -86,7 +98,7 @@ const latestRunsSql = (late: string): string => `
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
           EvaluatorVersion, Origin, CostUsd, IsGuardrail,
-          JudgeInputTokens, JudgeCacheReadTokens
+          JudgeInputTokens, JudgeCacheReadTokens, ConversationId
         ),
         UpdatedAt
       ) AS Latest
@@ -107,6 +119,28 @@ const latestRunsSql = (late: string): string => `
   )
 `;
 
+/**
+ * The online runs, each marked whether its result counts: for a conversation-level evaluation
+ * only the latest run of each conversation does, every run's cost still does (ADR-260).
+ */
+const countedRunsSql = (late: string): string => `
+  SELECT
+    *,
+    ConversationId IS NULL
+      OR NOT has({conversationMonitorIds:Array(String)}, EvaluatorId)
+      OR ConversationRank = 1 AS Counted
+  FROM (
+    SELECT
+      *,
+      row_number() OVER (
+        PARTITION BY EvaluatorId, ConversationId
+        ORDER BY ScheduledAt DESC, EvaluationId DESC
+      ) AS ConversationRank
+    FROM (${latestRunsSql(late)})
+    WHERE ${ONLINE_ORIGINS}
+  )
+`;
+
 const bucketsSql = ({
   late,
   granularity,
@@ -120,31 +154,30 @@ const bucketsSql = ({
     EvaluatorId,
     toInt64(toUnixTimestamp(${BUCKET_START[granularity]})) * 1000 AS BucketStart,
     ${byVersion ? "EvaluatorVersion" : "CAST(NULL AS Nullable(UInt32))"} AS Version,
-    countIf(Status = 'processed') AS Runs,
-    countIf(Status = 'error') AS Errors,
-    countIf(Status = 'skipped') AS Skipped,
-    countIf(Status = 'processed' AND Passed = 1) AS PassedRuns,
-    countIf(Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
-    countIf(Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
-    sumIf(ifNull(Score, 0), Status = 'processed') AS ScoreSum,
-    countIf(Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
-    sumMapIf([ifNull(Label, '')], [toUInt64(1)], Status = 'processed') AS LabelCounts,
+    countIf(Counted AND Status = 'processed') AS Runs,
+    countIf(Counted AND Status = 'error') AS Errors,
+    countIf(Counted AND Status = 'skipped') AS Skipped,
+    countIf(Counted AND Status = 'processed' AND Passed = 1) AS PassedRuns,
+    countIf(Counted AND Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
+    countIf(Counted AND Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
+    sumIf(ifNull(Score, 0), Counted AND Status = 'processed') AS ScoreSum,
+    countIf(Counted AND Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
+    sumMapIf([ifNull(Label, '')], [toUInt64(1)], Counted AND Status = 'processed') AS LabelCounts,
     sum(ifNull(CostUsd, 0)) AS CostSum,
     count(CostUsd) AS CostCount,
     sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
     sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
     toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS}
+  FROM (${countedRunsSql(late)})
   GROUP BY EvaluatorId, BucketStart, Version
   ORDER BY EvaluatorId, BucketStart, Version
 `;
 
 const scoreBoundsSql = (late: string): string => `
   SELECT min(Score) AS Low, max(Score) AS High, count() AS Scored
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+  FROM (${countedRunsSql(late)})
+  WHERE Counted AND Status = 'processed' AND Score IS NOT NULL
 `;
 
 const scoreBinsSql = (late: string): string => `
@@ -155,12 +188,188 @@ const scoreBinsSql = (late: string): string => `
       least(toUInt32(floor((Score - {low:Float64}) / ({high:Float64} - {low:Float64}) * {bins:UInt32})), {bins:UInt32} - 1)
     ) AS Bin,
     count() AS Count
-  FROM (${latestRunsSql(late)})
-  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+  FROM (${countedRunsSql(late)})
+  WHERE Counted AND Status = 'processed' AND Score IS NOT NULL
     AND Score >= {low:Float64} AND Score <= {high:Float64}
   GROUP BY Bin
   ORDER BY Bin
 `;
+
+/** Goose 00141 and 00147 columns a window's counts read, NULL while the target lacks them. */
+const BATCH_LATE_COLUMNS = {
+  Reason: "CAST(NULL AS Nullable(String))",
+  BatchPeriodEnd: "CAST(NULL AS Nullable(DateTime64(3)))",
+} as const;
+
+/**
+ * Each window's runs, one per trace at its latest revision across every evaluation id, so a
+ * replay or a resend counts once. A batch run is scheduled at or after its window's end, which
+ * bounds the partitions read.
+ */
+const batchCountsSql = (late: string): string => `
+  SELECT
+    PeriodEndMs,
+    countIf(Status = 'processed') AS Judged,
+    countIf(Status = 'skipped' AND ifNull(Reason, '') = {capReason:String}) AS Capped,
+    countIf(Status = 'skipped' AND ifNull(Reason, '') != {capReason:String}) AS Skipped,
+    countIf(Status = 'error') AS Failed,
+    countIf(Status = 'processed' AND Passed = 1) AS PassedCount,
+    countIf(Status = 'processed' AND Passed IS NOT NULL) AS WithVerdict,
+    countIf(Status = 'processed' AND Score IS NOT NULL) AS Scored,
+    sumIf(ifNull(Score, 0), Status = 'processed' AND Score IS NOT NULL) AS ScoreTotal
+  FROM (
+    SELECT
+      PeriodEndMs,
+      tupleElement(Latest, 1) AS Status,
+      tupleElement(Latest, 2) AS Reason,
+      tupleElement(Latest, 3) AS Passed,
+      tupleElement(Latest, 4) AS Score
+    FROM (
+      SELECT
+        toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
+        TraceId,
+        argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
+      FROM (
+        SELECT
+          ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+          ${RUNS}.Passed AS Passed, ${RUNS}.Score AS Score,
+          ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
+        FROM ${TABLE_NAME} AS ${RUNS}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluatorId = {monitorId:String}
+          AND ScheduledAt >= {earliestEnd:DateTime64(3)}
+      )
+      WHERE BatchPeriodEnd IS NOT NULL
+        AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
+      GROUP BY PeriodEndMs, TraceId
+    )
+  )
+  GROUP BY PeriodEndMs
+`;
+
+/** Goose 00141 and 00144 columns the topics read, NULL while the target lacks them. */
+const TOPIC_LATE_COLUMNS = {
+  Origin: "CAST(NULL AS Nullable(String))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/** An item is its conversation, or its trace when it has none, the kind kept apart (ADR-262). */
+const ITEM_KEY = `if(ifNull(ConversationId, '') = '',
+    if(ifNull(TraceId, '') = '', '', concat('trace:', TraceId)),
+    concat('conversation:', ConversationId))`;
+
+/** Each processed online result of the named evaluations in the window, latest revision, keyed. */
+const keyedResultsSql = (late: string): string => `
+  SELECT
+    tupleElement(Latest, 1) AS EvaluatorId,
+    tupleElement(Latest, 2) AS Status,
+    tupleElement(Latest, 3) AS Passed,
+    tupleElement(Latest, 4) AS Label,
+    tupleElement(Latest, 5) AS ScheduledAt,
+    tupleElement(Latest, 6) AS ItemKey,
+    tupleElement(Latest, 7) AS Origin,
+    tupleElement(Latest, 8) AS IsGuardrail,
+    EvaluationId
+  FROM (
+    SELECT
+      EvaluationId,
+      argMax(
+        tuple(EvaluatorId, Status, Passed, Label, ScheduledAt, ${ITEM_KEY}, Origin, IsGuardrail),
+        UpdatedAt
+      ) AS Latest
+    FROM (
+      SELECT
+        ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
+        ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
+        ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label, ${RUNS}.TraceId AS TraceId,
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+      FROM ${TABLE_NAME} AS ${RUNS}
+      WHERE TenantId = {tenantId:String}
+        AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+        AND EvaluatorId IN {evaluatorIds:Array(String)}
+        AND ScheduledAt >= {start:DateTime64(3)}
+        AND ScheduledAt < {end:DateTime64(3)}
+    )
+    GROUP BY EvaluationId
+  )
+  WHERE Status = 'processed' AND ItemKey != '' AND ${ONLINE_ORIGINS}
+`;
+
+/** Each item of the topic evaluation once, at the topic of its latest result. */
+const topicItemsSql = (late: string): string => `
+  SELECT
+    ItemKey,
+    tupleElement(argMax(tuple(ifNull(Label, {otherTopic:String})), (ScheduledAt, EvaluationId)), 1)
+      AS Topic
+  FROM (${keyedResultsSql(late)})
+  WHERE EvaluatorId = {monitorId:String}
+  GROUP BY ItemKey
+`;
+
+/** Each item's latest verdict under each named outcome evaluation. */
+const outcomeItemsSql = (late: string): string => `
+  SELECT
+    EvaluatorId,
+    ItemKey,
+    tupleElement(argMax(tuple(Passed), (ScheduledAt, EvaluationId)), 1) AS ItemPassed
+  FROM (${keyedResultsSql(late)})
+  WHERE EvaluatorId IN {outcomeIds:Array(String)} AND Passed IS NOT NULL
+  GROUP BY EvaluatorId, ItemKey
+`;
+
+const topicOutcomeOverlapSql = (late: string): string => `
+  SELECT EvaluatorId, count() AS Shared
+  FROM (${outcomeItemsSql(late)})
+  WHERE ItemKey IN (SELECT ItemKey FROM (${topicItemsSql(late)}))
+  GROUP BY EvaluatorId
+`;
+
+const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: boolean }): string =>
+  withOutcome
+    ? `
+  SELECT
+    topics.Topic AS Topic,
+    count() AS Items,
+    countIf(startsWith(topics.ItemKey, 'conversation:')) AS ConversationItems,
+    countIf(outcomes.Judged = 1) AS Judged,
+    countIf(outcomes.Judged = 1 AND outcomes.ItemPassed = 1) AS PassedItems
+  FROM (${topicItemsSql(late)}) AS topics
+  LEFT JOIN (
+    SELECT ItemKey, ItemPassed, toUInt8(1) AS Judged FROM (${outcomeItemsSql(late)})
+  ) AS outcomes ON topics.ItemKey = outcomes.ItemKey
+  GROUP BY Topic
+`
+    : `
+  SELECT
+    Topic,
+    count() AS Items,
+    countIf(startsWith(ItemKey, 'conversation:')) AS ConversationItems,
+    toUInt64(0) AS Judged,
+    toUInt64(0) AS PassedItems
+  FROM (${topicItemsSql(late)})
+  GROUP BY Topic
+`;
+
+type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string };
+type ClickHouseTopicCountsRow = {
+  Topic: string;
+  Items: number | string;
+  ConversationItems: number | string;
+  Judged: number | string;
+  PassedItems: number | string;
+};
+
+type ClickHouseBatchCountsRow = {
+  PeriodEndMs: number | string;
+  Judged: number | string;
+  Capped: number | string;
+  Skipped: number | string;
+  Failed: number | string;
+  PassedCount: number | string;
+  WithVerdict: number | string;
+  Scored: number | string;
+  ScoreTotal: number | string;
+};
 
 type ClickHouseBucketRow = {
   EvaluatorId: string;
@@ -231,7 +440,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       tenantId: input.tenantId,
       monitorCount: input.monitorIds.length,
       query: bucketsSql({
-        late: await this.lateColumns(input.tenantId),
+        late: await this.lateColumns({ tenantId: input.tenantId }),
         granularity: input.granularity,
         byVersion: input.byVersion,
       }),
@@ -241,6 +450,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         end: clickHouseMomentOf(input.endMs),
         timeZone: input.timeZone,
         matchedLabel: MATCHED_RESULT_LABEL,
+        conversationMonitorIds: [...(input.conversationMonitorIds ?? [])],
       },
     });
     return rows.map((row): OnlineEvaluationResultBucket => ({
@@ -273,9 +483,10 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       { tenantId: input.tenantId },
       "ClickHouseOnlineEvaluationResultsRepository.findScoreSpread",
     );
-    const late = await this.lateColumns(input.tenantId);
+    const late = await this.lateColumns({ tenantId: input.tenantId });
     const window = {
       monitorIds: [input.monitorId],
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
       start: clickHouseMomentOf(input.startMs),
       end: clickHouseMomentOf(input.endMs),
     };
@@ -302,6 +513,109 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       if (index >= 0 && index < counts.length) counts[index] = Number(bin.Count);
     }
     return { min: low, max: high, counts };
+  }
+
+  async findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchWindowRunCounts | null)[]> {
+    if (input.periodEndsMs.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchCounts",
+    );
+    const rows = await this.read<ClickHouseBatchCountsRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchCountsSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: BATCH_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        periodEndsMs: [...input.periodEndsMs],
+        earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
+        capReason: DAILY_CAP_SKIP.reason,
+      },
+    });
+    const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
+    return input.periodEndsMs.map((periodEndMs) => {
+      const row = byEnd.get(periodEndMs);
+      if (!row) return null;
+      return {
+        judged: Number(row.Judged),
+        capped: Number(row.Capped),
+        skipped: Number(row.Skipped),
+        failed: Number(row.Failed),
+        passed: Number(row.PassedCount),
+        withVerdict: Number(row.WithVerdict),
+        scored: Number(row.Scored),
+        scoreSum: Number(row.ScoreTotal),
+      };
+    });
+  }
+
+  async findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]> {
+    const outcomeIds = input.candidateMonitorIds.filter((id) => id !== input.monitorId);
+    if (outcomeIds.length === 0 || input.endMs <= input.startMs) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findTopicOutcomeOverlap",
+    );
+    const rows = await this.read<ClickHouseTopicOverlapRow>({
+      tenantId: input.tenantId,
+      monitorCount: outcomeIds.length + 1,
+      query: topicOutcomeOverlapSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: TOPIC_LATE_COLUMNS }),
+      ),
+      params: {
+        ...this.topicWindowParams(input),
+        evaluatorIds: [input.monitorId, ...outcomeIds],
+        outcomeIds,
+      },
+    });
+    return rows.map((row) => ({ monitorId: row.EvaluatorId, sharedItems: Number(row.Shared) }));
+  }
+
+  async findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]> {
+    if (input.endMs <= input.startMs) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findTopicCounts",
+    );
+    const outcomeIds =
+      input.outcomeMonitorId && input.outcomeMonitorId !== input.monitorId
+        ? [input.outcomeMonitorId]
+        : [];
+    const rows = await this.read<ClickHouseTopicCountsRow>({
+      tenantId: input.tenantId,
+      monitorCount: outcomeIds.length + 1,
+      query: topicCountsSql({
+        late: await this.lateColumns({ tenantId: input.tenantId, columns: TOPIC_LATE_COLUMNS }),
+        withOutcome: outcomeIds.length > 0,
+      }),
+      params: {
+        ...this.topicWindowParams(input),
+        evaluatorIds: [input.monitorId, ...outcomeIds],
+        outcomeIds,
+      },
+    });
+    return rows.map((row) => ({
+      topic: row.Topic,
+      items: Number(row.Items),
+      conversations: Number(row.ConversationItems),
+      judged: Number(row.Judged),
+      passed: Number(row.PassedItems),
+    }));
+  }
+
+  private topicWindowParams(input: OnlineEvaluationTopicWindow): Record<string, unknown> {
+    return {
+      monitorId: input.monitorId,
+      start: clickHouseMomentOf(input.startMs),
+      end: clickHouseMomentOf(input.endMs),
+      otherTopic: OTHER_TOPIC_LABEL,
+    };
   }
 
   private async read<Row>({
@@ -338,8 +652,14 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
   }
 
   /** The late columns the tenant's own target answers, the missing ones as NULL. */
-  private async lateColumns(tenantId: string): Promise<string> {
-    const input = { table: TABLE_NAME, alias: RUNS, columns: LATE_COLUMNS };
+  private async lateColumns({
+    tenantId,
+    columns = LATE_COLUMNS,
+  }: {
+    tenantId: string;
+    columns?: Readonly<Record<string, string>>;
+  }): Promise<string> {
+    const input = { table: TABLE_NAME, alias: RUNS, columns };
     const { resolveQueryClient } = this.options;
     if (!resolveQueryClient) return ClickHouseColumns.named(input);
     // An unreachable client names every column; the read itself then fails as it would have.

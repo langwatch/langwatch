@@ -1,8 +1,8 @@
-import { filterFieldsEnum } from "@langwatch/analytics-contract";
+import { filterFieldsEnum, PRECONDITION_RULES } from "@langwatch/analytics-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-const checkPreconditionRuleSchema = z.enum(["contains", "not_contains", "matches_regex", "is"]);
+const checkPreconditionRuleSchema = z.enum(PRECONDITION_RULES);
 
 export type CheckPreconditionRule = z.infer<typeof checkPreconditionRuleSchema>;
 
