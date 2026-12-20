@@ -43,6 +43,13 @@ Feature: Online evaluation results in the list and the Results tab
       Then its cost per day is 0.5 US dollars, not a seventh of it
 
     @unit
+    Scenario: The list says when each evaluation last ran
+      Given an evaluation whose newest run this week was yesterday
+      And an evaluation without a run this week
+      When the viewer opens the online evaluations list
+      Then the first's last run is yesterday's run and the second has none
+
+    @unit
     Scenario: A new evaluation's first hour is not multiplied into a day
       Given an evaluation created an hour ago that ran 10 times
       When the viewer opens the online evaluations list
@@ -274,6 +281,12 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then it reads five error reasons, the most frequent first
       And the long one is cut at 200 characters
+
+    @integration
+    Scenario: Errors that differ only by their log reference count as one reason
+      Given an evaluation whose judge call failed 4 times, each error ending with its own log reference
+      When the Results tab reads the window
+      Then it reads one error reason without the reference, counted 4 times
 
     @unit
     Scenario: A stored error carrying a key-shaped string reads without it

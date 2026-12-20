@@ -42960,6 +42960,20 @@ The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) l
   />
 </Frame>
 
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
+
+```text
+(evaluator:<monitor id> AND evaluatorVerdict:fail)
+(evaluator:<monitor id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
+
 **View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
 
 <Frame>

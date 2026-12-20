@@ -31,6 +31,11 @@ import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
+import {
+  resultTracesHrefOf,
+  traceLeadMsOf,
+  type ResultTracesHrefOf,
+} from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
@@ -328,6 +333,33 @@ function MonitorFacts({
   );
 }
 
+/** The trace explorer behind this evaluation's results; none until its level is known. */
+function tracesHrefOfMonitor({
+  projectSlug,
+  monitorId,
+  monitor,
+}: {
+  projectSlug: string;
+  monitorId: string;
+  monitor:
+    | {
+        level: string;
+        schedule?: unknown;
+        endRule?: { quietMinutes: number | null } | null;
+        threadIdleTimeout?: number | null;
+      }
+    | undefined;
+}): ResultTracesHrefOf | undefined {
+  if (!monitor) return undefined;
+  const leadMs = traceLeadMsOf({
+    level: monitor.level,
+    batchSpanMs: batchSourceSpanMsOf(monitor.schedule),
+    quietMinutes: monitor.endRule?.quietMinutes,
+    threadIdleTimeoutSeconds: monitor.threadIdleTimeout,
+  });
+  return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -480,6 +512,7 @@ export default function OnlineEvaluationDetailsScreen() {
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               showsLabelShares={showsLabelSharesOf(data)}
+              tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}
