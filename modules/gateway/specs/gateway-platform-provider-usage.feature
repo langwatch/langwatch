@@ -78,6 +78,14 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     And cached prompt tokens are counted apart from the fresh input tokens
 
   @unit
+  Scenario: A usage write stored before its answer was lost is one row when the hand-off replays it
+    Given an evaluation's langevals usage or an own decision model's usage written to the ledger
+    And the write stored its row but the caller saw an error, so it handed the usage off
+    When the hand-off replays the same usage under its request id, more than once
+    Then the ledger holds one row for that request id
+    And its cost is counted once in the request type's total and debited from its budget once
+
+  @unit
   Scenario: An evaluated studio row reports its LLM usage on its own progress event
     Given a studio evaluation over a dataset whose rows run an LLM node
     When each row finishes
