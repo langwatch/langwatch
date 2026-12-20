@@ -19,6 +19,8 @@ export interface MonitorErrorRateRepository {
       outcome: "processed" | "error";
       /** The normalized message, counted only for an error. */
       errorMessage?: string;
+      /** The error is one the project must fix; counted beside the errors. */
+      isSetupError?: boolean;
       now: number;
     },
   ): Promise<MonitorErrorRateCounts>;

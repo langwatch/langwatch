@@ -37,12 +37,50 @@ export async function startMigratedTestClickHouse({
   /** The test process's environment (native server or containers). */
   environment: Readonly<Record<string, string | undefined>>;
 }): Promise<TestClickHouseEndpoint> {
+  const [endpoint] = await startMigratedTestClickHouses({ suite, names: [name], environment });
+  if (!endpoint) throw new Error("No ClickHouse server was provisioned for the migrated schema");
+  return endpoint;
+}
+
+/**
+ * Several migrated databases on one server, from one lookup of it. A suite whose databases read
+ * each other by remote() needs this: under containers, two lookups can land on two containers
+ * started at once by parallel suites, and remote() on one cannot see the other's databases.
+ */
+export async function startMigratedTestClickHouses({
+  suite,
+  names,
+  environment,
+}: {
+  suite: string;
+  names: readonly string[];
+  /** The test process's environment (native server or containers). */
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint[]> {
   const [server] = await startTestClickHouseEndpoints({
     suite: SERVER_SUITE,
     names: ["server"],
     environment,
   });
   if (!server) throw new Error("No ClickHouse server was provisioned for the migrated schema");
+  const endpoints: TestClickHouseEndpoint[] = [];
+  for (const name of names) {
+    endpoints.push(await migratedDatabaseOn({ server, suite, name, environment }));
+  }
+  return endpoints;
+}
+
+async function migratedDatabaseOn({
+  server,
+  suite,
+  name,
+  environment,
+}: {
+  server: TestClickHouseEndpoint;
+  suite: string;
+  name: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint> {
   const database = `test_${[suite, name].join("_").replace(/[^a-zA-Z0-9_]/g, "_")}`;
   const template = `${TEMPLATE_PREFIX}${shippedMigrationsDigest()}`;
   const admin = createClient({ url: databaseUrl({ url: server.url, database: "" }) });

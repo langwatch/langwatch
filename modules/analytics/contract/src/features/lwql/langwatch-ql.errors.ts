@@ -583,6 +583,29 @@ export class LangWatchQLTableModifierError extends HandledError {
 }
 
 /**
+ * A page given conversations restricts the statement's ConversationId, which this statement does
+ * not output. Refused before anything runs, a customer fault, 400.
+ */
+export class LangWatchQLPassColumnMissingError extends HandledError {
+  declare readonly code: "lwql_pass_column_missing";
+
+  constructor(input: { column: string }) {
+    super(
+      "lwql_pass_column_missing",
+      `The query must output the ${input.column} column for this read.`,
+      {
+        httpStatus: 400,
+        fault: "customer",
+        // Named consumer: the online evaluation editor, which points at the missing column.
+        meta: { column: input.column },
+        ...remediation("lwql_pass_column_missing"),
+      },
+    );
+    this.name = "LangWatchQLPassColumnMissingError";
+  }
+}
+
+/**
  * A pushed organisation's own server has no PostgreSQL engine link, so a dataset that lives in
  * PostgreSQL cannot be read there. Refused by name before any SQL runs (ADR-200). A customer
  * fault, 422.

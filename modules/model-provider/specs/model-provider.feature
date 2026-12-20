@@ -161,11 +161,10 @@ Feature: Model Provider service
 
   @unit
   Scenario: Moving a provider to another endpoint does not carry its stored secret along
-    Given a provider saved with an API key and a base URL
-    When the provider is saved with a different base URL and the key left masked
-    Then the stored key is not kept
-    And its masked extra header values are not kept
-    And saving with a newly typed key keeps the new key with the new base URL
+    Given a provider saved with an API key, a base URL and an extra header
+    When the provider is saved with a different base URL and the key or header value not typed again
+    Then the save is refused with "model_provider_key_required_for_new_endpoint" and nothing changes
+    And saving with a newly typed key and header value keeps them with the new base URL
 
   @unit
   Scenario: A provider row falls back to the install-wide provider settings

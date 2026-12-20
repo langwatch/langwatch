@@ -47,6 +47,7 @@ function expiredFieldsBefore(oldest: number): string[] {
   return Array.from({ length: count }, (_, index) => oldest - 1 - index).flatMap((bucket) => [
     `r:${bucket}`,
     `e:${bucket}`,
+    `s:${bucket}`,
   ]);
 }
 
@@ -62,6 +63,7 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     input: MonitorRevisionKey & {
       outcome: "processed" | "error";
       errorMessage?: string;
+      isSetupError?: boolean;
       now: number;
     },
   ): Promise<MonitorErrorRateCounts> {
@@ -69,21 +71,26 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     const buckets = monitorErrorRateBuckets(input.now);
     const newest = buckets[0] ?? 0;
     const isError = input.outcome === "error";
+    const isSetupError = isError && !!input.isSetupError;
     const pipe = this.redis.pipeline();
     pipe.hincrby(keys.counts, `r:${newest}`, 1);
     if (isError) pipe.hincrby(keys.counts, `e:${newest}`, 1);
+    if (isSetupError) pipe.hincrby(keys.counts, `s:${newest}`, 1);
     pipe.hdel(keys.counts, ...expiredFieldsBefore(buckets.at(-1) ?? newest));
     pipe.expire(keys.counts, TTL_SECONDS);
-    pipe.hmget(keys.counts, ...buckets.map((bucket) => `r:${bucket}`));
-    pipe.hmget(keys.counts, ...buckets.map((bucket) => `e:${bucket}`));
+    // One HMGET reads the three counts at the same instant, so no concurrent write splits them.
+    const fields = ["r", "e", "s"].flatMap((prefix) =>
+      buckets.map((bucket) => `${prefix}:${bucket}`),
+    );
+    pipe.hmget(keys.counts, ...fields);
     const results = await pipe.exec();
-    const offset = isError ? 4 : 3;
-    const runs = sumOf((results?.[offset]?.[1] as (string | null)[] | undefined) ?? []);
-    const errors = sumOf((results?.[offset + 1]?.[1] as (string | null)[] | undefined) ?? []);
+    const values = (results?.at(-1)?.[1] as (string | null)[] | undefined) ?? [];
+    const sumOfPart = (part: number) =>
+      sumOf(values.slice(part * buckets.length, (part + 1) * buckets.length));
     if (isError && input.errorMessage) {
       await this.tally({ key: keys.messagesAt(newest), message: input.errorMessage });
     }
-    return { runs, errors };
+    return { runs: sumOfPart(0), errors: sumOfPart(1), setupErrors: sumOfPart(2) };
   }
 
   async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
