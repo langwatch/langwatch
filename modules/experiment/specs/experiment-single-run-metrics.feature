@@ -35,6 +35,7 @@ Feature: A single run shows its metrics above the results table
     Given row costs averaging 0.002322, 0.00031, 0.0372 and 1.5 dollars
     When the cost is written on the strip or its axis
     Then it reads "$0.002", "$0.0003", "$0.04" and "$1.50"
+    And a cost that rounds up to a dollar reads "$1.00", from $1 up costs keep cents ("$10.00")
     And a cost of zero reads "$0"
 
   @integration

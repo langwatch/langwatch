@@ -121,13 +121,14 @@ describe("formatRowCost", () => {
     expect(formatRowCost(0.002322)).toBe("$0.002");
     expect(formatRowCost(0.00031)).toBe("$0.0003");
     expect(formatRowCost(0.0372)).toBe("$0.04");
+    expect(formatRowCost(0.0999)).toBe("$0.1");
+    expect(formatRowCost(0.949)).toBe("$0.9");
+    expect(formatRowCost(0.96)).toBe("$1.00");
     expect(formatRowCost(1.5)).toBe("$1.50");
     expect(formatRowCost(10)).toBe("$10.00");
     expect(formatRowCost(123.456)).toBe("$123.46");
-    expect(formatRowCost(0.0999)).toBe("$0.1");
+    expect(formatRowCost(-0.5)).toBe("-$0.5");
     expect(formatRowCost(0)).toBe("$0");
-    expect(formatRowCost(0.99)).toBe("$0.99");
-    expect(formatRowCost(0.96)).toBe("$0.96");
-    expect(formatRowCost(0.996)).toBe("$1.00");
+    expect(formatRowCost(Number.NaN)).toBe("-");
   });
 });

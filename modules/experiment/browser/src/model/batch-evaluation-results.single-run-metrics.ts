@@ -3,6 +3,8 @@
  * 1 and fails as 0 when it gives no score), each row's cost and each row's duration, with their
  * average. Spec: modules/experiment/specs/experiment-single-run-metrics.feature
  */
+import { formatCurrency } from "@langwatch/design-system/format-currency";
+
 import { rowCostOf, type RowCostCell } from "./batch-evaluation-results.row-cost.ts";
 
 type MetricsRow = Readonly<{
@@ -186,12 +188,19 @@ export const positionOnAxis = ({
   return high === low ? 0.5 : Math.min(1, Math.max(0, (value - low) / (high - low)));
 };
 
+/** Decimals that stop at the first significant digit; null once it rounds up to a dollar. */
+const firstDigitDecimals = (size: number): number | null => {
+  if (size >= 1) return null;
+  const rounded = Number(size.toFixed(Math.ceil(-Math.log10(size))));
+  return rounded >= 1 ? null : Math.ceil(-Math.log10(rounded));
+};
+
 /** Money to its first significant digit below a dollar ($0.002, $0.0003), cents from $1 up. */
-export const formatRowCost = (value: number): string => {
-  if (value === 0) return "$0";
-  if (Math.abs(value) >= 1) return `$${value.toFixed(2)}`;
-  const decimals = Math.min(20, Math.ceil(-Math.log10(Math.abs(value))));
-  const rounded = Number(value.toFixed(decimals));
-  if (Math.abs(rounded) >= 1) return `$${value.toFixed(2)}`;
-  return `$${rounded.toFixed(decimals).replace(/0+$/, "")}`;
+export const formatRowCost = (amount: number): string => {
+  if (!Number.isFinite(amount)) return "-";
+  if (amount === 0) return formatCurrency({ amount, currency: "USD", precision: 0 });
+  const decimals = firstDigitDecimals(Math.abs(amount));
+  if (decimals !== null) return formatCurrency({ amount, currency: "USD", precision: decimals });
+  const dollars = Math.abs(amount) < 1 ? Math.sign(amount) : amount;
+  return formatCurrency({ amount: dollars, currency: "USD", precision: 2 });
 };
