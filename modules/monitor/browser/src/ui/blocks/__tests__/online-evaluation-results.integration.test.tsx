@@ -286,6 +286,7 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
     fireEvent.click(note);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByTestId("results-failure-reasons"));
+    expect(document.activeElement).toBe(screen.getByTestId("results-failure-reasons"));
   });
 
   /** @scenario "A conversation-level evaluation names conversations in its failure reasons" */

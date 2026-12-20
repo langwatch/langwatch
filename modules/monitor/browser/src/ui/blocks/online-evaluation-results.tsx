@@ -204,7 +204,13 @@ function FailureReasons({
   const shown = showsAll ? rows : rows.slice(0, REASONS_SHOWN);
   const hidden = rows.length - shown.length;
   return (
-    <Box ref={sectionRef} scrollMarginTop={4} data-testid="results-failure-reasons">
+    <Box
+      ref={sectionRef}
+      tabIndex={-1}
+      outline="none"
+      scrollMarginTop={4}
+      data-testid="results-failure-reasons"
+    >
       <Card
         title={`Why some ${judgedNounOf(level).many} were not judged`}
         description="Most frequent first"
@@ -442,7 +448,11 @@ export function OnlineEvaluationResultsBody({
     ) : null;
   const scrollToReasons =
     reasonRows.length > 0
-      ? () => reasonsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+      ? () => {
+          reasonsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          // Keyboard users carry on from the reasons, not from the tile they left.
+          reasonsRef.current?.focus({ preventScroll: true });
+        }
       : undefined;
   if (totals.runs + totals.errors === 0) {
     return (

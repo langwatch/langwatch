@@ -230,7 +230,7 @@ export function failureReasonRowsOf({
         message: reason.message,
         count: judgedCountOf({ value: reason.count, level }),
         share,
-        shareText: `${Math.round(share * 100)}% of the ${judgedNounOf(level).many} in this window`,
+        shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
       };
     });
 }
