@@ -58,6 +58,13 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view."
   },
   {
+    "id": "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",

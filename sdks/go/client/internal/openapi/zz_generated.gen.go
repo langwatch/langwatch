@@ -69538,9 +69538,10 @@ type GetApiTracesFacets200JSONResponseBody0Facets0 struct {
 				Count float32 `json:"count"`
 				Value string  `json:"value"`
 			} `json:"labelValues,omitempty"`
-			PassedCount float32  `json:"passedCount"`
-			ScoreMax    *float32 `json:"scoreMax"`
-			ScoreMin    *float32 `json:"scoreMin"`
+			PassedCount  float32  `json:"passedCount"`
+			ScoreMax     *float32 `json:"scoreMax"`
+			ScoreMin     *float32 `json:"scoreMin"`
+			SkippedCount *float32 `json:"skippedCount,omitempty"`
 		} `json:"aggregates,omitempty"`
 		Count        float32 `json:"count"`
 		EventMetrics *[]struct {
