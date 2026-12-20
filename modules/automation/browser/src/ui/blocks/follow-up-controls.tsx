@@ -14,6 +14,7 @@ import {
 import { useState, type ReactNode } from "react";
 
 import {
+  BATCH_METRIC_DEFAULTS,
   DEFAULT_FOLLOW_UP_CADENCE,
   DEFAULT_RATE_THRESHOLD_PERCENT,
   DEFAULT_RATE_WINDOW_MINUTES,
@@ -240,6 +241,55 @@ const CADENCES = [
   { value: "hourly_digest", label: "every hour" },
 ] as const;
 
+const BATCH_METRICS = [
+  { value: "pass_rate", label: "the pass rate is under" },
+  { value: "average_score", label: "the average score is under" },
+  { value: "judged", label: "fewer are judged than" },
+  { value: "stopped", label: "the batch stops early" },
+] as const;
+
+type BatchWhen = Extract<FollowUpWhen, { kind: "batch" }>;
+
+/** When a batch alert fires: its metric, and the line for all but an early stop. */
+function BatchWhenFields({
+  when,
+  onChange,
+}: {
+  when: BatchWhen;
+  onChange: (when: FollowUpWhen) => void;
+}) {
+  const isRate = when.metric === "pass_rate";
+  return (
+    <>
+      <InlinePicker
+        label="When a batch settles and"
+        value={when.metric}
+        options={BATCH_METRICS}
+        onChange={(picked) => {
+          const metric = BATCH_METRICS.find((option) => option.value === picked)?.value;
+          if (metric) onChange({ kind: "batch", metric, threshold: BATCH_METRIC_DEFAULTS[metric] });
+        }}
+      />
+      {when.metric !== "stopped" && (
+        <HStack gap={1.5}>
+          <NumberDraftInput
+            label={isRate ? "Pass rate line, percent" : "Batch line"}
+            width="64px"
+            value={when.threshold}
+            normalise={(typed) => (isRate ? Math.min(100, Math.max(0, typed)) : typed)}
+            onChange={(threshold) => onChange({ ...when, threshold })}
+          />
+          {isRate && (
+            <Text as="span" textStyle="xs" color="fg.muted">
+              %
+            </Text>
+          )}
+        </HStack>
+      )}
+    </>
+  );
+}
+
 /** When the alert fires, and for every fail how its messages are grouped. */
 export function FollowUpWhenFields({
   when,
@@ -248,6 +298,7 @@ export function FollowUpWhenFields({
   when: FollowUpWhen;
   onChange: (when: FollowUpWhen) => void;
 }) {
+  if (when.kind === "batch") return <BatchWhenFields when={when} onChange={onChange} />;
   return (
     <>
       <InlinePicker

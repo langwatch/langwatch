@@ -15,6 +15,7 @@ export interface EvaluatorCodeExecution {
     event: StudioClientEvent;
     causalityDepth: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
 }
 
@@ -34,6 +35,7 @@ export class EvaluatorCodeExecutionService implements EvaluatorCodeExecution {
     event: StudioClientEvent;
     causalityDepth: number;
     parentTrace?: { traceId: string; parentSpanId: string };
+    signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.workflows.executeStudioEventSync({
       projectId: input.projectId,
@@ -41,6 +43,7 @@ export class EvaluatorCodeExecutionService implements EvaluatorCodeExecution {
       origin: "evaluation",
       causalityDepth: input.causalityDepth,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
     });
   }
 }

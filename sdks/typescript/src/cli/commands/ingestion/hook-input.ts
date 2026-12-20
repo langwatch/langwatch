@@ -51,6 +51,13 @@ const hookInputSchema = z
     subagentId: reportedText,
     // Claude's own transcript of the session, on every hook it runs.
     transcript_path: reportedText,
+    // Claude Code's subagent id, on a hook fired from inside a subagent.
+    agent_id: reportedText,
+    // The tool call a PreToolUse hook fires for; only a Bash command is read.
+    tool_input: z
+      .object({ command: z.string().optional().catch(undefined) })
+      .optional()
+      .catch(undefined),
   })
   .transform(
     (
@@ -62,6 +69,8 @@ const hookInputSchema = z
       sessionTitle?: string;
       subagentId?: string;
       transcriptPath?: string;
+      agentId?: string;
+      toolCommand?: string;
     } => ({
       sessionId: payload.session_id ?? payload.sessionId,
       cwd: payload.cwd,
@@ -69,6 +78,8 @@ const hookInputSchema = z
       sessionTitle: payload.session_title,
       subagentId: payload.subagentId,
       transcriptPath: payload.transcript_path,
+      agentId: payload.agent_id,
+      toolCommand: payload.tool_input?.command,
     }),
   );
 

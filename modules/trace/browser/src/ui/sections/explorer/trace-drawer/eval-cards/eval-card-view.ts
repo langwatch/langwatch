@@ -1,26 +1,57 @@
 import { formatCost, formatDuration } from "@langwatch/design-system/display-formatters";
 
+import {
+  countWordsOf,
+  type EvaluationScoreScale,
+  evaluationScoreScaleOf,
+} from "../../../../../model/evaluation-score-scale.ts";
 import { type EvalEntry, isCategoryOnly, isNoVerdict } from "./utils.ts";
 
-type EvalScoreDisplay = { label: string; subLabel: string; barFill: number };
+type EvalScoreDisplay = { label: string; subLabel: string; barFill: number; hasBar: boolean };
 
-const NO_SCORE: EvalScoreDisplay = { label: "", subLabel: "", barFill: 0 };
+const NO_SCORE: EvalScoreDisplay = { label: "", subLabel: "", barFill: 0, hasBar: false };
+
+/** A numeric score on its evaluator's own scale: a count leads with the verdict, with no bar. */
+function scaledScoreDisplayOf({
+  score,
+  passed,
+  scale,
+}: {
+  score: number;
+  passed: boolean | undefined;
+  scale: EvaluationScoreScale;
+}): EvalScoreDisplay {
+  if (scale.kind === "count") {
+    const subLabel = countWordsOf({ count: score, noun: scale.noun });
+    if (passed === undefined) return { label: String(score), subLabel, barFill: 0, hasBar: false };
+    return { label: passed ? "PASS" : "FAIL", subLabel, barFill: 0, hasBar: false };
+  }
+  const barFill = Math.min(100, Math.max(0, (score / scale.max) * 100));
+  return { label: score.toFixed(1), subLabel: `/ ${scale.max}`, barFill, hasBar: true };
+}
+
+/** A numeric score read by its size: 0 to 1 is a grade, above it a mark out of 10. */
+function gradeDisplayOf(score: number): EvalScoreDisplay {
+  if (score <= 1) {
+    return { label: score.toFixed(2), subLabel: "/ 1.00", barFill: score * 100, hasBar: true };
+  }
+  const barFill = Math.min(100, score * 10);
+  return { label: score.toFixed(1), subLabel: "/ 10", barFill, hasBar: true };
+}
 
 /** The big score in the header and how full its bar is, for a run that produced a verdict. */
-function scoreDisplayOf({ score, scoreType }: EvalEntry): EvalScoreDisplay {
+function scoreDisplayOf({ score, scoreType, passed, evaluatorType }: EvalEntry): EvalScoreDisplay {
   if (scoreType === "boolean") {
-    return {
-      label: score === true ? "PASS" : "FAIL",
-      subLabel: "",
-      barFill: score === true ? 100 : 0,
-    };
+    const barFill = score === true ? 100 : 0;
+    return { label: score === true ? "PASS" : "FAIL", subLabel: "", barFill, hasBar: false };
   }
   if (scoreType === "numeric" && typeof score === "number") {
-    return score <= 1
-      ? { label: score.toFixed(2), subLabel: "/ 1.00", barFill: score * 100 }
-      : { label: score.toFixed(1), subLabel: "/ 10", barFill: Math.min(100, score * 10) };
+    const scale = evaluationScoreScaleOf(evaluatorType);
+    return scale ? scaledScoreDisplayOf({ score, passed, scale }) : gradeDisplayOf(score);
   }
-  if (scoreType === "categorical") return { label: String(score), subLabel: "", barFill: 50 };
+  if (scoreType === "categorical") {
+    return { label: String(score), subLabel: "", barFill: 50, hasBar: false };
+  }
   return NO_SCORE;
 }
 
@@ -83,11 +114,12 @@ export function evalCardView(eval_: EvalEntry) {
     mightHaveInputs || hasStacktrace || showLabelDetailRow || showErrorPanel || showErrorIds;
   const hasReasoning = (eval_.reasoning?.length ?? 0) > 0;
   const hasVerdict = !noVerdict && !categoryOnly;
+  const score = hasVerdict ? scoreDisplayOf(eval_) : NO_SCORE;
   return {
     categoryOnly,
     hasVerdict,
-    score: hasVerdict ? scoreDisplayOf(eval_) : NO_SCORE,
-    showScoreBar: hasVerdict && eval_.scoreType === "numeric" && typeof eval_.score === "number",
+    score,
+    showScoreBar: score.hasBar,
     hasLabel,
     showLabelDetailRow,
     meta,

@@ -115,31 +115,34 @@ export class AutomationPublicApiService {
   /** One live automation of the project as the API reads it, credentials redacted. */
   async getRedactedById(input: { projectId: string; triggerId: string }): Promise<PublicTrigger> {
     const trigger = await this.getById(input);
-    const paused = await this.pausedMonitors({
+    const paused = await this.isPausedWithEvaluation({
       projectId: input.projectId,
-      monitorIds: [trigger.monitorId],
+      monitorId: trigger.monitorId,
+      actionParams: trigger.actionParams,
     });
     return withPause({ trigger: this.redactForRead(trigger), paused });
   }
 
   /**
-   * The evaluations among these that are paused right now. Read before a write, over every link
-   * the write may leave, so a failed read refuses the write rather than failing after it commits.
+   * Whether the evaluation this automation follows pauses it right now, judged on the rule it
+   * keeps: a batch alert ignores the daily cap. Read before a write, so a failed read refuses the
+   * write rather than failing after it commits.
    */
-  private async pausedMonitors({
+  private async isPausedWithEvaluation({
     projectId,
-    monitorIds,
+    monitorId,
+    actionParams,
   }: {
     projectId: string;
-    monitorIds: readonly (string | null | undefined)[];
-  }): Promise<ReadonlySet<string>> {
-    const ids = [...new Set(monitorIds.flatMap((id) => (id ? [id] : [])))];
-    if (!this.deps.monitorGate || ids.length === 0) return new Set();
+    monitorId: string | null | undefined;
+    actionParams: Record<string, unknown>;
+  }): Promise<boolean> {
+    if (!this.deps.monitorGate || !monitorId) return false;
     const states = await this.deps.monitorGate.classify({
       projectId,
-      triggers: ids.map((id) => ({ id, monitorId: id })),
+      triggers: [{ id: monitorId, monitorId, actionParams }],
     });
-    return new Set(ids.filter((id) => states.get(id) === "paused"));
+    return states.get(monitorId) === "paused";
   }
 
   /** Soft-deletes one live automation and retires its report schedule, or `trigger_not_found`. */
@@ -170,7 +173,11 @@ export class AutomationPublicApiService {
     const isGraphAlert = !!input.customGraphId;
     const id = ksuid("trigger").toString();
     const columns = await this.columns.createColumns({ id, projectId, input, actorId });
-    const paused = await this.pausedMonitors({ projectId, monitorIds: [columns.monitorId] });
+    const paused = await this.isPausedWithEvaluation({
+      projectId,
+      monitorId: columns.monitorId,
+      actionParams: columns.actionParams,
+    });
     const trigger = await this.deps.automation.create({
       ...columns,
       id,
@@ -233,6 +240,10 @@ export class AutomationPublicApiService {
         input,
         actorId,
         matchPlan: queryColumns.matchPlan,
+        monitorId:
+          queryColumns.monitorId === undefined
+            ? (stored.monitorId ?? null)
+            : queryColumns.monitorId,
       })),
     };
     // A pinned cadence is stated on every save, so the stored value cannot outlive what reads it.
@@ -254,9 +265,10 @@ export class AutomationPublicApiService {
       monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
     });
 
-    const paused = await this.pausedMonitors({
+    const paused = await this.isPausedWithEvaluation({
       projectId,
-      monitorIds: [command.monitorId !== undefined ? command.monitorId : stored.monitorId],
+      monitorId: command.monitorId !== undefined ? command.monitorId : stored.monitorId,
+      actionParams: command.actionParams ?? stored.actionParams,
     });
     const updated = await this.deps.automation.update(command);
     if (stored.triggerKind === "REPORT")
@@ -280,7 +292,11 @@ export class AutomationPublicApiService {
     active: boolean;
   }): Promise<PublicTrigger> {
     const stored = await this.getById({ projectId, triggerId });
-    const paused = await this.pausedMonitors({ projectId, monitorIds: [stored.monitorId] });
+    const paused = await this.isPausedWithEvaluation({
+      projectId,
+      monitorId: stored.monitorId,
+      actionParams: stored.actionParams,
+    });
     const updated = await this.deps.automation.update({
       id: triggerId,
       projectId,
@@ -355,15 +371,6 @@ export class AutomationPublicApiService {
 }
 
 /** The trigger with whether the evaluation it is left linked to was paused. */
-function withPause({
-  trigger,
-  paused,
-}: {
-  trigger: Trigger;
-  paused: ReadonlySet<string>;
-}): PublicTrigger {
-  return {
-    ...trigger,
-    pausedWithEvaluation: trigger.monitorId ? paused.has(trigger.monitorId) : false,
-  };
+function withPause({ trigger, paused }: { trigger: Trigger; paused: boolean }): PublicTrigger {
+  return { ...trigger, pausedWithEvaluation: paused };
 }

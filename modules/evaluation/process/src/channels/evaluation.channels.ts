@@ -1,6 +1,7 @@
 import type { GatewayApi } from "@langwatch/gateway-contract";
 
 import type { EvaluationInstantEvalResults } from "./evaluation-instant-eval-results.channel.ts";
+import type { EvaluationTopics } from "./evaluation-topics.channel.ts";
 import type { LangevalsChannel } from "./langevals.channel.ts";
 
 /** Where langevals' provider usage is written: the gateway's spend ledger (ADR-193). */
@@ -12,4 +13,6 @@ export interface EvaluationChannels {
   readonly spend: EvaluationProviderSpend;
   /** A monitor's kept Instant Evals verdicts in instant-eval's eval_results (ADR-189 section 5). */
   readonly instantEvalResults: EvaluationInstantEvalResults;
+  /** Topic clustering of a batch window's items (ADR-262). */
+  readonly topics: EvaluationTopics;
 }

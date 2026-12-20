@@ -823,6 +823,12 @@ Feature: An aggregate project reads its member projects
     And no pin is written and no clustering run is requested
     And pinning a trace on the member is not refused as read only
 
+  @unit
+  Scenario: Turning on PII redaction from an evaluator is refused on the aggregate
+    Given an aggregate project, which stores no traces of its own
+    When a project manager turns on PII redaction for it from the PII evaluator
+    Then the write is declared refused on the aggregate
+
   @integration
   Scenario: The aggregate's trace list offers no control to save a view
     Given an aggregate project
