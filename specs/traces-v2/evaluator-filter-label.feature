@@ -26,6 +26,13 @@ Rule: Inline drilldown toggle on inactive evaluator rows
     Then a chevron toggle renders inline at the trailing (right) end of the row
     And it is not rendered as a separate full-width row beneath the evaluator
 
+  @integration
+  Scenario: A long evaluator name never pushes the count and chevron out of the sidebar
+    Given an evaluator whose name is wider than the sidebar
+    When the evaluator section is open
+    Then the name truncates inside its row
+    And every row keeps its count, exclude button and chevron inside the sidebar
+
   Scenario: Expanding the drilldown does not toggle the evaluator filter
     Given an inactive evaluator row with verdict/score aggregates
     When the user clicks the trailing chevron
