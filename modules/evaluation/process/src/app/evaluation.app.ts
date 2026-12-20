@@ -78,6 +78,7 @@ import { createTraceCollectorEvaluationReport } from "../eventing/trace-collecto
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
+import { EvaluationBatchItemInputsService } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
@@ -704,7 +705,11 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         retention: EvaluationRetentionDaysService.create(dependencies.retention),
         execution,
-        inputResolution: inputs,
+        inputResolution: EvaluationBatchItemInputsService.create({
+          stored: inputs,
+          monitors: dependencies.monitors,
+          analytics: dependencies.analytics,
+        }),
         environment,
         analytics: { evaluationRan: (input) => void lifecycle.ran(input) },
         report: commands,

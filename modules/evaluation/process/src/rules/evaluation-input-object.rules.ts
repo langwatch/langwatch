@@ -85,6 +85,26 @@ export function offloadedInputKeysOf({
   return [];
 }
 
+/** The first `previewBytes` of serialized inputs, and whether anything was cut. */
+export function inputsPreviewOf({
+  serialized,
+  previewBytes,
+}: {
+  serialized: string;
+  previewBytes: number;
+}): { value: string; truncated: boolean } {
+  if (Buffer.byteLength(serialized, "utf8") <= previewBytes) {
+    return { value: serialized, truncated: false };
+  }
+
+  return {
+    value: Buffer.from(serialized.slice(0, previewBytes), "utf8")
+      .subarray(0, previewBytes)
+      .toString("utf8"),
+    truncated: true,
+  };
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
