@@ -3,7 +3,6 @@
  * later windows assign to the same topics. ADR-262.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
-import { HandledError } from "@langwatch/handled-error";
 import { EmbeddingsSpentError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   TOPIC_FIRST_WINDOW_MIN_TEXTS,
@@ -36,6 +35,7 @@ import {
 import {
   type ClosestNamedPair,
   closestNamedPair,
+  isConfigurationRefusal,
   namingSplitsOf,
   namingSystemPrompt,
   namingUserMessage,
@@ -45,6 +45,7 @@ import {
   SIMILAR_NAME_ROUNDS,
   TOPIC_NAMES_TOOL_DESCRIPTION,
   topicSamplesOf,
+  uniqueNamesOf,
 } from "../rules/topic-naming.rules.ts";
 import { fixedSizeEmbedding } from "../rules/topic-vectors.rules.ts";
 import {
@@ -350,10 +351,7 @@ export class TopicWindowClusteringService {
     };
   }
 
-  /**
-   * langevals' split naming, then up to three renames of the closest pair of names. A split that
-   * failed leaves its topics unnamed; `namingError` is the last failure, when any split failed.
-   */
+  /** langevals' split naming, then up to three renames; `namingError` is the last failure. */
   private async nameTopics(input: {
     input: WindowInput;
     found: readonly FoundTopic[];
@@ -419,10 +417,7 @@ export class TopicWindowClusteringService {
     return closestNamedPair({ names: input.names, embeddings });
   }
 
-  /**
-   * One forced naming call, tried twice; a split that fails both times answers nothing and hands
-   * its last error to `onFailure`. Deterministic, so a model that refuses a temperature gets none.
-   */
+  /** One forced, deterministic naming call, tried twice; the last failure goes to `onFailure`. */
   private async judgeWithRetry<Schema extends z.ZodType>(input: {
     onFailure: (error: unknown) => void;
     input: WindowInput;
@@ -455,24 +450,6 @@ export class TopicWindowClusteringService {
     input.onFailure(lastError);
     return undefined;
   }
-}
-
-/** A missing, disabled or refused model fails the window by name instead of leaving it unnamed. */
-function isConfigurationRefusal(error: unknown): boolean {
-  return HandledError.isHandled(error) && CONFIGURATION_REFUSALS.has(error.code);
-}
-const CONFIGURATION_REFUSALS = new Set<string>([
-  "model_not_configured",
-  "model_provider_disabled",
-  "model_provider_unavailable",
-  "model_restricted_for_feature",
-  "model_restricted_for_execution",
-  "model_execution_unavailable",
-]);
-
-/** Each name once, in first-seen order. */
-function uniqueNamesOf(names: readonly string[]): string[] {
-  return [...new Set(names)];
 }
 
 function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {
