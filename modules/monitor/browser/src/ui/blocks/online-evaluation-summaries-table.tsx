@@ -100,6 +100,7 @@ function WeekCell({
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <ResultBar result={result} testId={`monitor-result-${row.id}`} />
+      <LastRunWords row={row} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
@@ -237,7 +238,6 @@ export const OnlineEvaluationSummariesTable = ({
                 {summariesState === "failed" ? "" : formatCount(row.summary?.totals.runs ?? 0)}
               </Text>
             )}
-            {summariesState === "ready" && <LastRunWords row={row} />}
           </ListTable.Cell>
           <ListTable.Cell>
             {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
