@@ -4717,6 +4717,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",

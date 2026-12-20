@@ -65,6 +65,29 @@ describe("given a run nothing has happened to yet", () => {
     });
   });
 
+  describe("when the request lands only after the stall bound", () => {
+    /** @scenario "A request that reaches the pipeline after the stall bound fails instead of planning" */
+    it("plans nothing and finishes the run failed with the stalled reason", () => {
+      const { ctx, emitted } = context();
+      const late = { ...ctx, at: NOW - INSTANT_EVAL_STALL_THRESHOLD_MS };
+
+      const evolution = handleInstantEvalRequested(INITIAL_INSTANT_EVAL_STATE, view(), late);
+
+      expect(evolution.state.phase).toBe("terminal");
+      expect(evolution.nextWakeAt).toBeNull();
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          intentType: "finish",
+          payload: expect.objectContaining({
+            outcome: "failed",
+            errorCode: "instant_eval_stalled",
+            requests: 0,
+          }),
+        }),
+      ]);
+    });
+  });
+
   describe("when the request is delivered a second time", () => {
     it("does not plan the run again", () => {
       const { ctx, emitted } = context();

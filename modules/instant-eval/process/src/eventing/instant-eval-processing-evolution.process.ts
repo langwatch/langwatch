@@ -210,6 +210,11 @@ export const handleInstantEvalRequested: EventHandler<
   // A redelivered request must not re-plan a run already under way: the
   // aggregate is the run, so anything past idle has already been planned.
   if (state.phase !== "idle") return instantEvalUnchanged(state);
+  // A request held back past the stall bound (a paused or drained queue) has
+  // already read as stalled to its caller, so it ends that way rather than start.
+  if (ctx.now - ctx.at >= INSTANT_EVAL_STALL_THRESHOLD_MS) {
+    return instantEvalStalled({ state, ctx, runId: data.runId });
+  }
 
   return instantEvalActive({
     state: { ...state, phase: "planning", routedCeilingNanoUsd: data.routedCeilingNanoUsd },
@@ -525,8 +530,22 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
     return { state, nextWakeAt: state.lastActivityAtMs + INSTANT_EVAL_STALL_THRESHOLD_MS };
   }
 
-  // The stall is recorded as a durable outcome rather than derived at read
-  // time, so a run that stopped says so instead of reading as still running.
+  return instantEvalStalled({ state, ctx, runId });
+};
+
+/**
+ * The stall as a durable outcome, so a run that stopped says so instead of
+ * reading as still running once its commands flow again.
+ */
+function instantEvalStalled({
+  state,
+  ctx,
+  runId,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+  runId: string;
+}): ProcessEvolution<InstantEvalProcessState> {
   return {
     state: { ...state, phase: "terminal" },
     nextWakeAt: null,
@@ -543,7 +562,7 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
       }),
     ],
   };
-};
+}
 
 /**
  * The view of an event the process is given: ids, counts and nothing else.

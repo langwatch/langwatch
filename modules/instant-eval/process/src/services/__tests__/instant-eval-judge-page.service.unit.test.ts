@@ -7,6 +7,7 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalDecisionModelKeyInvalidError,
+  InstantEvalDecisionModelNotFoundError,
   InstantEvalGatewayBudgetExceededError,
   instantEvalPageJudgedEventDataSchema,
 } from "@langwatch/instant-eval-contract";
@@ -468,6 +469,7 @@ describe("given a judge that declines every text", () => {
           inputTokens: 0,
           isTextTruncated: false,
         }),
+        isOwnDecisionModel: false,
       });
 
       const outcome = await service.judgePage(INPUT);
@@ -554,13 +556,36 @@ describe("given LangWatch's own decision model whose key is refused for every ro
   });
 });
 
+describe("given an own decision model that was not found for every row", () => {
+  describe("when the page is judged", () => {
+    /** @scenario "A run whose own decision model was not found for every row fails" */
+    it("throws the model not found and writes nothing", async () => {
+      const { service, judgments } = await judging({
+        ...TWO_ROWS,
+        answer: async () => instantEvalSkipped("classifier_not_configured"),
+      });
+
+      const page = service.judgePage(INPUT);
+
+      await expect(page).rejects.toThrow(InstantEvalDecisionModelNotFoundError);
+      await expect(page).rejects.toMatchObject({
+        code: "instant_eval_decision_model_not_found",
+        fault: "customer",
+      });
+      expect(judgments.written).toEqual([]);
+    });
+  });
+});
+
 describe("given a deployment with no classifier for every row", () => {
   describe("when the page is judged", () => {
     /** @scenario "A run page with only some rows refused for the key, or skipped for another reason, is recorded" */
+    /** @scenario "A run whose own decision model was not found for every row fails" */
     it("records the rows as skips rather than failing the run", async () => {
       const { service, judgments } = await judging({
         ...TWO_ROWS,
         answer: async () => instantEvalSkipped("classifier_not_configured"),
+        isOwnDecisionModel: false,
       });
 
       const outcome = await service.judgePage(INPUT);

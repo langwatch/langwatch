@@ -1,0 +1,196 @@
+/** @vitest-environment node */
+
+/**
+ * A judged query's recall against the migrated eval_results table: a search ask, then a dashboard
+ * widget and its reload, with the judge counting what it was sent and spend counting what was
+ * recorded. Needs the migrated ClickHouse the running job supplies.
+ * @see modules/instant-eval/specs/instant-eval-results.feature
+ */
+import { randomUUID } from "node:crypto";
+
+import type { ClickHouseClient } from "@clickhouse/client";
+import type { LangWatchQLJudgementCall } from "@langwatch/analytics-contract";
+import {
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
+  INSTANT_EVAL_PRICING,
+  instantEvalSkipped,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgement,
+  type InstantEvalJudgeSpendRecord,
+} from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type {
+  InstantEvalClassifyRequest,
+  InstantEvalJudgeChannel,
+} from "../../channels/instant-eval-judging.channel.ts";
+import {
+  createTestClickHouseClient,
+  testClickHouseUrl,
+} from "../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
+import { ClickHouseEvalResultsRepository } from "../../repositories/clickhouse/clickhouse.eval-results.repository.ts";
+import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
+import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
+import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
+import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
+
+const clickHouseUrl = testClickHouseUrl();
+const tag = randomUUID();
+const PROJECT_ID = `${tag}-project`;
+const OCCURRED_AT = Date.now() - 24 * 60 * 60 * 1000;
+const SKIPPED_TEXT = "a text the judge skips";
+
+const ANNOYED = {
+  column: "annoyed",
+  function: "eval",
+  reads: "probability",
+  kind: "boolean",
+  threshold: 0.5,
+  instructions: "Is the customer annoyed?",
+  judgedText: { function: "llm_readable_trace", keyKind: "trace" },
+} as LangWatchQLJudgementCall;
+
+/** Answers 0.8 for every text but the skipped one, and keeps the texts it was sent. */
+class CountingJudge implements InstantEvalJudgeChannel {
+  readonly limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
+  readonly pricing = INSTANT_EVAL_PRICING;
+  readonly sent: string[] = [];
+
+  async classify(request: InstantEvalClassifyRequest): Promise<InstantEvalJudgement> {
+    this.sent.push(request.text);
+    if (request.text === SKIPPED_TEXT) return instantEvalSkipped("classifier_key_invalid");
+    return {
+      verdicts: request.questions.map((question) => ({
+        questionId: question.id,
+        probability: 0.8,
+      })),
+      inputTokens: 100,
+      isTextTruncated: false,
+    };
+  }
+}
+
+let ch: ClickHouseClient;
+
+function harness() {
+  const judge = new CountingJudge();
+  const recorded: InstantEvalJudgeSpendRecord[] = [];
+  const results = ClickHouseEvalResultsRepository.create({
+    resolveClient: async () => ch,
+    clickhouse: {
+      command: async ({ sql, params, settings }) =>
+        ch.command({
+          query: sql,
+          ...(params ? { query_params: params } : {}),
+          ...(settings ? { clickhouse_settings: settings } : {}),
+        }),
+    },
+  });
+  const recall = EvalResultsRecallService.create({
+    results,
+    peers: {
+      isReleased: async () => true,
+      judgeModelOf: async () => "langwatch/instant-evals",
+      retentionDaysOf: async () => 30,
+    },
+  });
+  const spend = InstantEvalJudgedSpendService.create({
+    peers: {
+      findOrganizationId: async () => "organization-1",
+      judges: createApiFixture<InstantEvalJudgeApi>({
+        recordSpend: async (record) => {
+          recorded.push(record);
+        },
+      }),
+    },
+  });
+  const queries = InstantEvalQueryJudgingService.create({
+    rows: InstantEvalJudgeRowsService.create({ judge, results: recall }),
+    budget: {
+      reserve: async () => undefined,
+      release: async () => undefined,
+      forgetSpent: async () => undefined,
+    },
+    gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
+    spend,
+    holdPricing: async () => INSTANT_EVAL_PRICING,
+    queryTokenBudget: 4_000_000,
+    searchRouting: { isQueryRouted: async () => false },
+    ownModels: { isOwnDecisionModel: async () => false },
+    now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()),
+  });
+  return { judge, recorded, queries };
+}
+
+/** One row per trace, as hydration hands them over: the trace, its time and its text. */
+function rowsOf(texts: Readonly<Record<string, string>>): Record<string, unknown>[] {
+  return Object.entries(texts).map(([trace, text]) => ({
+    TraceId: `${tag}-${trace}`,
+    OccurredAt: OCCURRED_AT,
+    annoyed: text,
+  }));
+}
+
+describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", () => {
+  beforeAll(() => {
+    ch = createTestClickHouseClient(clickHouseUrl as URL);
+  });
+
+  afterAll(async () => {
+    if (!ch) return;
+    await ch.exec({
+      query: "ALTER TABLE eval_results DELETE WHERE TenantId = {tenant:String}",
+      query_params: { tenant: PROJECT_ID },
+    });
+    await ch.close();
+  });
+
+  describe("given a search ask that judged one trace and a skipped one", () => {
+    describe("when a dashboard widget asks of them and a new trace, then reloads", () => {
+      /** @scenario "A dashboard widget and its reload reuse what a search ask kept" */
+      it("judges only the new trace once, records its spend once and answers the same verdicts", async () => {
+        const { judge, recorded, queries } = harness();
+        const widget = { kind: "dashboard" as const, id: `${tag}-widget` };
+
+        const asked = await queries.judgeQuery({
+          projectId: PROJECT_ID,
+          judgements: [ANNOYED],
+          rows: rowsOf({ a: "where is my parcel", skip: SKIPPED_TEXT }),
+        });
+        expect(judge.sent).toEqual(["where is my parcel", SKIPPED_TEXT]);
+        expect(asked.skipped).toEqual({ classifier_key_invalid: 1 });
+        expect(recorded).toHaveLength(1);
+
+        judge.sent.length = 0;
+        const first = await queries.judgeQuery({
+          projectId: PROJECT_ID,
+          judgements: [ANNOYED],
+          rows: rowsOf({ b: "thanks, all good", a: "where is my parcel", skip: SKIPPED_TEXT }),
+          source: widget,
+        });
+        expect(judge.sent.toSorted()).toEqual([SKIPPED_TEXT, "thanks, all good"].toSorted());
+        expect(recorded).toHaveLength(2);
+
+        judge.sent.length = 0;
+        const reload = await queries.judgeQuery({
+          projectId: PROJECT_ID,
+          judgements: [ANNOYED],
+          rows: rowsOf({ a: "where is my parcel", b: "thanks, all good", skip: SKIPPED_TEXT }),
+          source: widget,
+        });
+        expect(judge.sent).toEqual([SKIPPED_TEXT]);
+        expect(recorded).toHaveLength(2);
+
+        const verdictOf = (rows: readonly Record<string, unknown>[], trace: string) =>
+          rows.find((row) => row.TraceId === `${tag}-${trace}`)?.annoyed;
+        expect(verdictOf(asked.rows, "a")).toBe(0.8);
+        expect(verdictOf(first.rows, "a")).toBe(0.8);
+        expect(verdictOf(reload.rows, "a")).toBe(0.8);
+        expect(verdictOf(reload.rows, "b")).toBe(verdictOf(first.rows, "b"));
+        expect(verdictOf(reload.rows, "skip") ?? null).toBeNull();
+      });
+    });
+  });
+});

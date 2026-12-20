@@ -23,6 +23,7 @@ import type {
   InstantEvalRunRow,
 } from "../repositories/instant-eval-run.repository.ts";
 import { instantEvalWrittenWindow } from "../rules/instant-eval-judgments.rules.ts";
+import { instantEvalRunAsRead } from "../rules/instant-eval-run-stall.rules.ts";
 import { publishedInstantEvalStatus } from "../rules/instant-eval-run-status.rules.ts";
 import type { EvalResultsUsageService } from "./eval-results-usage.service.ts";
 
@@ -92,7 +93,7 @@ export class InstantEvalReadsService {
   }): Promise<InstantEvalRunRow> {
     const row = await this.runs.findById({ projectId, runId });
     if (!row) throw new InstantEvalRunNotFoundError({ runId });
-    return row;
+    return instantEvalRunAsRead({ row, now: this.now() });
   }
 
   /** The project's runs, newest first. Empty when it has none. */
@@ -102,7 +103,9 @@ export class InstantEvalReadsService {
     before?: Instant;
     beforeId?: string;
   }): Promise<InstantEvalRunRow[]> {
-    return this.runs.findPage(input);
+    const now = this.now();
+    const rows = await this.runs.findPage(input);
+    return rows.map((row) => instantEvalRunAsRead({ row, now }));
   }
 
   /** One page of the run's judgements. */
@@ -149,7 +152,8 @@ export class InstantEvalReadsService {
     runIds: readonly string[];
   }): Promise<InstantEvalRunProgress[]> {
     const rows = await Promise.all(runIds.map((runId) => this.runs.findById({ projectId, runId })));
-    return rows.filter(isRow).map(toProgress);
+    const now = this.now();
+    return rows.filter(isRow).map((row) => toProgress(instantEvalRunAsRead({ row, now })));
   }
 }
 

@@ -168,6 +168,14 @@ Feature: Instant Evals inside the Trace Explorer
       And a chip under NOT is not blamed, as it keeps the rows it matched none of
       And a run still judging, or one that failed, speaks first
 
+    @unit @integration
+    Scenario: An empty table after a run that skipped every row says it judged nothing
+      Given an eval chip whose run finished with every row skipped, so none got a verdict
+      When the table has no rows
+      Then it reads "The Instant Eval judged nothing", never "Nothing matches these filters"
+      And it says the judge skipped every row and links to Model Providers
+      And it offers Retry
+
     @integration
     Scenario: A pending chip under NOT is not judged yet
       Given a chip `NOT eval:"the user is annoyed"` and no run under its key
@@ -433,6 +441,7 @@ Feature: Instant Evals inside the Trace Explorer
         | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged.                                   |
         | instant_eval_stalled               | 0.02     | This Instant Eval stopped before it finished. Only the rows judged were charged. |
         | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged. |
+        | instant_eval_decision_model_not_found | 0    | Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers. Nothing was charged. |
 
     @integration
     Scenario: Retry starts the same eval again

@@ -5,7 +5,10 @@
  * @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
 
-import { InstantEvalDecisionModelKeyInvalidError } from "@langwatch/instant-eval-contract";
+import {
+  InstantEvalDecisionModelKeyInvalidError,
+  InstantEvalDecisionModelNotFoundError,
+} from "@langwatch/instant-eval-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -228,15 +231,14 @@ export class InstantEvalJudgePageService {
     if (keyPage.keys.length === 0) return EMPTY_INSTANT_EVAL_PAGE;
 
     const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
-    // Every row refused for the own model's key is a run that cannot judge anything; skips
+    // Every row refused or not found on the own model is a run that cannot judge anything; skips
     // would read as "nothing matched". Runs only: a judged query keeps them as skips.
     // A stopped page is cut instead: its unjudged rows were never refused.
-    if (
-      stop === null &&
-      isEveryRowKeyRefused(judged.usage) &&
-      (await this.ownModels.isOwnDecisionModel({ projectId }))
-    ) {
-      throw new InstantEvalDecisionModelKeyInvalidError();
+    const refusal = stop === null ? ownModelRefusalOf(judged.usage) : "none";
+    if (refusal !== "none" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
+      throw refusal === "key_invalid"
+        ? new InstantEvalDecisionModelKeyInvalidError()
+        : new InstantEvalDecisionModelNotFoundError();
     }
     const cut = cutPageAtStop({ judged, keys: keyPage.keys });
     const counters = await this.#write({
@@ -473,7 +475,13 @@ export class InstantEvalJudgePageService {
   }
 }
 
-/** Whether the page sent rows and every one came back as a refused own-model key. */
-function isEveryRowKeyRefused(usage: InstantEvalJudgeUsage): boolean {
-  return usage.requests > 0 && usage.skipped.classifier_key_invalid === usage.requests;
+/**
+ * Whether the page sent rows and every one came back with the same reason an own model's
+ * settings fix: a refused key, or a model or deployment its provider does not have.
+ */
+function ownModelRefusalOf(usage: InstantEvalJudgeUsage): "key_invalid" | "not_found" | "none" {
+  if (usage.requests === 0) return "none";
+  if (usage.skipped.classifier_key_invalid === usage.requests) return "key_invalid";
+  if (usage.skipped.classifier_not_configured === usage.requests) return "not_found";
+  return "none";
 }

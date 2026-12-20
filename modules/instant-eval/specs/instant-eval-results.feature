@@ -4,8 +4,8 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
   I want a verdict already given on that text, with that judge, to be reused
   So that a repeat ask, a rerun or a dashboard refresh pays only for what is new
 
-  ADR-189, steps 2 to 4. Behind release_instant_eval_results: off, nothing reads or writes
-  eval_results and every judgement is made as today.
+  ADR-189, steps 2 to 4. Behind release_instant_eval_results, on by default: off, nothing reads
+  or writes eval_results and every judgement is made as today.
 
   The shape:
   - The key is the tenant, the trace, the span (empty for a trace's text), a hash of the
@@ -105,6 +105,12 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     And the budget refuses only what is left to send
 
   @unit
+  Scenario: Kept results are on by default, on LangWatch Cloud and self-hosted
+    Given an install with no targeting rule for release_instant_eval_results
+    When the flag is read for a project
+    Then it is on, on LangWatch Cloud and on a self-hosted install
+
+  @unit
   Scenario: With release_instant_eval_results off nothing is read or written
     Given a project without the flag
     When a trace's text is judged
@@ -184,6 +190,14 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Given a dashboard widget that runs an eval()
     When its verdicts are kept
     Then each row's source is dashboard and its source id the widget's id
+
+  @integration
+  Scenario: A dashboard widget and its reload reuse what a search ask kept
+    Given a search ask judged one trace's text and kept it in ClickHouse
+    When a dashboard widget asks the same question of that trace and a new one, on a larger page
+    Then only the new trace is judged, and spend is recorded for it alone
+    And a reload of the widget judges and records nothing, and answers the same verdicts
+    And a trace the judge skipped is sent again on the reload, never answered from its kept row
 
   @unit
   Scenario: A run keeps every verdict it delivers in its own judgements

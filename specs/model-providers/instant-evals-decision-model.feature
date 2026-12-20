@@ -382,6 +382,14 @@ Feature: Instant Evals decision model column in Default models
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
 
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
+
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model
     Given the project resolves to an own decision model

@@ -1,3 +1,4 @@
+import { Link as RoutedLink } from "@langwatch/browser-host/link";
 import {
   Box,
   Button,
@@ -29,6 +30,7 @@ import {
 } from "../../../../model/instant-eval-failure.ts";
 import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
 import { PIIRedactionAlert } from "../../../blocks/pii-redaction-notice.tsx";
+import { MODEL_PROVIDERS_HREF } from "../instant-eval-refusal-popover.tsx";
 import { looksLikeEmail, redactsEmailAddresses } from "../utils/email-shaped-query.ts";
 import { QueryBreakdownChips } from "./query-breakdown-chips.tsx";
 
@@ -80,6 +82,34 @@ export function finishedEmptyRunOf({
   return null;
 }
 
+/**
+ * The first eval chip's finished run that sent rows and got a verdict for none, every one skipped,
+ * with that chip, or null. Its table is empty because nothing was judged, not because nothing
+ * matched. A chip under NOT is left out, as {@link finishedEmptyRunOf} leaves it.
+ */
+export function skippedEmptyRunOf<
+  Chip extends { runId: string | null; field: string; question: string },
+>({
+  chips,
+  runs,
+  queryText,
+}: {
+  chips: readonly Chip[];
+  runs: Readonly<Record<string, ExplorerInstantEvalProgress>>;
+  queryText: string;
+}): { chip: Chip; priceUsd: number } | null {
+  for (const chip of chips) {
+    const run = chip.runId === null ? undefined : runs[chip.runId];
+    if (run?.status !== "finished" || run.skipped <= 0) continue;
+    if (run.progress - run.failed - run.skipped > 0) continue;
+    if (isInstantEvalChipNegated({ queryText, field: chip.field, question: chip.question })) {
+      continue;
+    }
+    return { chip, priceUsd: run.priceUsd };
+  }
+  return null;
+}
+
 /** What a finished run cost, in words: a charge under a cent is never read as nothing. */
 function chargeText(priceUsd: number): string {
   if (priceUsd <= 0) return "Nothing was charged.";
@@ -92,6 +122,8 @@ interface EmptyContent {
   description: string;
   /** A second line that explains what this kind of project can list at all. */
   note?: string;
+  /** A page the reader fixes the cause on. */
+  link?: { label: string; href: string };
 }
 
 /**
@@ -113,12 +145,14 @@ function instantEvalEmptyContent({
   hasUnjudgeableEval,
   failedEvalMessage,
   finishedEmptyRun,
+  skippedEmptyRun,
 }: {
   isJudging: boolean;
   hasUnjudgedEval: boolean;
   hasUnjudgeableEval: boolean;
   failedEvalMessage: string | null;
   finishedEmptyRun: FinishedEmptyRun | null;
+  skippedEmptyRun: { priceUsd: number } | null;
 }): EmptyContent | null {
   if (failedEvalMessage) {
     return { title: "The Instant Eval did not finish", description: failedEvalMessage };
@@ -144,6 +178,13 @@ function instantEvalEmptyContent({
     return {
       title: "The Instant Eval found no matches",
       description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
+    };
+  }
+  if (skippedEmptyRun) {
+    return {
+      title: "The Instant Eval judged nothing",
+      description: `The judge skipped every row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
+      link: { label: "Open Model Providers", href: MODEL_PROVIDERS_HREF },
     };
   }
   return null;
@@ -177,6 +218,7 @@ export function emptyContent({
   hasUnjudgeableEval = false,
   failedEvalMessage = null,
   finishedEmptyRun = null,
+  skippedEmptyRun = null,
   isAggregate = false,
 }: {
   activeLensId: string;
@@ -192,6 +234,8 @@ export function emptyContent({
   failedEvalMessage?: string | null;
   /** An eval chip's run finished and matched nothing: what it judged and what it cost. */
   finishedEmptyRun?: FinishedEmptyRun | null;
+  /** An eval chip's run finished with every row skipped: what it cost. */
+  skippedEmptyRun?: { priceUsd: number } | null;
   /** The open project is an aggregate, which reads its members' traces. */
   isAggregate?: boolean;
 }): EmptyContent {
@@ -201,6 +245,7 @@ export function emptyContent({
     hasUnjudgeableEval,
     failedEvalMessage,
     finishedEmptyRun,
+    skippedEmptyRun,
   });
   // A run still judging, or not started, explains the empty table on its own.
   if (judging) return judging;
@@ -384,6 +429,9 @@ export const EmptyFilterState: React.FC = () => {
   const runs = useInstantEvalRunStore((s) => s.runs);
   const retry = useRetryInstantEval();
   const failed = failedInstantEvalChip({ chips: evalChips, runs });
+  const skipped = skippedEmptyRunOf({ chips: evalChips, runs, queryText });
+  // A failed run, or one that skipped every row, is started again the same way.
+  const retryChipKey = failed?.chip.key ?? skipped?.chip.key ?? null;
 
   const hasFilters = queryText.trim().length > 0;
   const rangeHours = (timeRange.to - timeRange.from) / MS_PER_HOUR;
@@ -396,6 +444,7 @@ export const EmptyFilterState: React.FC = () => {
     hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
     finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
+    skippedEmptyRun: skipped,
     isAggregate: isAggregateProjectKind(project?.kind),
   });
 
@@ -412,7 +461,7 @@ export const EmptyFilterState: React.FC = () => {
       if (!unjudgedChip) return;
       requestSubmit({ text: queryText });
     },
-    retryFailedEval: failed ? () => retry(failed.chip.key) : null,
+    retryFailedEval: retryChipKey === null ? null : () => retry(retryChipKey),
   });
 
   return (
@@ -426,6 +475,11 @@ export const EmptyFilterState: React.FC = () => {
           <Text textStyle="sm" color="fg.muted" lineHeight="1.6">
             {content.description}
           </Text>
+          {content.link && (
+            <RoutedLink href={content.link.href} textStyle="sm" color="blue.fg">
+              {content.link.label}
+            </RoutedLink>
+          )}
           {content.note && (
             <Text textStyle="xs" color="fg.subtle" lineHeight="1.6">
               {content.note}
