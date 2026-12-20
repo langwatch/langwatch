@@ -31,6 +31,7 @@ function fakeRepository(overrides: { pages: string[][]; alreadyScheduled?: strin
       return (overrides.pages[index] ?? []).map((id) => ({ id }));
     },
     findOwnedTopicModelProjectIds: vi.fn(),
+    findMaxDailyClusteringSpend: vi.fn(),
   };
   const schedule = {
     findNextWakeAt: async ({ projectId }: { projectId: string }) => {

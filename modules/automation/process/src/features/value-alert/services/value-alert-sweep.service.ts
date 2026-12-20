@@ -1,4 +1,5 @@
 import {
+  isBatchAlertRule,
   parseValueAlertRule,
   type GraphTriggerSweepCandidate,
 } from "@langwatch/automation-contract";
@@ -59,7 +60,7 @@ export class ValueAlertSweepService {
     for (const trigger of triggers) {
       if (!isValueQueryTrigger(trigger)) continue;
       const rule = parseValueAlertRule(trigger.actionParams);
-      if (!rule) continue;
+      if (!rule || isBatchAlertRule(rule)) continue;
       const [latest] = await this.deps.latestEvaluations.findByTriggerId({
         projectId,
         triggerId: trigger.id,

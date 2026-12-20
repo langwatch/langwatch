@@ -14,7 +14,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    Then "New online evaluation" opens /<project>/online-evaluations/templates instead of the drawer
     And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
 
   @integration

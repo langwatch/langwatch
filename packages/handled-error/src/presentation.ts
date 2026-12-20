@@ -1100,6 +1100,11 @@ const presentations = {
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.
@@ -1270,6 +1275,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1299,7 +1309,24 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {
@@ -1337,6 +1364,17 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -1838,10 +1876,15 @@ const presentations = {
     describe: () =>
       "The ones it has can no longer be used, and saving without new ones would take them away. Type the credentials again, then save.",
   },
-  model_provider_credentials_would_be_dropped: {
-    title: "That save would delete the stored credentials",
+  model_provider_header_value_required: {
+    title: "Type the header value again",
     describe: () =>
-      "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -5964,10 +6007,16 @@ const presentations = {
 
   trigger_value_alert_rule_invalid: {
     title: "The value alert's rule does not match its query",
-    describe: (error) =>
-      str(error, "reason", "") === "missing"
-        ? "State valueAlert: the operator, the threshold and the window in minutes."
-        : "Leave valueAlert out, or select a value AS value in the query.",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
   },
 
   trigger_query_conflict: {
