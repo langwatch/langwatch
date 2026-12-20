@@ -7,6 +7,7 @@ import {
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
   evaluatorFailureOf,
+  scrubbedErrorText,
 } from "../evaluator-failure.ts";
 
 /** Real provider and evaluator texts; the 401 bodies were captured from OpenAI and Gemini. */
@@ -98,6 +99,22 @@ describe("evaluatorFailureOf", () => {
     expect(evaluatorErrorTextOf("ECONNREFUSED http://10.0.0.4:5562/evaluate")).toBe(
       evaluatorFailureHintOf("evaluator_provider_unavailable"),
     );
+  });
+
+  /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */
+  it("names the cause a JSON message only shows once its newline is read", () => {
+    const stored = evaluatorErrorTextOf('{"message":"rate\\nlimit"}');
+
+    expect(stored).toBe(evaluatorFailureHintOf("evaluator_rate_limited"));
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
+  it("scrubs a long dotted message in linear time", () => {
+    const raw = `${"a.".repeat(40_000)}com`;
+    const started = performance.now();
+
+    expect(scrubbedErrorText(raw)).toBe(raw);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   /** @scenario "The evaluate API's kind never grows past the names its SDKs know" */

@@ -158,6 +158,20 @@ describe("MonitorErrorRateService", () => {
 
       expect(reported).toEqual([]);
     });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the window mixes other errors, whatever the order", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 9);
+      await settle(REFUSED, 1);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 9);
+      await settle(ERROR, 1);
+
+      expect(reported).toEqual([]);
+    });
   });
 
   describe("when 49 runs all errored", () => {

@@ -68,6 +68,26 @@ describe("given an LLM judge online evaluation that maps contexts", () => {
   });
 });
 
+describe("given a trace whose output is the JSON text of an empty list", () => {
+  it("sends the text to the evaluator, since a format check reads it as a value", async () => {
+    const data = await EvaluationDataService.create(
+      createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+    ).buildDataForEvaluation({
+      evaluatorType: "langevals/llm_boolean",
+      trace: { ...TRACE, output: { value: "[]" } },
+      mappings: {
+        mapping: { input: { source: "input" }, output: { source: "output" } },
+        expansions: [],
+      } as never,
+      isThreadLevel: false,
+      projectId: "project-1",
+      renderBudgetTokens: 8_000,
+    });
+
+    expect(data).toMatchObject({ type: "default", data: { output: "[]" } });
+  });
+});
+
 describe("given an evaluator whose required field nothing maps", () => {
   /** @scenario "A project setup problem is an error, not a skip" */
   it("refuses with a setup error naming the field", async () => {

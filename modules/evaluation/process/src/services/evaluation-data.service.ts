@@ -65,12 +65,16 @@ function placeholdersOf(values: Record<string, unknown> | undefined) {
   return values ? { placeholders: values } : {};
 }
 
-/** Text that holds nothing: a mapping serialises an empty list or object as JSON. */
-const EMPTY_TEXTS: ReadonlySet<string> = new Set(["", "[]", "{}", "null"]);
+/** Fields that hold a list; a mapping serialises an empty one as the text `[]`. */
+const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts", "conversation"]);
 
-function isEmptyValue(value: unknown): boolean {
+/** Whether a field has no value; JSON text in a text field such as output is a value. */
+function isEmptyValue({ field, value }: { field: string; value: unknown }): boolean {
   if (value === undefined || value === null) return true;
-  if (typeof value === "string") return EMPTY_TEXTS.has(value.trim());
+  if (typeof value === "string") {
+    const text = value.trim();
+    return text === "" || (LIST_FIELDS.has(field) && text === "[]");
+  }
   return Array.isArray(value) && value.length === 0;
 }
 
@@ -84,7 +88,7 @@ function emptyReadFieldsOf({
   mapped: readonly string[];
   data: Record<string, unknown>;
 }): string[] {
-  return [...required, ...mapped].filter((field) => isEmptyValue(data[field]));
+  return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
 }
 
 export class EvaluationDataService {

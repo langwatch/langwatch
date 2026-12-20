@@ -76,7 +76,7 @@ export class EvaluatorMissingFieldError extends HandledError {
       ? `This trace has no ${field.replace(/_/g, " ")}, so the evaluator skipped it`
       : `${field} is required for ${evaluatorName} evaluator`;
     super("evaluator_missing_field", message, {
-      meta: { field, evaluatorName },
+      meta: { field, evaluatorName, ...(onTrace ? { onTrace } : {}) },
       // Matches the status this replaces (a missing request field is a
       // client Bad Request, not a semantic 422) — existing API consumers
       // of this legacy endpoint keep seeing the same status code.

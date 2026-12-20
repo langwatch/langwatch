@@ -29,8 +29,17 @@ export const MONITOR_ERROR_MESSAGE_MAX_LENGTH = 160;
 
 export type MonitorRunOutcome = "processed" | "error" | "skipped";
 
-/** The window's settled runs (processed or error) and how many of them errored. */
-export type MonitorErrorRateCounts = Readonly<{ runs: number; errors: number }>;
+/** The window's settled runs, how many errored, and how many of those were setup errors. */
+export type MonitorErrorRateCounts = Readonly<{
+  runs: number;
+  errors: number;
+  setupErrors?: number;
+}>;
+
+/** Whether an error message names a cause the project must fix before any run can pass. */
+export function isMonitorSetupError(error: string | null | undefined): boolean {
+  return !!error && SETUP_ERROR_CAUSES.has(evaluatorFailureOf(error).cause);
+}
 
 /** Only runs LangWatch executes for an on-message monitor count; guardrails never pause. */
 export function isCountedMonitorRun({
@@ -44,17 +53,19 @@ export function isCountedMonitorRun({
 }
 
 /**
- * Whether the window's runs are mostly errors. A setup error (a refused key, a disabled or
- * retired model, no credit) needs only 10 runs, so a quiet project with a broken key pauses
- * within the hour.
+ * Whether the window's runs are mostly errors. When every error is a setup error (a refused
+ * key, a disabled or retired model, no credit) 10 runs are enough, so a quiet project with a
+ * broken key pauses within the hour; any other error in the window keeps the 50-run minimum.
  */
 export function isMonitorErrorRateExceeded({
   runs,
   errors,
-  error,
-}: MonitorErrorRateCounts & { error?: string | null }): boolean {
-  const isSetupError = !!error && SETUP_ERROR_CAUSES.has(evaluatorFailureOf(error).cause);
-  const minimum = isSetupError ? MONITOR_SETUP_ERROR_MINIMUM_RUNS : MONITOR_ERROR_RATE_MINIMUM_RUNS;
+  setupErrors = 0,
+}: MonitorErrorRateCounts): boolean {
+  const onlySetupErrors = errors > 0 && setupErrors >= errors;
+  const minimum = onlySetupErrors
+    ? MONITOR_SETUP_ERROR_MINIMUM_RUNS
+    : MONITOR_ERROR_RATE_MINIMUM_RUNS;
   return runs >= minimum && errors / runs >= MONITOR_ERROR_RATE_THRESHOLD;
 }
 

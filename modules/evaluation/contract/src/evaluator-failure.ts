@@ -241,14 +241,26 @@ function jsonMessageOf(text: string): string {
   return typeof message === "string" ? message.trim() : "";
 }
 
+/** A whole token naming an internal host; each token is read once, so long inputs stay linear. */
+const INTERNAL_HOST = /^[\w-]+(?:\.[\w-]+)*\.(?:svc|internal|local|localhost|cluster)(?::\d+)?$/i;
+
+const SCHEME_CHARACTER = /[a-z0-9+.-]/i;
+
+/** A token with its address (`scheme://...` to the token's end) left out, else as it was. */
+function withoutAddress(token: string): string {
+  const separator = token.indexOf("://");
+  if (separator < 0) return token;
+  let start = separator;
+  while (start > 0 && SCHEME_CHARACTER.test(token.charAt(start - 1))) start -= 1;
+  while (start < separator && !/[a-z]/i.test(token.charAt(start))) start += 1;
+  return start < separator ? `${token.slice(0, start)}[address]` : token;
+}
+
 /** Text with key text redacted and every address and internal host name left out. */
 export function scrubbedErrorText(text: string): string {
   return redactSecretFragments(text)
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, "[address]")
-    .replace(
-      /\b[\w-]+(?:\.[\w-]+)*\.(?:svc|internal|local|localhost|cluster)(?::\d+)?\b/gi,
-      "[host]",
-    );
+    .replace(/[^\s"'<>)]+/g, withoutAddress)
+    .replace(/[\w.-]+(?::\d+)?/g, (token) => (INTERNAL_HOST.test(token) ? "[host]" : token));
 }
 
 /** One readable line of a raw message: a JSON error's message, else its first line, scrubbed. */
@@ -291,7 +303,11 @@ export function evaluatorErrorTextOf(details: string | null | undefined): string
   const { cause, hint } = evaluatorFailureOf(details);
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") return reference ? `${hint} ${reference}` : hint;
-  return plainErrorLineOf(details) || FALLBACK_HINT;
+  const line = plainErrorLineOf(details);
+  // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
+  const lineFailure = evaluatorFailureOf(line);
+  if (lineFailure.cause !== "evaluator_error") return lineFailure.hint;
+  return line || FALLBACK_HINT;
 }
 
 /**

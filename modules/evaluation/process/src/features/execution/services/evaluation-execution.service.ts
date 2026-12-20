@@ -19,6 +19,7 @@ import {
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -168,6 +169,18 @@ type RunEvaluationParams = {
   variables?: Readonly<Record<string, unknown>> | undefined;
 };
 
+/** A re-score of a trace with no value for a field the evaluator reads answers a skip. */
+function skippedForEmptyField(error: unknown): { kind: "skipped"; details: string } {
+  if (
+    HandledError.isHandled(error) &&
+    error.code === "evaluator_missing_field" &&
+    error.meta.onTrace
+  ) {
+    return { kind: "skipped", details: error.message };
+  }
+  throw error;
+}
+
 export class EvaluationExecutionService {
   static create(deps: EvaluationExecutionDeps): EvaluationExecutionService {
     return new EvaluationExecutionService(deps);
@@ -216,7 +229,7 @@ export class EvaluationExecutionService {
       ...input,
       mappings: input.mappings === null ? null : mappingStateSchema.parse(input.mappings),
       protections,
-    });
+    }).catch(skippedForEmptyField);
     if (scored.kind === "skipped") {
       return safeEvaluatorResult({ status: "skipped" as const, details: scored.details });
     }

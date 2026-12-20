@@ -106,6 +106,30 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
+  describe("given the workflow answers an error naming a rate limit", () => {
+    /** @scenario "Each failure cause lands in its own category with a plain message" */
+    it("reports the cause's plain sentence from the answer's own error", async () => {
+      const workflows = stubWorkflows(() =>
+        Promise.resolve({
+          status: "error",
+          result: {},
+          error: { message: "Error code: 429 - Rate limit reached for requests" },
+        } as never),
+      );
+
+      const outcome = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(outcome.result).toMatchObject({
+        status: "error",
+        details: evaluatorFailureHintOf("evaluator_rate_limited"),
+      });
+    });
+  });
+
   describe("given the caller has already stopped waiting", () => {
     /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
     it("starts no workflow run and answers an error result", async () => {

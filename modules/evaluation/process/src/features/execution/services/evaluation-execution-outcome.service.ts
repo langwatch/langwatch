@@ -22,6 +22,8 @@ import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-c
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import {
   evaluationFailureLogOf,
+  isSetupFailure,
+  scrubbedStackOf,
   type EvaluationFailureLog,
 } from "../../../rules/evaluation-failure-log.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
@@ -62,22 +64,6 @@ function isEvaluatorUnavailable(error: HandledError): boolean {
 
 function isCustomerFixable(error: unknown): error is HandledError {
   return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
-}
-
-/**
- * A refusal of the project's own setup (no provider, a disabled model): every trace fails the
- * same way until someone fixes it, so it is an error the user sees and that can pause the
- * monitor, never a silent skip. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
- */
-const SETUP_FAILURE_CODES: ReadonlySet<string> = new Set([
-  "evaluator_config_error",
-  "model_not_configured",
-  "model_provider_disabled",
-  "model_provider_unavailable",
-]);
-
-function isSetupFailure(error: HandledError): boolean {
-  return SETUP_FAILURE_CODES.has(error.code);
 }
 
 export class EvaluationExecutionOutcomeService {
@@ -424,10 +410,13 @@ export class EvaluationExecutionOutcomeService {
         "The project's setup refused the evaluation",
       );
     } else {
-      this.deps.logger.error(failure, "Evaluation execution failed");
+      this.deps.logger.error(
+        { ...failure, ...scrubbedStackOf(error) },
+        "Evaluation execution failed",
+      );
     }
 
-    // The stack names our own files; the log line keeps it, the stored run keeps the message.
+    // The stack names our own files: the log line keeps it, the stored run keeps the message.
     return this.deps.reportedEvents.emit(data, {
       status: "error",
       error: message,

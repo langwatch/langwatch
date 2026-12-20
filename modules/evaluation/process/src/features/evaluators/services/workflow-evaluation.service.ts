@@ -1,4 +1,4 @@
-import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorErrorTextOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
   type SingleEvaluationResult,
@@ -9,7 +9,22 @@ import { z } from "zod";
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["idle", "waiting", "running", "success", "error", "skipped"]),
+  error: z.unknown().optional(),
 });
+
+/** A workflow's own error answer as stored: its cause's plain sentence, else one plain line. */
+function workflowErrorTextOf(message: string): string {
+  return message.trim() ? evaluatorErrorTextOf(message) : "Workflow execution failed";
+}
+
+/** The message of a workflow's own error answer, a string or an object with a message. */
+function workflowErrorMessageOf(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return typeof error.message === "string" ? error.message : "";
+  }
+  return "";
+}
 
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
 export class WorkflowEvaluationService {
@@ -101,8 +116,11 @@ export class WorkflowEvaluationService {
       status: response.status,
       result: singleEvaluationResultSchema.parse({
         status: "error",
-        details:
-          typeof normalized.details === "string" ? normalized.details : "Workflow execution failed",
+        details: workflowErrorTextOf(
+          typeof normalized.details === "string"
+            ? normalized.details
+            : workflowErrorMessageOf(response.error),
+        ),
         error_type:
           typeof normalized.error_type === "string" ? normalized.error_type : "WORKFLOW_ERROR",
         traceback: Array.isArray(normalized.traceback)
