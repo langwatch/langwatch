@@ -3,7 +3,11 @@
  * their own, outside the Instant Evals free budget (ADR-193); a write that throws goes to the
  * worker. Spec: modules/instant-eval-judge/specs/instant-eval-judge-own-model-spend.feature
  */
-import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
+import {
+  type GatewayProviderUsage,
+  PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS,
+  providerUsageHandOffWithin,
+} from "@langwatch/gateway-contract";
 import type { Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
@@ -13,8 +17,6 @@ import { instantEvalJudgeSpendRequestId } from "../rules/instant-eval-judge-spen
 
 const OWN_DECISION_MODEL_REQUEST_TYPE = "instant_eval_decision_model";
 const NOT_WRITTEN = "own decision model usage not written to the ledger";
-/** How long a call waits on its hand-off before it answers anyway; a late send still lands once. */
-const HAND_OFF_TIMEOUT_MS = 5_000;
 
 /** The module's own durable hand-off: a command the worker retries through the outbox. */
 export interface OwnModelUsageHandOff {
@@ -92,22 +94,16 @@ export class InstantEvalJudgeOwnModelUsageService {
     entry: GatewayProviderUsage;
     error: unknown;
   }): Promise<void> {
-    const { handOff, logger, handOffTimeoutMs = HAND_OFF_TIMEOUT_MS } = this.deps;
+    const { handOff, logger, handOffTimeoutMs = PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS } = this.deps;
     try {
       if (!handOff) throw new Error("no own model usage hand-off is composed");
-      await withinMs({ work: handOff.requestWrite({ entry }), ms: handOffTimeoutMs });
+      await providerUsageHandOffWithin({
+        work: handOff.requestWrite({ entry }),
+        ms: handOffTimeoutMs,
+      });
       logger.warn({ ...entry, error }, "own decision model usage handed to the worker to retry");
     } catch (handOffError) {
       logger.error({ ...entry, error, reason: handOffError }, NOT_WRITTEN);
     }
   }
-}
-
-/** The work's answer, or a refusal once `ms` pass; the work itself carries on. */
-function withinMs({ work, ms }: { work: Promise<void>; ms: number }): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the hand-off did not answer within ${ms} ms`)), ms);
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }

@@ -66,6 +66,7 @@ import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-fac
 import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
 import { InstantEvalJudgeOwnModelUsageService } from "../services/instant-eval-judge-own-model-usage.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
+import { InstantEvalJudgeSpendNotConnectedError } from "../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.ts";
 import { InstantEvalRateLimiterService } from "../services/instant-eval-rate-limiter.service.ts";
 import { InstantEvalScenarioJudgeService } from "../services/instant-eval-scenario-judge.service.ts";
@@ -187,7 +188,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       },
       recordSpendPriced: async (fact) => {
         if (!this.#spendCommands) {
-          throw new Error("the Instant Evals judge spend pipeline is not connected");
+          throw new InstantEvalJudgeSpendNotConnectedError(
+            "the Instant Evals judge spend pipeline is not connected",
+          );
         }
         await this.#spendCommands.recordSpendPriced.send(fact);
       },

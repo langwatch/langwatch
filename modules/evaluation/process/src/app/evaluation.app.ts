@@ -316,13 +316,13 @@ type EvaluationBatchLevel = Readonly<{
   results: EvaluationBatchResultsService;
 }>;
 
-/** The one process-owned Evaluation capability. */
 /** The provider spend pipeline and the hand-off its sender binds. */
 type EvaluationProviderSpendLane = {
   pipeline: EvaluationProviderSpendPipeline;
   handOff: Pick<LangevalsProviderSpendHandOffService, "connect">;
 };
 
+/** The one process-owned Evaluation capability. */
 export class EvaluationModule implements EvaluationApiContract {
   static readonly contract = EvaluationApi;
   /** `langevalsEndpoint`: where this deployment's evaluator and clustering service answers. */

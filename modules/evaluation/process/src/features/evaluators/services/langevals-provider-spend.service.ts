@@ -3,7 +3,11 @@
  * never fails the evaluation: the usage goes to the worker, which retries it until it lands or
  * ends dead in the outbox. Spec: modules/evaluation/specs/evaluation-provider-spend.feature
  */
-import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
+import {
+  type GatewayProviderUsage,
+  PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS,
+  providerUsageHandOffWithin,
+} from "@langwatch/gateway-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -13,8 +17,6 @@ import { langevalsProviderUsagesOf } from "../../../rules/langevals-provider-usa
 const defaultLogger = createLogger("langwatch:evaluation:provider-spend");
 
 const NOT_WRITTEN = "langevals provider usage not written to the ledger";
-/** How long a call waits on its hand-off before it answers anyway; a late send still lands once. */
-const HAND_OFF_TIMEOUT_MS = 5_000;
 
 /** The module's own durable hand-off: a command the worker retries through the outbox. */
 export interface LangevalsUsageHandOff {
@@ -32,7 +34,7 @@ export class LangevalsProviderSpendService {
       spend: input.spend,
       handOff: input.handOff,
       logger: input.logger ?? defaultLogger,
-      handOffTimeoutMs: input.handOffTimeoutMs ?? HAND_OFF_TIMEOUT_MS,
+      handOffTimeoutMs: input.handOffTimeoutMs ?? PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS,
     });
   }
 
@@ -86,19 +88,13 @@ export class LangevalsProviderSpendService {
   }): Promise<void> {
     const { handOff, logger, handOffTimeoutMs } = this.deps;
     try {
-      await withinMs({ work: handOff.requestWrite({ entry }), ms: handOffTimeoutMs });
+      await providerUsageHandOffWithin({
+        work: handOff.requestWrite({ entry }),
+        ms: handOffTimeoutMs,
+      });
       logger.warn({ ...entry, error }, "langevals provider usage handed to the worker to retry");
     } catch (handOffError) {
       logger.error({ ...entry, error, reason: handOffError }, NOT_WRITTEN);
     }
   }
-}
-
-/** The work's answer, or a refusal once `ms` pass; the work itself carries on. */
-function withinMs({ work, ms }: { work: Promise<void>; ms: number }): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the hand-off did not answer within ${ms} ms`)), ms);
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }

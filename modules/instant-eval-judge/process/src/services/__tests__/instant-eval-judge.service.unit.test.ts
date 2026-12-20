@@ -1,3 +1,4 @@
+import { QueueStagingClosedError } from "@langwatch/group-queue";
 /**
  * The judge call's fixed order (ADR-174 decisions 8, 9, 12, 14, 15): cloud only, unknown project,
  * budget, classify, price, priced fact. Refusals are returned and call no classifier.
@@ -876,7 +877,15 @@ describe("given a judge call the classifier answers", () => {
   });
 
   describe("when its priced fact cannot be appended", () => {
-    function failingAppend({ failures }: { failures: number }) {
+    function failingAppend({
+      failures,
+      refusal = () => new Error("queue down"),
+      stalls = false,
+    }: {
+      failures: number;
+      refusal?: () => Error;
+      stalls?: boolean;
+    }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
         projects: MemoryInstantEvalJudgeProjectRepository.create({
@@ -896,7 +905,8 @@ describe("given a judge call the classifier answers", () => {
         isCloud: true,
         recordSpendPriced: async (fact) => {
           attempts.push(fact);
-          if (attempts.length <= failures) throw new Error("queue down");
+          if (stalls) return new Promise<void>(() => {});
+          if (attempts.length <= failures) throw refusal();
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
@@ -916,9 +926,38 @@ describe("given a judge call the classifier answers", () => {
       expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted"]);
     });
 
-    /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
-    it("fails the call after three attempts and logs the price it could not record", async () => {
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict after three attempts that may have landed, and logs the price", async () => {
       const { service, attempts, lines } = failingAppend({ failures: 3 });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "may still land");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.priceNanoUsd).toBe(attempts[0]?.priceNanoUsd);
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("abandons each stalled append after its deadline and keeps the verdict", async () => {
+      const { service, attempts, lines } = failingAppend({ failures: 0, stalls: true });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted", "minted"]);
+      expect(lines.findLine("error", "may still land")?.error).toMatchObject({
+        name: "SpendAppendDeadlineError",
+      });
+    });
+
+    /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
+    it("fails the call after three attempts the queue refused before storing them", async () => {
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+      });
 
       await expect(service.judge(call)).rejects.toMatchObject({
         code: "instant_eval_spend_not_recorded",
