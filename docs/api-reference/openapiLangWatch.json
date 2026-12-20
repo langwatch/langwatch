@@ -153517,6 +153517,9 @@
                                             "erroredCount": {
                                               "type": "number"
                                             },
+                                            "skippedCount": {
+                                              "type": "number"
+                                            },
                                             "scoreMin": {
                                               "type": [
                                                 "number",
