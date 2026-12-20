@@ -49,7 +49,7 @@ class ValidFormatEvaluator(
     is_guardrail = True
 
     def evaluate(self, entry: ValidFormatEntry) -> SingleEvaluationResult:
-        if not entry.output:
+        if not entry.output or not entry.output.strip():
             return EvaluationResultSkipped(details="Output is empty")
 
         if self.settings.format == "json":
@@ -102,10 +102,16 @@ class ValidFormatEvaluator(
                 )
         elif self.settings.format == "python":
             try:
-                ast.parse(entry.output)
+                module = ast.parse(entry.output)
             except Exception as e:
                 return ValidFormatResult(
                     score=0, passed=False, details=f"Invalid Python: {e}"
+                )
+            if not module.body:
+                return ValidFormatResult(
+                    score=0,
+                    passed=False,
+                    details="Invalid Python: no code, only comments",
                 )
         elif self.settings.format == "sql":
             try:
@@ -116,10 +122,16 @@ class ValidFormatEvaluator(
                         details="Invalid SQL: Detected JSON instead of SQL string",
                     )
                 except Exception:
-                    sqlglot.parse(entry.output)
+                    statements = sqlglot.parse(entry.output)
             except Exception as e:
                 return ValidFormatResult(
                     score=0, passed=False, details=f"Invalid SQL: {e}"
+                )
+            if not any(statement is not None for statement in statements):
+                return ValidFormatResult(
+                    score=0,
+                    passed=False,
+                    details="Invalid SQL: no statement, only comments",
                 )
 
         return ValidFormatResult(score=1, passed=True)

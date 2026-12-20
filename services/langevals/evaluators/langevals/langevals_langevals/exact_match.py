@@ -56,6 +56,23 @@ class ExactMatchEvaluator(
         output_text = entry.output or ""
         expected_output_text = entry.expected_output or ""
 
+        output_value = _structured(output_text)
+        expected_value = _structured(expected_output_text)
+        if output_value is not _NOT_STRUCTURED or expected_value is not _NOT_STRUCTURED:
+            # A JSON object or array is compared by value, never as text: the
+            # text transforms drop the decimal point (499.5 vs 49.95) and the
+            # stored JSON is compact while the expected one may be indented.
+            passed = _json_equal(output_value, expected_value)
+            return ExactMatchResult(
+                score=1 if passed else 0,
+                passed=passed,
+                details=(
+                    f"{output_text} == {expected_output_text}"
+                    if passed
+                    else f"Expected the JSON value:\n\t{output_text}\n\nTo be equal to:\n\t{expected_output_text}"
+                ),
+            )
+
         if self.is_float(output_text) and self.is_float(expected_output_text):
             passed = float(output_text) == float(expected_output_text)
             return ExactMatchResult(
@@ -106,6 +123,37 @@ class ExactMatchEvaluator(
         except ValueError:
             return False
         return True
+
+
+_NOT_STRUCTURED = object()
+
+
+def _structured(text: str) -> Any:
+    """The JSON object or array the text holds, else `_NOT_STRUCTURED`."""
+    try:
+        value = json.loads(text)
+    except (json.JSONDecodeError, ValueError, TypeError):
+        return _NOT_STRUCTURED
+    return value if isinstance(value, (list, dict)) else _NOT_STRUCTURED
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    """Deep equality where a boolean never equals a number and 1 equals 1.0."""
+    if left is _NOT_STRUCTURED or right is _NOT_STRUCTURED:
+        return False
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return float(left) == float(right)
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(
+            _json_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right)
+        )
+    return type(left) is type(right) and left == right
 
 
 def _try_json(text: str) -> Any:
