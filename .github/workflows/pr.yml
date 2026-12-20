@@ -164,7 +164,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.nlp == 'true' && needs.changes.outputs.passed != 'true'
     uses: ./.github/workflows/langwatch-nlp-ci.yml
-    secrets: inherit
 
   langevals:
     needs: changes
@@ -194,14 +193,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true' && needs.changes.outputs.passed != 'true'
     uses: ./.github/workflows/docs-ci.yml
-    secrets: inherit
 
   # CodeQL scans pull requests into main only.
   codeql:
     needs: changes
     if: needs.changes.outputs.codeql == 'true' && needs.changes.outputs.passed != 'true' && (github.event_name != 'pull_request' || github.base_ref == 'main')
     uses: ./.github/workflows/codeql.yml
-    secrets: inherit
     permissions:
       contents: read
       actions: read
@@ -212,7 +209,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.clickhouse-serverless == 'true' && needs.changes.outputs.passed != 'true'
     uses: ./.github/workflows/clickhouse-serverless.yml
-    secrets: inherit
 
   # The one verdict. Until the ruleset requires `ci-complete`, it also posts
   # the names main still requires, each from the call that used to report it.

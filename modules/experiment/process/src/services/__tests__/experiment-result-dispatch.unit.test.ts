@@ -119,3 +119,41 @@ describe("buildEvaluatorResultDispatch", () => {
     expect(dispatch.details).toBe("Total tokens exceed the maximum of 64000: 70000");
   });
 });
+
+const LEAKED_KEY_TEXT = `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`;
+
+describe("given a judge or target whose provider rejected its key", () => {
+  /** @scenario "A batch evaluation error is stored with its hint and no key text" */
+  it("records the judge's traceback with no key text", () => {
+    const dispatch = buildEvaluatorResultDispatch({
+      tenantId: "project-1",
+      runId: "run-1",
+      experimentId: "experiment-1",
+      evaluatorName: "Judge",
+      occurredAt: 1234,
+      event: { rowIndex: 0, targetId: "target-1", evaluatorId: "judge" },
+      result: {
+        status: "error",
+        error_type: "AuthenticationError",
+        details: LEAKED_KEY_TEXT,
+        traceback: [`openai.AuthenticationError: ${LEAKED_KEY_TEXT}`],
+      },
+    } as never);
+
+    expect(JSON.stringify(dispatch)).not.toMatch(/sk-proj|abcd1234/);
+  });
+
+  /** @scenario "A batch evaluation error is stored with its hint and no key text" */
+  it("records the target's error with no key text", () => {
+    const dispatch = dispatches.findTargetResultDispatch({
+      tenantId: "project-1",
+      runId: "run-1",
+      experimentId: "experiment-1",
+      datasetEntry: {},
+      occurredAt: 1234,
+      event: { type: "target_result", rowIndex: 0, targetId: "target-1", error: LEAKED_KEY_TEXT },
+    } as never);
+
+    expect(JSON.stringify(dispatch)).not.toMatch(/sk-proj|abcd1234/);
+  });
+});

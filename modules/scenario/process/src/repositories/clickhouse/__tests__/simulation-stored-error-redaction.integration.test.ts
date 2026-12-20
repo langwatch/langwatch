@@ -1,0 +1,349 @@
+/** @vitest-environment node */
+/** Spec: modules/scenario/specs/scenario-error-redaction.feature */
+import { randomUUID } from "node:crypto";
+
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
+import {
+  migrateTestClickHouseOnce,
+  privateRouteOrgId,
+  routedTestQueryClient,
+  startTestClickHouseEndpoints,
+  vendorQueryClient,
+} from "@langwatch/clickhouse-client/testing";
+import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
+import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
+import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
+
+const TENANT = `${randomUUID()}-stored-error-redaction`;
+const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
+const REDACTED = "Error code: 401 - Incorrect API key provided: [redacted]";
+const T0 = Date.now() - 60 * 60 * 1000;
+
+const time = (offsetMs: number): string =>
+  new Date(T0 + offsetMs).toISOString().replace("T", " ").replace("Z", "");
+
+function run(scenarioRunId: string, overrides: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ProjectionId: scenarioRunId,
+    TenantId: TENANT,
+    ScenarioRunId: scenarioRunId,
+    ScenarioId: "scenario_1",
+    BatchRunId: "batch_1",
+    ScenarioSetId: "set_1",
+    Version: "v1",
+    Status: "ERROR",
+    StartedAt: time(0),
+    CreatedAt: time(0),
+    UpdatedAt: time(0),
+    _retention_days: 90,
+    ...overrides,
+  };
+}
+
+let ch: ClickHouseClient;
+
+/** A ClickHouse endpoint on the shipped migrations, without the cluster engines. */
+async function startMigratedClickHouse(): Promise<ClickHouseClient> {
+  const [endpoint] = await startTestClickHouseEndpoints({
+    suite: "scenario-stored-error-redaction",
+    names: ["schema"],
+    environment: process.env,
+  });
+  if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+  await migrateTestClickHouseOnce({
+    url: endpoint.url,
+    migrate: async () => {
+      const previousCluster = process.env.CLICKHOUSE_CLUSTER;
+      delete process.env.CLICKHOUSE_CLUSTER;
+      try {
+        await ClickHouseMigrateTask.createFromConfig({
+          config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
+        }).execute();
+      } finally {
+        if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
+      }
+    },
+  });
+  return createClient({
+    url: endpoint.url,
+    clickhouse_settings: { ...DEFAULT_CLICKHOUSE_SETTINGS, date_time_input_format: "best_effort" },
+  });
+}
+
+async function latest(scenarioRunId: string) {
+  const result = await ch.query({
+    query: `
+      SELECT Error, Reasoning AS reasoning, \`Evaluations.Details\` AS details, _retention_days AS retention
+      FROM simulation_runs FINAL
+      WHERE TenantId = {tenantId:String} AND ScenarioRunId = {scenarioRunId:String}
+    `,
+    query_params: { tenantId: TENANT, scenarioRunId },
+    format: "JSONEachRow",
+  });
+  const rows = (await result.json()) as Record<string, unknown>[];
+  return rows[0];
+}
+
+const latestRows = () => Promise.all(["run_failed", "run_judged"].map(latest));
+
+function sweep(dryRun: boolean, saved: StoredErrorRedactionReport[]) {
+  return SimulationStoredErrorRedactionService.create({
+    storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+      client: vendorQueryClient({ vendor: ch, indexes: [] }),
+    }),
+    traces: { findErasedTraceIds: async () => [] },
+  }).redact({
+    dryRun,
+    signal: new AbortController().signal,
+    resumeFrom: null,
+    save: async (report) => void saved.push(report),
+  });
+}
+
+describe("given stored scenario runs whose errors quote a provider key", () => {
+  beforeAll(async () => {
+    ch = await startMigratedClickHouse();
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [
+        run("run_failed", { Error: LEAKED, Reasoning: LEAKED }),
+        run("run_judged", {
+          Status: "FAILED",
+          "Evaluations.EvaluatorId": ["evaluator_1", "evaluator_2"],
+          "Evaluations.Name": ["judge", "tone"],
+          "Evaluations.Status": ["error", "passed"],
+          "Evaluations.Required": [1, 0],
+          "Evaluations.Passed": [null, 1],
+          "Evaluations.Score": [null, null],
+          "Evaluations.Label": ["", ""],
+          "Evaluations.Details": [LEAKED, "token count: 1234, all fine"],
+          "Evaluations.CostAmount": [null, null],
+          "Evaluations.CostCurrency": ["", ""],
+          "Evaluations.InputsJson": ["", ""],
+        }),
+      ],
+      clickhouse_settings: { async_insert: 0 },
+    });
+  }, 300_000);
+
+  afterAll(async () => {
+    if (!ch) return;
+    await ch.command({
+      query: "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: TENANT },
+    });
+    await ch.close();
+  });
+
+  /** @scenario "Scenario errors stored before the fix are redacted by a background step" */
+  it("rewrites the run error and the errored judge's details only, and nothing on a second run", async () => {
+    const dryRunSaves: StoredErrorRedactionReport[] = [];
+    await sweep(true, dryRunSaves);
+    expect(dryRunSaves).toEqual([]);
+    expect((await latest("run_failed"))!.Error).toBe(LEAKED);
+
+    const first = await sweep(false, []);
+    expect(first.rowsRewritten).toBeGreaterThan(0);
+
+    expect((await latest("run_failed"))!.Error).toBe(REDACTED);
+    expect((await latest("run_failed"))!.reasoning).toBe(REDACTED);
+    expect((await latest("run_failed"))!.retention).toBe(90);
+    expect((await latest("run_judged"))!.details).toEqual([
+      REDACTED,
+      "token count: 1234, all fine",
+    ]);
+
+    const stored = await latestRows();
+    const second = await sweep(false, []);
+    expect(second.rowsRewritten).toBe(0);
+    expect(await latestRows()).toEqual(stored);
+  });
+
+  /** @scenario "A run erased while the cleanup rewrites it stays erased" */
+  it("leaves nothing of a run erased while its newer version is inserted", async () => {
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [run("run_erased", { Error: LEAKED, TraceIds: ["trace_erased"] })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    let erased = false;
+    // The trace is erased while the copy is inserted: the delete misses the copy it races.
+    const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async (request) => {
+          if (erased || !request.sql.includes("INSERT INTO")) return client.command(request);
+          erased = true;
+          await ch.command({
+            query:
+              "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String} " +
+              "AND ScenarioRunId IN {runIds:Array(String)}",
+            query_params: { tenantId: TENANT, runIds: ["run_erased"] },
+            clickhouse_settings: { mutations_sync: "2" },
+          });
+          await ch.insert({
+            table: "simulation_runs",
+            format: "JSONEachRow",
+            values: [
+              run("run_erased", {
+                Error: REDACTED,
+                TraceIds: ["trace_erased"],
+                UpdatedAt: time(1),
+              }),
+            ],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+    const erasingAfterRead = ClickHouseSimulationStoredErrorRepository.create({ client: racing });
+
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: erasingAfterRead,
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) =>
+          erased ? traceIds.filter((traceId) => traceId === "trace_erased") : [],
+      },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(erased).toBe(true);
+    const rows = await ch.query({
+      query: `
+        SELECT toString(count()) AS n FROM simulation_runs
+        WHERE TenantId = {tenantId:String} AND ScenarioRunId = 'run_erased'
+      `,
+      query_params: { tenantId: TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([{ n: "0" }]);
+  });
+
+  /** @scenario "A run a newer writer replaced while the cleanup wrote it is read again" */
+  it("redacts the newer version another writer put after the copy", async () => {
+    await ch.insert({
+      table: "simulation_runs",
+      format: "JSONEachRow",
+      values: [run("run_raced", { Error: LEAKED })],
+      clickhouse_settings: { async_insert: 0 },
+    });
+    const client = vendorQueryClient({ vendor: ch, indexes: [] });
+    let raced = false;
+    // A metrics writer carries the stored error into a newer version just after the copy.
+    const racing: Parameters<typeof ClickHouseSimulationStoredErrorRepository.create>[0]["client"] =
+      {
+        query: (request) => client.query(request),
+        command: async (request) => {
+          await client.command(request);
+          if (raced || !request.sql.includes("INSERT INTO")) return;
+          raced = true;
+          await ch.insert({
+            table: "simulation_runs",
+            format: "JSONEachRow",
+            values: [run("run_raced", { Error: LEAKED, UpdatedAt: time(5) })],
+            clickhouse_settings: { async_insert: 0 },
+          });
+        },
+      };
+
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: racing }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(raced).toBe(true);
+    expect((await latest("run_raced"))!.Error).toBe(REDACTED);
+  });
+});
+
+const PRIVATE_ORGANIZATION = privateRouteOrgId("stored-error-private");
+const PRIVATE_TENANT = `${randomUUID()}-stored-error-private`;
+const SHARED_TENANT = `${randomUUID()}-stored-error-shared`;
+
+describe("given leaked scenario runs on the shared instance and on an organization's private instance", () => {
+  let shared: ClickHouseClient;
+  let isolated: ClickHouseClient;
+  let routed: ReturnType<typeof routedTestQueryClient>;
+
+  const errorOn = async (client: ClickHouseClient, tenantId: string) => {
+    const result = await client.query({
+      query: `SELECT Error FROM simulation_runs FINAL WHERE TenantId = {tenantId:String}`,
+      query_params: { tenantId },
+      format: "JSONEachRow",
+    });
+    return ((await result.json()) as { Error: string }[]).map((row) => row.Error);
+  };
+
+  beforeAll(async () => {
+    const endpoints = await startMigratedTestClickHouses({
+      suite: "scenario-stored-error-placements",
+      names: ["shared", "private"],
+      environment: process.env,
+    });
+    const [sharedUrl, privateUrl] = endpoints.map((endpoint) => endpoint.url);
+    if (!sharedUrl || !privateUrl) throw new Error("Two ClickHouse endpoints were not provisioned");
+    shared = createClient({ url: sharedUrl });
+    isolated = createClient({ url: privateUrl });
+    routed = routedTestQueryClient({
+      sharedUrl,
+      privateUrls: { [PRIVATE_ORGANIZATION]: privateUrl },
+      directory: {
+        organizationForTenant: async (tenantId) =>
+          tenantId === PRIVATE_TENANT ? PRIVATE_ORGANIZATION : "organization-shared",
+      },
+    });
+    for (const [client, tenantId] of [
+      [shared, SHARED_TENANT],
+      [isolated, PRIVATE_TENANT],
+    ] as const) {
+      await client.insert({
+        table: "simulation_runs",
+        format: "JSONEachRow",
+        values: [{ ...run("run_failed", { Error: LEAKED }), TenantId: tenantId }],
+        clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+      });
+    }
+  }, 300_000);
+
+  afterAll(async () => {
+    const closed = await Promise.allSettled([routed?.close(), shared?.close(), isolated?.close()]);
+    const failed = closed.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+  });
+
+  /** @scenario "The stored-error cleanup reaches tenants on a private ClickHouse instance" */
+  it("redacts the run on each instance, each in place", async () => {
+    await SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({
+        client: routed.client,
+        privateOrganizations: () => [...routed.client.privateRoutes().keys()],
+      }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+    expect(await errorOn(shared, SHARED_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(isolated, PRIVATE_TENANT)).toEqual([REDACTED]);
+    expect(await errorOn(shared, PRIVATE_TENANT)).toEqual([]);
+  });
+});

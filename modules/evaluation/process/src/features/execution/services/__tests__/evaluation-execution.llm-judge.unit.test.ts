@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -66,6 +67,7 @@ function judgeStructuredAnswering(answer: () => Promise<unknown>) {
         role: "DEFAULT",
         featureDisplayName: "New evaluator model",
         originalErrorMessage: "the verdict did not satisfy the schema",
+        retryable: false,
       });
     }
     return { object: parsed.data, model: MODEL, usage: USAGE, costUsd: 0.0004 };
@@ -298,6 +300,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
     describe("when the judge call fails at the provider after its retries", () => {
       /** @scenario A provider failure records an error result, not an unknown failure */
+      /** @scenario "The native judge's failed call names its cause, not only a reference" */
       it("records an error with a reference and keeps the provider's text out of it", async () => {
         const answer = async () => {
           throw new AiCallFailedError({
@@ -313,9 +316,95 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(result).toMatchObject({ status: "error" });
         expect(result.error).toMatch(
-          /^The judge model call failed \(reference evaluation_\w+\)\.$/,
+          /^The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
         );
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
         expect(JSON.stringify(result)).not.toContain("sk-live-1234");
+      });
+
+      it("keeps a generic line with its reference when the cause has no name", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: "something odd happened",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result.error).toMatch(
+          /^The judge model call failed\. \(reference evaluation_\w+\)$/,
+        );
+      });
+    });
+
+    describe("when a queued run's judge account is out of credit", () => {
+      /** @scenario "An out of credit judge is not retried" */
+      it("records an out of credit error at once instead of handing it back to the queue", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage:
+              "You exceeded your current quota, please check your plan and billing details.",
+            retryable: true,
+          });
+        };
+        const { service } = buildService({ answer });
+        const queuedRun = { ...judgeRun, monitor: { ...monitorWith(PASS_FAIL), queued: true } };
+
+        const result = await service.execute(queuedRun);
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_out_of_credit");
+      });
+    });
+
+    describe("when a queued run's judge provider cannot be reached", () => {
+      const unreachable = (retryable: boolean) => async () => {
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage: "Cannot connect to API",
+          retryable,
+        });
+      };
+      const queuedRun = { ...judgeRun, monitor: { ...monitorWith(PASS_FAIL), queued: true } };
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("makes one call with no provider retries and throws a retryable evaluator error", async () => {
+        const { service, calls } = buildService({ answer: unreachable(true) });
+
+        await expect(service.execute(queuedRun)).rejects.toMatchObject({
+          code: "evaluator_execution_error",
+          retryable: true,
+        });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.maxRetries).toBe(0);
+      });
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("still records an error for a refusal that answers the same every time", async () => {
+        const { service } = buildService({ answer: unreachable(false) });
+
+        const result = await service.execute(queuedRun);
+
+        expect(result).toMatchObject({ status: "error" });
+      });
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("leaves an unqueued run to the provider's own retries", async () => {
+        const { service, calls } = buildService({ answer: unreachable(true) });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(calls[0]?.maxRetries).toBeUndefined();
       });
     });
 

@@ -3,6 +3,7 @@
 package codeblock
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -45,9 +46,14 @@ func TestSweepClaimsByAdoptionOnlyWhereAdoptionTiesTheOrphanToARun(t *testing.T)
 	cmd := exec.Command("sleep", "30")
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	itsOwn, runner := commandLine(cmd.Args), commandLine([]string{"python3", "-s", "-c", "runner"})
+	// Start returns before the child execs; until then it shows this test's command line.
+	require.Eventually(t, func() bool {
+		got, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", cmd.Process.Pid))
+		return err == nil && string(got) == itsOwn
+	}, 5*time.Second, 5*time.Millisecond, "the child never exec'd sleep")
 	entry, ok := readProcEntry(cmd.Process.Pid)
 	require.True(t, ok)
-	itsOwn, runner := commandLine(cmd.Args), commandLine([]string{"python3", "-s", "-c", "runner"})
 
 	savedSubreaper, savedParent, savedStart := subreaperActive, engineParent, engineStartTicks
 	t.Cleanup(func() { subreaperActive, engineParent, engineStartTicks = savedSubreaper, savedParent, savedStart })
