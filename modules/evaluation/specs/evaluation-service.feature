@@ -457,7 +457,7 @@ Feature: Evaluation service boundary
     Given a monitor with a thread idle timeout and no conversation query
     When two traces of one thread queue an evaluation
     Then both commands sit in one queue group named by the thread and the evaluator
-    And a retry, a conversation check and a trace-level command keep a group of their own evaluation
+    And a retry, a conversation check, a micro-batch match and a trace-level command keep a group of their own evaluation
 
   @integration
   Scenario: A thread-level evaluation runs once, the idle window after the thread's last trace

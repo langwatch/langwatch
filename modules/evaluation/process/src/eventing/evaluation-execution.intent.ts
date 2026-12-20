@@ -61,7 +61,7 @@ export class ExecuteEvaluationCommand implements CommandHandler<
     if (payload.conversation?.stage === "ended" && !payload.microbatch) {
       return `exec:${payload.tenantId}:end:${payload.traceId}:${payload.evaluatorId}`;
     }
-    if (payload.threadIdleTimeout && payload.threadIdleTimeout > 0 && payload.threadId) {
+    if (debouncesByThread(payload)) {
       return `exec:${payload.tenantId}:thread:${payload.threadId}:${payload.evaluatorId}`;
     }
     return `exec:${payload.tenantId}:${payload.traceId}:${payload.evaluatorId}`;
@@ -77,11 +77,15 @@ export class ExecuteEvaluationCommand implements CommandHandler<
   }
 }
 
+/** A thread-level command with an idle window: one dedup id per thread and evaluator. */
+function debouncesByThread(payload: ExecuteEvaluationCommandData): boolean {
+  return !!payload.threadId && (payload.threadIdleTimeout ?? 0) > 0;
+}
+
 /** The first send of a thread-level command, delayed by its idle window; not a retry or a check. */
 function waitsOutThreadIdle(payload: ExecuteEvaluationCommandData): boolean {
   return (
-    !!payload.threadId &&
-    (payload.threadIdleTimeout ?? 0) > 0 &&
+    debouncesByThread(payload) &&
     !payload.conversation &&
     !payload.microbatch &&
     (payload.attempt ?? 1) === 1

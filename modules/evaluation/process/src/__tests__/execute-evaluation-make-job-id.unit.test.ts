@@ -96,15 +96,17 @@ describe("ExecuteEvaluationCommand.getAggregateId", () => {
       expect(ExecuteEvaluationCommand.getAggregateId(second)).toBe("thread:thread-abc:mon-1");
     });
 
-    it("keeps a retry, a conversation check and a trace-level run in their evaluation's group", () => {
+    it("keeps a retry, a conversation check, a micro-batch match and a trace-level run in their evaluation's group", () => {
       const own = [
         makePayload({ ...threaded, attempt: 2 }),
         makePayload({ ...threaded, conversation: { stage: "ended" } }),
         makePayload({ ...threaded, conversation: { stage: "arrival" } }),
+        makePayload({ ...threaded, microbatch: { variables: null } }),
         makePayload({ threadId: "thread-abc" }),
       ];
 
       expect(own.map((payload) => ExecuteEvaluationCommand.getAggregateId(payload))).toEqual([
+        "eval-1",
         "eval-1",
         "eval-1",
         "eval-1",
