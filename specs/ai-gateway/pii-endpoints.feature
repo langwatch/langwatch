@@ -31,7 +31,7 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
 
   @unit @regression
   Scenario: A PII call whose charge cannot be recorded answers no cost
-    Given the priced fact cannot be recorded after its retries
+    Given the priced fact is refused on every retry, with no write left that could still land
     When the client POSTs /v1/pii/redact
     Then the response text is redacted as usual
     And the response usage reports a cost of 0, since nothing is billed

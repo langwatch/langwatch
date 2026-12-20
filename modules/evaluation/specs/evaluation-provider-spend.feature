@@ -39,3 +39,11 @@ Feature: An evaluation's provider usage reaches the spend ledger even when the l
     When langevals answers with a verdict
     Then the verdict reaches the caller unchanged, after waiting on the hand-off at most 5 seconds
     And the usage is logged as not written to the ledger, with every figure it carried
+
+  @unit @regression
+  Scenario: An evaluation with two models waits on one hand-off bound, not one per model
+    Given an evaluation whose langevals answer reports usage for two models
+    And a ledger write that fails for both and a hand-off that does not answer
+    When langevals answers with a verdict
+    Then both usages are handed to the worker side by side
+    And the verdict reaches the caller after one hand-off bound, not two

@@ -4819,7 +4819,7 @@ const presentations = {
   instant_eval_spend_not_recorded: {
     title: "The judgement couldn't be recorded",
     describe: () =>
-      "The judgement was made, but we couldn't record it right now, so it isn't billed. Try again in a moment.",
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an

@@ -922,6 +922,7 @@ describe("given a judge call the classifier answers", () => {
 
       await expect(service.judge(call)).rejects.toMatchObject({
         code: "instant_eval_spend_not_recorded",
+        retryable: true,
       });
       expect(attempts).toHaveLength(3);
       const line = lines.findLine("error", "could not be recorded");

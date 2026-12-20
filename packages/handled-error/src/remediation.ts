@@ -1586,7 +1586,7 @@ const registry = {
   },
   instant_eval_spend_not_recorded: {
     tips: [
-      "The judgement was made but its charge could not be recorded, so no verdict was returned and nothing is billed",
+      "The judgement was made but its charge could not be recorded, so no verdict was returned",
       "Retry shortly; a queued online evaluation retries on its own under the same charge, so it is billed once",
     ],
   },

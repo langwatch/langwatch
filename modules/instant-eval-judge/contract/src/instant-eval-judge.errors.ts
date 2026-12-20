@@ -56,7 +56,7 @@ export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
     super(
       "instant_eval_spend_not_recorded",
       "The judgement could not be recorded right now. Try again in a moment.",
-      { httpStatus: 503, fault: "platform", ...options },
+      { httpStatus: 503, fault: "platform", retryable: true, ...options },
     );
     this.name = "InstantEvalJudgeSpendNotRecordedError";
   }

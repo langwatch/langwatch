@@ -85,11 +85,7 @@ export function ownModelCalls({
   });
   const registered = eventing.register(definition);
   if (connected) handOff.connect(heldUntil({ commands: registered.commands, sendsAfter }));
-  const ref = {
-    processName: INSTANT_EVAL_JUDGE_OWN_MODEL_SPEND_PROCESS_NAME,
-    projectId,
-    processKey: REQUEST_ID,
-  };
+  const ref = { processName: INSTANT_EVAL_JUDGE_OWN_MODEL_SPEND_PROCESS_NAME, projectId, processKey: REQUEST_ID };
   const messages = () => store.findMessagesByRef({ ref });
   let stopped: Promise<void> | undefined;
 
@@ -105,6 +101,22 @@ export function ownModelCalls({
         startedAt: NOW,
         requestKey: REQUEST_KEY,
       }),
+    ...messageDriver({ messages, handOff }),
+    /** Stops the runtime, so only the test clock below drives the outbox from here. */
+    stop: () => (stopped ??= eventing.close()),
+    ...outboxClock({ store, process: process.config, ref }),
+  };
+}
+
+/** Drives the outbox message: hands it off again, or waits for its first attempt. */
+function messageDriver({
+  messages,
+  handOff,
+}: {
+  messages: () => ReturnType<ProcessStore["findMessagesByRef"]>;
+  handOff: InstantEvalJudgeOwnModelSpendHandOffService;
+}) {
+  return {
     /** Hands the usage in the outbox message to the real hand-off once more. */
     async handOffAgain() {
       const [message] = await messages();
@@ -121,9 +133,6 @@ export function ownModelCalls({
       });
       return (await messages())[0];
     },
-    /** Stops the runtime, so only the test clock below drives the outbox from here. */
-    stop: () => (stopped ??= eventing.close()),
-    ...outboxClock({ store, process: process.config, ref }),
   };
 }
 

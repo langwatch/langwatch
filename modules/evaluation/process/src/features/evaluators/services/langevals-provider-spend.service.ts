@@ -56,14 +56,17 @@ export class LangevalsProviderSpendService {
       ...input,
       occurredAt: nowInstant().epochMilliseconds,
     });
-    for (const entry of entries) {
-      try {
-        const { status } = await this.deps.spend.recordProviderUsage(entry);
-        // No spend pipeline, or a project with no team to bill: no retry can change either.
-        if (status !== "recorded") this.deps.logger.error({ ...entry, status }, NOT_WRITTEN);
-      } catch (error) {
-        await this.retryLater({ entry, error });
-      }
+    // Side by side, so a call with several models waits on one hand-off bound, not one per model.
+    await Promise.all(entries.map((entry) => this.recordOne({ entry })));
+  }
+
+  private async recordOne({ entry }: { entry: GatewayProviderUsage }): Promise<void> {
+    try {
+      const { status } = await this.deps.spend.recordProviderUsage(entry);
+      // No spend pipeline, or a project with no team to bill: no retry can change either.
+      if (status !== "recorded") this.deps.logger.error({ ...entry, status }, NOT_WRITTEN);
+    } catch (error) {
+      await this.retryLater({ entry, error });
     }
   }
 

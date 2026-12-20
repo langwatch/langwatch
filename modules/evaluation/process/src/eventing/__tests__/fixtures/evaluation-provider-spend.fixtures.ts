@@ -102,16 +102,7 @@ export function evaluationCalls({
   if (connected) handOff.connect(heldUntil({ commands: registered.commands, sendsAfter }));
   const ref = { processName: EVALUATION_PROVIDER_SPEND_PROCESS_NAME, projectId, processKey: REQUEST_ID };
   const messages = () => store.findMessagesByRef({ ref });
-  const evaluator = LangevalsEvaluatorService.create({
-    config: { endpoint: "https://langevals.example", maxRetries: 0, timeoutMs: 5_000 },
-    langevals: { post: async () => Response.json(LANGEVALS_ANSWER) },
-    staging: {
-      stage: async () => {
-        throw new Error("nothing is parked in this test");
-      },
-    },
-    spend,
-  });
+  const evaluator = evaluatorOver({ spend });
   let stopped: Promise<void> | undefined;
 
   return {
@@ -127,6 +118,36 @@ export function evaluationCalls({
         projectId,
         idempotencyKey: IDEMPOTENCY_KEY,
       }),
+    ...messageDriver({ messages, handOff }),
+    /** Stops the runtime, so only the test clock below drives the outbox from here. */
+    stop: () => (stopped ??= eventing.close()),
+    ...outboxClock({ store, process: process.config, ref }),
+  };
+}
+
+/** The evaluator under test, answered by langevals with one verdict and its model usage. */
+function evaluatorOver({ spend }: { spend: LangevalsProviderSpendService }) {
+  return LangevalsEvaluatorService.create({
+    config: { endpoint: "https://langevals.example", maxRetries: 0, timeoutMs: 5_000 },
+    langevals: { post: async () => Response.json(LANGEVALS_ANSWER) },
+    staging: {
+      stage: async () => {
+        throw new Error("nothing is parked in this test");
+      },
+    },
+    spend,
+  });
+}
+
+/** Drives the outbox message: hands it off again, or waits for its first attempt. */
+function messageDriver({
+  messages,
+  handOff,
+}: {
+  messages: () => ReturnType<ProcessStore["findMessagesByRef"]>;
+  handOff: LangevalsProviderSpendHandOffService;
+}) {
+  return {
     /** Hands the usage in the outbox message to the real hand-off once more. */
     async handOffAgain() {
       const [message] = await messages();
@@ -143,9 +164,6 @@ export function evaluationCalls({
       });
       return (await messages())[0];
     },
-    /** Stops the runtime, so only the test clock below drives the outbox from here. */
-    stop: () => (stopped ??= eventing.close()),
-    ...outboxClock({ store, process: process.config, ref }),
   };
 }
 
