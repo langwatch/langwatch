@@ -81577,7 +81577,9 @@ offered wherever those are.
 3. Set `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` on the app and the
    workers, with `AUTH_PROVIDER` set to a provider other than `email`, and
    restart. The "Continue with Claude" button then appears on the sign-in
-   screen, and "Link your Claude account" in settings.
+   screen, and "Link your Claude account" in settings. An installation with
+   exactly one active SSO connection still sends the sign-in page straight to
+   that connection, so the button shows only on the break-glass sign-in there.
 4. Until Anthropic approves the app, only its test users (at most 10) can sign
    in; everyone else is told the Claude sign-in didn't complete.
 
@@ -81591,8 +81593,11 @@ does not allow Sign in with Claude, sign in another way.
 
 Give every account another way in: with Claude turned off, a person who only ever signed in with
 Claude gets back in by resetting a password to their address, or with another
-social method that holds the same verified address. An installation with
-neither has no way back for them.
+social method that holds the same verified address. A password reset needs local
+passwords on: with another federated provider configured, set
+`LOCAL_PASSWORDS_ENABLED=on`, and an address an organization manages through
+its own SSO signs in there instead. An installation with neither way has no way
+back for them.
 
 Anthropic's Linked Identity Terms ask you to show a privacy policy that covers
 sign-in data before an account is created, and to delete that data within 30

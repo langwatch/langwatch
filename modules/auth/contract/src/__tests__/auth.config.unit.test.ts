@@ -154,6 +154,13 @@ describe("auth server configuration", () => {
       ).resolves.toEqual(["google"]);
     });
 
+    /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+    it("leaves a named Claude out too while it is not mounted", async () => {
+      await expect(
+        providers({ AUTH_PROVIDER: "claude", GOOGLE_CLIENT_ID: "g", CLAUDE_CLIENT_ID: "c" }),
+      ).resolves.toEqual(["google"]);
+    });
+
     /** @scenario "Cloud's Connect buttons offer the native providers, never Auth0" */
     it("leaves Auth0 out on cloud, and keeps it on a self-hosted install", async () => {
       const cloud = { IS_SAAS: "true", AUTH_PROVIDER: "auth0", GOOGLE_CLIENT_ID: "g" };

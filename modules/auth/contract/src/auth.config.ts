@@ -159,12 +159,11 @@ function federatedProvidersOf({
   mounted: readonly string[];
 }): string[] {
   if (!authProvider || authProvider === "email") return [];
-  const named = namedProviderServesOnlyLegacySso({
-    authProvider,
-    selfHosted: !isSaas,
-  })
-    ? []
-    : [authProvider];
+  const unmountedClaude = authProvider === "claude" && !mounted.includes("claude");
+  const named =
+    unmountedClaude || namedProviderServesOnlyLegacySso({ authProvider, selfHosted: !isSaas })
+      ? []
+      : [authProvider];
   const social = [
     providers.googleClientId && "google",
     providers.githubClientId && "github",

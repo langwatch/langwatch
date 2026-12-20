@@ -53,18 +53,21 @@ beforeAll(async () => {
   const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
   signingKey = keys.privateKey;
   const jwk = { ...keys.publicKey.export({ format: "jwk" }), alg: "ES256", kid: "claude-key" };
-  const documents: Record<string, () => unknown> = {
-    "/.well-known/openid-configuration": () => ({
-      issuer,
-      authorization_endpoint: `${issuer}/oauth/authorize`,
-      token_endpoint: `${issuer}/v1/oauth/token`,
-      jwks_uri: `${issuer}/jwks.json`,
-      id_token_signing_alg_values_supported: ["ES256"],
-    }),
-    "/jwks.json": () => ({ keys: [jwk] }),
-  };
+  const documents = new Map<string, () => unknown>([
+    [
+      "/.well-known/openid-configuration",
+      () => ({
+        issuer,
+        authorization_endpoint: `${issuer}/oauth/authorize`,
+        token_endpoint: `${issuer}/v1/oauth/token`,
+        jwks_uri: `${issuer}/jwks.json`,
+        id_token_signing_alg_values_supported: ["ES256"],
+      }),
+    ],
+    ["/jwks.json", () => ({ keys: [jwk] })],
+  ]);
   idp = createServer((request, response) => {
-    const document = documents[request.url ?? ""];
+    const document = documents.get(request.url ?? "");
     if (!document) return void response.writeHead(404).end();
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(document()));
