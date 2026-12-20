@@ -3,6 +3,7 @@ import {
   type FilterDefinition,
   type FilterField,
 } from "@langwatch/analytics-filters";
+import { findUnmatchableFilterValues } from "@langwatch/automation-contract";
 
 /**
  * One chip per condition a stored structured filter states. A keyed field
@@ -17,6 +18,10 @@ export type FilterChip =
       /** The key (and subkey) a keyed field selects by; empty otherwise. */
       keys: string[];
       value: string;
+      /** The stored values no result can hold. */
+      unmatchable?: string;
+      /** Other values of the condition can still match, so it is not dead, only those values. */
+      othersMatch?: boolean;
     }
   | {
       kind: "unkeyed";
@@ -147,16 +152,46 @@ function chipsOfField({ field, value }: { field: string; value: unknown }): Filt
   });
 }
 
+/** A stored filter object, or its JSON; anything else reads as no filters. */
+function storedFiltersOf(filters: unknown): Record<string, unknown> {
+  if (typeof filters !== "string") return isRecord(filters) ? filters : {};
+  try {
+    const parsed: unknown = JSON.parse(filters);
+    return isRecord(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The stored values of these filters that can never match, for the list's warning. */
+export function neverMatchingValuesOf(filters: unknown): string[] {
+  return findUnmatchableFilterValues(storedFiltersOf(filters))
+    .filter((found) => !found.othersMatch)
+    .map((found) => shownValue(found.value));
+}
+
+/** An empty stored value reads as `(empty)`, so a warning never shows a blank. */
+function shownValue(value: string): string {
+  return value === "" ? "(empty)" : value;
+}
+
 /** Every chip a stored filter object (or its JSON) shows, in field order. */
 export function filterChipsOf(filters: string | Record<string, unknown>): FilterChip[] {
-  let parsed: unknown = filters;
-  if (typeof filters === "string") {
-    try {
-      parsed = JSON.parse(filters);
-    } catch {
-      return [];
-    }
-  }
-  if (!isRecord(parsed)) return [];
-  return Object.entries(parsed).flatMap(([field, value]) => chipsOfField({ field, value }));
+  const parsed = storedFiltersOf(filters);
+  const unmatchable = findUnmatchableFilterValues(parsed);
+  return Object.entries(parsed).flatMap(([field, value]) =>
+    chipsOfField({ field, value }).map((chip) => {
+      if (chip.kind !== "condition") return chip;
+      const found = unmatchable.filter(
+        (candidate) =>
+          candidate.field === field && candidate.keys.join(":") === chip.keys.join(":"),
+      );
+      if (found.length === 0) return chip;
+      return {
+        ...chip,
+        unmatchable: found.map((candidate) => shownValue(candidate.value)).join(", "),
+        othersMatch: found.every((candidate) => candidate.othersMatch),
+      };
+    }),
+  );
 }

@@ -46,6 +46,8 @@ type PersistPage = {
   confirmedByMicrobatch: ReadonlySet<string>;
   /** The digest of the query each trace was checked against. */
   checkedQueries: Readonly<Record<string, string>>;
+  /** When each trace id last fired, for fires older than the reuse window. */
+  lapsedFires: ReadonlyMap<string, number>;
   /** A delivery after the first: a write may already have landed without its claim. */
   redelivered: boolean;
 };
@@ -106,6 +108,7 @@ export class TriggerSettlementPersistenceService {
       retryableFailures: [],
       confirmedByMicrobatch: new Set(input.confirmedTraceIds ?? []),
       checkedQueries: input.checkedQueries ?? {},
+      lapsedFires: await this.lapsedFiresOf({ trigger, projectId: input.projectId, remaining }),
       redelivered: input.redelivered ?? false,
     };
 
@@ -138,6 +141,20 @@ export class TriggerSettlementPersistenceService {
     });
 
     return input.uniqueTraceIds.filter((traceId) => !alreadySent.has(traceId));
+  }
+
+  /** A reused trace id writes rows of its own, never ones an earlier fire already added. */
+  private async lapsedFiresOf(input: {
+    trigger: TriggerSummary;
+    projectId: string;
+    remaining: string[];
+  }): Promise<ReadonlyMap<string, number>> {
+    if (UNCLAIMED_TRIGGER_ACTIONS.has(input.trigger.action)) return new Map();
+    return this.composition.automation.findLapsedSends({
+      triggerId: input.trigger.id,
+      traceIds: input.remaining,
+      projectId: input.projectId,
+    });
   }
 
   private async tryGetTrigger(input: {
@@ -200,6 +217,7 @@ export class TriggerSettlementPersistenceService {
       tenantId: page.projectId,
       project: page.project,
       occurredAtMs: foldState.occurredAt,
+      lapsedFireAtMs: page.lapsedFires.get(traceId),
       redelivered: page.redelivered,
     });
     if (!unclaimed) await this.claimDispatch(page, traceId);

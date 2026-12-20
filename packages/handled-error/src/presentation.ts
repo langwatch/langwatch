@@ -5940,6 +5940,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
