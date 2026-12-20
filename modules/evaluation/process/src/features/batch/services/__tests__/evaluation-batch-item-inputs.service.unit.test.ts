@@ -147,6 +147,17 @@ describe("a batch item's reported result", () => {
     });
 
     /** @scenario "A batch item's run stores only a preview of its inputs and the item they came from" */
+    it("cuts the preview before a character it would split, so it stays a prefix within 16 KiB", async () => {
+      const inputs = { question: "a".repeat(16_370) + "😀" + "z".repeat(30) };
+      const stored = (await storedInputsOf(batchCommand(), inputs)) as Marker;
+      const preview = stored[OFFLOADED_INPUTS_MARKER_KEY].preview as string;
+
+      expect(Buffer.byteLength(preview, "utf8")).toBeLessThanOrEqual(EVAL_INPUTS_PREVIEW_BYTES);
+      expect(JSON.stringify(inputs).startsWith(preview)).toBe(true);
+      expect(preview).not.toContain("�");
+    });
+
+    /** @scenario "A batch item's run stores only a preview of its inputs and the item they came from" */
     it("stores only the preview when the operator switched offloading off", async () => {
       const keepsInline = {
         offload: async ({ inputs }: { inputs: Record<string, unknown> }) => inputs,
@@ -184,12 +195,14 @@ describe("reading a batch item's inputs again", () => {
     timeWindow?: LangWatchQLTimeWindow;
   }[];
   let rateLimited: boolean;
+  let admissions: number;
   let hydrateFails: boolean;
 
   beforeEach(() => {
     monitor = monitorOf(TRACE_QUERY);
     pages = [];
     rateLimited = false;
+    admissions = 0;
     hydrateFails = false;
   });
 
@@ -216,6 +229,7 @@ describe("reading a batch item's inputs again", () => {
         canSeeCapturedOutput: true,
       }),
       assertLangWatchQLWithinBounds: async () => {
+        admissions += 1;
         if (rateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
       },
       validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
@@ -230,7 +244,9 @@ describe("reading a batch item's inputs again", () => {
           isComplete: true,
         };
       },
-      executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
+      executeLangWatchQL: async () => {
+        throw new Error("a stored item names its conversation, so none is looked up");
+      },
     });
     const monitors = createApiFixture<MonitorApi>({ findById: async () => monitor as never });
     const stored = makeOffload();
@@ -256,6 +272,7 @@ describe("reading a batch item's inputs again", () => {
         timeWindow: { start: "2026-12-17T00:00:00.000Z", end: "2026-12-18T00:00:00.000Z" },
       },
     ]);
+    expect(admissions).toBe(1);
   });
 
   /** @scenario "A batch item's full inputs are read again from its trace or conversation" */

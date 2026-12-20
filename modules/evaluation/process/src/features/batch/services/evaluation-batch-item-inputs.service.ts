@@ -8,10 +8,7 @@ import {
 } from "../../../rules/evaluation-batch-inputs.rules.ts";
 import { batchTimeWindowOf } from "../../../rules/evaluation-batch.rules.ts";
 import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
-import {
-  DRAFT_CONVERSATION_KEY,
-  draftVariablesOf,
-} from "../../../rules/evaluation-draft-test.rules.ts";
+import { draftVariablesOf } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationInputsOffloadService } from "../../execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationBatchPageService } from "./evaluation-batch-page.service.ts";
 
@@ -103,18 +100,13 @@ export class EvaluationBatchItemInputsService implements InputResolution {
       sql,
       isInstantEvalsEnabled: false,
     }).appFunctions;
-    const { rows } = await this.pages.read({
+    const rows = await this.pages.readItemRows({
       admit: () => this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: tenantId }),
       passCaller,
       sql,
       calls,
-      keys: [
-        {
-          TraceId: source.traceId,
-          ...(byConversation ? { [DRAFT_CONVERSATION_KEY]: source.conversationId } : {}),
-        },
-      ],
-      byConversation,
+      traceId: source.traceId,
+      conversationId: byConversation ? source.conversationId : null,
       timeWindow: batchTimeWindowOf({ startMs: source.periodStartMs, endMs: source.periodEndMs }),
     });
     const [row] = rows;

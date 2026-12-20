@@ -97,12 +97,13 @@ export function inputsPreviewOf({
     return { value: serialized, truncated: false };
   }
 
-  return {
-    value: Buffer.from(serialized.slice(0, previewBytes), "utf8")
-      .subarray(0, previewBytes)
-      .toString("utf8"),
-    truncated: true,
-  };
+  let head = serialized.slice(0, previewBytes);
+  if (/[\uD800-\uDBFF]$/u.test(head)) head = head.slice(0, -1);
+  const bytes = Buffer.from(head, "utf8");
+  let end = Math.min(previewBytes, bytes.length);
+  // Never cut inside a character: back off past its continuation bytes and its lead byte.
+  while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end -= 1;
+  return { value: bytes.subarray(0, end).toString("utf8"), truncated: true };
 }
 
 function escapeRegExp(value: string): string {
