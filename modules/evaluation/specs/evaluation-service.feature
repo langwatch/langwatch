@@ -453,6 +453,26 @@ Feature: Evaluation service boundary
     Then executeEvaluation is delayed and deduplicated per thread and evaluator for that idle window
 
   @unit
+  Scenario: A thread-level evaluation's commands share one queue group per thread and evaluator
+    Given a monitor with a thread idle timeout and no conversation query
+    When two traces of one thread queue an evaluation
+    Then both commands sit in one queue group named by the thread and the evaluator
+    And a retry, a conversation check and a trace-level command keep a group of their own evaluation
+
+  @integration
+  Scenario: A thread-level evaluation runs once, the idle window after the thread's last trace
+    Given a monitor with a thread idle timeout
+    When a thread's first trace queues an evaluation and a second trace queues one before the window ends
+    Then the evaluation runs once, on the second trace, the idle window after the second trace
+    And not the idle window after the first trace
+
+  @integration
+  Scenario: A thread that resumes after it was judged is judged again on its new last trace
+    Given a thread judged after its idle window
+    When a new trace of the thread queues an evaluation
+    Then the evaluation runs again on the new trace, the idle window after it
+
+  @unit
   Scenario: A trace evaluation queued before the pipeline is connected is refused by name
     Given an installed evaluation module whose evaluation_processing senders are not connected
     When trace queues an evaluation

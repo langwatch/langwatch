@@ -30,7 +30,15 @@ export class ExecuteEvaluationCommand implements CommandHandler<
 
   private constructor(private readonly intent: Pick<EvaluationExecutionIntentService, "execute">) {}
 
+  /**
+   * A thread-level command waiting out its idle window shares one group per thread and evaluator:
+   * the dedup only finds, replaces and pushes back a waiting job in the sender's own group, so the
+   * thread runs once, the idle window after its last trace.
+   */
   static getAggregateId(payload: ExecuteEvaluationCommandData): string {
+    if (waitsOutThreadIdle(payload)) {
+      return `thread:${payload.threadId}:${payload.evaluatorId}`;
+    }
     return payload.evaluationId;
   }
 
@@ -67,4 +75,15 @@ export class ExecuteEvaluationCommand implements CommandHandler<
   handle(command: Command<ExecuteEvaluationCommandData>): Promise<EvaluationProcessingEvent[]> {
     return this.intent.execute(command.data);
   }
+}
+
+/** The first send of a thread-level command, delayed by its idle window; not a retry or a check. */
+function waitsOutThreadIdle(payload: ExecuteEvaluationCommandData): boolean {
+  return (
+    !!payload.threadId &&
+    (payload.threadIdleTimeout ?? 0) > 0 &&
+    !payload.conversation &&
+    !payload.microbatch &&
+    (payload.attempt ?? 1) === 1
+  );
 }
