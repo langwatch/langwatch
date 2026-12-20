@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable capability exposed by the composed Suite application.
 
-Peers call these through the token, declared at `../contract/src/suite.api.ts:45`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/suite.api.ts:46`; nothing else in this package is public.
 
 #### `listByIds`
 
@@ -145,7 +145,7 @@ updateTestSuite(input: ScenarioTestSuiteUpdateInput): Promise<ScenarioTestSuite>
 #### `run`
 
 ```typescript
-run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string }>;
+run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators?: ShadowedEvaluator[] }>;
 ```
 
 #### `runAll`
@@ -244,7 +244,7 @@ platformUrl(input: { projectSlug: string; path: string }): string;
 
 |             |                                       |
 | ----------- | ------------------------------------- |
-| Declared at | `src/transport/run-plans.rest.ts:158` |
+| Declared at | `src/transport/run-plans.rest.ts:167` |
 | Base URL    | `/api/v1/run-plans`                   |
 | Addressing  | v1-only                               |
 | Credential  | project                               |
@@ -253,7 +253,7 @@ platformUrl(input: { projectSlug: string; path: string }): string;
 
 List the project's run plans. Archived plans are left out unless includeArchived is set. Test suites are not run plans and are listed by the test suites family.
 
-Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:163`.
+Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:172`.
 
 Answers at `/api/v1/run-plans`.
 
@@ -262,14 +262,14 @@ Answers at `/api/v1/run-plans`.
 interface Query {
   includeArchived?: string;
 }
-// Response: z.array(runPlanWireSchema) (inline, src/transport/run-plans.rest.ts:166)
+// Response: z.array(runPlanWireSchema) (inline, src/transport/run-plans.rest.ts:175)
 ```
 
 #### `POST /run` · `runRunPlan`
 
 Run a configuration under a name. The name identifies the run plan: send a name already in use and that plan's configuration is replaced with this one, send a new name and the plan is created, send no name and one is derived from what the run covers and what it runs against.
 
-Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:181`.
+Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:190`.
 
 Answers at `/api/v1/run-plans/run`.
 
@@ -282,7 +282,7 @@ type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-
 
 Read one run plan. An id the project does not hold, and a test suite id, both answer 404 suite_not_found.
 
-Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:206`.
+Permission `scenarios:view`. Declared at `src/transport/run-plans.rest.ts:215`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -298,7 +298,7 @@ type Response = z.infer<typeof runPlanWireSchema>; // ../contract/src/suite-rest
 
 Run a plan again
 
-Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:221`.
+Permission `scenarios:create`. Declared at `src/transport/run-plans.rest.ts:230`.
 
 Answers at `/api/v1/run-plans/:id/run`.
 
@@ -322,7 +322,7 @@ type Response = z.infer<typeof runPlanRunResultSchema>; // src/rules/suite-wire-
 
 Archive a run plan. The plan stops being listed and its run history is kept. The scenarios it referenced are left where they are.
 
-Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:249`.
+Permission `scenarios:manage`. Declared at `src/transport/run-plans.rest.ts:258`.
 
 Answers at `/api/v1/run-plans/:id`.
 
@@ -455,7 +455,7 @@ interface Response {
 
 |             |                                         |
 | ----------- | --------------------------------------- |
-| Declared at | `src/transport/test-suites.rest.ts:232` |
+| Declared at | `src/transport/test-suites.rest.ts:233` |
 | Base URL    | `/api/v1/test-suites`                   |
 | Addressing  | v1-only                                 |
 | Credential  | project                                 |
@@ -464,7 +464,7 @@ interface Response {
 
 List the project's test suites. Archived suites are left out unless includeArchived is set. Run plans are not test suites and are listed by the run plans family.
 
-Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:237`.
+Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:238`.
 
 Answers at `/api/v1/test-suites`.
 
@@ -473,48 +473,48 @@ Answers at `/api/v1/test-suites`.
 interface Query {
   includeArchived?: string;
 }
-// Response: z.array(testSuiteWireSchema) (inline, src/transport/test-suites.rest.ts:240)
+// Response: z.array(testSuiteWireSchema) (inline, src/transport/test-suites.rest.ts:241)
 ```
 
 #### `POST /` · `createTestSuite`
 
 Create a test suite. It starts empty: scenarios join it by being filed into it, and the targets a run goes against are sent with the run. It may declare fields and attach evaluators from the start.
 
-Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:253`.
+Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:254`.
 
 Answers at `/api/v1/test-suites`.
 
 ```typescript
-type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:271
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:226
+type Body = z.infer<typeof testSuiteCreateInputSchema>; // src/rules/suite-wire-v1.rules.ts:282
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:237
 ```
 
 #### `GET /templates` · `listSuiteTemplates`
 
 List suite templates
 
-Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:279`.
+Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:280`.
 
 Answers at `/api/v1/test-suites/templates`.
 
 ```typescript
-// Response: z.array(suiteTemplateSchema) (inline, src/transport/test-suites.rest.ts:281)
+// Response: z.array(suiteTemplateSchema) (inline, src/transport/test-suites.rest.ts:282)
 ```
 
 #### `POST /templates/:templateId/apply` · `applySuiteTemplate`
 
 Apply a suite template
 
-Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:290`.
+Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:291`.
 
 Answers at `/api/v1/test-suites/templates/:templateId/apply`.
 
 ```typescript
-// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:509
+// Params: suiteTemplateIdParamsSchema, ../contract/src/suite.ts:520
 interface Params {
   templateId: string;
 }
-// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:519
+// Body: applySuiteTemplateBodySchema, ../contract/src/suite.ts:530
 interface Body {
   fit: {
     agentName: string;
@@ -523,7 +523,7 @@ interface Body {
   };
   name?: string;
 }
-// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:498
+// Response: appliedSuiteTemplateSchema, ../contract/src/suite.ts:509
 interface Response {
   suiteId: string;
   slug: string;
@@ -536,7 +536,7 @@ interface Response {
 
 Read one test suite
 
-Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:326`.
+Permission `scenarios:view`. Declared at `src/transport/test-suites.rest.ts:327`.
 
 Answers at `/api/v1/test-suites/:id`.
 
@@ -545,28 +545,28 @@ Answers at `/api/v1/test-suites/:id`.
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:259
+type Response = z.infer<typeof testSuiteDetailWireSchema>; // src/rules/suite-wire-v1.rules.ts:270
 ```
 
 #### `PATCH /:id` · `updateTestSuite`
 
 Edit a test suite: its name, the fields it declares, the evaluators attached to it. Send only what changes. The slug is kept on a rename, so links and run history stay where they are.
 
-Permission `scenarios:update`. Declared at `src/transport/test-suites.rest.ts:347`.
+Permission `scenarios:update`. Declared at `src/transport/test-suites.rest.ts:348`.
 
 Answers at `/api/v1/test-suites/:id`.
 
 ```typescript
 type Params = z.infer<typeof testSuiteIdParamsSchema>; // ../contract/src/suite-rest.schemas.ts:72
-type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:282
-type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:226
+type Body = z.infer<typeof testSuiteUpdateInputSchema>; // src/rules/suite-wire-v1.rules.ts:293
+type Response = z.infer<typeof testSuiteWireSchema>; // src/rules/suite-wire-v1.rules.ts:237
 ```
 
 #### `DELETE /:id` · `archiveTestSuite`
 
 Archive a test suite. The scenarios filed in it are archived with it, in one step, because the suite is where they live.
 
-Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:370`.
+Permission `scenarios:manage`. Declared at `src/transport/test-suites.rest.ts:371`.
 
 Answers at `/api/v1/test-suites/:id`.
 
@@ -583,7 +583,7 @@ interface Response {
 
 Run a test suite
 
-Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:394`.
+Permission `scenarios:create`. Declared at `src/transport/test-suites.rest.ts:395`.
 
 Answers at `/api/v1/test-suites/:id/run`.
 
@@ -770,7 +770,7 @@ type Input = z.infer<typeof suiteProjectInputSchema>; // ../contract/src/suite-t
 // Output: suiteTemplateSchema.array() (inline, ../contract/src/suite.trpc.ts:165)
 
 // suites.testSuites.applyTemplate
-// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:482
+// Input: applySuiteTemplateTrpcInputSchema, ../contract/src/suite.ts:493
 interface Input {
   templateId: string;
   fit: {
@@ -781,7 +781,7 @@ interface Input {
   name?: string;
   projectId: string;
 }
-type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:498
+type Output = z.infer<typeof appliedSuiteTemplateSchema>; // ../contract/src/suite.ts:509
 ```
 
 ## Sockets
