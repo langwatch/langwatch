@@ -66,7 +66,7 @@ describe("spendRecordsOf", () => {
 
     it("stores one call's cost in all, its request fee counted once", () => {
       const records = spendRecordsOf({
-        input: { texts: ["aa", "b", "c"], recordKeys: ["t:1", "t:2", "t:3"] },
+        input: { texts: ["a", "b", "c"], recordKeys: ["t:1", "t:2", "t:3"] },
         callDurationsMs: [90],
       });
       const stored = records.map((record) =>
