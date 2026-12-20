@@ -291,6 +291,31 @@ describe("evaluationRun foldProjection", () => {
         expect(afterReported.inputs).toEqual(inputs);
       });
 
+      it("leaves a reported run with no scheduled event unscheduled", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const afterReported = projection.apply(createInitState(), createReportedEvent());
+
+        expect(afterReported.scheduledAt).toBeNull();
+      });
+
+      /** @scenario "A backfill result is scheduled at its trace's time, as an online result" */
+      it("schedules a backfill result at its trace's time", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const traceAt = 1_699_000_000_000;
+        const afterReported = projection.apply(
+          createInitState(),
+          createReportedEvent({
+            createdAt: 1_701_000_000_000,
+            occurredAt: traceAt,
+            data: { origin: "backfill", label: "Billing and refunds" },
+          }),
+        );
+
+        expect(afterReported.scheduledAt).toBe(traceAt);
+        expect(afterReported.startedAt).toBe(traceAt);
+        expect(afterReported.completedAt).toBe(traceAt);
+      });
+
       it("defaults inputs to null when not provided", () => {
         const projection = new EvaluationRunFoldProjection({
           store: createStubStore(),
@@ -501,6 +526,45 @@ describe("evaluationRun foldProjection", () => {
           lastAttemptAt: 1_700_000_015_000,
           nextAttemptAt: null,
         });
+      });
+    });
+
+    describe("when the stuck-run sweep's error completion is accepted after a reported result", () => {
+      /** @scenario "A result recorded just before the sweep's error is kept" */
+      it("keeps the reported result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const reported = projection.apply(createInitState(), createReportedEvent());
+
+        const swept = projection.apply(
+          reported,
+          createCompletedEvent({
+            data: {
+              status: "error",
+              score: null,
+              passed: null,
+              error: "The evaluation stopped making progress",
+            },
+          }),
+        );
+
+        expect(swept).toMatchObject({ status: "processed", score: 0.9, passed: true, error: null });
+      });
+    });
+
+    describe("when a reported result is accepted after the sweep's error completion", () => {
+      /** @scenario "A result recorded just after the sweep's error replaces it" */
+      it("replaces the error with the result", () => {
+        const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
+        const swept = projection.apply(
+          projection.apply(createInitState(), createStartedEvent()),
+          createCompletedEvent({
+            data: { status: "error", score: null, passed: null, error: "stopped" },
+          }),
+        );
+
+        const reported = projection.apply(swept, createReportedEvent());
+
+        expect(reported).toMatchObject({ status: "processed", score: 0.9, error: null });
       });
     });
   });

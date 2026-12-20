@@ -125,3 +125,21 @@ f06e730c02b078050502cad0cb8e70547d556583:modules/langy/process/src/rules/__tests
 7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:97
 7065966f65ea2583dc19c54258262f53867cc99b:modules/workflow/process/src/rules/__tests__/nlp-lambda-config.rules.unit.test.ts:generic-api-key:102
 7065966f65ea2583dc19c54258262f53867cc99b:services/aigateway/domain/private_endpoint_envelope_test.go:generic-api-key:123
+
+# Stored-error redaction tests: made-up provider key strings (sk-proj-abcd1234wxyz and
+# similar) that the redaction is tested against. None was ever a credential. The tests now
+# split each string at run time, so the tree is clean; only this commit carries the literals.
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/contract/src/__tests__/stored-error-redaction.unit.test.ts:aws-access-token:131
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/contract/src/__tests__/stored-error-redaction.unit.test.ts:generic-api-key:126
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/contract/src/__tests__/stored-error-redaction.unit.test.ts:generic-api-key:129
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/contract/src/__tests__/stored-error-redaction.unit.test.ts:generic-api-key:51
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/process/src/repositories/clickhouse/__tests__/evaluation-stored-error-redaction.integration.test.ts:generic-api-key:18
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/evaluation/process/src/services/__tests__/evaluation-stored-error-redaction.service.unit.test.ts:generic-api-key:8
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/scenario/process/src/eventing/__tests__/simulationRunState.errorRedaction.unit.test.ts:generic-api-key:29
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/scenario/process/src/repositories/clickhouse/__tests__/simulation-stored-error-redaction.integration.test.ts:generic-api-key:20
+7cb96e02bffeb2ad9dac87cfaf6aac2bb2443dc6:modules/scenario/process/src/services/__tests__/simulation-stored-error-redaction.service.unit.test.ts:generic-api-key:7
+
+# An evaluator-failure test wrote its Azure key fixture as one literal, which clears the
+# generic-api-key entropy bar. It was never a credential; the fixture is now built from a
+# repeated low-entropy piece, so only this pull request's history still carries the literal.
+a0e0784670d8f298f4d9f89dbd2010d3124c0487:modules/evaluation/contract/src/__tests__/evaluator-failure.unit.test.ts:generic-api-key:22

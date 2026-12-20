@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     status: void 0 as Record<string, unknown> | undefined,
-    triggerResult: { started: true } as { started: boolean },
+    triggerResult: { started: true } as { started: boolean; reason?: string },
     pages: [{ outcome: "page", entries: [], hasMore: false, nextCursor: null }] as Record<
       string,
       unknown
@@ -77,6 +77,7 @@ const settledStatus = (overrides: Record<string, unknown>) => ({
   lastRunTopicsCount: 0,
   lastRunSubtopicsCount: 0,
   nextRunAt: null,
+  topicsEvaluationId: null,
   ...overrides,
 });
 
@@ -157,6 +158,34 @@ describe("when a run is asked for while one is already underway", () => {
   });
 });
 
+describe("given the project's topics come from its topic clustering evaluation", () => {
+  /** @scenario "The topic settings show where a moved project's topics come from" */
+  it("links to the evaluation instead of offering a manual run", () => {
+    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
+
+    renderWithTopicHost(
+      <TopicClusteringScreen />,
+      new FakeTopicHost({ project: { id: "project-1", slug: "acme" } }),
+    );
+
+    expect(screen.queryByRole("button", { name: /run topic clustering/i })).toBeNull();
+    expect(screen.queryByText("Next scheduled run")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Open the Topics evaluation" }).getAttribute("href"),
+    ).toBe("/acme/online-evaluations/monitor_topics");
+  });
+
+  it("says no run started when a page opened before the switch asks for one", () => {
+    state.triggerResult = { started: false, reason: "topics_from_evaluation" };
+    const { host } = renderWithTopicHost(<TopicClusteringScreen />);
+
+    fireEvent.click(screen.getByRole("button", { name: /run topic clustering/i }));
+
+    expect(host.successes).toHaveLength(0);
+    expect(host.infos.at(-1)?.title).toBe("Topics now come from an online evaluation");
+  });
+});
+
 describe("when a run is asked for and starts", () => {
   it("asks for the project in scope and says the run began", () => {
     const { host } = renderWithTopicHost(<TopicClusteringScreen />);
@@ -192,6 +221,40 @@ const run = (runId: string, overrides: Record<string, unknown> = {}) => ({
   topicsCount: 2,
   subtopicsCount: 3,
   ...overrides,
+});
+
+describe("given a failed daily run in the history", () => {
+  const failed = () => {
+    state.pages = [
+      {
+        outcome: "page",
+        entries: [run("run-1", { outcome: "failed", errorCode: "unexpected" })],
+        hasMore: false,
+        nextCursor: null,
+      },
+    ];
+  };
+
+  it("says it retries at the next scheduled run for a project on the daily clustering", () => {
+    failed();
+
+    renderWithTopicHost(<TopicClusteringScreen />);
+
+    expect(screen.getAllByText(/retries automatically at the next scheduled run/i)).toHaveLength(1);
+  });
+
+  /** @scenario "The topic settings show where a moved project's topics come from" */
+  it("promises no retry once the project's topics come from its evaluation", () => {
+    failed();
+    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
+
+    renderWithTopicHost(<TopicClusteringScreen />);
+
+    expect(screen.queryByText(/retries automatically/i)).toBeNull();
+    expect(
+      screen.getByText(/the topics evaluation has replaced the daily clustering/i),
+    ).toBeTruthy();
+  });
 });
 
 describe("given a run history with no runs", () => {
