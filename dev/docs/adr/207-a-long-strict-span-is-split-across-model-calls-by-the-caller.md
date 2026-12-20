@@ -325,15 +325,15 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 17. **A trace's spans share calls (v17).** A coalesced record-span job hands all its spans to
     redaction at once (`CommandHandler.handleBatch`). Spans at one level are sent in order, a span
     joining the open call while the call stays within 8,000 characters; a span is never cut across
-    calls and a longer one goes alone, as before. Each span is still priced alone: the call's
-    texts are billed per span under the span's own record key, so its request id, characters and
-    price are those of the span sent by itself, and a retried job that groups spans differently
-    bills nothing twice. Our cost, request fee included, is shared by characters. A span delivered
-    twice in one job is sent in a second round, alone. A call that falls back takes all its spans
-    to Presidio together, and when Presidio fails on one text of a shared call, all the call's
-    texts go on to Google DLP where the project has it on: the same project's spans, the boundary
-    one span's texts already had. Each span is stored as its call answers and, outside
-    production, every call is tried, so a call that fails marks only its own spans incomplete.
+    calls and a longer one goes alone, as before. Each span is still priced alone: the call's texts
+    are billed per span under the span's own record key, so its request id, characters and price are
+    those of the span sent by itself, and a retried job that groups spans differently bills nothing
+    twice. Our cost, request fee included, is shared by characters. A span delivered twice in one
+    job is sent in a second round, alone. A shared call that fails retries each span alone on
+    Presidio, so only a span Presidio fails on reaches Google DLP, with that span's texts only: no
+    more text goes to DLP than when spans were sent one by one, and a span Presidio answers keeps
+    its answer. Each span is stored as its call answers and, outside production, every call is
+    tried, so a call that fails marks only its own spans incomplete.
     Rejected: a wait window joining spans of a trace across jobs (adds latency to every span for
     the few traces split across jobs).
 

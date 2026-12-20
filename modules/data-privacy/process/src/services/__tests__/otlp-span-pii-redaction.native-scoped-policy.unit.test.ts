@@ -1038,4 +1038,45 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
 
     expect(attr(span, "conversation.text")).toBe("reservation 00528000043000 confirmed");
   });
+
+  describe("given strict PII and Presidio fails on one span of a shared call", () => {
+    /** @scenario "A trace's spans share one PII model call" */
+    it("sends only that span's texts to Google DLP, and the other keeps its Presidio result", async () => {
+      const dlpTexts: string[] = [];
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: {
+          clearPresidio: async ({ texts }: { texts: string[] }) => {
+            if (texts.some((text) => text.includes("Ann"))) throw new Error("presidio failed");
+            return texts.map((text) => text.replace("John", "<PRESIDIO>"));
+          },
+          clearGoogleDlp: async ({ text }: { text: string }): Promise<PiiClearing> => {
+            dlpTexts.push(text);
+            return { kind: "redacted", text: text.replace("Ann", "<DLP>") };
+          },
+          close: async () => undefined,
+        },
+        isLangevalsConfigured: async () => true,
+        isProduction: true,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 250_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+        featureFlags: allFlagsOff,
+      });
+      const failing = { ...spanWith({ input: "I am Ann" }), spanId: "a" };
+      const answered = { ...spanWith({ input: "I am John" }), spanId: "b" };
+
+      await service.redactSpans({
+        spans: [failing, answered].map((span) => ({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT" as const,
+        })),
+        tenantId: TENANT,
+      });
+
+      expect(dlpTexts).toEqual(["I am Ann"]);
+      expect(attr(failing, "input")).toBe("I am <DLP>");
+      expect(attr(answered, "input")).toBe("I am <PRESIDIO>");
+    });
+  });
 });
