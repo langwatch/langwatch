@@ -15,9 +15,11 @@
 -- A ReplacingMergeTree refuses a projection until deduplicate_merge_projection_mode
 -- says what a merge does to it; 'rebuild' rebuilds it from the merged rows.
 --
--- No MATERIALIZE PROJECTION: rows are kept only where recall is switched on, and
--- a part written before this file is read from the table itself, which stays
--- correct, until a merge or the trace-time TTL rewrites it with the projection.
+-- No MATERIALIZE PROJECTION: a part written before this file is read from the
+-- table itself, which stays correct and no slower than before, in the same read
+-- that uses the projection for newer parts. ClickHouse never merges such a part
+-- with a newer one (their projection sets differ), so it goes when its rows'
+-- trace-time TTL expires.
 -- ============================================================================
 
 -- +goose StatementBegin
