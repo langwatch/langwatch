@@ -1584,6 +1584,12 @@ const registry = {
       "Lower the requested limit, or split the selection across more than one run with a keyset predicate on (TraceId, SpanId) where the statement projects SpanId, and on TraceId alone where it does not",
     ],
   },
+  instant_eval_spend_not_recorded: {
+    tips: [
+      "The judgement was made but its charge could not be recorded, so no verdict was returned and nothing is billed",
+      "Retry shortly; a queued online evaluation retries on its own under the same charge, so it is billed once",
+    ],
+  },
   lwql_app_function_key_cap: {
     tips: [
       "Read `meta.cap` and `meta.distinct`; the query needs more distinct keys than one run may read",

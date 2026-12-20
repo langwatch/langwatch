@@ -8,6 +8,7 @@ import { evaluationBatchEventing } from "./eventing/evaluation-batch.pipeline.ts
 import { evaluationLifecycleEventing } from "./eventing/evaluation-lifecycle.pipeline.ts";
 import { evaluationMicrobatchEventing } from "./eventing/evaluation-microbatch.pipeline.ts";
 import { evaluationProcessingEventing } from "./eventing/evaluation-processing.pipeline.ts";
+import { evaluationProviderSpendEventing } from "./eventing/evaluation-provider-spend.pipeline.ts";
 import {
   EVALUATION_ID_INDEXES,
   EVALUATION_SECOND_ID_INDEXES,
@@ -30,6 +31,7 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withEventing(evaluationLifecycleEventing)
   .withEventing(evaluationMicrobatchEventing)
   .withEventing(evaluationBatchEventing)
+  .withEventing(evaluationProviderSpendEventing)
   .withMigrations(({ repositories, dependencies }) => [
     defineMigrationStep({
       id: "evaluation:redact-stored-evaluator-errors",

@@ -876,7 +876,7 @@ describe("given a judge call the classifier answers", () => {
   });
 
   describe("when its priced fact cannot be appended", () => {
-    it("logs it and keeps the verdict", async () => {
+    function failingAppend({ failures }: { failures: number }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
         projects: MemoryInstantEvalJudgeProjectRepository.create({
@@ -886,6 +886,7 @@ describe("given a judge call the classifier answers", () => {
       const { logger, lines } = createTestLogger();
       const classifier = { classify: async () => answered(500) };
       const limiter = MemoryInstantEvalRateLimiter.create();
+      const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
@@ -893,18 +894,39 @@ describe("given a judge call the classifier answers", () => {
         classifier,
         ...publicInstantEvalJudgeRouter({ classifier, limiter }),
         isCloud: true,
-        recordSpendPriced: async () => {
-          throw new Error("queue down");
+        recordSpendPriced: async (fact) => {
+          attempts.push(fact);
+          if (attempts.length <= failures) throw new Error("queue down");
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
         logger,
+        sleep: async () => {},
       });
+      return { service, attempts, lines };
+    }
+
+    /** @scenario "A judge call whose spend append fails once is recorded on retry, once" */
+    it("appends it again under the same request id and answers the verdict", async () => {
+      const { service, attempts } = failingAppend({ failures: 1 });
 
       const answer = await service.judge(call);
 
       expect(answer.outcome).toBe("judged");
-      expect(lines.findLine("error", "could not be recorded")?.requestId).toBe("minted");
+      expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted"]);
+    });
+
+    /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
+    it("fails the call after three attempts and logs the price it could not record", async () => {
+      const { service, attempts, lines } = failingAppend({ failures: 3 });
+
+      await expect(service.judge(call)).rejects.toMatchObject({
+        code: "instant_eval_spend_not_recorded",
+      });
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "could not be recorded");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.priceNanoUsd).toBe(attempts[0]?.priceNanoUsd);
     });
   });
 });

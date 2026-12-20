@@ -53,7 +53,7 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Given the spend pipeline refuses the usage
     When an evaluation answers with a verdict
     Then the verdict is returned unchanged
-    And the refusal is logged with every figure it carried
+    And a refusal is logged with every figure it carried, and a write that throws is handed to the worker to retry (modules/evaluation/specs/evaluation-provider-spend.feature)
 
   @unit
   Scenario: A platform feature or playground call through the execution proxy lands on the ledger
@@ -96,4 +96,4 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     When a classification answers
     Then the provider tokens land on the ledger as instant_eval_decision_model spend
     And the Instant Evals customer price stays zero
-    And a ledger refusal is logged and keeps the verdict
+    And a ledger refusal is logged and keeps the verdict, and a write that throws is handed to the worker to retry (modules/instant-eval-judge/specs/instant-eval-judge-own-model-spend.feature)

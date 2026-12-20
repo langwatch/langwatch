@@ -25,6 +25,13 @@ function answering(body: unknown): LangevalsChannel {
   return { post: async () => Response.json(body) };
 }
 
+/** The worker's hand-off is not under test here; one a write would reach refuses. */
+const noHandOff = {
+  requestWrite: async () => {
+    throw new Error("no hand-off in this test");
+  },
+};
+
 const noStaging = {
   stage: async () => {
     throw new Error("nothing is parked in this test");
@@ -45,7 +52,7 @@ describe("LangevalsClusteringService provider usage", () => {
         usage: [EMBEDDINGS_USAGE],
       }),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger }),
+      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
     });
 
     const outcome = await service.request({
@@ -85,7 +92,7 @@ describe("LangevalsClusteringService provider usage", () => {
         usage: [EMBEDDINGS_USAGE],
       }),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger }),
+      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
     });
     const attempt = () =>
       service.request({
@@ -117,7 +124,7 @@ describe("LangevalsEvaluatorService provider usage", () => {
       config: { endpoint: "https://langevals.example", maxRetries: 0, timeoutMs: 5_000 },
       langevals: answering(body),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend }),
+      spend: LangevalsProviderSpendService.create({ spend, handOff: noHandOff }),
     });
   }
 

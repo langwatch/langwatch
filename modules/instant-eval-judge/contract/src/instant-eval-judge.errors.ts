@@ -46,6 +46,23 @@ export class InstantEvalFreeBudgetExhaustedError extends HandledError {
 }
 
 /**
+ * A judge call was paid but its priced fact could not be recorded after retries under its one
+ * request id, so it fails rather than report a cost the ledger never holds (ADR-174 decision 8).
+ */
+export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
+  declare readonly code: "instant_eval_spend_not_recorded";
+
+  constructor(options: { reasons?: readonly Error[] } = {}) {
+    super(
+      "instant_eval_spend_not_recorded",
+      "The judgement could not be recorded right now. Try again in a moment.",
+      { httpStatus: 503, fault: "platform", ...options },
+    );
+    this.name = "InstantEvalJudgeSpendNotRecordedError";
+  }
+}
+
+/**
  * The caller's stop, reaching a routed call after some of its legs were paid. Named as an abort
  * so every caller still treats it as a stop; it carries what those legs spent, to be billed.
  */

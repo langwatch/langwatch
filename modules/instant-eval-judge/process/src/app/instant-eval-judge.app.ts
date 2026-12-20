@@ -48,6 +48,10 @@ import {
   type InstantEvalJudgeFactsPipeline,
 } from "../eventing/instant-eval-judge-facts.pipeline.ts";
 import {
+  buildInstantEvalJudgeOwnModelSpendPipeline,
+  type InstantEvalJudgeOwnModelSpendPipeline,
+} from "../eventing/instant-eval-judge-own-model-spend.pipeline.ts";
+import {
   buildInstantEvalJudgeSpendPipeline,
   type InstantEvalJudgeSpendPipeline,
 } from "../eventing/instant-eval-judge-spend.pipeline.ts";
@@ -59,6 +63,8 @@ import {
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
+import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
+import { InstantEvalJudgeOwnModelUsageService } from "../services/instant-eval-judge-own-model-usage.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.ts";
 import { InstantEvalRateLimiterService } from "../services/instant-eval-rate-limiter.service.ts";
@@ -90,6 +96,8 @@ type InstantEvalJudgeSetup = FeatureSetup<
 
 /** Seconds of refill a bucket holds as burst, at the sustained rate. */
 const BUCKET_BURST_SECONDS = 2;
+
+const ownModelSpendLogger = createLogger("langwatch:instant-eval-judge:own-model-spend");
 
 /** The KSUID resource a judge call with no retry key mints its spend id under. */
 const INSTANT_EVAL_JUDGE_KSUID_RESOURCE = "instantevaljudge";
@@ -134,6 +142,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #routePricing: InstantEvalJudgeRoutePricing;
   readonly #isCloud: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
+  readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
+  readonly #ownModelSpendHandOff = InstantEvalJudgeOwnModelSpendHandOffService.create();
 
   private constructor(setup: InstantEvalJudgeSetup) {
     const { classifier, decisionModels } = setup.channels;
@@ -168,6 +178,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       classifier,
       decisionModels,
       spend: setup.channels.spend,
+      ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
       isCloud: this.#isCloud,
       routedSearchCeilingNanoUsd: (input) => {
@@ -182,6 +193,14 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       },
       mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
       now: nowInstant,
+    });
+    this.#ownModelSpend = buildInstantEvalJudgeOwnModelSpendPipeline({
+      ledger: InstantEvalJudgeOwnModelUsageService.create({
+        spend: setup.channels.spend,
+        logger: ownModelSpendLogger,
+        now: nowInstant,
+        mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
+      }),
     });
     this.#scenarioJudge = InstantEvalScenarioJudgeService.create({
       judge: this.#judge,
@@ -335,6 +354,18 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   spendPipeline(): InstantEvalJudgeSpendPipeline {
     return buildInstantEvalJudgeSpendPipeline({ facts: this.#facts });
+  }
+
+  /** The pipeline `instant_eval_judge_own_model_spend` registers: usage the ledger threw on. */
+  ownModelSpendPipeline(): InstantEvalJudgeOwnModelSpendPipeline {
+    return this.#ownModelSpend;
+  }
+
+  /** Binds the own model spend pipeline's sender to the calls' hand-off. */
+  connectOwnModelSpendCommands(
+    commands: EventingCommands<InstantEvalJudgeOwnModelSpendPipeline>,
+  ): void {
+    this.#ownModelSpendHandOff.connect(commands);
   }
 
   /** Binds the spend pipeline's own senders; every priced fact goes through them. */

@@ -310,6 +310,23 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When it finishes
       Then one spend row is recorded
 
+    @unit @regression
+    Scenario: A judge call whose spend append fails once is recorded on retry, once
+      Given a judge call the classifier answered
+      And appending its priced fact fails once
+      When it finishes
+      Then the fact is appended again under the same request id
+      And the call answers its verdict and price
+
+    @unit @regression
+    Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
+      Given a judge call the classifier answered
+      And appending its priced fact fails three times
+      When it finishes
+      Then the call fails with "instant_eval_spend_not_recorded"
+      And no verdict or price is answered
+      And the failure is logged at error with the request id and the price
+
     @unit
     Scenario: A guardrail check writes one cost row
       Given a guardrail whose judge is on Instant Evals

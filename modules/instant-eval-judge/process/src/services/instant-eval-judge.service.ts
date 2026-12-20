@@ -39,8 +39,12 @@ import {
 } from "../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeAdmissionService } from "./instant-eval-judge-admission.service.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
-import { InstantEvalJudgeOwnModelUsageService } from "./instant-eval-judge-own-model-usage.service.ts";
+import {
+  InstantEvalJudgeOwnModelUsageService,
+  type OwnModelUsageHandOff,
+} from "./instant-eval-judge-own-model-usage.service.ts";
 import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
+import { InstantEvalJudgeSpendAppendService } from "./instant-eval-judge-spend-append.service.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
@@ -55,6 +59,8 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   decisionModels: InstantEvalDecisionModelChannel;
   /** Where an own model's provider tokens are written; absent writes nothing (ADR-193). */
   spend?: InstantEvalProviderSpend;
+  /** Takes an own model's usage the ledger threw on to the worker; absent, it is only logged. */
+  ownModelUsageHandOff?: OwnModelUsageHandOff;
   /** Paces every classify send over the module's own rate buckets. */
   limiter: InstantEvalRateLimiter;
   /** Answers a call that carries a route. */
@@ -76,15 +82,23 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   /** The published rates; a test names its own so a price comes out round. */
   pricing?: InstantEvalPricing;
   logger?: InstantEvalJudgeLogger;
+  /** Waits between spend append retries; a test passes one that returns at once. */
+  sleep?: (ms: number) => Promise<void>;
 }>;
 
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
   private readonly ownModelUsage: InstantEvalJudgeOwnModelUsageService;
   private readonly admission: InstantEvalJudgeAdmissionService;
+  private readonly spendAppend: InstantEvalJudgeSpendAppendService;
 
   private constructor(private readonly deps: InstantEvalJudgeServiceDeps) {
     this.logger = deps.logger ?? defaultLogger;
+    this.spendAppend = InstantEvalJudgeSpendAppendService.create({
+      recordSpendPriced: deps.recordSpendPriced,
+      logger: this.logger,
+      ...(deps.sleep ? { sleep: deps.sleep } : {}),
+    });
     const { repositories, classifier, isCloud } = deps;
     this.admission = InstantEvalJudgeAdmissionService.create({
       repositories,
@@ -94,6 +108,7 @@ export class InstantEvalJudgeService {
     });
     this.ownModelUsage = InstantEvalJudgeOwnModelUsageService.create({
       spend: deps.spend,
+      handOff: deps.ownModelUsageHandOff,
       logger: this.logger,
       now: deps.now,
       mintRequestId: deps.mintRequestId,
@@ -442,22 +457,9 @@ export class InstantEvalJudgeService {
 
   /**
    * The classifier was paid, so a cancelled caller still records. A fact that cannot be appended
-   * is logged and the verdict kept, as a judged query does today (ADR-174 decision 8).
+   * after retries fails the call, never a verdict priced with no spend row (ADR-174 decision 8).
    */
   private async record({ fact }: { fact: InstantEvalJudgeSpendPricedEventData }): Promise<void> {
-    try {
-      await this.deps.recordSpendPriced(fact);
-    } catch (error) {
-      this.logger.error(
-        {
-          error,
-          organizationId: fact.organizationId,
-          projectId: fact.projectId,
-          requestId: fact.requestId,
-          priceNanoUsd: fact.priceNanoUsd,
-        },
-        "Instant Evals judge spend could not be recorded; the verdict is kept",
-      );
-    }
+    await this.spendAppend.append({ fact });
   }
 }
