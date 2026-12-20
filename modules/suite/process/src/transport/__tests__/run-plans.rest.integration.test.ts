@@ -563,4 +563,43 @@ describe("given a test suite that attaches an evaluator mapped to the last agent
       ]);
     });
   });
+
+  describe("when the stored plan holding that copy is run again by id", () => {
+    /** @scenario "Re-running a stored plan answers the evaluators a suite shadows" */
+    it("answers the evaluator and the suite under shadowedEvaluators", async () => {
+      const { api, world } = mountSuiteFamilies({ evaluators: [capitalMatch] });
+      const scenario = world.addScenario({ name: "Capital of France" });
+      const testSuite = world.addTestSuite({ scenarioIds: [scenario.id], evaluators: [suiteCopy] });
+      const agent = world.addAgent();
+      const first = await api.post(`${BASE}/run`, {
+        name: "Capitals",
+        config: {
+          scope: { mode: "test_suites", testSuiteIds: [testSuite.id] },
+          targets: [{ type: "http", referenceId: agent.id }],
+          evaluators: [
+            {
+              ...suiteCopy,
+              id: "plan-attachment-1",
+              mappings: {
+                output: {
+                  type: "source",
+                  sourceId: "trace",
+                  path: ["tool_calls", "lookup_capital", "output"],
+                },
+              },
+            },
+          ],
+        },
+      });
+      const { runPlanId } = (await first.json()) as { runPlanId: string };
+
+      const rerun = await api.post(`${BASE}/${runPlanId}/run`, {});
+
+      expect(rerun.status).toBe(200);
+      const body = (await rerun.json()) as { shadowedEvaluators?: unknown };
+      expect(body.shadowedEvaluators).toEqual([
+        { evaluatorId: capitalMatch.id, suiteId: testSuite.id },
+      ]);
+    });
+  });
 });

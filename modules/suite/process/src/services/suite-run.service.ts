@@ -81,7 +81,9 @@ export class SuiteRunService {
     return this.deps.get(input);
   }
 
-  async run(input: SuiteRunInput): Promise<SuiteRunResult & { planSlug: string }> {
+  async run(
+    input: SuiteRunInput,
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }> {
     const parsed = suiteRunInputSchema.parse(input);
     const suite = await this.get({
       id: parsed.id,
@@ -123,7 +125,7 @@ export class SuiteRunService {
       scenarios: scenarioConfigs,
       targets: targetResolution.active,
     });
-    await this.mappings.assertRunMappings({
+    const { shadowedEvaluators } = await this.mappings.assertRunMappings({
       projectId: parsed.projectId,
       scenarioIds: scenarioResolution.active,
       planId: suite.id,
@@ -142,7 +144,7 @@ export class SuiteRunService {
       activeTargets: targetResolution.active,
     });
 
-    return { ...result, planSlug: suite.slug };
+    return { ...result, planSlug: suite.slug, shadowedEvaluators };
   }
 
   /**

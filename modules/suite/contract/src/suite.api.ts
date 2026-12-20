@@ -22,6 +22,7 @@ import type {
   RecordSuiteRunItemStartedCommandData,
   RegradeSuiteRunItemCommandData,
   RunPlanWire,
+  ShadowedEvaluator,
   Suite,
   SuiteArchivedNamesInput,
   SuiteIdInput,
@@ -97,7 +98,9 @@ export interface SuiteApi {
    * evaluators attached to it. Send only what changes.
    */
   updateTestSuite(input: ScenarioTestSuiteUpdateInput): Promise<ScenarioTestSuite>;
-  run(input: Omit<SuiteRunInput, "organizationId">): Promise<SuiteRunResult & { planSlug: string }>;
+  run(
+    input: Omit<SuiteRunInput, "organizationId">,
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators?: ShadowedEvaluator[] }>;
   runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResult>;
   runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
   /**

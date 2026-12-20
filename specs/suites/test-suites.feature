@@ -349,6 +349,12 @@ Feature: A test suite groups scenarios
     When POST /api/v1/run-plans/run runs that suite with its own copy of that evaluator mapped to a tool call's output
     Then the response lists that evaluator and that suite under shadowedEvaluators
 
+  @integration
+  Scenario: Re-running a stored plan answers the evaluators a suite shadows
+    Given a stored run plan whose own copy of a suite evaluator maps output to a tool call's output
+    When POST /api/v1/run-plans/{id}/run runs that plan again
+    Then the response lists that evaluator and that suite under shadowedEvaluators
+
   @unit
   Scenario: The suite editor saves a test suite's name, fields and evaluators through suites.testSuites.update
     Given a test suite the suite editor has open
