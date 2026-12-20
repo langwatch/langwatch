@@ -1,3 +1,4 @@
+import { evaluatorErrorTextOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
   type SingleEvaluationResult,
@@ -8,7 +9,45 @@ import { z } from "zod";
 const workflowExecutionResponseSchema = z.object({
   result: z.record(z.string(), z.unknown()).nullable().optional(),
   status: z.enum(["idle", "waiting", "running", "success", "error", "skipped"]),
+  error: z.unknown().optional(),
 });
+
+/** A workflow's own error answer as stored: its cause's plain sentence, else one plain line. */
+function workflowErrorTextOf(message: string): string {
+  return message.trim() ? evaluatorErrorTextOf(message) : "Workflow execution failed";
+}
+
+/** The message of a workflow's own error answer, a string or an object with a message. */
+function workflowErrorMessageOf(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return typeof error.message === "string" ? error.message : "";
+  }
+  return "";
+}
+
+/** A workflow's answer that did not succeed, as an error result naming its cause. */
+function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionResponseSchema>): {
+  result: SingleEvaluationResult;
+  status: ExecutionStatus;
+} {
+  const result = response.result ?? {};
+  return {
+    status: response.status,
+    result: singleEvaluationResultSchema.parse({
+      status: "error",
+      details: workflowErrorTextOf(
+        typeof result.details === "string"
+          ? result.details
+          : workflowErrorMessageOf(response.error),
+      ),
+      error_type: typeof result.error_type === "string" ? result.error_type : "WORKFLOW_ERROR",
+      traceback: Array.isArray(result.traceback)
+        ? result.traceback.filter((entry): entry is string => typeof entry === "string")
+        : [],
+    }),
+  };
+}
 
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
 export class WorkflowEvaluationService {
@@ -50,15 +89,15 @@ export class WorkflowEvaluationService {
       );
 
       return this.normalize(response);
-    } catch {
+    } catch (error) {
+      // Only the named cause leaves the caught error: this result is served back to the
+      // browser, and its message or stack can carry absolute server paths.
+      const failure = evaluatorFailureOf(error instanceof Error ? error.message : String(error));
       return {
         status: "error",
         result: singleEvaluationResultSchema.parse({
           status: "error",
-          // No message and no stack off the caught error: this result is
-          // served back to the browser, and a Node stack carries absolute
-          // server paths.
-          details: "Workflow execution failed",
+          details: failure.cause === "evaluator_error" ? "Workflow execution failed" : failure.hint,
           error_type: "WORKFLOW_ERROR",
           traceback: [],
         }),
@@ -71,42 +110,25 @@ export class WorkflowEvaluationService {
     status: ExecutionStatus;
   } {
     const response = workflowExecutionResponseSchema.parse(value);
+    // A failed node answers with no result, so the error is read before a result is required.
+    if (response.status !== "success") return workflowErrorAnswerOf(response);
     if (!response.result) {
       throw new Error("Workflow execution returned an invalid result.");
     }
 
     const score = response.result.score;
     const passed = response.result.passed;
-    const normalized: Record<string, unknown> = {
-      ...response.result,
-      ...(typeof score === "number" || typeof score === "string"
-        ? { score: Number.parseFloat(String(score)) || 0 }
-        : {}),
-      ...(typeof passed === "boolean" || typeof passed === "string"
-        ? { passed: passed === true || passed === "true" }
-        : {}),
-    };
-    if (response.status === "success") {
-      return {
-        status: response.status,
-        result: singleEvaluationResultSchema.parse({
-          ...normalized,
-          status: "processed",
-        }),
-      };
-    }
-
     return {
       status: response.status,
       result: singleEvaluationResultSchema.parse({
-        status: "error",
-        details:
-          typeof normalized.details === "string" ? normalized.details : "Workflow execution failed",
-        error_type:
-          typeof normalized.error_type === "string" ? normalized.error_type : "WORKFLOW_ERROR",
-        traceback: Array.isArray(normalized.traceback)
-          ? normalized.traceback.filter((entry): entry is string => typeof entry === "string")
-          : [],
+        ...response.result,
+        ...(typeof score === "number" || typeof score === "string"
+          ? { score: Number.parseFloat(String(score)) || 0 }
+          : {}),
+        ...(typeof passed === "boolean" || typeof passed === "string"
+          ? { passed: passed === true || passed === "true" }
+          : {}),
+        status: "processed",
       }),
     };
   }

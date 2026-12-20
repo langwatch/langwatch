@@ -13,7 +13,7 @@ Feature: An evaluator failure logs which evaluator failed and what its upstream 
 
   @unit
   Scenario: A customer-fixable evaluator failure logs the evaluator and its engine
-    Given an online evaluation whose evaluator refuses the project's own settings
+    Given an online evaluation whose evaluator refuses the trace's input as too large
     When the evaluation is skipped
     Then the skip line carries the evaluator id, its type, its engine, the error type and the project
 

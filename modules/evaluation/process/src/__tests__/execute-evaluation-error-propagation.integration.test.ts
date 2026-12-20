@@ -4,7 +4,10 @@
  * @see specs/evaluators/evaluator-error-propagation.feature
  */
 
-import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import {
+  evaluatorFailureHintOf,
+  type EvaluationExecutionResult,
+} from "@langwatch/evaluation-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -76,10 +79,12 @@ describe("Feature: ExecuteEvaluationCommand — error propagation", () => {
         const eventData = event.data;
 
         expect(eventData.status).toBe("error");
-        expect(eventData.error).toBe(failureMessage);
+        expect(eventData.error).toBe(
+          "Azure Content Safety request failed: Could not connect to [address] (ENOTFOUND)",
+        );
       });
 
-      it("does not lose the failure message when both details and error could carry it", async () => {
+      it("stores the plain sentence for the failure's cause, not the provider text", async () => {
         const failureMessage = "Invalid subscription key";
 
         const { command } = buildCommandWithMocks({
@@ -100,7 +105,7 @@ describe("Feature: ExecuteEvaluationCommand — error propagation", () => {
         const eventData = event.data;
 
         const errorText = eventData.error ?? eventData.details ?? "";
-        expect(errorText).toContain("Invalid subscription key");
+        expect(errorText).toBe(evaluatorFailureHintOf("evaluator_credential_invalid"));
       });
     });
   });

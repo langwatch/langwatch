@@ -1,5 +1,6 @@
 import {
   redactSecretFragments,
+  scrubbedErrorText,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 import {
@@ -38,4 +39,25 @@ export function evaluationFailureLogOf({
     traceId: data.traceId,
     error: redactSecretFragments(error instanceof Error ? error.message : String(error)),
   };
+}
+
+/**
+ * A refusal of the project's own setup (no provider, a disabled model): every trace fails the
+ * same way until someone fixes it, so it is an error the user sees and that can pause the
+ * monitor, never a silent skip. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+ */
+const SETUP_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "evaluator_config_error",
+  "model_not_configured",
+  "model_provider_disabled",
+  "model_provider_unavailable",
+]);
+
+export function isSetupFailure(error: { code: string }): boolean {
+  return SETUP_FAILURE_CODES.has(error.code);
+}
+
+/** The caught error's stack with secrets and internal addresses taken out, for the log line. */
+export function scrubbedStackOf(error: unknown): { stack?: string } {
+  return error instanceof Error && error.stack ? { stack: scrubbedErrorText(error.stack) } : {};
 }
