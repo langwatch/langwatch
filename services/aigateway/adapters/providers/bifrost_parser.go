@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -123,6 +124,12 @@ func buildEmbeddingRequest(
 		hasParams = true
 		return true
 	})
+	// Bedrock refuses a Cohere embed call with no input_type, which the OpenAI wire never sends;
+	// documents is what Cohere's own API assumes.
+	if _, ok := params.ExtraParams["input_type"]; !ok && provider == bfschemas.Bedrock && strings.Contains(model, "cohere.") {
+		params.ExtraParams["input_type"] = "search_document"
+		hasParams = true
+	}
 	if hasParams {
 		bfReq.Params = params
 	}

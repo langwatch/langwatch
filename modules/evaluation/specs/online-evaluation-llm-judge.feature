@@ -170,6 +170,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run records the score 0.7 and no pass or fail
 
   @unit
+  Scenario: A score judge that answers its number as text still records the score
+    Given a score judge whose model sends the score as the text "7", as gpt-6-luna on Bedrock does
+    When it answers
+    Then the run records the score 7 rather than an error
+    And the schema the model is sent still names the score as a number
+
+  @unit
   Scenario: The judge's justification and cost are recorded on the run
     Given a judge call that answered with a justification and cost 0.0004 USD
     Then the run's details carry the justification

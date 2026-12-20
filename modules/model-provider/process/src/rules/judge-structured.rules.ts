@@ -12,6 +12,7 @@ import {
   type JudgeUsage,
   type ModelCostRate,
   pickModelMetadata,
+  pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
@@ -97,12 +98,27 @@ function promptCacheKeyOptionsOf(cache?: JudgePromptCache): { providerOptions?: 
   return { providerOptions: { [providerKey]: { prompt_cache_key: key } } };
 }
 
-/** The prompt of one judge call: system turn, messages and the prompt-cache hints (ADR-249). */
+/**
+ * Reasoning off on an OpenAI or Azure model whose entry can turn it off: their chat completions
+ * refuse function tools, so the verdict tool, under any other reasoning effort.
+ */
+function reasoningOffOptionsOf(model: string): ProviderOptions {
+  const providerKey = model.split("/")[0] ?? "";
+  if (providerKey !== "openai" && providerKey !== "azure") return {};
+  const reasoning = pickServedModelMetadata(model)?.reasoningConfig;
+  if (!reasoning?.canDisable || !reasoning.allowedValues.includes("none")) return {};
+  return { [providerKey]: { reasoningEffort: "none" } };
+}
+
+/** The prompt of one judge call: system turn, messages and the provider hints (ADR-249). */
 export function judgePromptOf({
+  model,
   system,
   messages,
   cache,
 }: {
+  /** The model that runs, provider prefixed. */
+  model: string;
   system: string;
   messages: readonly JudgeMessage[];
   cache?: JudgePromptCache;
@@ -111,16 +127,23 @@ export function judgePromptOf({
   messages: ModelMessage[];
   providerOptions?: ProviderOptions;
 } {
+  const cacheKey = promptCacheKeyOptionsOf(cache).providerOptions ?? {};
+  const reasoningOff = reasoningOffOptionsOf(model);
+  const providerKeys = new Set([...Object.keys(cacheKey), ...Object.keys(reasoningOff)]);
+  const providerOptions: ProviderOptions = Object.fromEntries(
+    [...providerKeys].map((key) => [key, { ...cacheKey[key], ...reasoningOff[key] }]),
+  );
   return {
     system: judgeSystemOf({ system, messages, ...(cache ? { cache } : {}) }),
     messages: judgeModelMessagesOf(messages, cache),
-    ...promptCacheKeyOptionsOf(cache),
+    ...(providerKeys.size > 0 ? { providerOptions } : {}),
   };
 }
 
 /**
- * The media kinds the messages carry that the catalogue says the model cannot read. A model the
- * catalogue does not list is not refused here: the provider answers for it.
+ * The media kinds the messages carry that the catalogue says the model cannot read. An Azure
+ * deployment name, trusted for temperature, is not trusted here: a wrong guess would refuse calls
+ * that work today. A model the catalogue does not list is not refused either: the provider answers.
  */
 export function unreadableMediaKindsOf({
   model,
@@ -129,7 +152,9 @@ export function unreadableMediaKindsOf({
   model: string;
   messages: readonly JudgeMessage[];
 }): JudgeMediaKind[] {
-  const metadata = pickModelMetadata(model);
+  const metadata = model.startsWith("azure/")
+    ? pickModelMetadata(model)
+    : pickServedModelMetadata(model);
   if (!metadata) return [];
   const carried = new Set(
     messages.flatMap((message) =>
@@ -231,7 +256,7 @@ export function judgeTemperatureOptionOf({
   temperature: number | undefined;
   deterministic: boolean | undefined;
 }): { temperature?: number } {
-  const supported = pickModelMetadata(model)?.supportedParameters ?? [];
+  const supported = pickServedModelMetadata(model)?.supportedParameters ?? [];
   const accepts = supported.includes("temperature");
   if (supported.length > 0 && !accepts) return {};
   if (temperature !== undefined) return { temperature };
