@@ -44,11 +44,15 @@ export class SuiteRunMappingService {
     const suites = (await scenarios.listTestSuites({ projectId, includeArchived: true })).filter(
       (suite) => suiteIds.has(suite.id),
     );
-    const shadowedEvaluators = suites.flatMap((suite) =>
-      shadowedPlanAttachments({ suiteAttachments: suite.evaluators, planAttachments }).map(
-        (attachment) => ({ evaluatorId: attachment.evaluatorId, suiteId: suite.id }),
-      ),
-    );
+    const shadowedEvaluators = suites.flatMap((suite) => {
+      const shadowed = shadowedPlanAttachments({
+        suiteAttachments: suite.evaluators,
+        planAttachments,
+      });
+      return [...new Set(shadowed.map((attachment) => attachment.evaluatorId))].map(
+        (evaluatorId) => ({ evaluatorId, suiteId: suite.id }),
+      );
+    });
     const hasUnfiledScenario = suiteIds.size === 0 || filed.some((row) => !row.testSuiteId);
     const scoped = [
       ...suites.map((suite) => ({

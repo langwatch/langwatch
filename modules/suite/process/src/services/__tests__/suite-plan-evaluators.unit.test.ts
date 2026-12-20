@@ -354,6 +354,20 @@ describe("a run plan carrying its own copy of an evaluator its test suite attach
     });
   });
 
+  describe("when the plan carries two copies that both differ from the suite's", () => {
+    /** @scenario "A plan copy of a suite evaluator mapped differently is reported as shadowed" */
+    it("names the evaluator once for the suite", async () => {
+      testSuites = [live([attachment("evaluator-1")])];
+      filed = [filedScenario("suite-1")];
+
+      const result = await runPlan([toolOutput, { ...toolOutput, id: "plan-attachment-2" }]);
+
+      expect(result.shadowedEvaluators).toEqual([
+        { evaluatorId: "evaluator-1", suiteId: "suite-1" },
+      ]);
+    });
+  });
+
   describe("when the plan's copy maps every input the same way", () => {
     /** @scenario "A plan copy of a suite evaluator mapped the same way is not reported" */
     it("names no shadowed evaluator", async () => {

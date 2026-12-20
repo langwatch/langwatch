@@ -263,9 +263,8 @@ export type SuiteRunPlanInput = z.infer<typeof suiteRunPlanInputSchema>;
 
 /** A plan attachment a suite in the run's scope already attaches with a different mapping. */
 const shadowedEvaluatorSchemaDefinition = z.object({
-  evaluatorId: z.string(),
-  /** The test suite whose own attachment, and so whose mapping, runs. */
-  suiteId: z.string(),
+  evaluatorId: z.string().describe("The evaluator the plan attaches."),
+  suiteId: z.string().describe("The test suite whose own attachment of it runs."),
 });
 export interface ShadowedEvaluatorSchema extends Named<typeof shadowedEvaluatorSchemaDefinition> {}
 export const shadowedEvaluatorSchema: ShadowedEvaluatorSchema = shadowedEvaluatorSchemaDefinition;

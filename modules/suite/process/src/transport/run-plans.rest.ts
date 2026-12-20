@@ -47,7 +47,7 @@ function runWire(params: {
     suiteId?: string;
     planName?: string;
     created?: boolean;
-    shadowedEvaluators?: ShadowedEvaluator[];
+    shadowedEvaluators: ShadowedEvaluator[];
   };
   plan: RunPlanWire;
 }): z.infer<typeof runPlanRunResultSchema> {
@@ -64,9 +64,7 @@ function runWire(params: {
     planName: result.planName ?? plan.name,
     created: result.created ?? false,
     platformUrl: plan.platformUrl,
-    ...(result.shadowedEvaluators !== undefined && {
-      shadowedEvaluators: result.shadowedEvaluators,
-    }),
+    shadowedEvaluators: result.shadowedEvaluators,
   };
 }
 

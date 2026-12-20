@@ -100,7 +100,7 @@ export interface SuiteApi {
   updateTestSuite(input: ScenarioTestSuiteUpdateInput): Promise<ScenarioTestSuite>;
   run(
     input: Omit<SuiteRunInput, "organizationId">,
-  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators?: ShadowedEvaluator[] }>;
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }>;
   runAll(input: Omit<SuiteRunAllInput, "organizationId">): Promise<SuiteRunAllResult>;
   runPlan(input: Omit<SuiteRunPlanInput, "organizationId">): Promise<SuiteRunPlanResult>;
   /**
