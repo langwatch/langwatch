@@ -4,7 +4,6 @@
  */
 
 import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
-import { PRIVACY_PII_INCOMPLETE_MARKER_ATTR } from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type {
@@ -22,13 +21,17 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
+  markPiiAnalysisIncomplete,
+  maskSpanNationalIds,
+  spanAttributeSetsOf,
+} from "../rules/otlp-span-strings.rules.ts";
+import {
   type PiiModelScope,
   piiModelScopeOf,
   type ScopedText,
   scopedTextOf,
   UNSCOPED_PII_MODEL,
 } from "../rules/pii-model-scope.rules.ts";
-import { maskNationalIdsInText } from "../rules/pii-national-id-findings.rules.ts";
 import {
   type BudgetedText,
   budgetedTextOf,
@@ -128,7 +131,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
-    for (const attrs of this.collectAllAttributeSets(span)) {
+    for (const attrs of spanAttributeSetsOf(span)) {
       this.redactKeyValuesNative(attrs, policy, compiled);
     }
 
@@ -150,20 +153,6 @@ export class OtlpSpanPiiRedactionService {
 
     if (resource?.attributes) {
       this.redactKeyValuesNative(resource.attributes, policy, compiled);
-    }
-  }
-
-  /** Masks check-digit-valid national IDs in every string of the span and its resource. */
-  private maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | null): void {
-    const attributeSets = [...this.collectAllAttributeSets(span), resource?.attributes ?? []];
-    for (const attr of attributeSets.flat()) {
-      const value = attr.value.stringValue;
-      if (typeof value === "string" && value.length > 0) {
-        attr.value.stringValue = maskNationalIdsInText(value);
-      }
-    }
-    if (typeof span.status?.message === "string" && span.status.message.length > 0) {
-      span.status.message = maskNationalIdsInText(span.status.message);
     }
   }
 
@@ -218,7 +207,7 @@ export class OtlpSpanPiiRedactionService {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
       if (native.nationalIdFloor) {
-        for (const { span, resource } of spans) this.maskSpanNationalIds(span, resource);
+        for (const { span, resource } of spans) maskSpanNationalIds(span, resource);
       }
       await this.lambdaRedactSpans({
         spans,
@@ -265,7 +254,7 @@ export class OtlpSpanPiiRedactionService {
         // pattern-based identifiers but names/locations slip through, so the read path warns
         // instead of implying it is fully scrubbed.
         if (!ran && !(await this.deps.isLangevalsConfigured())) {
-          for (const { span } of spans) this.markPiiAnalysisIncomplete(span);
+          for (const { span } of spans) markPiiAnalysisIncomplete(span);
         }
       } catch (error) {
         // In production the analysis service is enforced: re-throw so the
@@ -280,24 +269,9 @@ export class OtlpSpanPiiRedactionService {
           { error },
           "strict PII analysis service unavailable; native floor stands, marking span as incomplete",
         );
-        for (const { span } of spans) this.markPiiAnalysisIncomplete(span);
+        for (const { span } of spans) markPiiAnalysisIncomplete(span);
       }
     }
-  }
-
-  /**
-   * Stamp the marker that records an incomplete strict redaction (idempotent),
-   * so the read path can surface it. Names/locations may remain in the content.
-   */
-  private markPiiAnalysisIncomplete(span: OtlpSpan): void {
-    if (span.attributes.some((a) => a.key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR)) {
-      return;
-    }
-
-    span.attributes.push({
-      key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
-      value: { stringValue: "strict" },
-    });
   }
 
   /**
@@ -386,7 +360,7 @@ export class OtlpSpanPiiRedactionService {
     const entries: StringEntry[] = [];
     const used = { characters: 0 };
 
-    for (const attrs of this.collectAllAttributeSets(span)) {
+    for (const attrs of spanAttributeSetsOf(span)) {
       this.collectStringEntries({ attributes: attrs, entries, used, scope });
     }
 
@@ -428,14 +402,6 @@ export class OtlpSpanPiiRedactionService {
       return piece;
     });
     return { owner, field, scoped, budgeted, isNameExempt };
-  }
-
-  private collectAllAttributeSets(span: OtlpSpan): OtlpKeyValue[][] {
-    return [
-      span.attributes,
-      ...span.events.map((e) => e.attributes),
-      ...span.links.map((l) => l.attributes),
-    ];
   }
 
   /** Collects a set's string attribute values, identifiers held out, within the span's budget. */
