@@ -525,6 +525,20 @@ export class DataPrivacyModule implements DataPrivacyApi {
     });
   }
 
+  async redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void> {
+    await this.#redaction.redactSpans({
+      spans: input.spans,
+      tenantId: createTenantId(input.tenantId),
+    });
+  }
+
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
   }

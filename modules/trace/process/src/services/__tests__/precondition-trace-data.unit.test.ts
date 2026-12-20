@@ -374,3 +374,66 @@ describe("PreconditionTraceDataService.fromFoldState", () => {
     expect(result.events![0]!.event_details).toEqual([{ key: "page", value: "/chat" }]);
   });
 });
+
+describe("PreconditionTraceDataService custom metadata on SDK-named bare keys", () => {
+  it("keeps the bare keys trace triggers matched before", () => {
+    const foldState = {
+      traceId: "trace-1",
+      traceName: "",
+      spanCount: 1,
+      totalDurationMs: 100,
+      computedIOSchemaVersion: "1",
+      computedInput: null,
+      computedOutput: null,
+      timeToFirstTokenMs: null,
+      timeToLastTokenMs: null,
+      tokensPerSecond: null,
+      containsErrorStatus: false,
+      containsOKStatus: true,
+      errorMessage: null,
+      models: [],
+      totalCost: null,
+      nonBilledCost: null,
+      tokensEstimated: false,
+      totalPromptTokenCount: null,
+      totalCompletionTokenCount: null,
+      outputFromRootSpan: false,
+      outputSpanEndTimeMs: 0,
+      blockedByGuardrail: false,
+      rootSpanType: null,
+      containsAi: false,
+      topicId: null,
+      subTopicId: null,
+      annotationIds: [],
+      containsPrompt: false,
+      selectedPromptId: null,
+      selectedPromptSpanId: null,
+      selectedPromptStartTimeMs: null,
+      lastUsedPromptId: null,
+      lastUsedPromptVersionNumber: null,
+      lastUsedPromptVersionId: null,
+      lastUsedPromptSpanId: null,
+      lastUsedPromptStartTimeMs: null,
+      attributes: {
+        "scenario.run_id": "run-1",
+        "evaluation.run_id": "run-2",
+        "sdk.name": "langwatch",
+        thread_id: "thread-1",
+        "service.name": "api",
+      },
+      occurredAt: Date.now(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      LastEventOccurredAt: Date.now(),
+    } as TraceSummaryData;
+
+    const result = SUBJECT.fromFoldState({ foldState });
+
+    expect(result.customMetadata).toEqual({
+      "scenario.run_id": "run-1",
+      "evaluation.run_id": "run-2",
+      "sdk.name": "langwatch",
+      thread_id: "thread-1",
+    });
+  });
+});

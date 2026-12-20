@@ -15,7 +15,9 @@ import {
   evaluationReportedEventDataSchema,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
+import { AiCallFailedError } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +26,10 @@ import { ErasedTraces } from "../../../../__tests__/support/erased-traces.fixtur
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import {
+  TOPIC_WINDOW_FAILURE,
+  topicResultOf,
+} from "../../../../rules/evaluation-topic-clustering.rules.ts";
 import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../../services/evaluation-reported-event.service.ts";
 import { EvaluationBatchItemInputsService } from "../evaluation-batch-item-inputs.service.ts";
@@ -54,8 +60,11 @@ const TRACES_QUERY =
 const CONVERSATIONS_QUERY =
   "SELECT TraceId, ConversationId, LastInput AS question FROM conversations " +
   `WHERE LastTraceAt ${PERIOD.replace("{column}", "LastTraceAt")}`;
+const ANSWERS_QUERY =
+  "SELECT TraceId, ConversationId, LastOutput AS answer FROM conversations " +
+  `WHERE LastTraceAt ${PERIOD.replace("{column}", "LastTraceAt")}`;
 
-function planOf(text: string): MonitorMatchPlan {
+function planOf({ text, name = "question" }: { text: string; name?: string }): MonitorMatchPlan {
   return {
     version: 2,
     mode: "scheduled",
@@ -63,7 +72,7 @@ function planOf(text: string): MonitorMatchPlan {
     end: null,
     reads: [],
     dependsOn: [],
-    variables: [{ name: "question", appFunction: null, text, source: null }],
+    variables: [{ name, appFunction: null, text, source: null }],
   };
 }
 
@@ -129,7 +138,13 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     }),
   });
 
-  const monitorOf = (input: { query: string; plan: MonitorMatchPlan }) =>
+  type WindowInput = {
+    query: string;
+    plan: MonitorMatchPlan;
+    topics?: MemoryEvaluationTopicsChannel;
+  };
+
+  const monitorOf = (input: WindowInput) =>
     buildMonitor({
       id: "monitor-batch",
       projectId: project,
@@ -139,9 +154,12 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       query: input.query,
       matchPlan: input.plan,
       schedule: { cron: "0 0 * * *", timezone: "UTC" },
+      ...(input.topics
+        ? { checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE, evaluator: null, dailyCapUsd: 5 }
+        : {}),
     });
 
-  async function runWindow(input: { query: string; plan: MonitorMatchPlan }) {
+  async function runWindow(input: WindowInput) {
     const windows = MemoryEvaluationBatchWindowRepository.create();
     const sent: ExecuteEvaluationCommandData[] = [];
     const monitor = monitorOf(input);
@@ -158,7 +176,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
-      topics: MemoryEvaluationTopicsChannel.create(),
+      topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -181,7 +199,8 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.conversations (TenantId String, ConversationId String, ` +
-        "TraceId String, LastTraceAt DateTime64(3, 'UTC'), LastInput String) " +
+        "TraceId String, LastTraceAt DateTime64(3, 'UTC'), LastInput String, " +
+        "LastOutput String DEFAULT '') " +
         "ENGINE = MergeTree ORDER BY ConversationId",
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
@@ -218,7 +237,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
     const { sent, windows } = await runWindow({
       query: TRACES_QUERY,
-      plan: planOf("CapturedInput"),
+      plan: planOf({ text: "CapturedInput" }),
     });
 
     expect(countPasses).toEqual([3]);
@@ -252,7 +271,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
     const { sent, windows } = await runWindow({
       query: CONVERSATIONS_QUERY,
-      plan: planOf("LastInput"),
+      plan: planOf({ text: "LastInput" }),
     });
 
     expect(
@@ -279,7 +298,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
         CapturedInput: question(id),
       })),
     });
-    const input = { query: TRACES_QUERY, plan: planOf("CapturedInput") };
+    const input = { query: TRACES_QUERY, plan: planOf({ text: "CapturedInput" }) };
     const { sent } = await runWindow(input);
     const reporter = EvaluationReportedEventService.create({
       inputsOffload: {
@@ -307,5 +326,92 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       expect(storedBytes).toBeLessThan(16 * 1024 + 512);
       expect(await reader.resolveInputs({ tenantId: project, inputs: stored })).toEqual(variables);
     }
+  });
+
+  describe("when the window runs topic clustering over conversations", () => {
+    /** Twelve conversations whose user turns say little and whose answers carry the subject. */
+    async function insertConversations() {
+      await client.insert({
+        table: `${DATABASE}.conversations`,
+        format: "JSONEachRow",
+        values: Array.from({ length: 12 }, (_, index) => ({
+          TenantId: project,
+          ConversationId: `${project}-c${index}`,
+          TraceId: `${project}-c${index}-t1`,
+          LastTraceAt: chTime(START + (index + 1) * 60_000),
+          LastInput: index % 2 === 0 ? "yes" : "no",
+          LastOutput: index < 2 ? "" : `refund answer ${index}`,
+        })),
+      });
+    }
+
+    /** @scenario "An item with no text is skipped" */
+    it("groups the chosen field's text and skips each conversation without one by name", async () => {
+      await insertConversations();
+      const topics = MemoryEvaluationTopicsChannel.create();
+      topics.answerWith(async (window) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: window.texts.map(() => "Refund requests"),
+        topics: ["Refund requests"],
+        costUsd: 0.01,
+        embeddingsModel: "openai/text-embedding-3-small",
+      }));
+
+      const { sent, windows } = await runWindow({
+        query: ANSWERS_QUERY,
+        plan: planOf({ text: "LastOutput", name: "answer" }),
+        topics,
+      });
+
+      expect(topics.calls).toHaveLength(1);
+      expect(topics.calls[0]!.texts.toSorted()).toEqual(
+        Array.from({ length: 10 }, (_, index) => `refund answer ${index + 2}`).toSorted(),
+      );
+      const results = sent.map((item) => ({
+        conversation: item.threadId,
+        result: topicResultOf({ topic: item.batch?.topic, isConversation: true }),
+      }));
+      const empty = new Set([`${project}-c0`, `${project}-c1`]);
+      for (const { conversation, result } of results) {
+        expect(result).toMatchObject(
+          empty.has(conversation ?? "")
+            ? { status: "skipped", details: "The conversation has no text to group" }
+            : { status: "processed", label: "Refund requests" },
+        );
+      }
+      expect(results).toHaveLength(12);
+      expect(windows).toEqual([expect.objectContaining({ status: "judged", sent: 12 })]);
+    });
+
+    /** @scenario "A failed topic window names the model that failed" */
+    it("fails the window naming the embeddings refusal when the key cannot embed", async () => {
+      await insertConversations();
+      const topics = MemoryEvaluationTopicsChannel.create();
+      topics.answerWith(async () => {
+        throw new AiCallFailedError({
+          featureKey: "analytics.topic_clustering_embeddings",
+          role: "EMBEDDINGS",
+          featureDisplayName: "Topic clustering",
+          originalErrorMessage: "403 You have insufficient permissions for this operation",
+          retryable: false,
+        });
+      });
+
+      const { sent, windows } = await runWindow({
+        query: ANSWERS_QUERY,
+        plan: planOf({ text: "LastOutput", name: "answer" }),
+        topics,
+      });
+
+      expect(sent).toHaveLength(0);
+      expect(windows).toEqual([
+        expect.objectContaining({
+          status: "failed",
+          matched: 12,
+          error: TOPIC_WINDOW_FAILURE.embeddingsRefused,
+        }),
+      ]);
+    });
   });
 });
