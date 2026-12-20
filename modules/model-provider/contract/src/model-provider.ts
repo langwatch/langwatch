@@ -966,7 +966,10 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   /** Stops the call early, on top of `timeoutMs`: the caller's own deadline. */
   signal?: JudgeCallSignal;
   maxRetries?: number;
+  /** Left out where the catalogue says the resolved model refuses a temperature. */
   temperature?: number;
+  /** Temperature 0 where the catalogue says the resolved model accepts one; none elsewhere. */
+  deterministic?: boolean;
   /**
    * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
    * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked
