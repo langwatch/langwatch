@@ -3515,6 +3515,7 @@ export interface operations {
                     groupBy?: string;
                     groupByKey?: string;
                     onlineResultsOnly?: boolean;
+                    latestPerConversation?: boolean;
                     timeScale?: "full" | number;
                     timeZone: string;
                     shouldSkipPreviousPeriod?: boolean;

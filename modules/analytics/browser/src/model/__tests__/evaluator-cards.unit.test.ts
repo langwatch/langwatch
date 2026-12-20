@@ -5,6 +5,30 @@ import { evaluatorCardsOf } from "../evaluator-cards.ts";
 
 const option = (field: string) => ({ field, label: `[custom] ${field}` });
 
+describe("given a monitor at the thread level and a monitor at the trace level", () => {
+  describe("when the Evaluators tab builds their cards", () => {
+    /** @scenario "The Evaluators tab asks a conversation-level monitor's cards for its latest results" */
+    it("counts the latest result per conversation only on the thread-level monitor", () => {
+      const monitor = { name: "Judge", checkType: "langevals/llm_boolean", enabled: true };
+      const cards = evaluatorCardsOf({
+        monitors: [
+          { ...monitor, id: "conversation", level: "thread" },
+          { ...monitor, id: "trace", level: "trace" },
+        ],
+        evaluators: [option("sdk")],
+        withVerdicts: [option("sdk")],
+        withScores: [],
+      });
+
+      expect(cards.map((card) => [card.id, card.latestPerConversation])).toEqual([
+        ["conversation", true],
+        ["trace", false],
+        ["sdk", false],
+      ]);
+    });
+  });
+});
+
 describe("given evaluators that are no monitor", () => {
   describe("when their cards are built from what their results carry", () => {
     /** @scenario "An evaluator that is no monitor draws the chart its results carry" */

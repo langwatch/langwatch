@@ -66,7 +66,17 @@ function validateTimeZone(value: string): string {
   }
 }
 
-const queryForTimeZone = ({ timeZone, origin }: { timeZone: string; origin: string }): string => `
+/** Goose 00141 and 00144 columns, read as NULL while the target lacks them (NO-HOLDS). */
+const PERFORMANCE_LATE_COLUMNS = {
+  ...ORIGIN_LATE_COLUMN,
+  ConversationId: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/**
+ * Each monitor's processed online results per day; a conversation-level one counts only each
+ * conversation's latest online run, as its results list does (ADR-260).
+ */
+const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }): string => `
   SELECT
     EvaluatorId,
     if(TraceOccurredAt >= {currentStart:DateTime64(3)}, 'current', 'previous') AS Period,
@@ -84,7 +94,8 @@ const queryForTimeZone = ({ timeZone, origin }: { timeZone: string; origin: stri
       evaluations.Passed AS Passed,
       evaluations.Label AS Label,
       evaluations.IsGuardrail AS IsGuardrail,
-      evaluations.Origin AS Origin,
+      evaluations.ConversationId AS ConversationId,
+      evaluations.ConversationRank AS ConversationRank,
       traces.TraceOccurredAt AS TraceOccurredAt
     FROM (
       SELECT
@@ -100,40 +111,61 @@ const queryForTimeZone = ({ timeZone, origin }: { timeZone: string; origin: stri
     ) AS traces
     INNER JOIN (
       SELECT
-        TenantId,
-        tupleElement(Latest, 1) AS TraceId,
-        tupleElement(Latest, 2) AS EvaluatorId,
-        tupleElement(Latest, 3) AS Status,
-        tupleElement(Latest, 4) AS Score,
-        tupleElement(Latest, 5) AS Passed,
-        tupleElement(Latest, 6) AS Label,
-        tupleElement(Latest, 7) AS IsGuardrail,
-        tupleElement(Latest, 8) AS Origin
+        *,
+        row_number() OVER (
+          PARTITION BY TenantId, EvaluatorId, ConversationId
+          ORDER BY ScheduledAt DESC, EvaluationId DESC
+        ) AS ConversationRank
       FROM (
         SELECT
           TenantId,
           EvaluationId,
-          argMax(
-            tuple(TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin),
-            UpdatedAt
-          ) AS Latest
+          tupleElement(Latest, 1) AS TraceId,
+          tupleElement(Latest, 2) AS EvaluatorId,
+          tupleElement(Latest, 3) AS Status,
+          tupleElement(Latest, 4) AS Score,
+          tupleElement(Latest, 5) AS Passed,
+          tupleElement(Latest, 6) AS Label,
+          tupleElement(Latest, 7) AS IsGuardrail,
+          tupleElement(Latest, 8) AS Origin,
+          tupleElement(Latest, 9) AS ConversationId,
+          tupleElement(Latest, 10) AS ScheduledAt
         FROM (
           SELECT
-            TenantId, EvaluationId, TraceId, EvaluatorId, Status, Score, Passed, Label,
-            IsGuardrail, UpdatedAt, ${origin}
-          FROM evaluation_runs
-          WHERE TenantId = {tenantId:String}
-            AND EvaluatorId IN {evaluatorIds:Array(String)}
-            AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
-            AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
-        ) AS evaluation_runs
-        GROUP BY TenantId, EvaluationId
+            TenantId,
+            EvaluationId,
+            argMax(
+              tuple(
+                TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin,
+                ConversationId, ScheduledAt
+              ),
+              UpdatedAt
+            ) AS Latest
+          FROM (
+            SELECT
+              TenantId, EvaluationId, TraceId, EvaluatorId, Status, Score, Passed, Label,
+              IsGuardrail, UpdatedAt, ScheduledAt, ${late}
+            FROM evaluation_runs
+            WHERE TenantId = {tenantId:String}
+              AND EvaluatorId IN {evaluatorIds:Array(String)}
+              AND ScheduledAt >= {previousStart:DateTime64(3)} - INTERVAL 2 DAY
+              AND ScheduledAt < {end:DateTime64(3)} + INTERVAL 2 DAY
+              AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          ) AS evaluation_runs
+          GROUP BY TenantId, EvaluationId
+        )
+        WHERE ${ONLINE_ORIGINS}
       )
     ) AS evaluations
       ON traces.TenantId = evaluations.TenantId
       AND traces.TraceId = evaluations.TraceId
   )
-  WHERE Status = 'processed' AND ${ONLINE_ORIGINS}
+  WHERE Status = 'processed'
+    AND (
+      ifNull(ConversationId, '') = ''
+      OR NOT has({conversationEvaluatorIds:Array(String)}, EvaluatorId)
+      OR ConversationRank = 1
+    )
   GROUP BY EvaluatorId, Period, Day
   ORDER BY EvaluatorId, Period, Day
 `;
@@ -274,14 +306,14 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     super();
   }
 
-  /** Origin, or its NULL default while the tenant's target lacks the column. */
-  private originColumn({ tenantId }: { tenantId: string }): Promise<string> {
+  /** Origin and ConversationId, each its NULL default while the tenant's target lacks it. */
+  private lateColumns({ tenantId }: { tenantId: string }): Promise<string> {
     const { resolveQueryClient } = this.options;
     return lateColumnsOf({
       resolveQueryClient,
       tenantId,
       table: "evaluation_runs",
-      columns: ORIGIN_LATE_COLUMN,
+      columns: PERFORMANCE_LATE_COLUMNS,
     });
   }
 
@@ -292,12 +324,13 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       "ClickHouseMonitorPerformanceRepository.findBuckets",
     );
     const client = await this.options.resolveClient(input.tenantId);
-    const read = async (origin: string) => {
+    const read = async (late: string) => {
       const result = await client.query({
-        query: queryForTimeZone({ timeZone: input.timeZone, origin }),
+        query: queryForTimeZone({ timeZone: input.timeZone, late }),
         query_params: {
           tenantId: input.tenantId,
           evaluatorIds: input.evaluatorIds,
+          conversationEvaluatorIds: input.conversationEvaluatorIds ?? [],
           previousStart: clickHouseMomentOf(input.previousStartMs),
           currentStart: clickHouseMomentOf(input.currentStartMs),
           end: clickHouseMomentOf(input.endMs),
@@ -309,13 +342,24 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       return result.json<ClickHouseMonitorPerformanceRow>();
     };
     try {
-      // An unreadable column list names Origin; a target that then lacks it reads the default.
-      const rows = await read(await this.originColumn({ tenantId: input.tenantId })).catch(
-        (error: unknown) => {
-          if (!ClickHouseColumns.isMissing({ error, column: "Origin" })) throw error;
-          return read(ClickHouseColumns.named({ columns: ORIGIN_LATE_COLUMN, has: () => false }));
-        },
-      );
+      // An unreadable column list names the late columns; each one the target refuses reads its
+      // default on the next attempt, the others stay.
+      const missing = new Set<string>();
+      const readWithoutMissing = async (late: string): Promise<ClickHouseMonitorPerformanceRow[]> =>
+        read(late).catch((error: unknown) => {
+          const refused = Object.keys(PERFORMANCE_LATE_COLUMNS).find(
+            (column) => !missing.has(column) && ClickHouseColumns.isMissing({ error, column }),
+          );
+          if (refused === undefined) throw error;
+          missing.add(refused);
+          return readWithoutMissing(
+            ClickHouseColumns.named({
+              columns: PERFORMANCE_LATE_COLUMNS,
+              has: (name) => !missing.has(name),
+            }),
+          );
+        });
+      const rows = await readWithoutMissing(await this.lateColumns({ tenantId: input.tenantId }));
       return rows.map((row): MonitorPerformanceBucket => ({
         evaluatorId: row.EvaluatorId,
         period: row.Period,

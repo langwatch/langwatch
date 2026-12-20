@@ -31,6 +31,8 @@ const SEEDED_TABLES = ["trace_summaries", "evaluation_runs"] as const;
 const MONITOR_ID = `${tenantId}-monitor`;
 const SCORER_ID = `${tenantId}-scorer`;
 const LABELLER_ID = `${tenantId}-labeller`;
+const THREAD_MONITOR_ID = `${tenantId}-thread-monitor`;
+const THREAD_ERRORED_ID = `${tenantId}-thread-errored`;
 const DAY = "2026-07-14";
 
 let client: ClickHouseClient;
@@ -43,6 +45,9 @@ type Seeded = {
   label?: string | null;
   origin?: string | null;
   isGuardrail?: number;
+  conversationId?: string;
+  /** Minutes after noon the run was scheduled; a later run is a conversation's latest. */
+  minute?: number;
 };
 
 function traceSummaryRow(traceId: string): Record<string, unknown> {
@@ -75,7 +80,9 @@ function traceSummaryRow(traceId: string): Record<string, unknown> {
 }
 
 function evaluationRunRow(traceId: string, seeded: Seeded): Record<string, unknown> {
-  const at = new Date(`${DAY}T12:00:00.000Z`).toISOString();
+  const at = new Date(
+    Date.parse(`${DAY}T12:00:00.000Z`) + (seeded.minute ?? 0) * 60_000,
+  ).toISOString();
   return {
     ProjectionId: `proj-${randomUUID()}`,
     TenantId: tenantId,
@@ -90,6 +97,7 @@ function evaluationRunRow(traceId: string, seeded: Seeded): Record<string, unkno
     Label: seeded.label ?? null,
     IsGuardrail: seeded.isGuardrail ?? 0,
     Origin: seeded.origin ?? null,
+    ConversationId: seeded.conversationId ?? null,
     LastProcessedEventId: `evt-${randomUUID()}`,
     ScheduledAt: at,
     UpdatedAt: at,
@@ -108,6 +116,29 @@ const SEEDED: Seeded[] = [
   { evaluatorId: SCORER_ID, status: "skipped" },
   { evaluatorId: LABELLER_ID, status: "processed", label: "positive" },
   { evaluatorId: LABELLER_ID, status: "processed", label: "" },
+  ...[0, 0, 1].map((passed, minute) => ({
+    evaluatorId: THREAD_MONITOR_ID,
+    status: "processed",
+    passed,
+    origin: "online",
+    conversationId: "conversation-1",
+    minute,
+  })),
+  {
+    evaluatorId: THREAD_ERRORED_ID,
+    status: "processed",
+    passed: 1,
+    origin: "online",
+    conversationId: "conversation-2",
+    minute: 0,
+  },
+  {
+    evaluatorId: THREAD_ERRORED_ID,
+    status: "error",
+    origin: "online",
+    conversationId: "conversation-2",
+    minute: 1,
+  },
 ];
 
 function read(
@@ -218,6 +249,134 @@ describe("given a monitor with online results, an error and a guardrail call und
         passed: 2,
         failed: 1,
       });
+    });
+  });
+});
+
+describe("given a conversation-level monitor that judged one conversation 3 times: failed, failed, passed", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: THREAD_MONITOR_ID,
+  };
+  const passRate: AnalyticsSeries = {
+    metric: "evaluations.evaluation_pass_rate",
+    aggregation: "avg",
+    key: THREAD_MONITOR_ID,
+  };
+
+  describe("when its latest result per conversation is read", () => {
+    /** @scenario "A conversation-level monitor's charts count each conversation once, by its latest result" */
+    it("counts 1 result at a 100% pass rate, as the results list does", async () => {
+      const result = await read({
+        series: [count, passRate],
+        onlineResultsOnly: true,
+        latestPerConversation: true,
+      });
+
+      const bucket = result.currentPeriod[0];
+      expect(bucket?.[buildSeriesName(count, 0)]).toBe(1);
+      expect(bucket?.[buildSeriesName(passRate, 1)]).toBe(1);
+    });
+
+    /** @scenario "A conversation-level monitor's charts count each conversation once, by its latest result" */
+    it("groups it into 1 passed and no failed", async () => {
+      const result = await read({
+        series: [count],
+        groupBy: "evaluations.evaluation_passed",
+        groupByKey: THREAD_MONITOR_ID,
+        onlineResultsOnly: true,
+        latestPerConversation: true,
+      });
+
+      expect(groupsOf(result, "evaluations.evaluation_passed", count)).toEqual({ passed: 1 });
+    });
+
+    /** @scenario "A conversation-level monitor's charts count each conversation once, by its latest result" */
+    it("counts 1 result over the daily trend", async () => {
+      const result = await read({
+        series: [count],
+        onlineResultsOnly: true,
+        latestPerConversation: true,
+        timeScale: 60 * 24,
+      });
+
+      const total = result.currentPeriod.reduce(
+        (sum, bucket) => sum + Number(bucket[buildSeriesName(count, 0)] ?? 0),
+        0,
+      );
+      expect(total).toBe(1);
+    });
+  });
+
+  describe("when its results are read without asking for the latest per conversation", () => {
+    /** @scenario "Trace-level monitors and custom charts still count every result" */
+    it("counts all 3 results at a 1/3 pass rate", async () => {
+      const result = await read({ series: [count, passRate], onlineResultsOnly: true });
+
+      const bucket = result.currentPeriod[0];
+      expect(bucket?.[buildSeriesName(count, 0)]).toBe(3);
+      expect(bucket?.[buildSeriesName(passRate, 1)]).toBeCloseTo(1 / 3, 5);
+    });
+  });
+});
+
+describe("given a target without ConversationId whose column list cannot be read", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: THREAD_MONITOR_ID,
+  };
+
+  describe("when a conversation-level monitor's chart is read", () => {
+    /** @scenario "A conversation-level chart still loads on a target without ConversationId" */
+    it("retries without ConversationId and counts every online result", async () => {
+      const statements: string[] = [];
+      const blind = ClickHouseAnalyticsRepository.create({
+        clickhouse: clickHouseQueryClientOver({
+          query: async (params) => {
+            if (params.query.includes("system.columns")) throw new Error("ClickHouse unreachable");
+            statements.push(params.query);
+            if (/\bConversationId\b/.test(params.query)) {
+              throw new Error("Code: 47. Unknown expression identifier `ConversationId` in scope");
+            }
+            return client.query(params);
+          },
+          insert: (params) => client.insert(params),
+          command: (params) => client.command(params),
+        }),
+      });
+
+      const result = await blind.runTimeseries(
+        timeseriesQuery({ series: [count], onlineResultsOnly: true, latestPerConversation: true }),
+      );
+
+      expect(statements).toHaveLength(2);
+      expect(statements[1]).not.toMatch(/\bConversationId\b/);
+      expect(result.currentPeriod[0]?.[buildSeriesName(count, 0)]).toBe(3);
+    });
+  });
+});
+
+describe("given a conversation-level monitor whose latest run of a conversation errored after a pass", () => {
+  const count: AnalyticsSeries = {
+    metric: "evaluations.evaluation_runs",
+    aggregation: "cardinality",
+    key: THREAD_ERRORED_ID,
+  };
+
+  describe("when its verdicts are read for its latest result per conversation", () => {
+    /** @scenario "A conversation whose latest result errored counts no verdict" */
+    it("counts neither passed nor failed", async () => {
+      const result = await read({
+        series: [count],
+        groupBy: "evaluations.evaluation_passed",
+        groupByKey: THREAD_ERRORED_ID,
+        onlineResultsOnly: true,
+        latestPerConversation: true,
+      });
+
+      expect(groupsOf(result, "evaluations.evaluation_passed", count)).toEqual({});
     });
   });
 });

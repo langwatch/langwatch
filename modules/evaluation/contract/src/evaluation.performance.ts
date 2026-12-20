@@ -4,6 +4,8 @@ import { z } from "zod";
 const performanceMonitorSchemaDefinition = z.object({
   id: z.string(),
   isGuardrail: z.boolean(),
+  /** A conversation-level monitor counts each conversation once, by its latest run. */
+  latestPerConversation: z.boolean().optional(),
 });
 export interface PerformanceMonitorSchema extends Named<
   typeof performanceMonitorSchemaDefinition

@@ -103,6 +103,34 @@ function translatingFailures(reader: TimeseriesStatementClient): TimeseriesState
   return { query: (input) => translatingQueryFailures(() => reader.query(input)) };
 }
 
+/**
+ * Reads, and when ClickHouse refuses a late evaluation_runs column the read assumed present (its
+ * column list was unreadable), reads once more without it; any other failure is raised.
+ */
+async function readWithoutMissing<T>({
+  input,
+  read,
+}: {
+  input: TimeseriesQueryInput;
+  read: (input: TimeseriesQueryInput) => Promise<T>;
+}): Promise<T> {
+  try {
+    return await read(input);
+  } catch (error: unknown) {
+    if (
+      input.evaluationOriginColumn === true &&
+      ClickHouseColumns.isMissing({ error, column: "Origin" })
+    ) {
+      return readWithoutMissing({ input: { ...input, evaluationOriginColumn: false }, read });
+    }
+    const conversationMissing =
+      input.evaluationConversationColumn === true &&
+      ClickHouseColumns.isMissing({ error, column: "ConversationId" });
+    if (!conversationMissing) throw error;
+    return readWithoutMissing({ input: { ...input, evaluationConversationColumn: false }, read });
+  }
+}
+
 /** The one ClickHouse persistence implementation for all timeseries tables. */
 export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
   static create(options: {
@@ -124,12 +152,18 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
     super();
   }
 
-  /** Whether the project's target has evaluation_runs.Origin (goose 00141) yet (NO-HOLDS). */
-  private async hasEvaluationOrigin({ projectId }: { projectId: string }): Promise<boolean> {
+  /** Whether the project's target has this late evaluation_runs column yet (NO-HOLDS). */
+  private async hasEvaluationColumn({
+    projectId,
+    column,
+  }: {
+    projectId: string;
+    column: "Origin" | "ConversationId";
+  }): Promise<boolean> {
     const missing = "CAST(NULL AS Nullable(String))";
     const selected = await this.clickhouse
       .columns({ tenantId: projectId })
-      .select({ table: "evaluation_runs", columns: { Origin: missing } });
+      .select({ table: "evaluation_runs", columns: { [column]: missing } });
     return !selected.startsWith(missing);
   }
 
@@ -165,8 +199,13 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       excludeOrigins: query.input.excludeOrigins,
       onlineResultsOnly: query.input.onlineResultsOnly,
       evaluationOriginColumn: query.input.onlineResultsOnly
-        ? await this.hasEvaluationOrigin({ projectId })
+        ? await this.hasEvaluationColumn({ projectId, column: "Origin" })
         : undefined,
+      latestPerConversation: query.input.latestPerConversation,
+      evaluationConversationColumn:
+        query.input.onlineResultsOnly && query.input.latestPerConversation
+          ? await this.hasEvaluationColumn({ projectId, column: "ConversationId" })
+          : undefined,
       spanAnalyticsFloor: query.spanAnalyticsFloor ?? null,
     };
     const read = (input: TimeseriesQueryInput) => {
@@ -190,14 +229,8 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
     };
 
     try {
-      // An unreadable column list names Origin; a target that then lacks it reads without it.
-      const response = await read(builderInput).catch((error: unknown) => {
-        const retries =
-          builderInput.evaluationOriginColumn === true &&
-          ClickHouseColumns.isMissing({ error, column: "Origin" });
-        if (!retries) throw error;
-        return read({ ...builderInput, evaluationOriginColumn: false });
-      });
+      // An unreadable column list names the late columns; a target that lacks one reads without it.
+      const response = await readWithoutMissing({ input: builderInput, read });
       const rows = await response.json();
       const result = parseTimeseriesRows({
         rows: Array.isArray(rows) ? rows : [],

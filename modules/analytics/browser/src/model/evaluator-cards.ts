@@ -11,11 +11,16 @@ export type EvaluatorCard = {
   enabled: boolean;
   /** A monitor's cards count only its online evaluation's own results. */
   isMonitor: boolean;
+  /** A conversation-level monitor's cards count each conversation once, by its latest result. */
+  latestPerConversation: boolean;
   chart: EvaluatorCardChart;
 };
 
-type Monitor = { id: string; name: string; checkType: string; enabled: boolean };
+type Monitor = { id: string; name: string; checkType: string; enabled: boolean; level?: string };
 type EvaluatorOption = { field: string; label: string };
+
+/** The level a monitor judges whole conversations at, as its results list counts them. */
+const CONVERSATION_LEVEL = "thread";
 
 const CATEGORY_CHECK_TYPE = "langevals/llm_category";
 
@@ -78,12 +83,25 @@ export function evaluatorCardsOf({
     if (monitorIds.has(option.field) || seen.has(option.field)) return [];
     seen.add(option.field);
     const chart = resultsChart({ id: option.field, verdictIds, scoreIds });
-    return [{ id: option.field, ...typeAndName(option), enabled: true, isMonitor: false, chart }];
+    return [
+      {
+        id: option.field,
+        ...typeAndName(option),
+        enabled: true,
+        isMonitor: false,
+        latestPerConversation: false,
+        chart,
+      },
+    ];
   });
   return [
     ...monitors.map((monitor) => ({
-      ...monitor,
+      id: monitor.id,
+      name: monitor.name,
+      checkType: monitor.checkType,
+      enabled: monitor.enabled,
       isMonitor: true,
+      latestPerConversation: monitor.level === CONVERSATION_LEVEL,
       chart: monitorChart(monitor.checkType),
     })),
     ...resultsOnly,

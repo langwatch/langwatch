@@ -9,7 +9,7 @@ import {
   SeriesPercentageUnsupportedError,
   type AnalyticsSeries,
 } from "@langwatch/analytics-contract";
-import { tenantScope, tenantSet } from "@langwatch/clickhouse-client";
+import { tenantScope, tenantSet, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import {
   latestTraceVersionOnly,
   MAX_PROCESSED_SPANS,
@@ -585,11 +585,78 @@ function evaluatorRowCondition({ evaluationRows }: { evaluationRows?: string }):
 function onlineEvaluationRows(input: TimeseriesQueryInput): string {
   if (!input.onlineResultsOnly) return "";
   const er = tableAliases.evaluation_runs;
-  const online =
-    input.evaluationOriginColumn === false
-      ? `${er}.IsGuardrail = 0`
-      : `(${er}.Origin = 'online' OR ${er}.Origin = 'backfill' OR (${er}.Origin IS NULL AND ${er}.IsGuardrail = 0))`;
-  return `${er}.Status = 'processed' AND ${online}`;
+  const online = `${er}.Status = 'processed' AND ${onlineOriginOf({ input, alias: `${er}.` })}`;
+  return countsLatestPerConversation(input)
+    ? `${online} AND (${er}.TenantId, ${er}.EvaluationId) NOT IN (${supersededConversationRunsSql(input)})`
+    : online;
+}
+
+/** Whether an origin is the online runtime's (ADR-245); without Origin, by the guardrail flag. */
+function onlineOriginOf({ input, alias }: { input: TimeseriesQueryInput; alias: string }): string {
+  return input.evaluationOriginColumn === false
+    ? `${alias}IsGuardrail = 0`
+    : `(${alias}Origin = 'online' OR ${alias}Origin = 'backfill' OR (${alias}Origin IS NULL AND ${alias}IsGuardrail = 0))`;
+}
+
+/** A target without ConversationId (NO-HOLDS) reads every conversation as NULL: all runs count. */
+function countsLatestPerConversation(input: TimeseriesQueryInput): boolean {
+  return (
+    input.onlineResultsOnly === true &&
+    input.latestPerConversation === true &&
+    input.evaluationConversationColumn !== false
+  );
+}
+
+/**
+ * The evaluators a conversation read ranks runs of: each series' key and the grouped one. Empty,
+ * so every evaluator is ranked, when any series reads all evaluators.
+ */
+function conversationEvaluatorIds(input: TimeseriesQueryInput): string[] {
+  if (input.series.some((series) => !series.key)) return [];
+  const ids = [input.groupByKey, ...input.series.map((series) => series.key)];
+  return [...new Set(ids.filter((id): id is string => !!id))];
+}
+
+/** The parameters {@link supersededConversationRunsSql} binds. */
+function latestPerConversationParams(input: TimeseriesQueryInput): Record<string, unknown> {
+  return countsLatestPerConversation(input)
+    ? { conversationEvaluatorIds: conversationEvaluatorIds(input) }
+    : {};
+}
+
+/**
+ * The online runs on traces still kept that a later run of the same conversation replaced, as
+ * the results list ranks them: by ScheduledAt, then EvaluationId, at each run's latest revision,
+ * whatever its status. The window is the evaluation join's, so ranking and counting agree.
+ */
+function supersededConversationRunsSql(input: TimeseriesQueryInput): string {
+  const evaluators =
+    conversationEvaluatorIds(input).length > 0
+      ? "AND EvaluatorId IN {conversationEvaluatorIds:Array(String)}"
+      : "";
+  return `
+    SELECT RunTenantId, RunId FROM (
+      SELECT RunTenantId, RunId, row_number() OVER (
+        PARTITION BY RunTenantId, RunEvaluatorId, RunConversationId
+        ORDER BY RunScheduledAt DESC, RunId DESC
+      ) AS ConversationRank
+      FROM (
+        SELECT
+          TenantId AS RunTenantId,
+          EvaluationId AS RunId,
+          argMax(EvaluatorId, UpdatedAt) AS RunEvaluatorId,
+          argMax(ConversationId, UpdatedAt) AS RunConversationId,
+          argMax(ScheduledAt, UpdatedAt) AS RunScheduledAt,
+          argMax(${onlineOriginOf({ input, alias: "" })}, UpdatedAt) AS RunIsOnline
+        FROM evaluation_runs
+        WHERE ${tenantSet()} ${EVAL_TIME_FILTER_BOTH_PERIODS} ${evaluators}
+          AND ${withoutRemovedTraces(tenantSet())}
+        GROUP BY TenantId, EvaluationId
+      )
+      WHERE RunIsOnline AND ifNull(RunConversationId, '') != ''
+    )
+    WHERE ConversationRank > 1
+  `;
 }
 
 /**
@@ -898,6 +965,10 @@ export interface TimeseriesQueryInput {
   onlineResultsOnly?: boolean;
   /** Whether the target's evaluation_runs carries Origin yet; absent, it is taken to. */
   evaluationOriginColumn?: boolean;
+  /** With onlineResultsOnly, count only each conversation's latest run (as its list does). */
+  latestPerConversation?: boolean;
+  /** Whether the target's evaluation_runs carries ConversationId yet; absent, it is taken to. */
+  evaluationConversationColumn?: boolean;
   /** Where span_analytics is complete; absent or null, span types come from stored_spans. */
   spanAnalyticsFloor?: SpanAnalyticsFloor | null;
 }
@@ -1111,7 +1182,10 @@ export function buildTimeseriesQuery(input: TimeseriesQueryInput): BuiltQuery {
 
   const allJoins = new Set<CHTable>();
   const spanAnalytics = timeseriesSpanAnalytics(input);
-  const seriesFilterParams: Record<string, unknown> = { ...spanAnalyticsJoinParams(spanAnalytics) };
+  const seriesFilterParams: Record<string, unknown> = {
+    ...spanAnalyticsJoinParams(spanAnalytics),
+    ...latestPerConversationParams(input),
+  };
   const metricTranslations = input.series.map((series, index) =>
     translateSeries({
       series,

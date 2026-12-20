@@ -64,6 +64,8 @@ const analyticsTimeseriesInputSchemaDefinition = z
     groupByKey: z.string().optional(),
     /** Count only results an online evaluation ran itself, as its results list does. */
     onlineResultsOnly: z.boolean().optional(),
+    /** With onlineResultsOnly, count only each conversation's latest result, as its list does. */
+    latestPerConversation: z.boolean().optional(),
     timeScale: z.union([z.literal("full"), z.number().int()]).optional(),
     timeZone: z.string(),
     shouldSkipPreviousPeriod: z.boolean().optional(),
