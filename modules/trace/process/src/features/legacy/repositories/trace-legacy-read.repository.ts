@@ -136,6 +136,8 @@ export abstract class TraceLegacyReadRepository {
       projectId: string;
       threadIds: string[];
       maxTraces?: number | undefined;
+      /** Stored span bytes each thread may read, newest traces first; the newest always is. */
+      maxBytesPerThread?: number | undefined;
     },
   ): Promise<TraceLegacyRow[]>;
 

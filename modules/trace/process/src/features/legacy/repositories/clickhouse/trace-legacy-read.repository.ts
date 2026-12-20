@@ -58,6 +58,10 @@ import {
 } from "../../../../rules/trace-evaluation-mapping.rules.ts";
 import { mapEventAttrsToEvent } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
 import { type EventSpanRow } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
+import {
+  newestThreadTracesWithinBudget,
+  type ThreadTraceRow,
+} from "../../rules/thread-read-budget.rules.ts";
 import { translateLegacyFilters } from "../../rules/trace-legacy-filter-conditions.rules.ts";
 import {
   type PromptStudioSpanRow,
@@ -73,7 +77,10 @@ import {
 
 const attributeMapSchema = z.record(z.string(), z.unknown());
 const traceIdRowsSchema = z.array(z.looseObject({ TraceId: chString }));
-const threadTraceIdRowsSchema = z.array(z.looseObject({ ThreadId: chString, TraceId: chString }));
+const newestThreadTraceRowsSchema = z.array(
+  z.looseObject({ ThreadId: chString, TraceId: chString, FirstOccurredAtMs: chNumber }),
+);
+const storedSpanBytesRowsSchema = z.array(z.looseObject({ TraceId: chString, Bytes: chNumber }));
 const totalRowsSchema = z.array(z.looseObject({ total: chString }));
 const topicCountRowsSchema = z.array(
   z.looseObject({ TopicId: chString.nullable(), SubTopicId: chString.nullable(), count: chString }),
@@ -1113,34 +1120,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         this.logger.debug({ projectId, threadId }, "Fetching traces by thread ID from ClickHouse");
 
         try {
-          // Query trace_summaries for traces with matching thread_id
-          // Thread ID can be stored under different attribute keys
-          const result = await reader.query({
-            query: `
-              SELECT DISTINCT TraceId
-              FROM trace_summaries
-              WHERE ${tenantScope("OccurredAt")}
-                AND Attributes['gen_ai.conversation.id'] = {threadId:String}
-              ORDER BY CreatedAt ASC
-              LIMIT 1000
-            `,
-            query_params: {
-              threadId,
-            },
-            format: "JSONEachRow",
+          const newest = await this.newestThreadTraces({
+            reader,
+            threadIds: [threadId],
+            maxTraces: DEFAULT_THREAD_TRACES_LIMIT,
           });
-
-          const rows = traceIdRowsSchema.parse(await result.json());
-          const traceIds = rows.map((r) => r.TraceId);
-
-          if (traceIds.length === 0) {
-            return [];
-          }
+          if (newest.length === 0) return [];
 
           return await this.findTracesWithSpans({
             authorization,
             projectId,
-            traceIds,
+            traceIds: newest.map((trace) => trace.traceId),
             retentionDays,
           });
         } catch (error) {
@@ -1160,8 +1150,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   }
 
   /**
-   * A trace belongs to the thread its latest summary version among those naming
-   * one of the threads carries; OccurredAt is immutable, so ordering is stable.
+   * Each thread's newest trace ids, listed oldest first.
    * @param maxTraces traces the read may return across every thread asked for.
    */
   async findTraceIdsByThreadIds({
@@ -1181,27 +1170,16 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       async () => {
         if (threadIds.length === 0) return [];
         const reader = this.reader({ authorization, projectId });
-        const result = await reader.query({
-          query: `
-            SELECT
-              argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
-              TraceId,
-              min(OccurredAt) AS FirstOccurredAt
-            FROM trace_summaries
-            WHERE ${tenantScope("OccurredAt")}
-              AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
-            GROUP BY TraceId
-            ORDER BY FirstOccurredAt ASC, TraceId ASC
-            LIMIT {maxTraces:UInt32}
-          `,
-          query_params: { threadIds, maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT },
-          format: "JSONEachRow",
+        const newest = await this.newestThreadTraces({
+          reader,
+          threadIds,
+          maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
         });
         const byThread = new Map<string, string[]>();
-        for (const row of threadTraceIdRowsSchema.parse(await result.json())) {
-          const traceIds = byThread.get(row.ThreadId);
-          if (traceIds) traceIds.push(row.TraceId);
-          else byThread.set(row.ThreadId, [row.TraceId]);
+        for (const row of newest.toReversed()) {
+          const traceIds = byThread.get(row.threadId);
+          if (traceIds) traceIds.push(row.traceId);
+          else byThread.set(row.threadId, [row.traceId]);
         }
         return [...byThread].map(([threadId, traceIds]) => ({ threadId, traceIds }));
       },
@@ -1209,20 +1187,23 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   }
 
   /**
-   * @param maxTraces traces the read may return across every thread asked
-   *   for; a ceiling below what they hold drops the rest without a word.
+   * The threads' newest traces with their spans.
+   * @param maxTraces traces the read may return across every thread asked for.
+   * @param maxBytesPerThread stored span bytes each thread may read; the newest trace always is.
    */
   async findTracesWithSpansByThreadIds({
     authorization,
     projectId,
     threadIds,
     maxTraces,
+    maxBytesPerThread,
     retentionDays,
   }: {
     authorization: Authorization;
     projectId: string;
     threadIds: string[];
     maxTraces?: number | undefined;
+    maxBytesPerThread?: number | undefined;
     retentionDays: RetentionDaysProvider | undefined;
   }): Promise<TraceLegacyRow[]> {
     return this.tracer.withActiveSpan(
@@ -1246,35 +1227,18 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         );
 
         try {
-          // Query trace_summaries for traces with matching thread_ids
-          // Thread ID can be stored under different attribute keys
-          const result = await reader.query({
-            query: `
-              SELECT DISTINCT TraceId
-              FROM trace_summaries
-              WHERE ${tenantScope("OccurredAt")}
-                AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
-              ORDER BY CreatedAt ASC
-              LIMIT {maxTraces:UInt32}
-            `,
-            query_params: {
-              threadIds,
-              maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
-            },
-            format: "JSONEachRow",
+          const newest = await this.newestThreadTraces({
+            reader,
+            threadIds,
+            maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
+            maxBytesPerThread,
           });
-
-          const rows = traceIdRowsSchema.parse(await result.json());
-          const traceIds = rows.map((r) => r.TraceId);
-
-          if (traceIds.length === 0) {
-            return [];
-          }
+          if (newest.length === 0) return [];
 
           return await this.findTracesWithSpans({
             authorization,
             projectId,
-            traceIds,
+            traceIds: newest.map((trace) => trace.traceId),
             retentionDays,
           });
         } catch (error) {
@@ -1290,6 +1254,85 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           throw new Error("Failed to fetch traces by thread IDs");
         }
       },
+    );
+  }
+
+  /**
+   * The threads' newest traces, newest first, from the summaries' keys. A trace belongs to the
+   * thread its latest summary version names; under a byte budget each thread keeps the newest
+   * traces whose stored spans fit, weighed before any span is read.
+   */
+  private async newestThreadTraces({
+    reader,
+    threadIds,
+    maxTraces,
+    maxBytesPerThread,
+  }: {
+    reader: TenantScopedReader;
+    threadIds: readonly string[];
+    maxTraces: number;
+    maxBytesPerThread?: number | undefined;
+  }): Promise<ThreadTraceRow[]> {
+    const result = await reader.query({
+      query: `
+        SELECT
+          argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
+          TraceId,
+          toUnixTimestamp64Milli(min(OccurredAt)) AS FirstOccurredAtMs
+        FROM trace_summaries
+        WHERE ${tenantScope("OccurredAt")}
+          AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
+        GROUP BY TraceId
+        ORDER BY FirstOccurredAtMs DESC, TraceId DESC
+        LIMIT {maxTraces:UInt32}
+      `,
+      query_params: { threadIds, maxTraces },
+      format: "JSONEachRow",
+    });
+    const newest = newestThreadTraceRowsSchema.parse(await result.json()).map((row) => ({
+      threadId: row.ThreadId,
+      traceId: row.TraceId,
+      occurredAtMs: row.FirstOccurredAtMs,
+    }));
+    if (maxBytesPerThread === undefined || newest.length === 0) return newest;
+
+    return newestThreadTracesWithinBudget({
+      traces: newest,
+      bytesOf: await this.storedSpanBytes({ reader, traces: newest }),
+      maxBytesPerThread,
+    });
+  }
+
+  /** What each trace's stored spans weigh, from the size column alone; no span content is read. */
+  private async storedSpanBytes({
+    reader,
+    traces,
+  }: {
+    reader: TenantScopedReader;
+    traces: readonly ThreadTraceRow[];
+  }): Promise<ReadonlyMap<string, number>> {
+    const earliestMs = Math.min(...traces.map((trace) => trace.occurredAtMs));
+    const result = await reader.query({
+      query: `
+        SELECT TraceId, sum(_size_bytes) AS Bytes
+        FROM stored_spans
+        WHERE ${tenantScope("StartTime")}
+          AND TraceId IN ({traceIds:Array(String)})
+          AND StartTime >= fromUnixTimestamp64Milli({fromMs:Int64})
+          {{idBound:stored_spans.TraceId:traceIds}}
+        GROUP BY TraceId
+      `,
+      query_params: {
+        traceIds: traces.map((trace) => trace.traceId),
+        fromMs: Math.max(0, earliestMs - EVENT_PARTITION_WINDOW_MS),
+      },
+      format: "JSONEachRow",
+      idBound: { onMiss: "unbounded" },
+    });
+    return new Map(
+      storedSpanBytesRowsSchema
+        .parse(await result.json())
+        .map((row) => [row.TraceId, row.Bytes] as const),
     );
   }
 

@@ -83,9 +83,9 @@ describe("TraceLegacyReadClickHouseRepository tenant markers", () => {
         protections: PROTECTIONS,
       });
 
-      expect(statements().filter((s) => s.query.includes("SELECT DISTINCT TraceId"))).toHaveLength(
-        2,
-      );
+      expect(
+        statements().filter((s) => s.query.includes("ORDER BY FirstOccurredAtMs DESC")),
+      ).toHaveLength(2);
       expectFencedTo(statements(), PROJECT_ID);
     });
   });

@@ -187,13 +187,18 @@ export class LegacyTraceMappingService {
     projectId: string;
     threadIds: string[];
     protections: Protections;
-    opts?: { resolveBlobs?: boolean | undefined; maxTraces?: number | undefined };
+    opts?: {
+      resolveBlobs?: boolean | undefined;
+      maxTraces?: number | undefined;
+      maxBytesPerThread?: number | undefined;
+    };
   }): Promise<Trace[]> {
     const rows = await this.repository.findTracesWithSpansByThreadIds({
       authorization,
       projectId,
       threadIds,
       maxTraces: opts?.maxTraces,
+      maxBytesPerThread: opts?.maxBytesPerThread,
       retentionDays: this.retentionDays,
     });
     const traces = await this.resolveAndMerge({
