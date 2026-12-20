@@ -293,6 +293,8 @@ export function nextFiringLine(next: WireOf<NextFiring>): string {
       const minutes = Math.round(next.checkIntervalMs / 60_000);
       return `Checks its query every ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
     }
+    case "batch":
+      return "Checks each time a batch settles";
     default: {
       const exhaustive: never = next;
       return exhaustive;

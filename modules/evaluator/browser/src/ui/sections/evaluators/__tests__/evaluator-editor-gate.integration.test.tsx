@@ -61,6 +61,8 @@ const STATIC_CONTROLLER_FIXTURE: Omit<
   isLoadingEvaluator: false,
   workflowCard: undefined,
   isWorkflowEvaluator: false,
+  workflowVersionNotice: { kind: "none" },
+  projectId: "project-1",
   hasSettings: false,
   settingsSchema: undefined,
   projectSlug: "p1",

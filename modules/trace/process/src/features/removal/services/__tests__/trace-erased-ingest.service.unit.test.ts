@@ -118,4 +118,23 @@ describe("TraceErasedIngestService", () => {
       expect([...retried]).toEqual(["trace-gone"]);
     });
   });
+
+  describe("when a check must not miss an erasure", () => {
+    it("asks the store past a remembered no, and fails when the store cannot answer", async () => {
+      const { removals, erasures } = gate();
+      await erasures.erasedTraceIds({ tenantId: "project-1", traceIds: ["trace-gone"] });
+      await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-gone")] });
+
+      const confirmed = await erasures.confirmedErasedTraceIds({
+        tenantId: "project-1",
+        traceIds: ["trace-gone"],
+      });
+      removals.failing = true;
+
+      expect([...confirmed]).toEqual(["trace-gone"]);
+      await expect(
+        erasures.confirmedErasedTraceIds({ tenantId: "project-1", traceIds: ["trace-gone"] }),
+      ).rejects.toThrow("ClickHouse is unreachable");
+    });
+  });
 });

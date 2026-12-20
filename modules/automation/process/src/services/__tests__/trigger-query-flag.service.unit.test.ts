@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest";
 
 import { TriggerQueryFlagService } from "../trigger-query-flag.service.ts";
 
-function service(input: { failFirst?: boolean } = {}) {
+function service(input: { failFirst?: boolean; storeFailsFirst?: boolean } = {}) {
+  let flagReads = 0;
   let reads = 0;
   let clock = 1_000;
   const flag = TriggerQueryFlagService.create({
@@ -20,7 +21,12 @@ function service(input: { failFirst?: boolean } = {}) {
         return "organization-1";
       },
     }),
-    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+    flags: createApiFixture<FeatureFlagApi>({
+      resolveEnabledState: async () => {
+        flagReads++;
+        return input.storeFailsFirst && flagReads === 1 ? "unreadable" : "on";
+      },
+    }),
     now: () => clock,
   });
   return {
@@ -54,5 +60,13 @@ describe("TriggerQueryFlagService", () => {
     await expect(flag.isOn("project-1")).resolves.toBe(false);
     await expect(flag.isOn("project-1")).resolves.toBe(true);
     expect(reads()).toBe(2);
+  });
+
+  /** @scenario "A window settled while the flag cannot be read is delivered again" */
+  it("reads a flag store that cannot be read as unreadable, never as off", async () => {
+    const { flag } = service({ storeFailsFirst: true });
+
+    await expect(flag.readState("project-1")).resolves.toBe("unreadable");
+    await expect(flag.readState("project-1")).resolves.toBe("on");
   });
 });

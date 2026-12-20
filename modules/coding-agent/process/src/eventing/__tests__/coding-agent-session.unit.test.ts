@@ -678,6 +678,34 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.gitBranch).toBe("feat/git-context");
     });
 
+    /** @scenario A subagent's declaration joins the branch set without moving the session */
+    it("adds a subagent's branch to the set and keeps the session where it is", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({
+            "vcs.repository.name": "gadgets",
+            "vcs.ref.head.name": "feat/subagent-work",
+            "vcs.worktree.name": "gadgets-sub",
+            agent_id: "agent-a",
+          }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitWorktree).toBe("widgets");
+      expect(state.gitBranch).toBe("main");
+      expect(state.gitBranches).toEqual(["main", "feat/subagent-work"]);
+    });
+
     /** @scenario Every branch a session reports joins its branch set, first seen first */
     it("keeps every branch it drove, oldest first, alongside the current one", () => {
       const projection = makeProjection();

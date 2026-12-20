@@ -6,6 +6,8 @@ import type {
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorFailureKindSchema, type EvaluatorFailureKind } from "./evaluator-failure.ts";
+
 const evaluatorParamsSchemaDefinition = z.object({
   evaluator: z
     .string()
@@ -114,7 +116,7 @@ export type EvaluationRESTParams = z.infer<typeof evaluationInputSchema>;
 export type EvaluationRESTResult = (
   | EvaluationResult
   | EvaluationResultSkipped
-  | Omit<EvaluationResultError, "traceback">
+  | (Omit<EvaluationResultError, "traceback"> & { kind?: EvaluatorFailureKind; hint?: string })
 ) & {
   passed?: boolean | null;
 };
@@ -150,7 +152,15 @@ const evaluateResponseSchemaDefinition = z.union([
     error_type: z
       .literal("EVALUATOR_ERROR")
       .describe("Constant: the evaluator's own type is not exposed"),
-    details: z.string(),
+    kind: evaluatorFailureKindSchema
+      .optional()
+      .describe("Why the evaluator could not run, as a stable code"),
+    hint: z.string().optional().describe("What to do about it"),
+    details: z
+      .string()
+      .describe(
+        "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted",
+      ),
     passed: z
       .boolean()
       .optional()

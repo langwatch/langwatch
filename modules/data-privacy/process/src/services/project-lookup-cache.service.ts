@@ -4,7 +4,8 @@ type Entry<T> = { value: T; expiresAt: number };
 
 /**
  * One value per project, kept for `ttlMs`. Concurrent misses of one project share one read
- * (ADR-177); a failed read is not kept, so the next call reads again.
+ * (ADR-177); a failed read is not kept, so the next call reads again. A read that started
+ * before a `clear` answers its caller but is not kept, so it cannot bring back what a write ended.
  */
 export class ProjectLookupCacheService<T> {
   static create<T>(input: { ttlMs: number; now?: () => number }): ProjectLookupCacheService<T> {
@@ -16,6 +17,7 @@ export class ProjectLookupCacheService<T> {
 
   readonly #entries = new Map<string, Entry<T>>();
   readonly #inFlight = new Map<string, Promise<T>>();
+  #generation = 0;
 
   private constructor(
     private readonly ttlMs: number,
@@ -37,14 +39,18 @@ export class ProjectLookupCacheService<T> {
   }
 
   clear(): void {
+    this.#generation += 1;
     this.#entries.clear();
     this.#inFlight.clear();
   }
 
   async #readAndKeep(projectId: string, read: () => Promise<T>): Promise<T> {
     this.#entries.delete(projectId);
+    const generation = this.#generation;
     const value = await read();
-    this.#entries.set(projectId, { value, expiresAt: this.now() + this.ttlMs });
+    if (generation === this.#generation) {
+      this.#entries.set(projectId, { value, expiresAt: this.now() + this.ttlMs });
+    }
     return value;
   }
 }

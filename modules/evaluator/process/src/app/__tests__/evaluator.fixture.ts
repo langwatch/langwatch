@@ -116,6 +116,7 @@ export function createEvaluatorTestApp(
         workflows: createApiFixture<WorkflowApi>({
           assertInProject: async () => void 0,
           setWorkflowFlags: async () => void 0,
+          getById: async ({ id }) => ({ id, publishedId: null }) as never,
           ...input.workflows,
         }),
         modelProviders,

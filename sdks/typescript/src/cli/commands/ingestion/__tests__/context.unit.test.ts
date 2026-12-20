@@ -674,3 +674,107 @@ describe("a queued declaration and the next session report", () => {
     expect(readSpooledDeclarations({ stateDir, now: () => NOW })).toEqual([]);
   });
 });
+
+describe("a declaration made from a claude subagent's shell", () => {
+  /** The PreToolUse hook Claude Code fires just before the Bash call runs. */
+  const preToolUse = ({ agentId, command }: { agentId?: string; command: string }) =>
+    hookCommand({
+      tool: "claude-code",
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      readInput: () =>
+        Promise.resolve(
+          JSON.stringify({
+            session_id: SESSION_ID,
+            cwd: "/repo",
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_input: { command },
+            ...(agentId ? { agent_id: agentId } : {}),
+          }),
+        ),
+      runGit: gitRunner(WORKTREE_GIT),
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      claudeRegistryDir: path.join(stateDir, "claude-sessions"),
+      readCliConfig: () => ({}),
+    });
+
+  /** @scenario "A subagent's declaration names the subagent it came from" */
+  it("names the subagent the hook saw, and posts nothing from the hook itself", async () => {
+    await preToolUse({
+      agentId: "a9f56b3b382ca207f",
+      command: "cd /repo/worktrees/review && langwatch ingest context",
+    });
+    expect(posted).toHaveLength(0);
+
+    await runContext();
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!)).toMatchObject({
+      agent_id: "a9f56b3b382ca207f",
+      "vcs.ref.head.name": "feat/session-context",
+    });
+    expect(lines[0]).toContain("(subagent a9f56b3b382ca207f)");
+  });
+
+  /** @scenario "A main-thread declaration names no subagent" */
+  it("names no subagent when the main thread runs it", async () => {
+    await preToolUse({ command: "langwatch ingest context" });
+
+    await runContext();
+
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  it("leaves no claim for a Bash call that does not declare", async () => {
+    await preToolUse({ agentId: "a9f56b3b382ca207f", command: "git status" });
+
+    await runContext();
+
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  it("names the subagent when it runs the declaration through the lw alias", async () => {
+    await preToolUse({ agentId: "agent-a", command: "cd /repo/wt && lw ingest context" });
+
+    await runContext();
+
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  it("uses up a subagent's claim even when it declares outside a checkout", async () => {
+    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
+    await runContext({ runGit: gitRunner({}) });
+
+    await preToolUse({ command: "langwatch ingest context" });
+    await runContext();
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  it("queues each subagent's undelivered declaration apart from the main thread's", async () => {
+    await runContext({ fetchImpl: unreachableCollector });
+    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
+    await runContext({ fetchImpl: unreachableCollector });
+
+    const queued = readSpooledDeclarations({ stateDir, now: () => NOW });
+    expect(queued).toHaveLength(2);
+    expect(queued.map((entry) => entry.sessionId).toSorted()).toEqual(
+      [SESSION_ID, `${SESSION_ID}-agent-agent-a`].toSorted(),
+    );
+  });
+
+  /** @scenario "A subagent's declaration does not silence the main thread's" */
+  it("fingerprints a subagent apart from the main thread", async () => {
+    await runContext();
+    expect(posted).toHaveLength(1);
+
+    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
+    await runContext();
+
+    expect(posted).toHaveLength(2);
+    expect(attributesOf(posted[1]!).agent_id).toBe("agent-a");
+  });
+});
