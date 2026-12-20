@@ -49,7 +49,9 @@ describe("SingleRunMetricsStrip", () => {
       expect(within(column).getAllByTestId("metric-dot")).toHaveLength(3);
       expect(within(column).getByTestId("metric-average")).toHaveTextContent(average);
       const strip = column.querySelector("svg");
-      expect(strip?.querySelectorAll("line")).toHaveLength(1);
+      const averageLine = within(column).getByTestId("metric-average-line");
+      const firstDot = within(column).getAllByTestId("metric-dot")[0]!;
+      expect(averageLine.compareDocumentPosition(firstDot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(strip?.compareDocumentPosition(within(column).getByTestId("metric-average"))).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
