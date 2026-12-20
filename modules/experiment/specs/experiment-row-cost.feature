@@ -31,3 +31,12 @@ Feature: Each experiment result row shows what it cost, evaluations included
     When the row is shown
     Then its cost badge shows the total
     And its tooltip names the target and evaluation costs
+
+  @unit @regression
+  Scenario: A row's cost sort counts its evaluations, as its badge does
+    Given one row whose target cost 0.002 and whose evaluations cost 0.020
+    And another whose target cost 0.010 and whose evaluations cost 0.001
+    And a row with no reported cost
+    When the results are sorted by cost, ascending
+    Then the 0.011 row comes before the 0.022 row
+    And the row with no reported cost comes last
