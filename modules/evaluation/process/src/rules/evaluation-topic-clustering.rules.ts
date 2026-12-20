@@ -71,15 +71,16 @@ export const TOPIC_WINDOW_FAILURE = {
   noNamingModel: `Topic clustering has no model to name topics. Choose one ${MODEL_SETTINGS}; ${NEXT_WINDOW}`,
   embeddingsRefused: `The embeddings provider refused the call. Check that its key may use embedding models, or choose another embeddings model ${MODEL_SETTINGS}.`,
   namingRefused: `The topic naming model could not name the topics. Check that its key may use this model, or choose another model ${MODEL_SETTINGS}.`,
-  embeddingsDown: `The embeddings provider did not answer; ${NEXT_WINDOW}`,
-  namingDown: `The topic naming model did not answer; ${NEXT_WINDOW}`,
+  embeddingsBusy: `The embeddings provider was busy or unavailable; ${NEXT_WINDOW}`,
+  namingBusy: `The topic naming model was busy or unavailable; ${NEXT_WINDOW}`,
   contentFiltered: `The provider's content filter refused the texts to group; ${NEXT_WINDOW}`,
   unexplained: `Topic clustering failed over this window; ${NEXT_WINDOW}`,
 } as const;
 
 /**
  * A failed topic window's reason, named by the model that failed: the embeddings model or the
- * naming model, missing, refusing or not answering. Another customer refusal keeps its own words.
+ * naming model, missing, refusing, or busy or unavailable. Another customer refusal keeps its
+ * own words.
  */
 export function topicWindowFailureReasonOf(error: unknown): string {
   if (!HandledError.isHandled(error)) return TOPIC_WINDOW_FAILURE.unexplained;
@@ -93,7 +94,7 @@ export function topicWindowFailureReasonOf(error: unknown): string {
       return TOPIC_WINDOW_FAILURE.contentFiltered;
     case "ai_call_failed":
       if (error.retryable) {
-        return embeddings ? TOPIC_WINDOW_FAILURE.embeddingsDown : TOPIC_WINDOW_FAILURE.namingDown;
+        return embeddings ? TOPIC_WINDOW_FAILURE.embeddingsBusy : TOPIC_WINDOW_FAILURE.namingBusy;
       }
       return embeddings
         ? TOPIC_WINDOW_FAILURE.embeddingsRefused

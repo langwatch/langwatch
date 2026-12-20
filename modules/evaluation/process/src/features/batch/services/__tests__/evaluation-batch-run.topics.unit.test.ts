@@ -353,7 +353,7 @@ describe("a topic clustering window", () => {
   });
 
   describe("when a model refuses or does not answer", () => {
-    const aiFailure = (role: "EMBEDDINGS" | "FAST", retryable: boolean) =>
+    const aiFailure = ({ role, retryable }: { role: "EMBEDDINGS" | "FAST"; retryable: boolean }) =>
       new AiCallFailedError({
         featureKey:
           role === "EMBEDDINGS"
@@ -367,14 +367,26 @@ describe("a topic clustering window", () => {
 
     /** @scenario "A failed topic window names the model that failed" */
     it.each([
-      ["a key that cannot embed", aiFailure("EMBEDDINGS", false), "embeddingsRefused"],
-      ["a naming model that refuses the call", aiFailure("FAST", false), "namingRefused"],
       [
-        "an embeddings provider that does not answer",
-        aiFailure("EMBEDDINGS", true),
-        "embeddingsDown",
+        "a key that cannot embed",
+        aiFailure({ role: "EMBEDDINGS", retryable: false }),
+        "embeddingsRefused",
       ],
-      ["a naming model that does not answer", aiFailure("FAST", true), "namingDown"],
+      [
+        "a naming model that refuses the call",
+        aiFailure({ role: "FAST", retryable: false }),
+        "namingRefused",
+      ],
+      [
+        "a busy or unavailable embeddings provider",
+        aiFailure({ role: "EMBEDDINGS", retryable: true }),
+        "embeddingsBusy",
+      ],
+      [
+        "a busy or unavailable naming model",
+        aiFailure({ role: "FAST", retryable: true }),
+        "namingBusy",
+      ],
       [
         "a content filter on the texts",
         new AiContentFilteredError({

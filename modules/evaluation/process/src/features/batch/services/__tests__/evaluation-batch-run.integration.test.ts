@@ -64,7 +64,7 @@ const ANSWERS_QUERY =
   "SELECT TraceId, ConversationId, LastOutput AS answer FROM conversations " +
   `WHERE LastTraceAt ${PERIOD.replace("{column}", "LastTraceAt")}`;
 
-function planOf(text: string, name = "question"): MonitorMatchPlan {
+function planOf({ text, name = "question" }: { text: string; name?: string }): MonitorMatchPlan {
   return {
     version: 2,
     mode: "scheduled",
@@ -237,7 +237,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
     const { sent, windows } = await runWindow({
       query: TRACES_QUERY,
-      plan: planOf("CapturedInput"),
+      plan: planOf({ text: "CapturedInput" }),
     });
 
     expect(countPasses).toEqual([3]);
@@ -271,7 +271,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
     const { sent, windows } = await runWindow({
       query: CONVERSATIONS_QUERY,
-      plan: planOf("LastInput"),
+      plan: planOf({ text: "LastInput" }),
     });
 
     expect(
@@ -298,7 +298,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
         CapturedInput: question(id),
       })),
     });
-    const input = { query: TRACES_QUERY, plan: planOf("CapturedInput") };
+    const input = { query: TRACES_QUERY, plan: planOf({ text: "CapturedInput" }) };
     const { sent } = await runWindow(input);
     const reporter = EvaluationReportedEventService.create({
       inputsOffload: {
@@ -360,7 +360,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
       const { sent, windows } = await runWindow({
         query: ANSWERS_QUERY,
-        plan: planOf("LastOutput", "answer"),
+        plan: planOf({ text: "LastOutput", name: "answer" }),
         topics,
       });
 
@@ -400,7 +400,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
 
       const { sent, windows } = await runWindow({
         query: ANSWERS_QUERY,
-        plan: planOf("LastOutput", "answer"),
+        plan: planOf({ text: "LastOutput", name: "answer" }),
         topics,
       });
 

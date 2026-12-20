@@ -80,7 +80,7 @@ compared with them.
    fails with the naming error, so it never reads as a success with no topics. Naming asks for a
    deterministic answer and sends no temperature, so a reasoning model the catalogue does not
    know is not refused. A failed window's reason names the model that failed (embeddings or
-   naming) and where to change it.
+   naming; missing, refusing, or busy or unavailable) and where to change it.
 7. **Limits.** A topic window reads at most 5,000 items (the window then reads "Limited, N of M
    judged"), paged in the `spread` order of ADR-261, so a capped window's topics come from the
    whole window, not only its first hours, and a redelivered window reads the same items. Ward runs on at most 2,000 of them, an even spread across the window: the condensed

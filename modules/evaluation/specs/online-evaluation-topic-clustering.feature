@@ -127,8 +127,8 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
       | cause                                         | what failed                                   |
       | the provider key cannot call embedding models | the embeddings provider refusing the call     |
       | the naming model refuses the call             | the topic naming model and where to change it |
-      | the embeddings provider does not answer       | the embeddings provider not answering         |
-      | the naming model does not answer              | the topic naming model not answering          |
+      | the embeddings provider is busy or down       | the embeddings provider being busy or down    |
+      | the naming model is busy or down              | the topic naming model being busy or down     |
       | a content filter refuses the texts            | the provider's content filter                 |
       | an unexpected error                           | topic clustering failing over the window      |
 

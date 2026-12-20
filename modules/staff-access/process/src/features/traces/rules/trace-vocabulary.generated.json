@@ -1435,6 +1435,7 @@
     "TimeoutError",
     "TooFewItemsToLinkError",
     "TooManyPagesError",
+    "TopicWindowFailedError",
     "TraceAiQueryUnavailableError",
     "TraceAttributeValuesWithheldError",
     "TraceCapabilityUnavailableError",
