@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { savedSettingsForEditing } from "../saved-evaluator-settings.ts";
+import { savedSettingsForEditing } from "../evaluators.ts";
 
 describe("savedSettingsForEditing", () => {
   describe("when a PII check saved before the CPF switch is opened", () => {

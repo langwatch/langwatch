@@ -27,6 +27,7 @@ import {
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
   ComparisonEvaluatorConfig,
@@ -46,7 +47,6 @@ import { z } from "zod";
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
-import { savedSettingsForEditing } from "../../../model/saved-evaluator-settings.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
   workflowVersionNoticeOf,
@@ -369,7 +369,8 @@ export function useEvaluatorEditorController(
     // Only reset form on first data load for this evaluator, not on refetches
     if (initializedForEvaluatorRef.current === evaluator.id) return;
     initializedForEvaluatorRef.current = evaluator.id;
-    form.reset(openingValues(savedValues, initialLocalConfig));
+    const savedType = (evaluator.config as { evaluatorType?: string } | null)?.evaluatorType;
+    form.reset(openingValues({ savedValues, initialLocalConfig, evaluatorType: savedType }));
     setHasUnsavedChanges(!!initialLocalConfig);
   }, [evaluatorQuery.data, form, initialLocalConfig]);
 
@@ -1272,14 +1273,21 @@ function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorF
 }
 
 /** A local draft the caller kept wins over the saved evaluator. */
-function openingValues(
-  savedValues: EvaluatorFormValues,
-  initialLocalConfig: LocalEvaluatorConfig | undefined,
-): EvaluatorFormValues {
+function openingValues({
+  savedValues,
+  initialLocalConfig,
+  evaluatorType,
+}: {
+  savedValues: EvaluatorFormValues;
+  initialLocalConfig: LocalEvaluatorConfig | undefined;
+  evaluatorType: string | undefined;
+}): EvaluatorFormValues {
   if (!initialLocalConfig) return savedValues;
   return {
     name: initialLocalConfig.name,
-    settings: initialLocalConfig.settings ?? savedValues.settings,
+    settings: initialLocalConfig.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: initialLocalConfig.settings })
+      : savedValues.settings,
   };
 }
 

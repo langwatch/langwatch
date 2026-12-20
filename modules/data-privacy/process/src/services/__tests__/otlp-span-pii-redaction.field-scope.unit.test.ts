@@ -260,8 +260,8 @@ describe("OtlpSpanPiiRedactionService under a model field rule", () => {
           customer_email: "ana@example.com",
           customer_name: "Ana Lima",
         }),
-        "metadata.customer_email": "ana@example.com",
-        "metadata.customer_name": "Ana Lima",
+        "metadata.customer_email": "rui@example.com",
+        "metadata.customer_name": "Rui Costa",
       });
 
       await service.redactSpan({
@@ -271,10 +271,20 @@ describe("OtlpSpanPiiRedactionService under a model field rule", () => {
         tenantId: TENANT,
       });
 
-      expect(calls.flat().join("\n")).toContain("Ana Lima");
-      expect(attr(span, "langwatch.metadata")).not.toContain("ana@example.com");
-      expect(attr(span, "metadata.customer_email")).not.toContain("ana@example.com");
-      expect(attr(span, "metadata.customer_name")).not.toBe("Ana Lima");
+      const sent = calls.flat();
+      expect(sent.some((text) => text.includes("Ana Lima"))).toBe(true);
+      expect(sent).toContain("Rui Costa");
+      const stored = [
+        "langwatch.metadata",
+        "metadata.customer_email",
+        "metadata.customer_name",
+      ].map((key) => attr(span, key));
+      for (const value of stored) {
+        expect(value).not.toBe("");
+        for (const clear of ["ana@example.com", "Ana Lima", "rui@example.com", "Rui Costa"]) {
+          expect(value).not.toContain(clear);
+        }
+      }
     });
   });
 });

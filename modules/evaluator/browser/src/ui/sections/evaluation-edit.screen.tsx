@@ -6,12 +6,12 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { Menu } from "@langwatch/design-system/menu";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Skeleton, Spacer, VStack } from "@langwatch/design-system/primitives";
+import { savedSettingsForEditing } from "@langwatch/evaluator-contract";
 import { monitorApiUpdateInputSchema } from "@langwatch/monitor-contract";
 import { useState } from "react";
 import { MoreVertical } from "react-feather";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
-import { savedSettingsForEditing } from "../../model/saved-evaluator-settings.ts";
 import CheckConfigForm, { type CheckConfigFormData } from "./checks/check-config-form.tsx";
 
 /**

@@ -91,6 +91,21 @@ describe("EvaluatorEditorDrawer", () => {
       expect(switchInput("settings.entities.in_pan").checked).toBe(false);
     });
 
+    /** @scenario "The evaluator editor opens a check saved before the CPF switch as it runs" */
+    it("shows an unsaved draft from before the CPF switch with Aadhaar and CPF on", async () => {
+      renderWithDesignSystem(
+        <EvaluatorEditorDrawer
+          open
+          evaluatorId="evaluator_old_pii"
+          initialLocalConfig={{ name: "Draft", settings: { entities: OLD_SAVED_ENTITIES } }}
+        />,
+      );
+
+      await waitFor(() => expect(switchInput("settings.entities.in_aadhaar").checked).toBe(true));
+      expect(switchInput("settings.entities.br_cpf").checked).toBe(true);
+      expect(switchInput("settings.entities.in_pan").checked).toBe(false);
+    });
+
     /** @scenario "Saving a check saved before the CPF switch stores the switches the editor showed" */
     it("saves the switches it shows when it is saved again", async () => {
       const user = userEvent.setup();
