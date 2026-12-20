@@ -4,12 +4,17 @@ import { z } from "zod";
 import {
   type ClickHouseTarget,
   type EvaluationStoredSizeRepository,
+  type PartitionTarget,
   sizeMaterialisationSchema,
   type SizeMaterialisation,
+  unstoredPartitionSchema,
+  type UnstoredPartition,
 } from "../evaluation-stored-size.repository.ts";
 
 const TABLE = "evaluation_runs";
 const SIZE_COLUMN = "_size_bytes";
+/** Partition ids come from system.parts; anything else never reaches an ALTER statement. */
+const PARTITION_ID = /^[A-Za-z0-9_-]+$/;
 
 const materialisationRowsSchema = z.array(
   z
@@ -22,9 +27,19 @@ const materialisationRowsSchema = z.array(
     .transform((row) => sizeMaterialisationSchema.parse({ ...row, isDone: row.isDone === 1 })),
 );
 
-const partCountSchema = z.array(z.object({ parts: z.number().int().nonnegative() }));
+const partitionRowsSchema = z.array(
+  z
+    .object({
+      partitionId: z.string(),
+      parts: z.number(),
+      bytesOnDisk: z.union([z.number(), z.string()]),
+    })
+    .transform((row) =>
+      unstoredPartitionSchema.parse({ ...row, bytesOnDisk: Number(row.bytesOnDisk) }),
+    ),
+);
 
-/** Reads and starts the evaluation_runs size materialisation on each ClickHouse target. */
+/** Reads and starts the evaluation_runs size materialisation, one partition at a time. */
 export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStoredSizeRepository {
   static create(options: {
     clickhouse: ClickHouseQueryClient;
@@ -41,35 +56,45 @@ export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStore
     ];
   }
 
-  async countPartsWithoutStoredSizes(input: ClickHouseTarget): Promise<number> {
+  async findUnstoredPartitions(input: ClickHouseTarget): Promise<UnstoredPartition[]> {
     const { rows } = await this.clickhouse.query<unknown>({
       tenantId: "",
       ...input,
-      table: "system.parts_columns",
+      table: "system.parts",
       kind: "read",
       sql: `
-        SELECT toUInt32(count()) AS parts
-        FROM (
-          SELECT name
-          FROM system.parts_columns
-          WHERE database = currentDatabase()
-            AND table = {table:String}
-            AND active
-          GROUP BY name
-          HAVING countIf(column = {column:String}) = 0
-        )
+        SELECT
+          partition_id AS partitionId,
+          toUInt32(count()) AS parts,
+          toString(sum(bytes_on_disk)) AS bytesOnDisk
+        FROM system.parts
+        WHERE database = currentDatabase()
+          AND table = {table:String}
+          AND active
+          AND name IN (
+            SELECT name
+            FROM system.parts_columns
+            WHERE database = currentDatabase()
+              AND table = {table:String}
+              AND active
+            GROUP BY name
+            HAVING countIf(column = {column:String}) = 0
+          )
+        GROUP BY partition_id
+        ORDER BY partition_id
       `,
       params: { table: TABLE, column: SIZE_COLUMN },
       // A part's stored columns belong to the shared table, which no tenant owns.
       SKIP_TENANT_CHECK: true,
     });
-    return partCountSchema.parse(rows)[0]?.parts ?? 0;
+    return partitionRowsSchema.parse(rows);
   }
 
-  async findSizeMaterialisations(input: ClickHouseTarget): Promise<SizeMaterialisation[]> {
+  async findSizeMaterialisations(input: PartitionTarget): Promise<SizeMaterialisation[]> {
+    const { partitionId, ...target } = input;
     const { rows } = await this.clickhouse.query<unknown>({
       tenantId: "",
-      ...input,
+      ...target,
       table: "system.mutations",
       kind: "read",
       sql: `
@@ -82,24 +107,28 @@ export class ClickHouseEvaluationStoredSizeRepository implements EvaluationStore
         WHERE database = currentDatabase()
           AND table = {table:String}
           AND has(extractAll(command, 'MATERIALIZE COLUMN ([A-Za-z0-9_]+)'), {column:String})
-          AND position(command, 'IN PARTITION') = 0
+          AND has(extractAll(command, 'IN PARTITION ID \\'([^\\']+)\\''), {partitionId:String})
         ORDER BY create_time DESC
       `,
-      params: { table: TABLE, column: SIZE_COLUMN },
-      // A materialisation is a whole-table mutation on one target, which no tenant owns.
+      params: { table: TABLE, column: SIZE_COLUMN, partitionId },
+      // A materialisation is a partition mutation on one target, which no tenant owns.
       SKIP_TENANT_CHECK: true,
     });
     return materialisationRowsSchema.parse(rows);
   }
 
-  async startSizeMaterialisation(input: ClickHouseTarget): Promise<void> {
+  async startSizeMaterialisation(input: PartitionTarget): Promise<void> {
+    const { partitionId, ...target } = input;
+    if (!PARTITION_ID.test(partitionId)) {
+      throw new Error(`Refusing to materialise ${TABLE} sizes in partition id "${partitionId}"`);
+    }
     await this.clickhouse.command({
       tenantId: "",
-      ...input,
+      ...target,
       table: TABLE,
       kind: "write",
-      sql: `ALTER TABLE ${TABLE} MATERIALIZE COLUMN ${SIZE_COLUMN}`,
-      // Storing a column in every part is a whole-table mutation on one target, which no tenant
+      sql: `ALTER TABLE ${TABLE} MATERIALIZE COLUMN ${SIZE_COLUMN} IN PARTITION ID '${partitionId}'`,
+      // Storing a column in one partition's parts is a mutation on one target, which no tenant
       // owns.
       SKIP_TENANT_CHECK: true,
     });

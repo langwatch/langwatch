@@ -3,7 +3,10 @@ import { z } from "zod";
 /** A ClickHouse target: the shared one names no organization, a private dataplane names its own. */
 export type ClickHouseTarget = Readonly<{ organizationId?: string }>;
 
-/** One `system.mutations` row for the materialisation of evaluation run sizes on one target. */
+/** One evaluation_runs partition on one target. */
+export type PartitionTarget = ClickHouseTarget & Readonly<{ partitionId: string }>;
+
+/** One `system.mutations` row for the materialisation of evaluation run sizes in one partition. */
 export const sizeMaterialisationSchema = z.object({
   mutationId: z.string(),
   isDone: z.boolean(),
@@ -14,18 +17,28 @@ export const sizeMaterialisationSchema = z.object({
 
 export type SizeMaterialisation = z.infer<typeof sizeMaterialisationSchema>;
 
+/** An evaluation_runs partition holding active parts that do not store `_size_bytes`. */
+export const unstoredPartitionSchema = z.object({
+  partitionId: z.string(),
+  parts: z.number().int().nonnegative(),
+  /** What those parts take on disk: what the materialisation reads, not what it writes. */
+  bytesOnDisk: z.number().nonnegative(),
+});
+
+export type UnstoredPartition = z.infer<typeof unstoredPartitionSchema>;
+
 /**
- * Whether evaluation_runs stores `_size_bytes` on disk, per ClickHouse target. A part written
- * before goose 00032 recomputes it from Inputs and Details on every read, which the storage meter
- * cannot afford for a large tenant.
+ * Whether evaluation_runs stores `_size_bytes` on disk, per ClickHouse target and partition. A part
+ * written before goose 00032 recomputes it from Inputs and Details on every read, which the
+ * storage meter cannot afford for a large tenant.
  */
 export interface EvaluationStoredSizeRepository {
   /** The shared target, then each private dataplane this process routes to. */
   targets(): readonly ClickHouseTarget[];
-  /** Active evaluation_runs parts on one target that do not store `_size_bytes`. */
-  countPartsWithoutStoredSizes(input: ClickHouseTarget): Promise<number>;
-  /** The target's materialisations of evaluation run sizes, newest first. */
-  findSizeMaterialisations(input: ClickHouseTarget): Promise<SizeMaterialisation[]>;
-  /** Starts storing `_size_bytes` in every evaluation_runs part on one target, as one mutation. */
-  startSizeMaterialisation(input: ClickHouseTarget): Promise<void>;
+  /** The target's partitions with active parts that do not store `_size_bytes`, oldest first. */
+  findUnstoredPartitions(input: ClickHouseTarget): Promise<UnstoredPartition[]>;
+  /** The partition's materialisations of evaluation run sizes, newest first. */
+  findSizeMaterialisations(input: PartitionTarget): Promise<SizeMaterialisation[]>;
+  /** Starts storing `_size_bytes` in every part of one evaluation_runs partition. */
+  startSizeMaterialisation(input: PartitionTarget): Promise<void>;
 }

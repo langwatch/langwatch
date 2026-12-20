@@ -1,12 +1,14 @@
 import type {
   ClickHouseTarget,
   EvaluationStoredSizeRepository,
+  PartitionTarget,
   SizeMaterialisation,
+  UnstoredPartition,
 } from "../evaluation-stored-size.repository.ts";
 
 /**
- * A real twin: each target holds a count of parts without stored sizes and its materialisations.
- * A started materialisation finishes at once and stores every size, as a small table would.
+ * A real twin: each target holds its partitions with parts without stored sizes and each
+ * partition's materialisations. A started materialisation finishes at once and stores every size.
  */
 export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSizeRepository {
   static create(): MemoryEvaluationStoredSizeRepository {
@@ -15,7 +17,9 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
 
   /** The private dataplanes this twin routes to; tests set them. */
   privateOrganizations: readonly string[] = [];
-  readonly #partsWithout = new Map<string, number>();
+  /** Every materialisation started, in order, as `<target>/<partition>`; tests read it. */
+  readonly started: string[] = [];
+  readonly #unstored = new Map<string, Map<string, UnstoredPartition>>();
   readonly #materialisations = new Map<string, SizeMaterialisation[]>();
   readonly #readsUntilDone = new Map<string, number>();
   readonly #endsUnstored = new Set<string>();
@@ -23,24 +27,35 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
 
   private constructor() {}
 
-  /** Sets how many parts on a target lack stored sizes; tests call it. */
-  setPartsWithoutStoredSizes(input: ClickHouseTarget & { parts: number }): void {
-    this.#partsWithout.set(keyOf(input), input.parts);
+  /** Sets how many parts of one partition lack stored sizes; tests call it. */
+  setPartsWithoutStoredSizes(
+    input: PartitionTarget & { parts: number; bytesOnDisk?: number },
+  ): void {
+    const partitions = this.#unstored.get(targetKey(input)) ?? new Map();
+    if (input.parts === 0) partitions.delete(input.partitionId);
+    else {
+      partitions.set(input.partitionId, {
+        partitionId: input.partitionId,
+        parts: input.parts,
+        bytesOnDisk: input.bytesOnDisk ?? input.parts * 1024,
+      });
+    }
+    this.#unstored.set(targetKey(input), partitions);
   }
 
   /**
-   * Records a materialisation ClickHouse already lists on a target; tests call it. A running one
-   * given `finishesAfterReads` reads as done after that many reads; `storesSizes: false` makes it
-   * end with every part still unstored, as a killed mutation would.
+   * Records a materialisation ClickHouse already lists for a partition; tests call it. A running
+   * one given `finishesAfterReads` reads as done after that many reads; `storesSizes: false` makes
+   * it end with the parts still unstored, as a killed mutation would.
    */
   recordMaterialisation(
-    input: ClickHouseTarget & {
+    input: PartitionTarget & {
       materialisation: SizeMaterialisation;
       finishesAfterReads?: number;
       storesSizes?: boolean;
     },
   ): void {
-    const key = keyOf(input);
+    const key = partitionKey(input);
     if (input.finishesAfterReads !== undefined) {
       this.#readsUntilDone.set(key, input.finishesAfterReads);
     }
@@ -55,21 +70,24 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
     return [{}, ...this.privateOrganizations.map((organizationId) => ({ organizationId }))];
   }
 
-  async countPartsWithoutStoredSizes(input: ClickHouseTarget): Promise<number> {
-    return this.#partsWithout.get(keyOf(input)) ?? 0;
+  async findUnstoredPartitions(input: ClickHouseTarget): Promise<UnstoredPartition[]> {
+    return [...(this.#unstored.get(targetKey(input))?.values() ?? [])].toSorted((a, b) =>
+      a.partitionId.localeCompare(b.partitionId),
+    );
   }
 
-  async findSizeMaterialisations(input: ClickHouseTarget): Promise<SizeMaterialisation[]> {
-    const key = keyOf(input);
+  async findSizeMaterialisations(input: PartitionTarget): Promise<SizeMaterialisation[]> {
+    const key = partitionKey(input);
     const left = this.#readsUntilDone.get(key);
     if (left !== undefined) {
-      if (left <= 0) this.#finish(key);
+      if (left <= 0) this.#finish(input);
       else this.#readsUntilDone.set(key, left - 1);
     }
     return [...(this.#materialisations.get(key) ?? [])];
   }
 
-  async startSizeMaterialisation(input: ClickHouseTarget): Promise<void> {
+  async startSizeMaterialisation(input: PartitionTarget): Promise<void> {
+    this.started.push(partitionKey(input));
     this.recordMaterialisation({
       ...input,
       materialisation: {
@@ -79,18 +97,23 @@ export class MemoryEvaluationStoredSizeRepository implements EvaluationStoredSiz
         latestFailReason: "",
       },
     });
-    this.#partsWithout.set(keyOf(input), 0);
+    this.setPartsWithoutStoredSizes({ ...input, parts: 0 });
   }
 
-  #finish(key: string): void {
+  #finish(input: PartitionTarget): void {
+    const key = partitionKey(input);
     this.#readsUntilDone.delete(key);
     const [latest, ...older] = this.#materialisations.get(key) ?? [];
     if (latest)
       this.#materialisations.set(key, [{ ...latest, isDone: true, partsToDo: 0 }, ...older]);
-    if (!this.#endsUnstored.delete(key)) this.#partsWithout.set(key, 0);
+    if (!this.#endsUnstored.delete(key)) this.setPartsWithoutStoredSizes({ ...input, parts: 0 });
   }
 }
 
-function keyOf(target: ClickHouseTarget): string {
-  return target.organizationId ?? "";
+function targetKey(target: ClickHouseTarget): string {
+  return target.organizationId ?? "shared";
+}
+
+function partitionKey(input: PartitionTarget): string {
+  return `${targetKey(input)}/${input.partitionId}`;
 }

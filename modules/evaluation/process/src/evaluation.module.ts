@@ -65,7 +65,7 @@ export const evaluationProcessModule: PublishedProcessModule<
         }).storeEvaluationRunSizes({
           dryRun,
           signal,
-          onTargetDone: (progress) => checkpoint.save({ report: progress }),
+          onProgress: (progress) => checkpoint.save({ report: progress }),
         }),
     }),
   ])

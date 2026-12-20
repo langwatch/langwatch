@@ -7,18 +7,24 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
   hold no stored value, so ClickHouse recomputes it on every read from Inputs and Details,
   and a large tenant's sum runs out of memory. The meter then counts the table as zero.
 
+  Materialising the column writes only the new column file in each part and hard-links the
+  others, so backups that compare file checksums upload only that file. The step still
+  materialises one weekly partition at a time, so each mutation's read stays bounded.
+
   @integration
   Scenario: Evaluation run parts written before the size column store it after the upgrade
     Given evaluation_runs parts written before `_size_bytes` existed
     When the evaluation step that stores run sizes runs
     Then every active evaluation_runs part stores `_size_bytes` on disk
     And the tenant's `_size_bytes` sum is the same as before
+    And the other column files of a materialised part are unchanged
 
   @unit
-  Scenario: The step starts one materialisation per ClickHouse target and waits for it
-    Given the shared target and a private dataplane each have evaluation_runs parts without stored sizes
+  Scenario: The step materialises one partition at a time and saves after each
+    Given the shared target has two partitions and a private dataplane one, each with parts without stored sizes
     When the step runs
-    Then it starts one materialisation on each target and saves its progress after each
+    Then it starts one materialisation per partition, waiting for each before the next
+    And it saves its progress after each partition
 
   @unit
   Scenario: A target that already stores every size is left alone
@@ -27,29 +33,29 @@ Feature: Evaluation run sizes are stored on disk so the storage meter reads them
     Then it starts no materialisation on that target
 
   @unit
-  Scenario: A dry run lists the targets it would materialise and starts nothing
-    Given a target with evaluation_runs parts without stored sizes
+  Scenario: A dry run reports what it would rewrite and starts nothing
+    Given a target with evaluation_runs partitions holding parts without stored sizes
     When the step runs as a dry run
-    Then it reports the target under wouldStart
+    Then it reports, per target, the partitions, the parts and their bytes on disk
     And no materialisation is started
 
   @unit
   Scenario: A running materialisation is waited on, not started a second time
-    Given a materialisation of evaluation run sizes is already running on a target
+    Given a materialisation of evaluation run sizes is already running in a partition
     When the step runs
-    Then it starts nothing and finishes once that materialisation is done
+    Then it starts nothing in that partition and goes on once that materialisation is done
 
   @unit
   Scenario: A failed materialisation fails the step with ClickHouse's reason
     Given ClickHouse reports the materialisation of evaluation run sizes as failed
     When the step runs
-    Then the step fails naming the target, the mutation and the reason
+    Then the step fails naming the target, the partition, the mutation and the reason
 
   @unit
   Scenario: A materialisation that ends with parts still unstored fails the step
     Given a materialisation of evaluation run sizes ends, for example killed, with parts still unstored
     When the step runs
-    Then the step fails naming the target and how many parts are left
+    Then the step fails naming the target, the partition and how many parts are left
     And that target is not saved as done
 
   @unit

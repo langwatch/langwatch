@@ -22,6 +22,7 @@ import { ClickHouseEvaluationStoredSizeRepository } from "../clickhouse.evaluati
 
 const tenantId = `${randomUUID()}-stored-size`;
 const OLD_AT = Date.now() - 21 * 86_400_000;
+const OLDER_AT = Date.now() - 28 * 86_400_000;
 
 /** Goose 00032's statement, applied again after the old part is written, as production saw it. */
 const ADD_SIZE_COLUMN = `
@@ -75,9 +76,22 @@ function run({ id, atMs }: { id: string; atMs: number }): Record<string, unknown
 }
 
 async function partsWithoutStoredSizes(): Promise<number> {
-  return ClickHouseEvaluationStoredSizeRepository.create({
+  const partitions = await ClickHouseEvaluationStoredSizeRepository.create({
     clickhouse: queries,
-  }).countPartsWithoutStoredSizes({});
+  }).findUnstoredPartitions({});
+  return partitions.reduce((sum, partition) => sum + partition.parts, 0);
+}
+
+/** Bytes on disk of every evaluation_runs column but the size, which the step must not rewrite. */
+async function otherColumnBytes(): Promise<number> {
+  const result = await ch.query({
+    query: `SELECT toString(sum(column_bytes_on_disk)) AS total FROM system.parts_columns
+      WHERE database = currentDatabase() AND table = 'evaluation_runs' AND active
+        AND column != '_size_bytes'`,
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ total: string }>();
+  return Number(row?.total ?? 0);
 }
 
 /** The sum the storage meter reads for the tenant's evaluation runs. */
@@ -123,8 +137,8 @@ beforeAll(async () => {
   await ch.insert({
     table: "evaluation_runs",
     format: "JSONEachRow",
-    // Three weeks back, so no merge with the newer part stores the column before the step runs.
-    values: [run({ id: "old-1", atMs: OLD_AT }), run({ id: "old-2", atMs: OLD_AT })],
+    // Weeks back, in two partitions, so no merge with the newer part stores the column first.
+    values: [run({ id: "old-1", atMs: OLD_AT }), run({ id: "old-2", atMs: OLDER_AT })],
   });
   await ch.command({ query: ADD_SIZE_COLUMN });
   await ch.insert({
@@ -147,6 +161,7 @@ describe("given evaluation_runs parts written before `_size_bytes` existed", () 
   /** @scenario "Evaluation run parts written before the size column store it after the upgrade" */
   it("stores the size in every part, and the tenant's sum stays the same", async () => {
     const before = await tenantBytes();
+    const columnsBefore = await otherColumnBytes();
     expect(await partsWithoutStoredSizes()).toBeGreaterThan(0);
 
     const report = await EvaluationStoredSizeService.create({
@@ -155,10 +170,12 @@ describe("given evaluation_runs parts written before `_size_bytes` existed", () 
     }).storeEvaluationRunSizes({
       dryRun: false,
       signal: AbortSignal.timeout(120_000),
-      onTargetDone: async () => {},
+      onProgress: async () => {},
     });
 
     expect(report.done).toEqual(["shared"]);
+    expect(report.partitionsStored).toBeGreaterThanOrEqual(2);
+    expect(await otherColumnBytes()).toBe(columnsBefore);
     expect(await partsWithoutStoredSizes()).toBe(0);
     expect(await tenantBytes()).toBe(before);
     expect(before).toBeGreaterThan(0);
