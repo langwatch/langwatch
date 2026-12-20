@@ -76,7 +76,11 @@ compared with them.
    before a topic would take it past 150, where langevals overshoots), up to 3 rounds
    that rename the closest pair of names when their cosine distance is 0.6 or less. Sampling is
    seeded by the evaluation and the window, so a replay asks the same. A split that fails twice
-   leaves its topics unnamed, and their items read "Other".
+   leaves its topics unnamed, and their items read "Other"; a first window whose splits all fail
+   fails with the naming error, so it never reads as a success with no topics. Naming asks for a
+   deterministic answer and sends no temperature, so a reasoning model the catalogue does not
+   know is not refused. A failed window's reason names the model that failed (embeddings or
+   naming) and where to change it.
 7. **Limits.** A topic window reads at most 5,000 items (the window then reads "Limited, N of M
    judged"), paged in the `spread` order of ADR-261, so a capped window's topics come from the
    whole window, not only its first hours, and a redelivered window reads the same items. Ward runs on at most 2,000 of them, an even spread across the window: the condensed
