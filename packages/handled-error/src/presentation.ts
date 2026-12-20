@@ -5308,6 +5308,11 @@ const presentations = {
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
   },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
+  },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
     describe: () =>

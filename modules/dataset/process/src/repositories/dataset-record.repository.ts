@@ -42,10 +42,15 @@ export interface DatasetRecordRepository {
     page: number;
     limit: number;
   }): Promise<{ records: DatasetRecord[]; total: number }>;
+  /**
+   * With `skipExisting`, an id this dataset holds is kept as stored and read back with the
+   * rest; an id another dataset holds refuses the whole write with DatasetRecordIdTakenError.
+   */
   createMany(input: {
     datasetId: string;
     projectId: string;
     entries: (DatasetRecordInput & { id: string })[];
+    skipExisting?: boolean;
   }): Promise<DatasetRecord[]>;
   update(input: {
     id: string;
