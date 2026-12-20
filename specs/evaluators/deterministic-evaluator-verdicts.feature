@@ -14,7 +14,21 @@ Feature: Verdicts of the evaluators that call no model
     And objects with the same keys in another order pass
     And true never equals 1 inside an object
     And arrays in another order fail
-    And an object against plain text fails
+    And an object against an array fails
+    And string values follow the default case, trim and punctuation settings
+
+  @integration
+  Scenario: Exact Match follows its case setting inside JSON values
+    Given {"status": "Approved"} and {"status": "approved"}
+    When Exact Match evaluates them with case_sensitive on
+    Then it fails
+
+  @integration
+  Scenario: Exact Match leaves text that is not JSON on both sides to its text comparison
+    Given a JSON object against the same object written as a Python dict
+    And two identical texts holding NaN, which is not JSON
+    When Exact Match evaluates them with its default settings
+    Then it passes, as it did before JSON was compared by value
 
   @integration
   Scenario: Exact Match compares JSON numbers exactly and survives deep nesting
@@ -36,6 +50,13 @@ Feature: Verdicts of the evaluators that call no model
     Given an output holding only spaces and line breaks
     When Valid Format evaluates it for json, markdown, python or sql
     Then it fails with score 0
+
+  # An empty string is how a trace with no output arrives.
+  @integration
+  Scenario: Valid Format skips an empty output
+    Given an empty output
+    When Valid Format evaluates it
+    Then the result is skipped, as for any evaluator missing its input
 
   @integration
   Scenario: Valid Format fails Python or SQL that holds only comments

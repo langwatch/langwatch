@@ -50,10 +50,12 @@ class ValidFormatEvaluator(
 
     def evaluate(self, entry: ValidFormatEntry) -> SingleEvaluationResult:
         if not entry.output:
+            # An empty string is how a trace with no output arrives; like
+            # every evaluator missing its input, this one skips it.
             return EvaluationResultSkipped(details="Output is empty")
         if not entry.output.strip():
-            # A guardrail reads a skip as a pass, so text that holds no
-            # content fails in every format rather than slipping through.
+            # Whitespace is output that was produced, and a guardrail reads a
+            # skip as a pass, so it fails in every format instead.
             return ValidFormatResult(
                 score=0,
                 passed=False,

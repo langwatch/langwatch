@@ -160,8 +160,8 @@ FROM traces`,
   judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: false },
 };
 
-/** The argument and the limit the template checks; editing the query changes either. */
-export const TOOL_ARGUMENT_LIMIT = { argument: "amount", max: 200 } as const;
+/** The argument and the limit the template checks; both are written into its query below. */
+const TOOL_ARGUMENT_LIMIT = { argument: "amount", max: 200 } as const;
 
 const { argument, max } = TOOL_ARGUMENT_LIMIT;
 

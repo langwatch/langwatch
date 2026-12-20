@@ -80,19 +80,19 @@ Feature: Evaluator templates
     Then the evaluator still carries templateId "harmful-content"
     And the new version holds the changed prompt
 
-  # No-code tool checks on the query engine: no model call, no cost.
+  # No-code tool checks on the query engine: no model call, no cost. These
+  # scenarios pin the query text; its verdicts on ClickHouse were replayed by hand.
 
   @unit
   Scenario: The required tool template fails a trace that never called the tool
     When "Required tool called" is filled with the span "get_financials"
-    Then its query matches a trace that holds a tool span named "get_financials", in any order
+    Then its query sets matched for trace ids that hold a tool span named "get_financials"
     And it is written as a query engine evaluator that fails on No match
 
   @unit
   Scenario: The tool argument limit template fails a call above the limit
     When "Tool argument over a limit" is filled with the span "issue_refund"
-    Then its query matches a trace where an "issue_refund" tool call has an amount above 200
-    And the amount is read from a bare JSON input and from the SDK's {"type":"json","value":…} envelope
-    And a call whose amount is missing, null or not a number matches too, so it is never passed unchecked
+    Then its query sets matched for trace ids with an "issue_refund" tool span
+    And that span's amount, read bare and from the {"type":"json","value":…} envelope, is above 200
+    And otherwise, it sets matched when that amount is not a JSON number at either place
     And it is written as a query engine evaluator that fails on Matched
-    And a trace that never called "issue_refund" does not match, so it passes

@@ -58,7 +58,9 @@ async def evaluate(evaluator: str, entry: dict, settings: dict) -> dict:
         ('{"amount": 10}', '{"amount": 10.0}', True),
         ('{"ok": true}', '{"ok": 1}', False),
         ("[1, 2]", "[2, 1]", False),
-        ('{"a": 1}', "a 1", False),
+        ('{"a": 1}', "[1]", False),
+        ('{"status": "Approved"}', '{"status": "approved"}', True),
+        ('{"name": " Ada! "}', '{"name": "ada"}', True),
     ],
 )
 async def test_exact_match_compares_json_by_value(output, expected_output, passed):
@@ -146,3 +148,41 @@ async def test_valid_format_passes_code_with_comments(format, output):
     result = await evaluate("valid_format", {"output": output}, {"format": format})
 
     assert result["passed"] is True
+
+
+# @scenario "Exact Match follows its case setting inside JSON values"
+@pytest.mark.anyio
+async def test_exact_match_case_setting_applies_inside_json():
+    strict = await evaluate(
+        "exact_match",
+        {"output": '{"status": "Approved"}', "expected_output": '{"status": "approved"}'},
+        {"case_sensitive": True},
+    )
+
+    assert strict["passed"] is False
+
+
+# @scenario "Exact Match leaves text that is not JSON on both sides to its text comparison"
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "output, expected_output",
+    [
+        ('{"a": "x"}', "{'a': 'x'}"),
+        ('{"score": NaN}', '{"score": NaN}'),
+    ],
+)
+async def test_exact_match_text_path_when_not_json_on_both_sides(output, expected_output):
+    result = await evaluate(
+        "exact_match", {"output": output, "expected_output": expected_output}, {}
+    )
+
+    assert result["status"] == "processed"
+    assert result["passed"] is True
+
+
+# @scenario "Valid Format skips an empty output"
+@pytest.mark.anyio
+async def test_valid_format_skips_empty_output():
+    result = await evaluate("valid_format", {"output": ""}, {"format": "json"})
+
+    assert result["status"] == "skipped"
