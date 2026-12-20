@@ -55605,15 +55605,16 @@ type CallConnectedAgent200JSONResponseBody_State struct {
 // PostApiAnalyticsJSONBody defines parameters for PostApiAnalytics.
 type PostApiAnalyticsJSONBody struct {
 	// EndDate Epoch milliseconds, or an ISO 8601 date string.
-	EndDate           PostApiAnalyticsJSONBody_EndDate  `json:"endDate"`
-	ExcludeOrigins    *[]string                         `json:"excludeOrigins,omitempty"`
-	Filters           *PostApiAnalyticsJSONBody_Filters `json:"filters,omitempty"`
-	GroupBy           *string                           `json:"groupBy,omitempty"`
-	GroupByKey        *string                           `json:"groupByKey,omitempty"`
-	NegateFilters     *bool                             `json:"negateFilters,omitempty"`
-	OnlineResultsOnly *bool                             `json:"onlineResultsOnly,omitempty"`
-	Query             *string                           `json:"query,omitempty"`
-	Series            []struct {
+	EndDate               PostApiAnalyticsJSONBody_EndDate  `json:"endDate"`
+	ExcludeOrigins        *[]string                         `json:"excludeOrigins,omitempty"`
+	Filters               *PostApiAnalyticsJSONBody_Filters `json:"filters,omitempty"`
+	GroupBy               *string                           `json:"groupBy,omitempty"`
+	GroupByKey            *string                           `json:"groupByKey,omitempty"`
+	LatestPerConversation *bool                             `json:"latestPerConversation,omitempty"`
+	NegateFilters         *bool                             `json:"negateFilters,omitempty"`
+	OnlineResultsOnly     *bool                             `json:"onlineResultsOnly,omitempty"`
+	Query                 *string                           `json:"query,omitempty"`
+	Series                []struct {
 		Aggregation PostApiAnalyticsJSONBodySeriesAggregation `json:"aggregation"`
 		AsPercent   *bool                                     `json:"asPercent,omitempty"`
 		Filters     *PostApiAnalyticsJSONBody_Series_Filters  `json:"filters,omitempty"`
@@ -56575,15 +56576,16 @@ type PatchApiV1AnalyticsReportsByReportIdJSONBody struct {
 // PostApiAnalyticsTimeseriesJSONBody defines parameters for PostApiAnalyticsTimeseries.
 type PostApiAnalyticsTimeseriesJSONBody struct {
 	// EndDate Epoch milliseconds, or an ISO 8601 date string.
-	EndDate           PostApiAnalyticsTimeseriesJSONBody_EndDate  `json:"endDate"`
-	ExcludeOrigins    *[]string                                   `json:"excludeOrigins,omitempty"`
-	Filters           *PostApiAnalyticsTimeseriesJSONBody_Filters `json:"filters,omitempty"`
-	GroupBy           *string                                     `json:"groupBy,omitempty"`
-	GroupByKey        *string                                     `json:"groupByKey,omitempty"`
-	NegateFilters     *bool                                       `json:"negateFilters,omitempty"`
-	OnlineResultsOnly *bool                                       `json:"onlineResultsOnly,omitempty"`
-	Query             *string                                     `json:"query,omitempty"`
-	Series            []struct {
+	EndDate               PostApiAnalyticsTimeseriesJSONBody_EndDate  `json:"endDate"`
+	ExcludeOrigins        *[]string                                   `json:"excludeOrigins,omitempty"`
+	Filters               *PostApiAnalyticsTimeseriesJSONBody_Filters `json:"filters,omitempty"`
+	GroupBy               *string                                     `json:"groupBy,omitempty"`
+	GroupByKey            *string                                     `json:"groupByKey,omitempty"`
+	LatestPerConversation *bool                                       `json:"latestPerConversation,omitempty"`
+	NegateFilters         *bool                                       `json:"negateFilters,omitempty"`
+	OnlineResultsOnly     *bool                                       `json:"onlineResultsOnly,omitempty"`
+	Query                 *string                                     `json:"query,omitempty"`
+	Series                []struct {
 		Aggregation PostApiAnalyticsTimeseriesJSONBodySeriesAggregation `json:"aggregation"`
 		AsPercent   *bool                                               `json:"asPercent,omitempty"`
 		Filters     *PostApiAnalyticsTimeseriesJSONBody_Series_Filters  `json:"filters,omitempty"`
@@ -214796,6 +214798,15 @@ type RunRunPlanResponse struct {
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
 
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
+
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
 			// Scenarios Scenarios left out because they are archived.
@@ -215025,6 +215036,15 @@ type RerunRunPlanResponse struct {
 
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
+
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
 
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
@@ -218454,6 +218474,15 @@ type RunTestSuiteResponse struct {
 
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
+
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
 
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
@@ -256300,6 +256329,15 @@ func ParseRunRunPlanResponse(rsp *http.Response) (*RunRunPlanResponse, error) {
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
 
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
+
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
 				// Scenarios Scenarios left out because they are archived.
@@ -256529,6 +256567,15 @@ func ParseRerunRunPlanResponse(rsp *http.Response) (*RerunRunPlanResponse, error
 
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
+
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
 
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
@@ -259872,6 +259919,15 @@ func ParseRunTestSuiteResponse(rsp *http.Response) (*RunTestSuiteResponse, error
 
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
+
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
 
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {

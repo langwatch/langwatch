@@ -13,6 +13,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   engineRunsCode,
+  evaluatorModelsOf,
   readEvaluatorEngine,
   PII_DETECTION_EVALUATOR,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -95,6 +96,11 @@ export function engineBadgeOf({
   }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
   return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
+/** The models an evaluation's evaluator calls, which its own settings name at run time. */
+export function evaluationModelsOf(evaluator: { type: string; config: unknown } | null): string[] {
+  return evaluator ? evaluatorModelsOf(evaluator) : [];
 }
 
 /** How a deterministic evaluation's verdicts read as matches: a match fails, or a match passes. */

@@ -249,9 +249,16 @@ const renderGridItems = (
       };
     }
 
-    // A monitor's cards count what its results list counts: its own online results only.
+    // A monitor's cards count what its results list counts: its own online results only, and
+    // for a conversation-level one each conversation's latest result.
     const scoped = (graph: CustomGraphInput): CustomGraphInput =>
-      check.isMonitor ? { ...graph, onlineResultsOnly: true } : graph;
+      check.isMonitor
+        ? {
+            ...graph,
+            onlineResultsOnly: true,
+            ...(check.latestPerConversation ? { latestPerConversation: true } : {}),
+          }
+        : graph;
 
     return (
       <Fragment key={check.id}>

@@ -23,6 +23,7 @@ import { createdWordsOf, lastRunWordsOf } from "../../model/online-evaluation-pr
 import {
   cappedWordsOf,
   engineBadgeOf,
+  evaluationModelsOf,
   matchReadingOf,
   formatCount,
   levelNameOf,
@@ -31,6 +32,24 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { CostWords, EngineChip, ResultBar } from "../elements/result-words.tsx";
+
+/** The model an evaluation calls, under its engine, so its cost has a name beside it. */
+function ModelWords({ models, rowId }: { models: readonly string[]; rowId: string }) {
+  const model = models.join(", ");
+  if (!model) return null;
+  return (
+    <Text
+      textStyle="xs"
+      color="fg.muted"
+      truncate
+      maxWidth="100%"
+      title={model}
+      data-testid={`monitor-model-${rowId}`}
+    >
+      {model}
+    </Text>
+  );
+}
 
 /** Where the seven-day read is: no answer yet, failed with nothing held, or answered. */
 export type SummariesState = "loading" | "failed" | "ready";
@@ -212,9 +231,12 @@ export const OnlineEvaluationSummariesTable = ({
             </VStack>
           </ListTable.Cell>
           <ListTable.Cell>
-            <EngineChip
-              engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
-            />
+            <VStack align="start" gap={0.5} minWidth={0}>
+              <EngineChip
+                engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
+              />
+              <ModelWords models={evaluationModelsOf(row.evaluator)} rowId={row.id} />
+            </VStack>
           </ListTable.Cell>
           <ListTable.Cell>
             <Text textStyle="sm" color="fg.muted">

@@ -39,6 +39,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "Created 3 Dec 2026" and no last run
 
+    @integration @regression
+    Scenario: Each row names the model its evaluator calls beside the cost a day
+      Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
+      When the viewer opens the online evaluations list
+      Then its row reads "openai/gpt-6-luna" under the engine
+      And an evaluation whose evaluator calls no model names none
+
     @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
       Given an evaluation that only scored, with a mean of 0.72

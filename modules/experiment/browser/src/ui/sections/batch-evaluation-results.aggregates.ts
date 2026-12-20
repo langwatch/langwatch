@@ -1,5 +1,6 @@
 import { computeMetricStats, type MetricStats } from "@langwatch/experiment-contract";
 
+import { rowCostOf } from "../../model/batch-evaluation-results.row-cost.ts";
 /**
  * Compute aggregate statistics from batch evaluation data.
  */
@@ -107,7 +108,13 @@ export const computeBatchTargetAggregates = (
   const latencyStats = computeMetricStats(
     outputs.flatMap((o) => (o.duration !== null ? [o.duration] : [])),
   );
-  const costStats = computeMetricStats(outputs.flatMap((o) => (o.cost !== null ? [o.cost] : [])));
+  // The same total each row's badge shows: its target plus its evaluations.
+  const costStats = computeMetricStats(
+    outputs.flatMap((o) => {
+      const cost = rowCostOf(o);
+      return cost ? [cost.total] : [];
+    }),
+  );
 
   const resultsByEvaluator = new Map<string, BatchEvaluatorResult[]>();
   for (const result of outputs.flatMap((o) => o.evaluatorResults)) {
