@@ -248,8 +248,9 @@ Feature: Online evaluation results in the list and the Results tab
 
     The read groups the window's errored results by their stored error text and
     its skipped results by their stored skip details, each result at its latest
-    revision and counted as the totals count it. The text is a plain sentence
-    when stored, so it is returned as is, cut at 200 characters. The field is
+    revision and counted as the totals count it. Key and token text is redacted
+    from the whole stored text, which is then cut at 200 characters; texts that
+    read the same once cut are one reason with their counts summed. The field is
     optional on the wire, so a browser of the previous release still reads it.
 
     @integration
@@ -273,6 +274,19 @@ Feature: Online evaluation results in the list and the Results tab
       When the Results tab reads the window
       Then it reads five error reasons, the most frequent first
       And the long one is cut at 200 characters
+
+    @unit
+    Scenario: A stored error carrying a key-shaped string reads without it
+      Given a stored error text whose key value crosses the 200th character
+      When the Results tab reads it
+      Then the key value is redacted before the text is cut
+
+    @unit
+    Scenario: Texts that read the same once cut count as one reason
+      Given two errors that share their first 200 characters and a third that names a key
+      When the Results tab reads the window
+      Then the two errors read as one reason counted twice
+      And no reason shows the key text
 
   Rule: The reads are refused where they cannot answer
 

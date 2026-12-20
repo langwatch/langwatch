@@ -13,6 +13,7 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import type {
+  FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultGranularity,
   OnlineEvaluationScoreSpread,
@@ -43,6 +44,34 @@ export function failureReasonTextOf(text: string): string {
     ? `${chars.slice(0, FAILURE_REASON_MAX_CHARS).join("")}…`
     : chars.join("");
 }
+/**
+ * Stored texts counted as the Results tab shows them: texts that read the same once redacted
+ * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.
+ */
+export function shownFailureReasons({
+  stored,
+  limit,
+}: {
+  stored: FailureReason[];
+  limit: number;
+}): FailureReason[] {
+  const merged = new Map<string, FailureReason>();
+  for (const reason of stored) {
+    const message = failureReasonTextOf(reason.message);
+    const key = `${reason.status}\u0000${message}`;
+    const count = (merged.get(key)?.count ?? 0) + reason.count;
+    merged.set(key, { status: reason.status, message, count });
+  }
+  const byStatus = (status: FailureReason["status"]) =>
+    [...merged.values()]
+      .filter((reason) => reason.status === status)
+      .toSorted(
+        (left, right) => right.count - left.count || (left.message < right.message ? -1 : 1),
+      )
+      .slice(0, limit);
+  return [...byStatus("error"), ...byStatus("skipped")];
+}
+
 /** Up to this long a window reads by the hour; up to {@link DAY_GRANULARITY_MAX_DAYS} by day. */
 const HOUR_GRANULARITY_MAX_MS = 2 * DAY_MS;
 const DAY_GRANULARITY_MAX_DAYS = 92;

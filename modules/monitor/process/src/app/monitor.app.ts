@@ -56,6 +56,7 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
@@ -74,11 +75,6 @@ import { MonitorService } from "../services/monitor.service.ts";
 
 /** The app's KSUID resource for a monitor row (`KSUID_RESOURCES.MONITOR`). */
 const MONITOR_KSUID_RESOURCE = "monitor";
-
-/** A monitor that turned itself off because its evaluations mostly failed. */
-function isAutoPaused(monitor: Pick<Monitor, "enabled" | "autoPausedAt"> | undefined): boolean {
-  return monitor !== undefined && !monitor.enabled && Boolean(monitor.autoPausedAt);
-}
 
 type MonitorSetup = FeatureSetup<
   typeof MonitorModule.dependencies,
@@ -302,8 +298,7 @@ export class MonitorModule implements MonitorApi {
     };
     // A system-created evaluation turned into another workload is billed from this write on.
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
-    // Saving the settings of a monitor that paused itself is the fix, so it runs again.
-    const resumed = resumesAutoPause && input.enabled === undefined && isAutoPaused(existing);
+    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     return this.#asReaderSees(
       await this.#monitors.update({
         ...input,

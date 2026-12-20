@@ -453,8 +453,8 @@ describe("OnlineEvaluationResultsService", () => {
       ]);
     });
 
-    /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
-    it("keeps texts that share their first 200 characters apart, and shows no key text", async () => {
+    /** @scenario "Texts that read the same once cut count as one reason" */
+    it("counts texts that read the same once cut as one reason, and shows no key text", async () => {
       const shared = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
       // Built at run time so secret scanners do not read a fixture as a real key.
       const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
@@ -475,7 +475,7 @@ describe("OnlineEvaluationResultsService", () => {
         end: NOW_MS,
       });
 
-      expect(results.failureReasons?.map((reason) => reason.count)).toEqual([1, 1, 1]);
+      expect(results.failureReasons?.map((reason) => reason.count)).toEqual([2, 1]);
       expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
     });
 

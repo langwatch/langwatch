@@ -9,6 +9,7 @@ import {
   bucketStartOf,
   bucketStartsIn,
   failureReasonTextOf,
+  shownFailureReasons,
   DAY_MS,
   granularityFor,
   resultTimeZone,
@@ -192,7 +193,29 @@ describe("given buckets with labels named like object properties", () => {
   });
 });
 
+describe("shownFailureReasons", () => {
+  it("sums texts that read the same once cut, most frequent first", () => {
+    const shared = "y".repeat(210);
+    expect(
+      shownFailureReasons({
+        stored: [
+          { status: "error", message: `${shared} a`, count: 2 },
+          { status: "error", message: "other", count: 3 },
+          { status: "error", message: `${shared} b`, count: 2 },
+          { status: "skipped", message: "no input", count: 1 },
+        ],
+        limit: 5,
+      }),
+    ).toEqual([
+      { status: "error", message: `${"y".repeat(200)}…`, count: 4 },
+      { status: "error", message: "other", count: 3 },
+      { status: "skipped", message: "no input", count: 1 },
+    ]);
+  });
+});
+
 describe("failureReasonTextOf", () => {
+  /** @scenario "A stored error carrying a key-shaped string reads without it" */
   it("redacts a key that crosses the shown length before cutting the text", () => {
     const keyName = ["api", "key"].join("_");
     const text = `${"x".repeat(188)} ${keyName}=abcdefgh`;

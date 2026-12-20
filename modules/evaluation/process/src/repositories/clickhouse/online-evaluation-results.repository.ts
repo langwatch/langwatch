@@ -10,7 +10,7 @@ import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
-import { failureReasonTextOf } from "../../rules/online-evaluation-results.rules.ts";
+import { shownFailureReasons } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
   MATCHED_RESULT_LABEL,
@@ -661,15 +661,14 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         limit: input.limit,
       },
     });
-    const byStatus = (status: FailureReason["status"]) =>
-      rows
-        .filter((row) => row.Status === status)
-        .map((row) => ({
-          status,
-          message: failureReasonTextOf(row.ReadText),
-          count: Number(row.Count),
-        }));
-    return [...byStatus("error"), ...byStatus("skipped")];
+    return shownFailureReasons({
+      stored: rows.map((row) => ({
+        status: row.Status as FailureReason["status"],
+        message: row.ReadText,
+        count: Number(row.Count),
+      })),
+      limit: input.limit,
+    });
   }
 
   private topicWindowParams(input: OnlineEvaluationTopicWindow): Record<string, unknown> {

@@ -6,7 +6,7 @@ import {
 } from "../../rules/evaluation-batch.rules.ts";
 import {
   bucketStartOf,
-  failureReasonTextOf,
+  shownFailureReasons,
   sumCounts,
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
@@ -176,18 +176,10 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
       if (text === "") continue;
       const key = `${run.status}\u0000${text}`;
-      const known = counts.get(key);
-      const message = failureReasonTextOf(text);
-      counts.set(key, { status: run.status, message, count: (known?.count ?? 0) + 1 });
+      const count = (counts.get(key)?.count ?? 0) + 1;
+      counts.set(key, { status: run.status, message: text, count });
     }
-    const byStatus = (status: FailureReason["status"]) =>
-      [...counts.values()]
-        .filter((reason) => reason.status === status)
-        .toSorted(
-          (left, right) => right.count - left.count || (left.message < right.message ? -1 : 1),
-        )
-        .slice(0, input.limit);
-    return [...byStatus("error"), ...byStatus("skipped")];
+    return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
   }
 
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
