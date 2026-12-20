@@ -218,6 +218,14 @@ Whether the project's organization can run the PII evaluator, for the picker (AD
 getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
 ```
 
+#### `turnOnPiiRedaction`
+
+Turns PII redaction on at Essential in the project's own rule where it resolves to off, and answers the level after; a level already on is left as it is (modules/data-privacy/adrs/002).
+
+```typescript
+turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
+```
+
 #### `dropSpanContent`
 
 Strips the content the project's policy never stores; fail-open, never throws.
@@ -306,7 +314,7 @@ type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/da
 
 ### `dataPrivacy`
 
-Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-privacy.trpc.ts:56`.
+Contract `../contract/src/data-privacy.trpc.ts:98`, router `src/transport/data-privacy.trpc.ts:56`.
 
 | Procedure                                | Kind     | Gate                                                                                                                                                                                                                                                          | Input                                           | Output                      |
 | ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------- |
@@ -317,21 +325,23 @@ Contract `../contract/src/data-privacy.trpc.ts:97`, router `src/transport/data-p
 | `dataPrivacy.setForOrganizationScope`    | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | inline                                          | `dataPrivacyPolicySchema`   |
 | `dataPrivacy.removeForOrganizationScope` | mutation | Gate ≈ `WRITE_ON_ORGANIZATION_SCOPE`                                                                                                                                                                                                                          | `dataPrivacyOrganizationScopeTargetInputSchema` | –                           |
 | `dataPrivacy.acceptPiiRedactionModel`    | mutation | Permission `organization:manage`                                                                                                                                                                                                                              | `dataPrivacyOrganizationInputSchema`            | –                           |
+| `dataPrivacy.getPiiRedactionLevel`       | query    | Permission `project:view`                                                                                                                                                                                                                                     | `dataPrivacyProjectScopeSchema`                 | inline                      |
+| `dataPrivacy.turnOnPiiRedaction`         | mutation | Permission `project:manage`                                                                                                                                                                                                                                   | `dataPrivacyProjectScopeSchema`                 | inline                      |
 
 ```typescript
 // dataPrivacy.getSnapshot
-// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:24
+// Input: dataPrivacyProjectScopeSchema, ../contract/src/data-privacy.trpc.ts:25
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
 
 // dataPrivacy.setForScope
-// Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:114)
+// Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }… (inline, ../contract/src/data-privacy.trpc.ts:115)
 type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForScope
-// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:80
+// Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:81
 interface Input {
   projectId: string;
   scope: {
@@ -342,18 +352,18 @@ interface Input {
 }
 
 // dataPrivacy.getOrganizationSnapshot
-// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:32
+// Input: dataPrivacyOrganizationInputSchema, ../contract/src/data-privacy.trpc.ts:33
 interface Input {
   organizationId: string;
 }
 type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data-privacy.snapshot.ts:124
 
 // dataPrivacy.setForOrganizationScope
-// Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:137)
+// Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, config: dataPrivacyCo… (inline, ../contract/src/data-privacy.trpc.ts:138)
 type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForOrganizationScope
-// Input: dataPrivacyOrganizationScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:95
+// Input: dataPrivacyOrganizationScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:96
 interface Input {
   organizationId: string;
   scope: {
@@ -364,7 +374,21 @@ interface Input {
 }
 
 // dataPrivacy.acceptPiiRedactionModel
-type Input = z.infer<typeof dataPrivacyOrganizationInputSchema>; // ../contract/src/data-privacy.trpc.ts:32
+type Input = z.infer<typeof dataPrivacyOrganizationInputSchema>; // ../contract/src/data-privacy.trpc.ts:33
+
+// dataPrivacy.getPiiRedactionLevel
+type Input = z.infer<typeof dataPrivacyProjectScopeSchema>; // ../contract/src/data-privacy.trpc.ts:25
+// Output: inline, ../contract/src/data-privacy.trpc.ts:158
+interface Output {
+  level: "STRICT" | "ESSENTIAL" | "DISABLED";
+}
+
+// dataPrivacy.turnOnPiiRedaction
+type Input = z.infer<typeof dataPrivacyProjectScopeSchema>; // ../contract/src/data-privacy.trpc.ts:25
+// Output: inline, ../contract/src/data-privacy.trpc.ts:163
+interface Output {
+  level: "STRICT" | "ESSENTIAL" | "DISABLED";
+}
 ```
 
 ## Sockets

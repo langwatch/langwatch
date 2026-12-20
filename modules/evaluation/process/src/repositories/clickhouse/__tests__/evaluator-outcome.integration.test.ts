@@ -155,7 +155,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
       runs: 3,
       errors: 1,
       skipped: 1,
-      errorsByCode: [{ code: "timeout", count: 1 }],
+      errorsByCode: [{ code: "evaluator_timeout", count: 1 }],
       lastErrorAt,
     });
     expect(JSON.stringify(counts)).not.toContain("4111");
@@ -190,7 +190,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     });
     expect(both.find((count) => count.projectId === otherProjectId)).toMatchObject({
       evaluatorId: otherEvaluatorId,
-      errorsByCode: [{ code: "rate_limited", count: 1 }],
+      errorsByCode: [{ code: "evaluator_rate_limited", count: 1 }],
     });
   });
 
@@ -225,7 +225,7 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     expect(firstRowOf.get(projectId)).toMatchObject({ evaluatorId, errorCode: "", runs: 2 });
     expect(firstRowOf.get(otherProjectId)).toMatchObject({
       evaluatorId: otherEvaluatorId,
-      errorCode: "rate_limited",
+      errorCode: "evaluator_rate_limited",
       runs: 1,
     });
   });

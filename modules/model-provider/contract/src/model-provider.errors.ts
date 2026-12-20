@@ -455,16 +455,41 @@ export class ModelProviderTestRateLimitedError extends HandledError {
   }
 }
 
-export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
-  declare readonly code: "model_provider_credentials_would_be_dropped";
+/** A header sent without a value that names no stored header to keep the value of. */
+export class ModelProviderHeaderValueRequiredError extends HandledError {
+  declare readonly code: "model_provider_header_value_required";
 
-  constructor(provider: string) {
+  constructor({ provider, header }: { provider: string; header: string }) {
     super(
-      "model_provider_credentials_would_be_dropped",
-      "This save would delete the credentials already stored for this provider. Send the credentials with it, or leave them out of the request entirely to keep them.",
-      { meta: { provider }, httpStatus: 400, fault: "customer" },
+      "model_provider_header_value_required",
+      `The extra header "${header}" has no value and names no stored header to keep one from. Send its value, or name the stored header in storedKey.`,
+      {
+        meta: { provider, header },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_header_value_required"),
+      },
     );
-    this.name = "ModelProviderCredentialsWouldBeDroppedError";
+    this.name = "ModelProviderHeaderValueRequiredError";
+  }
+}
+
+/** A save that moves the endpoint while keeping a stored key or header value it did not retype. */
+export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
+  declare readonly code: "model_provider_key_required_for_new_endpoint";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_key_required_for_new_endpoint",
+      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint, or remove them.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_key_required_for_new_endpoint"),
+      },
+    );
+    this.name = "ModelProviderKeyRequiredForNewEndpointError";
   }
 }
 
@@ -1080,5 +1105,21 @@ export class PrivateModelEndpointInvalidError extends ValidationError {
   }) {
     super(reason, { meta: { fieldErrors: { [field]: [reason] } } });
     this.name = "PrivateModelEndpointInvalidError";
+  }
+}
+
+/**
+ * An embeddings call that failed after some of its batches answered and were metered: `cause`
+ * is the failure, `costUsd` what the answered batches cost, so the caller can count that spend.
+ */
+export class EmbeddingsSpentError extends Error {
+  readonly costUsd: number;
+
+  constructor({ costUsd, cause }: { costUsd: number; cause: unknown }) {
+    super(cause instanceof Error ? cause.message : "Embedding failed after part of it was spent", {
+      cause,
+    });
+    this.name = "EmbeddingsSpentError";
+    this.costUsd = costUsd;
   }
 }

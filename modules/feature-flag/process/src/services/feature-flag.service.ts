@@ -19,6 +19,7 @@ import {
   type FrontendFeatureFlagMap,
   type OperatorFeatureFlagCatalogue,
   type RuleEvaluationContext,
+  type FeatureFlagState,
   type FeatureFlagTarget,
   FeatureFlagExperimentUnavailableError,
   UnknownFeatureFlagExperimentError,
@@ -93,25 +94,33 @@ export class FeatureFlagService {
   }
 
   async isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean> {
+    const resolved = await this.resolve(flagKey, target);
+    if (resolved !== UNREADABLE_ROW) return resolved;
     const definition = this.registry.getDefinition(flagKey);
+    if (definition.whenUnreadable === "off") return false;
+    return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
+  }
 
+  async resolveEnabledState(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<FeatureFlagState> {
+    const resolved = await this.resolve(flagKey, target);
+    if (resolved === UNREADABLE_ROW) return "unreadable";
+    return resolved ? "on" : "off";
+  }
+
+  /** Override, then force-enable, then the stored row, then the default; a failed read says so. */
+  private async resolve(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<boolean | typeof UNREADABLE_ROW> {
+    const definition = this.registry.getDefinition(flagKey);
     const override = this.config.overrides.get(flagKey);
-    if (override !== undefined) {
-      return override;
-    }
-
-    if (this.config.forceEnabled.has(flagKey)) {
-      return true;
-    }
-
+    if (override !== undefined) return override;
+    if (this.config.forceEnabled.has(flagKey)) return true;
     const stored = await this.resolveStoredValue(flagKey, ruleContextForTarget(target));
-    if (stored === UNREADABLE_ROW && definition.whenUnreadable === "off") {
-      return false;
-    }
-    if (typeof stored === "boolean") {
-      return stored;
-    }
-
+    if (stored === UNREADABLE_ROW || typeof stored === "boolean") return stored;
     return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
   }
 

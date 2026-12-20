@@ -8,8 +8,10 @@ import type {
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
+import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useRef, useState } from "react";
 
+import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
 import { TEST_TRACE_LIMIT } from "../model/online-evaluation-test-gate.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -33,8 +35,16 @@ export type RowRun =
   /** The query no longer matches the trace, so the test left it out. */
   | Readonly<{ status: "gone" }>;
 
-/** The level a draft is tested at: a conversation-level draft judges recent conversations. */
-type Draft = Readonly<{ statement: string; write: JudgeWrite; level?: "trace" | "conversation" }>;
+/**
+ * The level a draft is tested at: a conversation-level draft judges recent conversations, a batch
+ * the latest closed window of its schedule.
+ */
+type Draft = Readonly<{
+  statement: string;
+  write: JudgeWrite;
+  level?: MonitorQueryLevel;
+  schedule?: BatchSchedule | undefined;
+}>;
 
 type StartInput = Draft &
   Readonly<{
@@ -56,6 +66,7 @@ function testInputOf({
   selection?: TestSelection;
 }): OnlineEvaluationTestInput {
   const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
+  const schedule = level === "batch" ? input.schedule : undefined;
   const isCode = write.type === "code";
   return {
     projectId,
@@ -71,6 +82,7 @@ function testInputOf({
       settings: write.settings,
       engine: write.engine,
       ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
+      ...(schedule ? { schedule } : {}),
     },
   };
 }
@@ -83,8 +95,13 @@ function selectionOf(row: { traceId: string; conversationId?: string }): TestSel
   };
 }
 
-function draftKeyOf({ statement, write, level = "trace" }: Draft): string {
-  return JSON.stringify({ statement: statement.trim(), write, level });
+function draftKeyOf({ statement, write, level = "trace", schedule }: Draft): string {
+  return JSON.stringify({
+    statement: statement.trim(),
+    write,
+    level,
+    schedule: level === "batch" ? schedule : undefined,
+  });
 }
 
 /**

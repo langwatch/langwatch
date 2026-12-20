@@ -1,0 +1,157 @@
+Feature: A topic clustering online evaluation writes each item's topic as its result
+  Behind release_online_evaluations_editor, a batch-level online evaluation can run the topic
+  clustering engine (evaluator type langwatch/topic_clustering). Each closed window of its
+  schedule reads its items as any batch does, groups them into topics through the topic module,
+  and writes one evaluation result per item whose label is its topic, on its trace with its
+  conversation. The Results tab reads each topic's share and, joined on the conversation with
+  another evaluation's results, the share that was resolved. ADR-262
+  (dev/docs/adr/262-online-evaluation-topic-clustering.md).
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a batch-level online evaluation over FROM conversations that runs the topic clustering engine
+
+  # --- One window ---
+
+  @unit
+  Scenario: A topic window groups its items once and sends each item with its topic
+    Given the window matches 300 conversations
+    When the window runs
+    Then the topic module is asked once with the 300 items' texts
+    And each item is sent to the run with its topic, its conversation and the window
+    And no judge is called
+
+  @unit
+  Scenario: A topic item's result is its topic name, with the window's cost shared
+    Given an item sent with the topic "Refund requests" and a window that cost 0.30 USD over 300 items
+    When the item is run
+    Then its result is processed with the label "Refund requests", no verdict and no score
+    And its cost is 0.001 USD
+
+  @unit
+  Scenario: An item that fits no topic reads Other
+    Given an item the topic module left without a topic
+    When the item is run
+    Then its result is processed with the label "Other"
+
+  @unit
+  Scenario: An item with no text is skipped
+    Given an item whose variables hold no text
+    When the item is run
+    Then its result is skipped with "The conversation has no text to group"
+
+  @unit
+  Scenario: A first window with too few items skips each item and says why
+    Given the window matches 6 conversations and the evaluation has no topics yet
+    When the window runs
+    Then each item is skipped with "At least 10 conversations with text are needed to find topics; this window had 6"
+
+  @unit
+  Scenario: A topic window reads at most 5,000 items
+    Given the window matches 7,000 conversations
+    When the window runs
+    Then 5,000 items are grouped and sent
+    And the window reads limited
+
+  @unit
+  Scenario: A spent daily cap stops a topic window before anything is embedded
+    Given the evaluation's daily cap is spent
+    When the window runs
+    Then the topic module is not asked and the window reads capped
+
+  @unit
+  Scenario: A topic window counts its whole cost against the daily cap once
+    Given the window's grouping cost 0.30 USD
+    When the window runs
+    Then 0.30 USD is counted toward the evaluation's spend that day
+
+  @unit
+  Scenario: A topic window writes its cost once, where a reseeded daily counter finds it
+    Given the window's grouping cost 0.30 USD
+    When the window runs
+    Then one cost row of 0.30 USD is written under a key the window fixes, with its cap day
+    And a replay of the window writes no second row
+
+  @unit
+  Scenario: A topic window counts its spend even when the cost ledger write fails
+    Given the window's grouping cost 0.30 USD
+    And the cost ledger refuses the first write
+    When the window runs
+    Then the cost row is written on a second try under the same key
+    And 0.30 USD is counted toward the evaluation's spend that day
+
+  @unit
+  Scenario: A grouping that fails after its embeddings still counts what they cost
+    Given the window's embeddings cost 0.02 USD
+    And naming its topics then fails
+    When the window runs
+    Then 0.02 USD is written and counted toward the evaluation's spend that day
+    And the window fails with the naming failure's reason
+
+  @unit
+  Scenario: Too few texts after a model change still counts the embeddings spent
+    Given the evaluation's embeddings model changed and the window has 6 texts
+    And embedding them cost 0.02 USD
+    When the window runs
+    Then each item is skipped as too few
+    And 0.02 USD is written and counted toward the day
+
+  @unit
+  Scenario: An organization nobody confirmed spends nothing on topics
+    Given the project's organization has no confirmed member on an installation that sends email
+    When the window runs
+    Then the topic module is not asked and nothing is held against the cap
+    And each item's run records the unconfirmed-organization skip
+
+  @unit
+  Scenario: An unpriced window leaves its items unpriced
+    Given the window's grouping could not be priced
+    When an item is run
+    Then its result carries no cost, not a zero
+
+  @unit
+  Scenario: A grouping that fails fails the window with its reason
+    Given the topic module fails because the project has no embeddings model
+    When the window runs
+    Then the window fails with what it matched and no item is sent
+
+  @unit
+  Scenario: A topic clustering run outside a batch window is skipped
+    Given a run of the topic clustering engine that carries no window
+    When it is run
+    Then it is skipped with "Topic clustering runs only at batch level"
+
+  # --- Topics and Resolved on the Results tab ---
+
+  @integration
+  Scenario: The topics read counts each conversation once at its latest topic
+    Given topic results for 10 conversations in the period, one of them grouped twice
+    When the topics are read
+    Then each topic lists its conversations and its share of the 10
+    And the conversation grouped twice counts once, under its latest topic
+
+  @integration
+  Scenario: Resolved is the share of a topic's conversations whose outcome passed
+    Given a conversation-level evaluation that passed 3 of the 4 conversations of "Refund requests"
+    When the topics are read with that evaluation as the outcome
+    Then "Refund requests" reads 75% resolved
+    And a topic none of whose conversations has an outcome reads no resolved share
+
+  @integration
+  Scenario: The outcome defaults to the evaluation with a verdict sharing the most conversations
+    Given two evaluations with verdicts, one sharing 8 conversations with the topics and one sharing 2
+    When the topics are read with no outcome named
+    Then the outcome is the one sharing 8
+    And both are offered as outcomes
+
+  @integration
+  Scenario: Without an evaluation sharing conversations there is no Resolved
+    Given no other evaluation has results on the topics' conversations
+    When the topics are read
+    Then no outcome is named and no topic reads a resolved share
+
+  @unit
+  Scenario: Without the flag the topics read answers nothing
+    Given release_online_evaluations_editor is off for the project
+    When the topics are read
+    Then no topic is listed

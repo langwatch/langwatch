@@ -164,9 +164,11 @@ function harness({
     },
   });
   const described: string[] = [];
+  const describedSchedules: unknown[] = [];
   const monitors = createApiFixture<MonitorApi>({
-    describeQuery: async ({ level }) => {
+    describeQuery: async ({ level, schedule }) => {
       described.push(level);
+      describedSchedules.push(schedule);
       return description;
     },
   });
@@ -192,7 +194,7 @@ function harness({
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted, described };
+  return { service, keyPasses, pages, runs, costs, counted, described, describedSchedules };
 }
 
 function previewOf(limit = 5, at: { level?: string; query?: string } = {}) {
@@ -735,16 +737,35 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(keyPasses).toEqual([]);
     });
 
-    /** @scenario "A batch-level draft cannot be tested" */
-    it("refuses a batch draft, naming the level", async () => {
-      const { service, keyPasses } = harness();
+    /** @scenario "A batch-level draft is judged on the latest closed window of its schedule" */
+    it("binds a batch draft's period to its schedule's latest closed window", async () => {
+      const { service, keyPasses, pages, describedSchedules } = harness();
+      const schedule = { cron: "0 0 * * *", timezone: "UTC" };
 
-      const error = await refusalOf(service.test({ input: inputOf({ level: "batch" }), by: USER }));
+      const result = await service.test({
+        input: inputOf({ level: "batch", schedule }),
+        by: USER,
+      });
 
-      expect((error as MonitorQueryInvalidError).issues).toEqual([
-        expect.objectContaining({ field: "level", code: "test_level_unsupported" }),
-      ]);
-      expect(keyPasses).toEqual([]);
+      const day = { start: "2026-12-12T00:00:00.000Z", end: "2026-12-13T00:00:00.000Z" };
+      expect(keyPasses[0]?.timeWindow).toEqual(day);
+      expect(keyPasses[0]?.window).toBeUndefined();
+      expect(pages[0]?.timeWindow).toEqual(day);
+      expect(result.window).toEqual({ from: "2026-12-12T00:00:00Z", to: "2026-12-13T00:00:00Z" });
+      expect(describedSchedules).toEqual([schedule]);
+    });
+
+    /** @scenario "A batch-level draft with no schedule reads the latest closed day" */
+    it("binds a batch draft without a schedule to the latest closed UTC day", async () => {
+      const { service, keyPasses, describedSchedules } = harness();
+
+      await service.test({ input: inputOf({ level: "batch" }), by: USER });
+
+      expect(describedSchedules).toEqual([{ cron: "0 0 * * *", timezone: "UTC" }]);
+      expect(keyPasses[0]?.timeWindow).toEqual({
+        start: "2026-12-12T00:00:00.000Z",
+        end: "2026-12-13T00:00:00.000Z",
+      });
     });
 
     /** @scenario "A query that does not select TraceId is refused" */
@@ -827,13 +848,17 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
     it("reads the keys with their conversation and pages by those conversations", async () => {
       const { service, keyPasses, pages } = harness({ traces: conversations });
 
-      await service.test({
+      const result = await service.test({
         input: inputOf({ level: "conversation", query: CONVERSATION_QUERY }),
         by: USER,
       });
 
       expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", keyColumns: ["ConversationId"] });
       expect(pages[0]?.conversationIds).toEqual(["conversation-a", "conversation-b"]);
+      expect(result.traces.map((trace) => trace.conversationId)).toEqual([
+        "conversation-a",
+        "conversation-b",
+      ]);
     });
 
     /** @scenario "A conversation-level draft reads its page by the matched conversations" */
