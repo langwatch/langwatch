@@ -50,6 +50,8 @@ export interface JobLane<P> {
   scoreFn: (payload: P) => number;
   delay?: number;
   deduplication?: DeduplicationConfig<P>;
+  /** Sends of this lane skip the tenant backlog bound (ADR-093), as an erasure refold must. */
+  exemptFromBacklogBound?: boolean;
   spanAttributes?: (payload: P) => SpanAttributes;
   coalesceMaxBatch?: number | ((payload: P) => number);
   /** ADR-066 pillar 2 byte cap for a coalesced batch; undefined takes the GroupQueue default. */

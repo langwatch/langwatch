@@ -345,7 +345,12 @@ export class TraceLegacyReadService {
     projectId: string;
     threadIds: string[];
     protections: Protections;
-    opts?: { full?: boolean; withEditOverlay?: boolean; maxTraces?: number };
+    opts?: {
+      full?: boolean;
+      withEditOverlay?: boolean;
+      maxTraces?: number;
+      maxBytesPerThread?: number;
+    };
   }): Promise<Trace[]> {
     return this.tracer.withActiveSpan(
       "TraceService.getTracesWithSpansByThreadIds",
@@ -364,6 +369,9 @@ export class TraceLegacyReadService {
           opts: {
             resolveBlobs: opts?.full,
             ...(opts?.maxTraces === undefined ? {} : { maxTraces: opts.maxTraces }),
+            ...(opts?.maxBytesPerThread === undefined
+              ? {}
+              : { maxBytesPerThread: opts.maxBytesPerThread }),
           },
         });
         const enriched = await this.enrichment.enrichCodingAgentTraces(projectId, traces);

@@ -112,6 +112,15 @@ Feature: Cost strip for a draft online evaluation
       And the estimate is answered
 
     @unit
+    Scenario: A batch over conversations counts conversations, not traces
+      Given the draft runs at batch level and its statement reads FROM conversations
+      When the viewer asks for the estimate
+      Then the count reads the conversations view, so a condition on its columns such as TraceCount holds
+      And the LastTraceAt window bound the editor writes is left out of the count, never an error
+      And the turns and the size of a call are read from the traces of the matched conversations
+      And a batch over traces still counts traces
+
+    @unit
     Scenario: A batch evaluation's period condition is left out of the count
       Given the draft runs at batch level with a period condition
       When the viewer asks for the estimate
@@ -166,6 +175,13 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then each call costs 0
       And no sampled text is read
+
+    @unit
+    Scenario: PII detection is priced at the PII model's rate per character
+      Given the draft is judged by PII detection
+      When the viewer asks for the estimate
+      Then each call is priced at the PII model's published rate for the sampled text
+      And the price reads as a model rate, with no tokens counted
 
     @unit
     Scenario: An agent or specialised evaluator is not priced

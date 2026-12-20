@@ -159,6 +159,7 @@ export class LangWatchQLHydrationService {
     traceIds,
     conversationIds,
     window,
+    timeWindow,
     isInstantEvalsEnabled,
   }: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
     if (traceIds.length === 0) return { rows: [], isComplete: true };
@@ -168,6 +169,7 @@ export class LangWatchQLHydrationService {
       sql,
       ...(parameters ? { parameters } : {}),
       ...(window ? { window } : {}),
+      ...(timeWindow ? { timeWindow } : {}),
       pass: { kind: "page", traceIds, ...(conversationIds ? { conversationIds } : {}) },
       isInstantEvalsEnabled,
     });

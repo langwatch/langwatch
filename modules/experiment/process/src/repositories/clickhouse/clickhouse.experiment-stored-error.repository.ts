@@ -1,0 +1,327 @@
+import {
+  ClickHouseNotConfiguredError,
+  type ClickHouseQueryClient,
+} from "@langwatch/clickhouse-client";
+import {
+  SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorRewrite,
+  type StoredErrorRow,
+} from "@langwatch/evaluation-contract";
+
+import { COMPARISON_INPUT_FIELDS } from "../../rules/experiment-run-erasure.rules.ts";
+import {
+  ExperimentStoredErrorRepository,
+  type ExperimentStoredErrorRow,
+} from "../experiment-stored-error.repository.ts";
+
+const TABLE_NAME = "experiment_run_items" as const;
+
+/** Sorts as (RunId, ProjectionId); never a NUL separator, which a jsonb checkpoint refuses. */
+const ROW_KEY = "concat(RunId, '\\n', ProjectionId)";
+
+/** A dataset row of a run, as the trace erasure keys a verdict's cell. */
+const CELL_ROW_KEY = "concat(ExperimentId, '\\n', RunId, '\\n', toString(RowIndex))";
+
+const CANDIDATE = `(
+  match(ifNull(TargetError, ''), {pattern:String})
+  OR (EvaluationStatus = 'error' AND match(ifNull(EvaluationDetails, ''), {pattern:String}))
+)`;
+
+type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command">;
+
+/** A stored result as read, with the cell a verdict belongs to: its trace is its target's. */
+type ResultRead = ExperimentStoredErrorRow & {
+  rowKey: string;
+  targetId: string;
+  /** A comparison verdict judges every target of its dataset row. */
+  comparesTargets: number;
+};
+
+/** The traces of each verdict's cell, as the trace erasure finds them (`eraseVerdicts`). */
+function withVerdictTraces({
+  reads,
+  targets,
+}: {
+  reads: readonly ResultRead[];
+  targets: readonly { rowKey: string; targetId: string; traceId: string }[];
+}): ExperimentStoredErrorRow[] {
+  return reads.map(({ rowKey, targetId, comparesTargets, ...row }) => {
+    if (row.traceIds.length > 0) return row;
+    const traceIds = targets
+      .filter((t) => t.rowKey === rowKey && (comparesTargets === 1 || t.targetId === targetId))
+      .map((t) => t.traceId);
+    return { ...row, traceIds: [...new Set(traceIds)] };
+  });
+}
+
+export interface StoredErrorClickHouseOptions {
+  client: StoredErrorClient;
+  /** Organizations on a private ClickHouse: the sweep lists their tenants there too. */
+  privateOrganizations?: () => readonly string[];
+}
+
+/** Finds experiment results whose error texts may hold a key, and rewrites their latest version. */
+export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredErrorRepository {
+  static create({
+    client,
+    privateOrganizations,
+  }: StoredErrorClickHouseOptions): ClickHouseExperimentStoredErrorRepository {
+    return new ClickHouseExperimentStoredErrorRepository(
+      client,
+      privateOrganizations ?? (() => []),
+    );
+  }
+
+  private constructor(
+    private readonly client: StoredErrorClient,
+    private readonly privateOrganizations: () => readonly string[],
+  ) {
+    super();
+  }
+
+  async findTenantsWithSecretShapedErrors({
+    afterTenantId,
+    limit,
+  }: {
+    afterTenantId: string;
+    limit: number;
+  }): Promise<string[]> {
+    const placements = [undefined, ...this.privateOrganizations()];
+    const found = await Promise.all(
+      placements.map((organizationId) =>
+        this.findTenantsOn({ afterTenantId, limit, organizationId }).catch((error: unknown) => {
+          // An install where every tenant is private has no shared instance to list.
+          if (organizationId === undefined && error instanceof ClickHouseNotConfiguredError) {
+            return [];
+          }
+          throw error;
+        }),
+      ),
+    );
+    return [...new Set(found.flat())].toSorted().slice(0, limit);
+  }
+
+  private async findTenantsOn({
+    afterTenantId,
+    limit,
+    organizationId,
+  }: {
+    afterTenantId: string;
+    limit: number;
+    organizationId: string | undefined;
+  }): Promise<string[]> {
+    const { rows } = await this.client.query<{ tenantId: string }>({
+      tenantId: "",
+      ...(organizationId === undefined ? {} : { organizationId }),
+      sql: `
+        SELECT DISTINCT TenantId AS tenantId
+        FROM ${TABLE_NAME}
+        WHERE TenantId > {afterTenantId:String} AND ${CANDIDATE}
+        ORDER BY tenantId
+        LIMIT {limit:UInt32}
+      `,
+      params: { afterTenantId, limit, pattern: SECRET_SHAPED_TEXT_RE2 },
+      // An install-wide upgrade sweep: it lists the tenants it then walks one at a time.
+      SKIP_TENANT_CHECK: true,
+      // A result of any week may hold a stored error, so the sweep has no time bound.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => row.tenantId);
+  }
+
+  async findRowsWithSecretShapedErrors({
+    tenantId,
+    afterKey,
+    limit,
+  }: {
+    tenantId: string;
+    afterKey: string;
+    limit: number;
+  }): Promise<ExperimentStoredErrorRow[]> {
+    const { rows } = await this.client.query<ResultRead>({
+      tenantId,
+      sql: `
+        SELECT
+          ${ROW_KEY} AS key,
+          RunId AS runId,
+          ProjectionId AS projectionId,
+          toString(toUnixTimestamp64Milli(OccurredAt)) AS version,
+          arrayFilter(t -> t != '', [ifNull(TraceId, '')]) AS traceIds,
+          ${CELL_ROW_KEY} AS rowKey,
+          TargetId AS targetId,
+          arrayExists(
+            field -> JSONHas(ifNull(EvaluationInputs, ''), field),
+            {comparisonFields:Array(String)}
+          ) AS comparesTargets,
+          EvaluationStatus AS evaluationStatus,
+          TargetError AS targetError,
+          EvaluationDetails AS evaluationDetails
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND (RunId, ProjectionId, OccurredAt) IN (
+            SELECT RunId, ProjectionId, max(OccurredAt)
+            FROM ${TABLE_NAME}
+            WHERE TenantId = {tenantId:String}
+              AND (RunId, ProjectionId) IN (
+                SELECT DISTINCT RunId, ProjectionId
+                FROM ${TABLE_NAME}
+                WHERE TenantId = {tenantId:String}
+                  AND ${ROW_KEY} > {afterKey:String}
+                  AND ${CANDIDATE}
+                ORDER BY ${ROW_KEY}
+                LIMIT {limit:UInt32}
+              )
+            GROUP BY RunId, ProjectionId
+          )
+        ORDER BY key
+        LIMIT 1 BY key
+      `,
+      params: {
+        tenantId,
+        afterKey,
+        limit,
+        pattern: SECRET_SHAPED_TEXT_RE2,
+        comparisonFields: [...COMPARISON_INPUT_FIELDS],
+      },
+      // A result of any week may hold a stored error, so the sweep has no time bound.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    const verdictRows = [
+      ...new Set(rows.filter((row) => row.traceIds.length === 0).map((row) => row.rowKey)),
+    ];
+    if (verdictRows.length === 0) return withVerdictTraces({ reads: rows, targets: [] });
+    const { rows: targets } = await this.client.query<{
+      rowKey: string;
+      targetId: string;
+      traceId: string;
+    }>({
+      tenantId,
+      sql: `
+        SELECT DISTINCT ${CELL_ROW_KEY} AS rowKey, TargetId AS targetId, TraceId AS traceId
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND RunId IN {runIds:Array(String)}
+          AND ${CELL_ROW_KEY} IN {rowKeys:Array(String)}
+          AND ifNull(TraceId, '') != ''
+      `,
+      params: {
+        tenantId,
+        runIds: [...new Set(rows.map((row) => row.runId))],
+        rowKeys: verdictRows,
+      },
+      // The dataset rows the page names: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return withVerdictTraces({ reads: rows, targets });
+  }
+
+  /**
+   * The new version is 1 ms later. A row on its week's last millisecond is left as it is: a copy
+   * in its weekly partition could not outrank it, and one in the next would never replace it.
+   */
+  async rewriteErrorTexts({
+    tenantId,
+    row,
+    signal,
+  }: {
+    tenantId: string;
+    row: ExperimentStoredErrorRow;
+    signal: AbortSignal;
+  }): Promise<StoredErrorRewrite> {
+    const { rows: latest } = await this.client.query<{ version: string; inWeek: number }>({
+      tenantId,
+      signal,
+      sql: `
+        SELECT toString(toUnixTimestamp64Milli(max(OccurredAt))) AS version,
+          toYearWeek(max(OccurredAt) + toIntervalMillisecond(1)) = toYearWeek(max(OccurredAt))
+            AS inWeek
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND RunId = {runId:String}
+          AND ProjectionId = {projectionId:String}
+      `,
+      params: { tenantId, runId: row.runId, projectionId: row.projectionId },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    if (latest[0]?.version !== row.version) return "replaced";
+    signal.throwIfAborted();
+    if (latest[0]?.inWeek !== 1) return "kept";
+    await this.client.command({
+      tenantId,
+      signal,
+      sql: `
+        INSERT INTO ${TABLE_NAME}
+        SELECT * REPLACE (
+          {targetError:Nullable(String)} AS TargetError,
+          {evaluationDetails:Nullable(String)} AS EvaluationDetails,
+          OccurredAt + toIntervalMillisecond(1) AS OccurredAt
+        )
+        FROM (
+          SELECT *
+          FROM ${TABLE_NAME}
+          WHERE TenantId = {tenantId:String}
+            AND RunId = {runId:String}
+            AND ProjectionId = {projectionId:String}
+            AND toUnixTimestamp64Milli(OccurredAt) = {version:Int64}
+          LIMIT 1
+        )
+      `,
+      params: {
+        tenantId,
+        runId: row.runId,
+        projectionId: row.projectionId,
+        version: row.version,
+        targetError: row.targetError,
+        evaluationDetails: row.evaluationDetails,
+      },
+      // The one row the read named, at the version it was read: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    const { rows: written } = await this.client.query<{ n: string; latest: string }>({
+      tenantId,
+      signal,
+      sql: `
+        SELECT
+          countIf(
+            toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
+            AND isNull(TargetError) = isNull({targetError:Nullable(String)})
+            AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
+            AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
+            AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
+          ) AS n,
+          toString(max(toUnixTimestamp64Milli(OccurredAt))) AS latest
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND RunId = {runId:String}
+          AND ProjectionId = {projectionId:String}
+      `,
+      // The copy this call wrote: a newer version and the texts it carries.
+      params: {
+        tenantId,
+        runId: row.runId,
+        projectionId: row.projectionId,
+        next: String(BigInt(row.version) + 1n),
+        targetError: row.targetError,
+        evaluationDetails: row.evaluationDetails,
+      },
+      // One key's versions: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    // A writer that put a newer version meanwhile can carry the old text: read that one again.
+    const next = String(BigInt(row.version) + 1n);
+    return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
+  }
+
+  async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
+    // Each row by its key: a verdict has no trace of its own, so it goes by its cell's.
+    await this.client.command({
+      tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql: `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} AND ${ROW_KEY} IN {keys:Array(String)}`,
+      params: { tenantId, keys: rows.map((row) => row.key) },
+      settings: { mutations_sync: 2 },
+    });
+  }
+}

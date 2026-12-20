@@ -13,6 +13,14 @@ export const UNPINGABLE_CREDENTIALS: readonly ModelProviderUncheckedReason[] = [
   "credential_masked",
 ];
 
+/** How many models a ping tries while the provider answers that a model no longer exists. */
+export const PING_MODEL_ATTEMPTS = 4;
+
+/** A 404 names a model the provider retired, not a credential it refused. */
+export function isRetiredModelReply({ status }: { status: number | undefined }): boolean {
+  return status === 404;
+}
+
 type PingRefusal = "credit" | "usage_limit" | "auth" | "other";
 
 function bareModelId(id: string): string {
@@ -20,13 +28,20 @@ function bareModelId(id: string): string {
 }
 
 /**
- * The models a ping may run on this row, cheapest catalogue chat model first, then the row's own.
+ * The models a ping may run on this row, cheapest text-only catalogue chat model first, then the
+ * row's own. A model that answers in audio or images returns no text to a one-token generation.
  * Empty when neither names one. Spec: specs/model-providers/credential-validation.feature
  */
 export function findPingModels(row: Pick<ModelProvider, "provider" | "customModels">): string[] {
   const named = row.customModels.map((model) => model.id);
-  const catalogued = getModelsForProvider(row.provider)
-    .filter((model) => model.mode === "chat")
+  const chatModels = getModelsForProvider(row.provider).filter((model) => model.mode === "chat");
+  const answersInMedia = new Set(
+    chatModels
+      .filter((model) => model.supportsAudioOutput || model.supportsImageOutput)
+      .flatMap((model) => [model.id, bareModelId(model.id)]),
+  );
+  const catalogued = chatModels
+    .filter((model) => !answersInMedia.has(model.id))
     .filter(
       (model) =>
         named.length === 0 || named.includes(bareModelId(model.id)) || named.includes(model.id),
@@ -40,7 +55,7 @@ export function findPingModels(row: Pick<ModelProvider, "provider" | "customMode
 
   return [
     ...catalogued.map((model) => bareModelId(model.id)),
-    ...named.filter((id) => !matched.has(id)),
+    ...named.filter((id) => !matched.has(id) && !answersInMedia.has(id)),
   ];
 }
 

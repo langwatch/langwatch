@@ -16,6 +16,12 @@ function dailySlotOffsetMs(projectId: string): number {
   return minuteOfDay * 60 * 1000;
 }
 
+/** The project's daily slot as a five-field cron in UTC, such as `37 14 * * *`. */
+export function dailySlotCron(projectId: string): string {
+  const minuteOfDay = dailySlotOffsetMs(projectId) / 60_000;
+  return `${minuteOfDay % 60} ${Math.floor(minuteOfDay / 60)} * * *`;
+}
+
 /** The next occurrence of the project's daily slot strictly after `afterMs`. */
 export function nextDailySlot({
   projectId,

@@ -470,7 +470,7 @@ describe("given a reader who may not manage evaluations", () => {
 describe("given a project with the online evaluation editor on", () => {
   describe("when a reader who may manage evaluations opens the page", () => {
     /** @scenario "The online evaluations page opens the new editor" */
-    it("opens the editor from New online evaluation, and the drawer from More evaluation types", async () => {
+    it("opens the templates from New online evaluation, and the drawer from More evaluation types", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
@@ -481,7 +481,7 @@ describe("given a project with the online evaluation editor on", () => {
       await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
       await user.click(screen.getByRole("button", { name: /More evaluation types/ }));
 
-      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
       expect(host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
     });
   });
@@ -526,7 +526,7 @@ describe("given a project with the online evaluation editor on", () => {
           evaluator: {
             ...codeEvaluator,
             type: "evaluator",
-            config: { evaluatorType: "presidio/pii_detection" },
+            config: { evaluatorType: "azure/content_safety" },
           },
         },
       ],

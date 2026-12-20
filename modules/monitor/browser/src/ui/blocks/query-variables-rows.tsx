@@ -45,10 +45,16 @@ import {
   type VariableSourceKey,
 } from "../../model/online-evaluation-query-words.ts";
 import { ROW_COLUMNS } from "../elements/editor-row.tsx";
+import { BatchHint, BatchItemPicker, BatchPeriodPicker } from "./batch-controls.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
-import { TRACE_LEVEL, type LevelSettingsValue } from "./level-settings.tsx";
+import {
+  isConversationLevel,
+  levelChoiceOf,
+  TRACE_LEVEL,
+  type LevelSettingsValue,
+} from "./level-settings.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -283,23 +289,34 @@ function addButton({
   );
 }
 
+/** What an empty Only when row judges. */
+function everyItemWordsOf({ level, isBatch }: { level: EditorLevel; isBatch: boolean }): string {
+  if (isBatch)
+    return level === "conversation"
+      ? "Every conversation in the batch"
+      : "Every trace in the batch";
+  return level === "conversation" ? "Every ended conversation" : "Every trace";
+}
+
 /** The Only when row: every filter as a chip, then Add filter. */
 function FilterChips({
   parts,
   disabled,
   onChange,
   level,
+  isBatch,
 }: {
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
   level: EditorLevel;
+  isBatch: boolean;
 }) {
   return (
     <HStack gap={2} flexWrap="wrap" data-testid="variables-filters">
       {parts.conditions.length === 0 && (
         <Text textStyle="sm" color="fg.subtle" paddingY={1}>
-          {level === "conversation" ? "Every ended conversation" : "Every trace"}
+          {everyItemWordsOf({ level, isBatch })}
         </Text>
       )}
       {parts.conditions.map((condition, index) => (
@@ -349,9 +366,25 @@ export function QueryVariablesRows({
   return (
     <Grid templateColumns={ROW_COLUMNS} columnGap={3} rowGap={2.5} alignItems="start">
       <Row label="Level">
-        <LevelPicker level={level} onChange={levelSettings.onLevelChange} />
+        <LevelPicker level={levelChoiceOf(levelSettings)} onChange={levelSettings.onLevelChange} />
       </Row>
-      {level === "conversation" && (
+      {levelSettings.isBatch && (
+        <>
+          <Row label="Runs">
+            <VStack align="start" gap={1.5}>
+              <BatchPeriodPicker
+                schedule={levelSettings.schedule}
+                onChange={levelSettings.onPeriodChange}
+              />
+              <BatchHint schedule={levelSettings.schedule} />
+            </VStack>
+          </Row>
+          <Row label="Judges each">
+            <BatchItemPicker item={level} onChange={levelSettings.onBatchItemChange} />
+          </Row>
+        </>
+      )}
+      {isConversationLevel(levelSettings) && (
         <Row label="Ends when">
           <EndRuleControls
             endRule={levelSettings.endRule}
@@ -361,7 +394,13 @@ export function QueryVariablesRows({
         </Row>
       )}
       <Row label="Only when">
-        <FilterChips parts={parts} disabled={disabled} onChange={onChange} level={level} />
+        <FilterChips
+          parts={parts}
+          disabled={disabled}
+          onChange={onChange}
+          level={level}
+          isBatch={levelSettings.isBatch}
+        />
       </Row>
       <Row label="Variables">
         <VStack align="stretch" gap={2} data-testid="variables-list">

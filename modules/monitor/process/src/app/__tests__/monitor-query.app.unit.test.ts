@@ -6,6 +6,7 @@
 import type {
   AnalyticsApi,
   LangWatchQLCondition,
+  LangWatchQLExpression,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
 import type { MonitorCreateInput, MonitorQueryIssue } from "@langwatch/monitor-contract";
@@ -79,7 +80,61 @@ const LABELLED_WEB: LangWatchQLCondition = {
   expression: { kind: "other", text: "has(Labels, 'web')" },
 };
 const IN_WINDOW =
+  "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}";
+const FROM_WINDOW_START =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+const CONVERSATIONS_IN_WINDOW =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+const PERIOD = [
+  { name: "dashboard_context_period_start", type: "DateTime64(3)" },
+  { name: "dashboard_context_period_end", type: "DateTime64(3)" },
+];
+const START: LangWatchQLExpression = {
+  kind: "parameter",
+  name: "dashboard_context_period_start",
+  type: "DateTime64(3)",
+};
+const END: LangWatchQLExpression = {
+  kind: "parameter",
+  name: "dashboard_context_period_end",
+  type: "DateTime64(3)",
+};
+
+/** A comparison of two expressions, as analytics describes `left <op> right`. */
+function compared(
+  name: string,
+  left: LangWatchQLExpression,
+  right: LangWatchQLExpression,
+): LangWatchQLCondition {
+  return { text: `${name}(...)`, expression: { kind: "call", name, arguments: [left, right] } };
+}
+
+const atColumn = (name: string): LangWatchQLExpression => ({ kind: "column", name });
+const OCCURRED = atColumn("OccurredAt");
+const WINDOW_ON = (column: LangWatchQLExpression) => [
+  compared("greaterOrEquals", column, START),
+  compared("less", column, END),
+];
+const END_ONLY_IN_SELECT =
+  "SELECT TraceId, {dashboard_context_period_end:DateTime64(3)} AS e FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+const END_IN_OR =
+  "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND (OccurredAt < {dashboard_context_period_end:DateTime64(3)} OR 1 = 1)";
+const BOUNDS_SWAPPED =
+  "SELECT TraceId FROM traces WHERE OccurredAt < {dashboard_context_period_start:DateTime64(3)} " +
+  "AND OccurredAt >= {dashboard_context_period_end:DateTime64(3)}";
+const BOUNDS_ON_TWO_COLUMNS =
+  "SELECT TraceId, ConversationId FROM conversations " +
+  "WHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)} " +
+  "AND FirstTraceAt < {dashboard_context_period_end:DateTime64(3)}";
+const WITH_BASELINE =
+  "SELECT TraceId FROM traces " +
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)} - INTERVAL 28 DAY " +
+  "AND ({dashboard_context_period_end:DateTime64(3)} > OccurredAt AND 1 = 1)";
 
 function described(
   overrides: Partial<Extract<LangWatchQLStatementDescription, { valid: true }>> = {},
@@ -120,9 +175,77 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   [COSTLY_STAR]: described({
     selections: [{ text: "*", alias: null, appFunction: null }, MATCHED_COLUMN],
   }),
-  [IN_WINDOW]: described({
-    conditions: [],
-    parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
+  [IN_WINDOW]: described({ conditions: WINDOW_ON(OCCURRED), parameters: PERIOD }),
+  [FROM_WINDOW_START]: described({
+    conditions: WINDOW_ON(OCCURRED).slice(0, 1),
+    parameters: PERIOD.slice(0, 1),
+  }),
+  [END_ONLY_IN_SELECT]: described({
+    conditions: WINDOW_ON(OCCURRED).slice(0, 1),
+    parameters: PERIOD,
+  }),
+  [END_IN_OR]: described({
+    conditions: [
+      compared("greaterOrEquals", OCCURRED, START),
+      {
+        text: "(OccurredAt < ... OR 1 = 1)",
+        expression: {
+          kind: "call",
+          name: "or",
+          arguments: [compared("less", OCCURRED, END).expression, { kind: "other", text: "1 = 1" }],
+        },
+      },
+    ],
+    parameters: PERIOD,
+  }),
+  [BOUNDS_SWAPPED]: described({
+    conditions: [compared("less", OCCURRED, START), compared("greaterOrEquals", OCCURRED, END)],
+    parameters: PERIOD,
+  }),
+  [WITH_BASELINE]: described({
+    conditions: [
+      compared("greaterOrEquals", OCCURRED, {
+        kind: "call",
+        name: "minus",
+        arguments: [
+          START,
+          { kind: "call", name: "toIntervalDay", arguments: [{ kind: "literal", value: 28 }] },
+        ],
+      }),
+      {
+        text: "(... > OccurredAt AND 1 = 1)",
+        expression: {
+          kind: "call",
+          name: "and",
+          arguments: [
+            compared("greater", END, OCCURRED).expression,
+            { kind: "other", text: "1 = 1" },
+          ],
+        },
+      },
+    ],
+    parameters: PERIOD,
+  }),
+  [BOUNDS_ON_TWO_COLUMNS]: described({
+    view: "conversations",
+    conditions: [
+      compared("greaterOrEquals", atColumn("LastTraceAt"), START),
+      compared("less", atColumn("FirstTraceAt"), END),
+    ],
+    parameters: PERIOD,
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
+  }),
+  [CONVERSATIONS_IN_WINDOW]: described({
+    view: "conversations",
+    conditions: WINDOW_ON(atColumn("LastTraceAt")),
+    parameters: PERIOD,
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      { text: "ConversationId", alias: null, appFunction: null },
+    ],
   }),
   [ON_WEB_CONVERSATIONS]: described({
     view: "conversations",
@@ -392,7 +515,9 @@ describe("the online evaluation query on a monitor", () => {
       await expect(
         refusalOf(app.create({ ...created, query: `${ON_WEB} LIMIT 10` })),
       ).resolves.toMatchObject({ issues: ["query_has_limit"] });
-      await expect(refusalOf(app.create({ ...created, query: IN_WINDOW }))).resolves.toMatchObject({
+      await expect(
+        refusalOf(app.create({ ...created, query: FROM_WINDOW_START })),
+      ).resolves.toMatchObject({
         issues: ["query_parameter_unbound"],
       });
     });
@@ -566,6 +691,53 @@ describe("the online evaluation query on a monitor", () => {
           }),
         ),
       ).resolves.toMatchObject({ issues: ["batch_level_not_guardrail"] });
+    });
+  });
+
+  describe("when a batch statement is not bound to its window or leaves out its keys", () => {
+    const batch = { ...created, level: "batch" as const, schedule: SCHEDULE };
+
+    /** @scenario "A batch statement reads FROM traces or FROM conversations and is bound to its window" */
+    it("refuses one without both period parameters or without TraceId", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...batch, query: FROM_WINDOW_START })),
+      ).resolves.toMatchObject({ issues: ["batch_query_needs_period"] });
+      await expect(refusalOf(app.create({ ...batch, query: CUSTOM_AS_ID }))).resolves.toMatchObject(
+        { issues: expect.arrayContaining(["query_trace_id_missing", "batch_query_needs_period"]) },
+      );
+    });
+
+    /** @scenario "A batch statement bounds its window in the WHERE" */
+    it("refuses a period read only in the SELECT, inside an OR, on the wrong side or two columns", async () => {
+      const { app } = harness();
+
+      for (const query of [END_ONLY_IN_SELECT, END_IN_OR, BOUNDS_SWAPPED, BOUNDS_ON_TWO_COLUMNS]) {
+        await expect(refusalOf(app.create({ ...batch, query }))).resolves.toMatchObject({
+          code: "validation_error",
+          issues: ["batch_query_needs_period"],
+        });
+      }
+    });
+
+    /** @scenario "A batch statement bounds its window in the WHERE" */
+    it("saves one that reads a baseline before its window and is bounded above", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...batch, query: WITH_BASELINE })).resolves.toMatchObject({
+        level: "batch",
+        query: WITH_BASELINE,
+      });
+    });
+
+    /** @scenario "A batch statement reads FROM traces or FROM conversations and is bound to its window" */
+    it("saves one over conversations that outputs TraceId and ConversationId", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...batch, query: CONVERSATIONS_IN_WINDOW })).resolves.toMatchObject(
+        { level: "batch", query: CONVERSATIONS_IN_WINDOW },
+      );
     });
   });
 
