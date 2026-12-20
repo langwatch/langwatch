@@ -256,11 +256,18 @@ function withoutAddress(token: string): string {
   return start < separator ? `${token.slice(0, start)}[address]` : token;
 }
 
+/** A token naming an internal host becomes [host]; a trailing dot (DNS root, full stop) stays. */
+function withoutInternalHost(token: string): string {
+  let end = token.length;
+  while (end > 0 && token.charAt(end - 1) === ".") end -= 1;
+  return INTERNAL_HOST.test(token.slice(0, end)) ? `[host]${token.slice(end)}` : token;
+}
+
 /** Text with key text redacted and every address and internal host name left out. */
 export function scrubbedErrorText(text: string): string {
   return redactSecretFragments(text)
     .replace(/[^\s"'<>)]+/g, withoutAddress)
-    .replace(/[\w.-]+(?::\d+)?/g, (token) => (INTERNAL_HOST.test(token) ? "[host]" : token));
+    .replace(/[\w.-]+(?::\d+)?/g, withoutInternalHost);
 }
 
 /** One readable line of a raw message: a JSON error's message, else its first line, scrubbed. */

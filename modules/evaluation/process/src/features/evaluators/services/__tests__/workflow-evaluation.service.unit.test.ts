@@ -106,13 +106,12 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
-  describe("given the workflow answers an error naming a rate limit", () => {
+  describe("given a failed node answers an error naming a rate limit and no result", () => {
     /** @scenario "Each failure cause lands in its own category with a plain message" */
     it("reports the cause's plain sentence from the answer's own error", async () => {
       const workflows = stubWorkflows(() =>
         Promise.resolve({
           status: "error",
-          result: {},
           error: { message: "Error code: 429 - Rate limit reached for requests" },
         } as never),
       );

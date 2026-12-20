@@ -86,6 +86,25 @@ describe("given a trace whose output is the JSON text of an empty list", () => {
 
     expect(data).toMatchObject({ type: "default", data: { output: "[]" } });
   });
+
+  /** @scenario "A trace without a field the evaluator reads is skipped, not failed" */
+  it("skips a trace whose mapped value is the text a null source is mapped to", async () => {
+    await expect(
+      EvaluationDataService.create(
+        createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+      ).buildDataForEvaluation({
+        evaluatorType: "langevals/llm_boolean",
+        trace: { ...TRACE, output: { value: "null" } },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        } as never,
+        isThreadLevel: false,
+        projectId: "project-1",
+        renderBudgetTokens: 8_000,
+      }),
+    ).rejects.toMatchObject({ code: "evaluator_missing_field", meta: { field: "output" } });
+  });
 });
 
 describe("given an evaluator whose required field nothing maps", () => {

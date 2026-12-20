@@ -78,17 +78,19 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     if (isSetupError) pipe.hincrby(keys.counts, `s:${newest}`, 1);
     pipe.hdel(keys.counts, ...expiredFieldsBefore(buckets.at(-1) ?? newest));
     pipe.expire(keys.counts, TTL_SECONDS);
-    for (const prefix of ["r", "e", "s"]) {
-      pipe.hmget(keys.counts, ...buckets.map((bucket) => `${prefix}:${bucket}`));
-    }
+    // One HMGET reads the three counts at the same instant, so no concurrent write splits them.
+    const fields = ["r", "e", "s"].flatMap((prefix) =>
+      buckets.map((bucket) => `${prefix}:${bucket}`),
+    );
+    pipe.hmget(keys.counts, ...fields);
     const results = await pipe.exec();
-    const offset = 3 + (isError ? 1 : 0) + (isSetupError ? 1 : 0);
-    const sumAt = (index: number) =>
-      sumOf((results?.[index]?.[1] as (string | null)[] | undefined) ?? []);
+    const values = (results?.at(-1)?.[1] as (string | null)[] | undefined) ?? [];
+    const sumOfPart = (part: number) =>
+      sumOf(values.slice(part * buckets.length, (part + 1) * buckets.length));
     if (isError && input.errorMessage) {
       await this.tally({ key: keys.messagesAt(newest), message: input.errorMessage });
     }
-    return { runs: sumAt(offset), errors: sumAt(offset + 1), setupErrors: sumAt(offset + 2) };
+    return { runs: sumOfPart(0), errors: sumOfPart(1), setupErrors: sumOfPart(2) };
   }
 
   async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {

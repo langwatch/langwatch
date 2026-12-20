@@ -26,6 +26,29 @@ function workflowErrorMessageOf(error: unknown): string {
   return "";
 }
 
+/** A workflow's answer that did not succeed, as an error result naming its cause. */
+function workflowErrorAnswerOf(response: z.infer<typeof workflowExecutionResponseSchema>): {
+  result: SingleEvaluationResult;
+  status: ExecutionStatus;
+} {
+  const result = response.result ?? {};
+  return {
+    status: response.status,
+    result: singleEvaluationResultSchema.parse({
+      status: "error",
+      details: workflowErrorTextOf(
+        typeof result.details === "string"
+          ? result.details
+          : workflowErrorMessageOf(response.error),
+      ),
+      error_type: typeof result.error_type === "string" ? result.error_type : "WORKFLOW_ERROR",
+      traceback: Array.isArray(result.traceback)
+        ? result.traceback.filter((entry): entry is string => typeof entry === "string")
+        : [],
+    }),
+  };
+}
+
 /** Runs an evaluator workflow through WorkflowApi and answers Evaluation's result contract. */
 export class WorkflowEvaluationService {
   static create(workflows: Pick<WorkflowApi, "run">): WorkflowEvaluationService {
@@ -87,45 +110,25 @@ export class WorkflowEvaluationService {
     status: ExecutionStatus;
   } {
     const response = workflowExecutionResponseSchema.parse(value);
+    // A failed node answers with no result, so the error is read before a result is required.
+    if (response.status !== "success") return workflowErrorAnswerOf(response);
     if (!response.result) {
       throw new Error("Workflow execution returned an invalid result.");
     }
 
     const score = response.result.score;
     const passed = response.result.passed;
-    const normalized: Record<string, unknown> = {
-      ...response.result,
-      ...(typeof score === "number" || typeof score === "string"
-        ? { score: Number.parseFloat(String(score)) || 0 }
-        : {}),
-      ...(typeof passed === "boolean" || typeof passed === "string"
-        ? { passed: passed === true || passed === "true" }
-        : {}),
-    };
-    if (response.status === "success") {
-      return {
-        status: response.status,
-        result: singleEvaluationResultSchema.parse({
-          ...normalized,
-          status: "processed",
-        }),
-      };
-    }
-
     return {
       status: response.status,
       result: singleEvaluationResultSchema.parse({
-        status: "error",
-        details: workflowErrorTextOf(
-          typeof normalized.details === "string"
-            ? normalized.details
-            : workflowErrorMessageOf(response.error),
-        ),
-        error_type:
-          typeof normalized.error_type === "string" ? normalized.error_type : "WORKFLOW_ERROR",
-        traceback: Array.isArray(normalized.traceback)
-          ? normalized.traceback.filter((entry): entry is string => typeof entry === "string")
-          : [],
+        ...response.result,
+        ...(typeof score === "number" || typeof score === "string"
+          ? { score: Number.parseFloat(String(score)) || 0 }
+          : {}),
+        ...(typeof passed === "boolean" || typeof passed === "string"
+          ? { passed: passed === true || passed === "true" }
+          : {}),
+        status: "processed",
       }),
     };
   }

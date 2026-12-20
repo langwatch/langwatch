@@ -96,6 +96,9 @@ describe("evaluatorFailureOf", () => {
     expect(evaluatorErrorTextOf("failed against langevals.default.svc:5562")).toBe(
       "failed against [host]",
     );
+    expect(scrubbedErrorText("failed against langevals.default.svc.")).toBe(
+      "failed against [host].",
+    );
     expect(evaluatorErrorTextOf("ECONNREFUSED http://10.0.0.4:5562/evaluate")).toBe(
       evaluatorFailureHintOf("evaluator_provider_unavailable"),
     );

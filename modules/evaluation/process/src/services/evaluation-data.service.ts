@@ -68,12 +68,15 @@ function placeholdersOf(values: Record<string, unknown> | undefined) {
 /** Fields that hold a list; a mapping serialises an empty one as the text `[]`. */
 const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts", "conversation"]);
 
-/** Whether a field has no value; JSON text in a text field such as output is a value. */
+/**
+ * Whether a field has no value. A mapping serialises a null source as the text `null`, so that
+ * reads empty; other JSON text in a text field such as output is a value.
+ */
 function isEmptyValue({ field, value }: { field: string; value: unknown }): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value === "string") {
     const text = value.trim();
-    return text === "" || (LIST_FIELDS.has(field) && text === "[]");
+    return text === "" || text === "null" || (LIST_FIELDS.has(field) && text === "[]");
   }
   return Array.isArray(value) && value.length === 0;
 }
