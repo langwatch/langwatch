@@ -46,20 +46,30 @@ const PRICE_PER_MILLION = {
 /** What every test in this file spent: the cap holds across the scored, chunked and gate runs. */
 const spend = { usd: 0 };
 
-/** Sends one call only if a token per byte of its text still fits under the cap, then books it. */
+/** The most sends one call makes: the first, and the channels' single retry. */
+const MAX_SENDS_PER_CALL = 2;
+
+/**
+ * Sends one call only if a token per byte of its text and questions, for every send it may make,
+ * still fits under the cap. Books the billed tokens, or the whole reservation when none came back.
+ */
 async function spendOn({
   leg,
   text,
+  questions,
   send,
 }: {
   leg: keyof typeof PRICE_PER_MILLION;
   text: string;
+  questions: InstantEvalQuestion[];
   send: () => Promise<InstantEvalJudgement>;
 }): Promise<InstantEvalJudgement> {
-  const reservation = (Buffer.byteLength(text, "utf8") * PRICE_PER_MILLION[leg]) / 1_000_000;
+  const bytes = Buffer.byteLength(text, "utf8") + Buffer.byteLength(JSON.stringify(questions));
+  const reservation = (bytes * MAX_SENDS_PER_CALL * PRICE_PER_MILLION[leg]) / 1_000_000;
   if (spend.usd + reservation > CAP_USD) throw new Error(`spend cap reached at ${spend.usd} USD`);
   const judgement = await send();
-  spend.usd += (judgement.inputTokens * PRICE_PER_MILLION[leg]) / 1_000_000;
+  const billed = (judgement.inputTokens * PRICE_PER_MILLION[leg]) / 1_000_000;
+  spend.usd += judgement.inputTokens > 0 ? billed : reservation;
   return judgement;
 }
 
@@ -150,7 +160,7 @@ function capped(leg: Leg): Leg {
   return {
     ...leg,
     classify: (text, questions) =>
-      spendOn({ leg: leg.name, text, send: () => leg.classify(text, questions) }),
+      spendOn({ leg: leg.name, text, questions, send: () => leg.classify(text, questions) }),
   };
 }
 
