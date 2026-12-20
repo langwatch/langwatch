@@ -53,6 +53,7 @@ const storesConfig: StoresConfig = {
   queueConcurrency: undefined,
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
+  queueTenantBacklogBound: undefined,
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
   clickhousePool: {

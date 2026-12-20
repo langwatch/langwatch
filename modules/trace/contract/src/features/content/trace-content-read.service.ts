@@ -73,6 +73,7 @@ export type TraceReadThreadsTracesInput = {
   protections: unknown;
   withEditOverlay?: boolean;
   maxTraces?: number;
+  maxBytesPerThread?: number;
 };
 
 export type TraceReadThreadsTraceIdsInput = {

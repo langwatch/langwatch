@@ -70,6 +70,27 @@ function rowId({
 /** A key or sample pass: the passes that pick one page of row keys. */
 type KeyedPass = Extract<LangWatchQLPass, { kind: "keys" | "sample" }>;
 
+/** Whether a pass pages in hash order, so any prefix of its pages spreads over the window. */
+function spreads(pass: KeyedPass): boolean {
+  return pass.kind === "keys" && pass.order === "spread";
+}
+
+/** What a keyed pass orders and pages by: the row ids, led by their hash for a spread pass. */
+function sortKey({ pass, alias }: { pass: KeyedPass; alias: string }): string {
+  if (!spreads(pass)) return rowId({ keyColumns: pass.keyColumns, alias });
+  const columns = rowIdColumns(pass.keyColumns).map((column) => `${alias}.${column}`);
+  return `(cityHash64(${columns.join(", ")}), ${columns.join(", ")})`;
+}
+
+/** The previous page's last row as `sortKey` reads it, from the cursor's parameters. */
+function afterKey(pass: KeyedPass): string {
+  const values = pagesBySpan(pass.keyColumns)
+    ? [`{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`, `{${LWQL_PASS_AFTER_SPAN_PARAMETER}:String}`]
+    : [`{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`];
+  if (spreads(pass)) return `(cityHash64(${values.join(", ")}), ${values.join(", ")})`;
+  return values.length > 1 ? `(${values.join(", ")})` : values[0]!;
+}
+
 /** What picks a keyed pass's page: a condition over the alias it is given, and its values. */
 interface PageSelection {
   /** Absent, every row. */
@@ -90,11 +111,8 @@ function pageSelection(pass: KeyedPass): PageSelection {
   }
   if (pass.after === undefined) return { parameters: {} };
   const bySpan = pagesBySpan(pass.keyColumns);
-  const after = bySpan
-    ? `({${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}, {${LWQL_PASS_AFTER_SPAN_PARAMETER}:String})`
-    : `{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`;
   return {
-    where: (alias) => `${rowId({ keyColumns: pass.keyColumns, alias })} > ${after}`,
+    where: (alias) => `${sortKey({ pass, alias })} > ${afterKey(pass)}`,
     parameters: {
       [LWQL_PASS_AFTER_TRACE_PARAMETER]: pass.after.traceId,
       ...(bySpan ? { [LWQL_PASS_AFTER_SPAN_PARAMETER]: pass.after.spanId ?? "" } : {}),
@@ -119,7 +137,7 @@ function pagedRead({
   return (
     `SELECT ${projection}\nFROM (\n${sql}\n) AS ${alias}` +
     (where === undefined ? "" : `\nWHERE ${where(alias)}`) +
-    `\nORDER BY ${rowId({ keyColumns: pass.keyColumns, alias })}\nLIMIT ${pass.limit}`
+    `\nORDER BY ${sortKey({ pass, alias })}\nLIMIT ${pass.limit}`
   );
 }
 
@@ -153,7 +171,8 @@ function boundedKeys({ sql, pass }: { sql: string; pass: KeyedPass }): LangWatch
   return {
     sql:
       `SELECT ${keyProjection(pass.keyColumns)}\nFROM (\n${sql}\n) AS q` +
-      `\nWHERE ${id} IN (\n${rowIdsRead({ sql, pass })}\n)\nORDER BY ${id}\nLIMIT ${pass.limit}`,
+      `\nWHERE ${id} IN (\n${rowIdsRead({ sql, pass })}\n)` +
+      `\nORDER BY ${sortKey({ pass, alias: "q" })}\nLIMIT ${pass.limit}`,
     parameters,
   };
 }

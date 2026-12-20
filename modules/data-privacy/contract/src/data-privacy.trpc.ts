@@ -11,6 +11,7 @@ import { dataPrivacySnapshotSchema } from "./data-privacy.snapshot.ts";
 import {
   DATA_PRIVACY_SCOPE_TYPES,
   dataPrivacyConfigSchema,
+  dataPrivacyPiiRedactionLevelSchema,
   dataPrivacyPolicySchema,
   type DataPrivacyScopeType,
 } from "./data-privacy.ts";
@@ -150,4 +151,14 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
 
   .mutation("acceptPiiRedactionModel")
   .withInput(dataPrivacyOrganizationInputSchema)
+
+  /** The level the project's PII is redacted at, which the evaluator editor's PII note reads. */
+  .query("getPiiRedactionLevel")
+  .withInput(dataPrivacyProjectScopeSchema)
+  .withOutput(z.object({ level: dataPrivacyPiiRedactionLevelSchema }))
+
+  /** Turns the project's PII redaction on at Essential where it is off; answers the level after. */
+  .mutation("turnOnPiiRedaction")
+  .withInput(dataPrivacyProjectScopeSchema)
+  .withOutput(z.object({ level: dataPrivacyPiiRedactionLevelSchema }))
   .build();

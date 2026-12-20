@@ -161,7 +161,10 @@ export function followUpRig({
       findById: async ({ id }) => (monitorIds.includes(id) ? ({ id } as never) : undefined),
     }),
     triggers,
-    flag: { isOn: async (projectId) => !flagOffProjects.includes(projectId) },
+    flag: {
+      isOn: async (projectId) => !flagOffProjects.includes(projectId),
+      readState: async (projectId) => (flagOffProjects.includes(projectId) ? "off" : "on"),
+    },
   });
   const slackConnections = createTestSlackConnections();
   const collaborators = {

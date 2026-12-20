@@ -220,11 +220,12 @@ function conditionRunsAfter(expression: LangWatchQLExpression): string[] {
   return readsOnlyReported ? [dependsOn] : [];
 }
 
+/** A window bound: a trace's time, or over the conversations view a conversation's last trace. */
 function isPeriodBound(expression: LangWatchQLExpression): boolean {
   const call = callOf(expression, COMPARISONS);
   const [column, parameter] = call?.arguments ?? [];
   return (
-    isColumn(column, new Set(["OccurredAt"])) &&
+    isColumn(column, new Set(["OccurredAt", "LastTraceAt"])) &&
     parameter?.kind === "parameter" &&
     MONITOR_PERIOD_PARAMETERS.includes(parameter.name)
   );

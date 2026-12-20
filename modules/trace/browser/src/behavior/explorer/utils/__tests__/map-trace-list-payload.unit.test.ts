@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { getEvalChipDisplay } from "../../../../model/evaluation-results.ts";
 import { NO_TRACE_EVENTS, type TraceEvalResult, type TraceListItem } from "../../types/trace.ts";
 import { mapTraceListPayload } from "../map-trace-list-payload.ts";
 
@@ -12,7 +13,6 @@ const row = (fields: Partial<TraceListItem>): TraceListItem => fields as TraceLi
 /** A wire evaluation: what a cell renders plus the fields the mapper drops. */
 type RowEvaluation = TraceEvalResult & {
   evaluationId: string;
-  evaluatorType: string;
   traceId: string;
   isGuardrail: boolean;
 };
@@ -39,11 +39,35 @@ describe("mapTraceListPayload", () => {
     });
   });
 
+  describe("when a row holds a PII detection result", () => {
+    /** @scenario "A PII detection chip in the trace table reads what it found" */
+    it("keeps the evaluator type, so the chip reads the count", () => {
+      const pii: RowEvaluation = {
+        evaluatorId: "e1",
+        evaluatorName: "PII in support chats",
+        evaluatorType: "presidio/pii_detection",
+        status: "processed",
+        score: 4,
+        passed: false,
+        label: null,
+        evaluationId: "ev1",
+        traceId: "t1",
+        isGuardrail: false,
+      };
+      const [mapped] = mapTraceListPayload({
+        items: [row({ traceId: "t1", evaluations: [pii] })],
+      });
+
+      expect(getEvalChipDisplay(mapped!.evaluations[0]!).scoreText).toBe("4 found");
+    });
+  });
+
   describe("when two rows hold the same trace id under different projects", () => {
     it("keeps each row's own evaluations", () => {
       const toxicity = {
         evaluatorId: "e1",
         evaluatorName: "Toxicity",
+        evaluatorType: "langevals/toxicity",
         status: "processed" as const,
         score: 0.9,
         passed: true,
@@ -52,7 +76,6 @@ describe("mapTraceListPayload", () => {
       const wireEvaluation: RowEvaluation = {
         ...toxicity,
         evaluationId: "ev1",
-        evaluatorType: "langevals/toxicity",
         traceId: "t1",
         isGuardrail: false,
       };

@@ -2,6 +2,7 @@
  * The meter key each billable event is counted under.
  * @see ../../../../specs/usage-counting.feature
  */
+import { EVALUATION_REPORTED_EVENT_TYPE } from "@langwatch/evaluation-contract";
 import { createTenantId, type Event, EventUtils } from "@langwatch/eventing";
 import { CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE } from "@langwatch/log-contract";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
@@ -165,6 +166,58 @@ describe("BillableEventsMeterProjection event types", () => {
     expect(eventTypes).toContain(METRIC_DATA_POINT_RECEIVED_EVENT_TYPE);
     expect(eventTypes).not.toContain(LOG_RECORD_RECEIVED_EVENT_TYPE);
     expect(eventTypes).not.toContain(LOG_CONTRIBUTED_EVENT_TYPE);
+  });
+});
+
+describe("BillableEventsMeterProjection on evaluation results", () => {
+  const reported = (origin: string) =>
+    eventOf({
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      data: { evaluationId: `eval_${origin}`, status: "processed", origin },
+      idempotencyKey: `project_a:eval_${origin}`,
+      at: "2026-11-12T14:00:00Z",
+    });
+
+  /** @scenario "Backfill results are not billed and do not count as product use" */
+  it("records nothing for a backfill result and bills an online one", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(reported("backfill"))).toBeNull();
+    expect(projection.map(reported("online"))).not.toBeNull();
+  });
+
+  const online = ({ systemCreated }: { systemCreated?: boolean }) =>
+    eventOf({
+      type: EVALUATION_REPORTED_EVENT_TYPE,
+      data: {
+        evaluationId: "eval_window",
+        status: "processed",
+        origin: "online",
+        ...(systemCreated === undefined ? {} : { systemCreated }),
+      },
+      idempotencyKey: "project_a:eval_window",
+      at: "2026-11-12T14:00:00Z",
+    });
+
+  /** @scenario "Results of the online evaluation the move created are not billed" */
+  it("records nothing for an online result of a system-created evaluation", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(online({ systemCreated: true }))).toBeNull();
+  });
+
+  /** @scenario "Results of a topic clustering evaluation a member created are billed" */
+  it("bills an online result of an evaluation a member created", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(online({}))).toMatchObject({ tenantId: "project_a" });
+    expect(projection.map(online({ systemCreated: false }))).not.toBeNull();
   });
 });
 
