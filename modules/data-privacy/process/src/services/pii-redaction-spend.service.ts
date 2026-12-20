@@ -3,7 +3,7 @@
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { isQueueStagingClosed } from "@langwatch/group-queue";
+import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -20,6 +20,20 @@ const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
 /** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
 const WRITE_DEADLINE_MS = 500;
+
+/** The spend pipeline is not registered yet, so nothing was sent. */
+export class PiiRedactionSpendNotConnectedError extends Error {
+  override readonly name = "PiiRedactionSpendNotConnectedError";
+}
+
+/** A refusal raised before the queue stored the write: that attempt can never land. */
+function neverSent(error: unknown): boolean {
+  return (
+    error instanceof PiiRedactionSpendNotConnectedError ||
+    isQueueStagingClosed(error) ||
+    isTenantBacklogFull(error)
+  );
+}
 
 /** A write that did not answer within its deadline; it may still land, as the same one fact. */
 class SpendWriteDeadlineError extends Error {
@@ -100,8 +114,8 @@ export class PiiRedactionSpendService {
 
   /**
    * Never throws: a call that cannot be billed is logged with its amounts, not failed.
-   * Says whether its fact was written. `mayLand` is true when a write missed its deadline and
-   * can still land as the one fact, so a caller reports zero only when nothing can bill it.
+   * Says whether its fact was written. `mayLand` is true when a failed write may have reached the
+   * queue and can still land as the one fact, so a caller reports zero only when nothing can.
    */
   async record(call: PiiRedactionAnsweredCall): Promise<PiiRedactionSpendOutcome> {
     const key = this.deps.requestIdKey;
@@ -130,7 +144,7 @@ export class PiiRedactionSpendService {
       occurredAt: this.deps.now(),
     });
 
-    const attempts = { missedDeadline: false };
+    const attempts = { mayLand: false };
     try {
       await this.#write({ fact, attempts });
       return { billed: true, mayLand: false };
@@ -154,7 +168,7 @@ export class PiiRedactionSpendService {
         { ...fields, errorName: error instanceof Error ? error.name : typeof error },
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
-      return { billed: false, mayLand: attempts.missedDeadline };
+      return { billed: false, mayLand: attempts.mayLand };
     }
   }
 
@@ -168,13 +182,13 @@ export class PiiRedactionSpendService {
     attempts,
   }: {
     fact: PiiRedactionSpendPricedEventData;
-    attempts: { missedDeadline: boolean };
+    attempts: { mayLand: boolean };
   }): Promise<void> {
     const attempt = async (): Promise<void> => {
       try {
         await withinDeadline(this.deps.recordSpendPriced(fact));
       } catch (error) {
-        if (error instanceof SpendWriteDeadlineError) attempts.missedDeadline = true;
+        if (!neverSent(error)) attempts.mayLand = true;
         throw error;
       }
     };

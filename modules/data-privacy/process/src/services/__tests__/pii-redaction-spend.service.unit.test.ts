@@ -127,7 +127,7 @@ describe("PiiRedactionSpendService", () => {
     it("resolves and logs the organization, the project, the request id and the price", async () => {
       const { spend, errors, attempts } = setup({ dispatchFails: true });
 
-      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: false });
+      await expect(spend.record(call)).resolves.toEqual({ billed: false, mayLand: true });
 
       expect(attempts).toHaveLength(3);
       expect(errors).toHaveLength(1);
