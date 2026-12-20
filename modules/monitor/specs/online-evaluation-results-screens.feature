@@ -24,6 +24,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
 
+    @integration @regression
+    Scenario: Each row names the model its evaluator calls beside the cost a day
+      Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
+      When the viewer opens the online evaluations list
+      Then its row reads "openai/gpt-6-luna" under the engine
+      And an evaluation whose evaluator calls no model names none
+
     @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
       Given an evaluation that only scored, with a mean of 0.72

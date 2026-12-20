@@ -152,6 +152,47 @@ describe("computeBatchTargetAggregates", () => {
     });
   });
 
+  describe("when rows report target and evaluator costs", () => {
+    /** @scenario "The column's total cost adds up the row costs it shows" */
+    it("totals each row's target plus evaluations cost, as the row badges do", () => {
+      const targetCol = createTargetColumn("gpt-4");
+      const cell = ({ cost, evaluatorCost }: { cost: number | null; evaluatorCost: number }) => ({
+        targetId: "gpt-4",
+        output: { output: "Answer" },
+        cost,
+        duration: null,
+        error: null,
+        traceId: null,
+        evaluatorResults: [
+          {
+            evaluatorId: "quality",
+            evaluatorName: "Quality",
+            status: "processed" as const,
+            score: 0.9,
+            passed: null,
+            cost: evaluatorCost,
+          },
+        ],
+      });
+      const rows: BatchResultRow[] = [
+        {
+          index: 0,
+          datasetEntry: {},
+          targets: { "gpt-4": cell({ cost: 0.002, evaluatorCost: 0.003 }) },
+        },
+        {
+          index: 1,
+          datasetEntry: {},
+          targets: { "gpt-4": cell({ cost: null, evaluatorCost: 0.001 }) },
+        },
+      ];
+
+      const result = computeBatchTargetAggregates(targetCol, rows);
+
+      expect(result.totalCost).toBeCloseTo(0.006);
+    });
+  });
+
   describe("when counting completedRows", () => {
     it("counts rows with output as completed", () => {
       const targetCol = createTargetColumn("gpt-4");
