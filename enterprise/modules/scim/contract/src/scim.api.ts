@@ -263,12 +263,16 @@ export interface ScimApi {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null | undefined;
+    /** The presenting token: one minted by an API key never confers braids:manage. */
+    tokenId?: string | null | undefined;
     body: string;
   }): Promise<ScimGroup>;
   updateGroup(input: {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null | undefined;
+    /** The presenting token: one minted by an API key never confers braids:manage. */
+    tokenId?: string | null | undefined;
     body: string;
   }): Promise<ScimGroup>;
   deleteGroup(input: {

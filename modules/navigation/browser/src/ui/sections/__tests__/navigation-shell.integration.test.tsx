@@ -22,6 +22,7 @@ let resolvedBoards: Record<
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     featureFlag: {
       isEnabledForEachOrganization: {
         useQuery: (input: FlagQueryInput) =>
@@ -276,6 +277,23 @@ describe("an address naming a project the reader does not have", () => {
     renderShell({ readings: { projectParam: "demo", pathname: "/demo/traces" } });
 
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The shell refuses a project the reader cannot open" */
+  it("refuses a project the reader cannot open instead of swapping it for theirs", () => {
+    renderShell({
+      readings: {
+        projectParam: "billing-bot",
+        pathname: "/billing-bot/traces",
+        teamAccessWaiting: ({ organizationName, projectSlug }) => (
+          <div data-testid="refusal">{`${organizationName}:${projectSlug}`}</div>
+        ),
+      },
+    });
+
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("refusal")).toHaveTextContent("ACME:billing-bot");
+    expect(screen.queryByTestId("page-body")).toBeNull();
   });
 });
 
@@ -1007,7 +1025,7 @@ describe("the product-switcher top bar", () => {
       const user = await openProductSwitcher();
 
       expect(screen.getByText("Your saved dashboards, in one place")).toBeInTheDocument();
-      await user.click(screen.getByText("Dashboards"));
+      await user.click(screen.getByRole("menuitem", { name: /Dashboards/ }));
 
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/demo/dashboards");
@@ -1471,7 +1489,7 @@ describe("the organization's Dashboards library at /dashboards", () => {
       renderShell({ readings: { ...libraryReadings, pathname: "/demo" } });
       const user = await openProductSwitcher();
 
-      await user.click(screen.getByText("Dashboards"));
+      await user.click(screen.getByRole("menuitem", { name: /Dashboards/ }));
 
       await waitFor(() => {
         expect(navigateMock).toHaveBeenCalledWith("/dashboards");

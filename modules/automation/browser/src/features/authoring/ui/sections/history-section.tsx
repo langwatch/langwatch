@@ -25,6 +25,8 @@ interface HistorySectionProps {
   automationId: string;
   projectId: string;
   isGraphAlert: boolean;
+  /** An alert on a query's value: checked on a cadence, so its empty state says so. */
+  isValueAlert?: boolean;
   /** Whether the drawer also offers to run the conditions now; the empty state points at it. */
   canRunConditions: boolean;
   /** No condition at all: the empty state must not promise it filters. */
@@ -41,6 +43,7 @@ export function HistorySection({
   automationId,
   projectId,
   isGraphAlert,
+  isValueAlert = false,
   canRunConditions,
   isUnconditioned = false,
   isReport = false,
@@ -76,6 +79,7 @@ export function HistorySection({
         fires={fires}
         evaluation={evaluation}
         isGraphAlert={isGraphAlert}
+        isValueAlert={isValueAlert}
         canRunConditions={canRunConditions}
         isUnconditioned={isUnconditioned}
         isReport={isReport}
@@ -186,6 +190,7 @@ function HistoryBody({
   fires,
   evaluation,
   isGraphAlert,
+  isValueAlert,
   canRunConditions,
   isUnconditioned,
   isReport,
@@ -195,6 +200,7 @@ function HistoryBody({
   fires: TriggerFire[];
   evaluation: RecordedEvaluation | undefined;
   isGraphAlert: boolean;
+  isValueAlert: boolean;
   canRunConditions: boolean;
   isUnconditioned: boolean;
   isReport: boolean;
@@ -210,7 +216,13 @@ function HistoryBody({
   if (fires.length === 0 && !evaluation) {
     return (
       <Text textStyle="sm" color="fg.muted">
-        {emptyHistoryCopy({ isGraphAlert, canRunConditions, isUnconditioned, isReport })}
+        {emptyHistoryCopy({
+          isGraphAlert,
+          isValueAlert,
+          canRunConditions,
+          isUnconditioned,
+          isReport,
+        })}
       </Text>
     );
   }
@@ -219,16 +231,21 @@ function HistoryBody({
 
 function emptyHistoryCopy({
   isGraphAlert,
+  isValueAlert,
   canRunConditions,
   isUnconditioned,
   isReport,
 }: {
   isGraphAlert: boolean;
+  isValueAlert: boolean;
   canRunConditions: boolean;
   isUnconditioned: boolean;
   isReport: boolean;
 }): string {
   if (isReport) return "This report has not been sent yet. It sends on its schedule.";
+  if (isValueAlert) {
+    return "This alert has not been checked yet. Its query is checked a few times per window, and it fires when the value crosses its condition.";
+  }
   if (isGraphAlert) {
     return "This automation has not fired yet, and has not been checked yet either. It is checked as data arrives for the graph it watches.";
   }

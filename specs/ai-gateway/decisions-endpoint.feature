@@ -131,10 +131,47 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     Scenario: A decisions call on a LangWatch model is charged once, under that model
       # The judge names the spend model by route: modules/instant-eval-judge/process/src/rules/instant-eval-judge-spend.rules.ts
       When a decisions call on Instant with 600 input tokens is answered
-      Then the metered judge is asked exactly once for the key's project, with no route
+      Then the metered judge is asked exactly once for the key's project, with no route while routed Instant is off
       And a decisions call on Evals asks the metered judge exactly once, through the judge router
       And each response's usage cost is the price the judge charged
       And the gateway writes no dispatch spend row for either call
+
+    # ADR-190 decision 14: yes or no calls on Instant send the search route behind the routed flag.
+    @unit
+    Scenario: With routed Instant on, a predicate-only decisions call on Instant sends the search route
+      Given the routed Instant flag is on for the key's project within its organization
+      And the judge says the call routes: every question yes or no, at most 20, a table that reaches an LLM
+      When a decisions call on Instant with only predicates is answered
+      Then the metered judge is asked once with the "search" route and the call's text and questions
+      And the response has the same fields, model id and route header as an unrouted one
+      And its usage is what the judge charged, input tokens summing every check
+
+    @unit
+    Scenario: A decisions call with a choice, or the routed flag off, keeps today's single call
+      Given the routed Instant flag is on for the key's project
+      When a decisions call on Instant with a choice is answered
+      Then the metered judge is asked with no route
+      And a call with only predicates is asked with no route while the flag is off
+      And a decisions call on Evals keeps the llm_judge route whatever the flag says
+
+    @unit
+    Scenario: A failing routed Instant read leaves the call unrouted
+      Given the routed Instant flag or the judge's routed read throws
+      When a decisions call on Instant with only predicates is answered
+      Then it is answered as an unrouted call, never refused for the read
+
+    @unit
+    Scenario: A routed Instant read that does not answer in time leaves the call unrouted
+      Given the routed flag's store takes the question and never answers
+      When a predicate decisions call on Instant arrives
+      Then the door waits two seconds for it, then answers the call unrouted
+
+    @unit
+    Scenario: A decisions call on a LangWatch model carrying an Idempotency-Key is refused before it runs
+      When the client POSTs /v1/decisions on a LangWatch model with the header "Idempotency-Key"
+      Then the response is 400 with code "operation_unsupported"
+      And the message names Idempotency-Key
+      And LangWatch is not called and nothing is charged
 
     @unit
     Scenario: A virtual key cannot call a LangWatch model on the Decisions route
@@ -142,6 +179,11 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       When the client POSTs /v1/decisions with model "langwatch/instant-preview"
       Then the call is refused with code "model_not_allowed"
       And neither LangWatch nor OpenAI is called
+
+    @unit
+    Scenario: A decisions call's spend row names the public model the client called
+      When a decisions call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered
+      Then the judge is asked to record its spend under "langwatch/instant-preview", "langwatch/instant-preview" or "langwatch/evals-preview"
 
     @unit
     Scenario: A LangWatch model that answers no Decisions questions is refused
@@ -170,6 +212,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     @unit
     Scenario: A decisions call over the free allowance is refused as for System One
       Given the organization has used its free LangWatch models allowance
+      And the release flag "release_model_credits" is off for the organization (credits-required.feature covers it on)
       When the client POSTs /v1/decisions on a LangWatch model
       Then the response is 402 with code "budget_exceeded"
       And nothing is charged

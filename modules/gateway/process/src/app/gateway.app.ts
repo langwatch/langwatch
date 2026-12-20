@@ -12,6 +12,7 @@ import {
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -134,6 +135,7 @@ import {
   type GatewayOrganizationVirtualKeysRevokeCommand,
   type GatewayUserVirtualKeysRevokeCommand,
   type GatewayVirtualKeyUsageSummary,
+  type GatewayLangWatchModelsUsage,
   type GatewayUsageSummary,
   type GatewayGuardrailResource,
   type GatewayBudgetResource,
@@ -165,7 +167,10 @@ import {
   assertHostedEgressFence,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVALS_ROUTED_FLAG,
+  InstantEvalJudgeApi,
+} from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -241,6 +246,7 @@ import type { GatewayRealtimeSessionCollaborators } from "../features/realtime-s
 import { FixedGatewaySettlementPolicyService } from "../features/spend/services/fixed-gateway-settlement-policy.service.ts";
 import { GatewayErasedSpendService } from "../features/spend/services/gateway-erased-spend.service.ts";
 import { GatewayInstantEvalJudgeSpendService } from "../features/spend/services/gateway-instant-eval-judge-spend.service.ts";
+import { GatewayLangWatchModelsSpendService } from "../features/spend/services/gateway-langwatch-models-spend.service.ts";
 import { GatewayPiiRedactionLedgerService } from "../features/spend/services/gateway-pii-redaction-ledger.service.ts";
 import { GatewayPiiRedactionSpendService } from "../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
@@ -320,6 +326,7 @@ import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-k
 import { GatewayService } from "../services/gateway.service.ts";
 import { LangwatchModelsKeyService } from "../services/langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
+import { LangwatchModelsPayerService } from "../services/langwatch-models-payer.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
@@ -558,6 +565,8 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   spendEvents: GatewaySpendEventsService | undefined;
   /** The staff read of every server's PII redaction ledger rows. Absent likewise. */
   piiRedactionLedger?: GatewayPiiRedactionLedgerService | undefined;
+  /** The Models Usage read. */
+  langwatchModelsSpend: GatewayLangWatchModelsSpendService;
   /** Project reads: organization resolution and trace-destination facts. */
   projects: ProjectApi;
   /** The usage reader, already bound to the spend sources above. */
@@ -831,6 +840,8 @@ type GatewayControlPlanePeers = Readonly<{
   monitors: MonitorApi;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
+  /** The release flags a read is gated on, asked per organization. */
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** The per-virtual-key spend the usage surfaces read. */
   traces: Pick<
     TraceApi,
@@ -937,6 +948,13 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     principalSpend,
     spendEvents,
     piiRedactionLedger: GatewayPiiRedactionLedgerService.create(repositories.piiRedactionLedger),
+    langwatchModelsSpend: GatewayLangWatchModelsSpendService.create({
+      repository: repositories.langwatchModelsSpend,
+      projects,
+      authz: peers.authz,
+      organizations,
+      featureFlags: peers.featureFlags,
+    }),
     projects,
     usage,
     // The repositories hold a spend ledger in every tier, so the spend source
@@ -1224,6 +1242,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     instantEvalJudge: InstantEvalJudgeApi,
     /** The PII model a LangWatch models PII call is answered and priced by. */
     dataPrivacy: DataPrivacyApi,
+    /** Who pays for a LangWatch models call: prepaid credits or the monthly bill (ADR-252). */
+    billing: BillingApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1283,6 +1303,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
         platformProviders: setup.dependencies.modelProviders,
+        featureFlags: setup.dependencies.featureFlags,
         traces: setup.dependencies.traces,
       },
       virtualKeyPepper: secrets.virtualKeyPepper,
@@ -1419,6 +1440,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const modelsDoor = LangwatchModelsDoorService.create({
       judge: setup.dependencies.instantEvalJudge,
       pii: setup.dependencies.dataPrivacy,
+      payer: LangwatchModelsPayerService.create({
+        featureFlags: setup.dependencies.featureFlags,
+        billing: setup.dependencies.billing,
+      }),
+      isInstantRouted: ({ organizationId, projectId }) =>
+        setup.dependencies.featureFlags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, {
+          kind: "project",
+          projectId,
+          organizationId,
+        }),
     });
 
     return new GatewayModule({
@@ -2420,6 +2451,15 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary> {
     return this.#dependencies.usage.summaryForVirtualKey(input);
+  }
+
+  async langwatchModelsUsage(input: {
+    organizationId: string;
+    userId: string;
+    fromDay: string;
+    toDay: string;
+  }): Promise<GatewayLangWatchModelsUsage> {
+    return this.#dependencies.langwatchModelsSpend.read(input);
   }
 
   async findPiiRedactionSpendDays(input: {

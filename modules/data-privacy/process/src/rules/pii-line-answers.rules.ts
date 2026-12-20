@@ -33,6 +33,7 @@ import {
   type Unplaceable,
   withoutNamesAndPlaces,
 } from "./pii-redaction-split.rules.ts";
+import { withWholeSurnames } from "./pii-surname-first.rules.ts";
 
 /** How long a line's answer is reused: an agent's prompt repeats all day. */
 export const PII_LINE_ANSWER_TTL_MS = 24 * 60 * 60_000;
@@ -159,7 +160,10 @@ function clearText({
   }
   const pieces = [...held, ...placed.pieces];
   const raw = pieces.flatMap((piece) => piece.findings);
-  const spread = placed.whole ? raw : withNamesAcrossPieces({ text, pieces });
+  const spread = withWholeSurnames({
+    text,
+    findings: placed.whole ? raw : withNamesAcrossPieces({ text, pieces }),
+  });
   const kept = spared ? withoutNamesAndPlaces(raw) : spread;
   const ranges = mergeOverlapping(
     unprotected({ findings: kept, ranges: [...layout.markers, ...layout.skipped] }),

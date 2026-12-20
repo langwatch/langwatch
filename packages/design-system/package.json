@@ -130,6 +130,10 @@
       "types": "./dist/components/overlays/close-button.d.ts",
       "default": "./src/components/overlays/close-button.tsx"
     },
+    "./column-header": {
+      "types": "./dist/components/display/column-header.d.ts",
+      "default": "./src/components/display/column-header.tsx"
+    },
     "./column-type-icon": {
       "types": "./dist/components/display/column-type-icon.d.ts",
       "default": "./src/components/display/column-type-icon.tsx"
@@ -478,6 +482,10 @@
     "./code-textarea": {
       "types": "./dist/components/forms/code-textarea.d.ts",
       "default": "./src/components/forms/code-textarea.tsx"
+    },
+    "./statement-editor": {
+      "types": "./dist/components/forms/statement-editor.d.ts",
+      "default": "./src/components/forms/statement-editor.tsx"
     },
     "./inline-code": {
       "types": "./dist/components/display/inline-code.d.ts",

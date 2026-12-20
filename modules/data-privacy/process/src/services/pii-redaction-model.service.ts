@@ -39,6 +39,7 @@ import {
   pieceTextOf,
   type SplitPiece,
 } from "../rules/pii-redaction-split.rules.ts";
+import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
@@ -53,6 +54,7 @@ import {
   type UsageLogger,
   PiiRedactionModelUsageService,
 } from "./pii-redaction-model-usage.service.ts";
+import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
@@ -85,6 +87,27 @@ type ModelClearInput = {
   fields?: readonly (string | undefined)[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
+  /** Per text, its record's key, when one call holds several records: each is priced alone. */
+  recordKeys?: readonly string[] | undefined;
+};
+
+/** What the model service is built from; `log` and `now` default in `create`. */
+type ModelServiceInput = {
+  model: PresidioRedactionService;
+  /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
+  splitSlots?: ConcurrencyLimiter | undefined;
+  featureFlags: FeatureFlagApi;
+  /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
+  organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
+  scopes: DataPrivacyProjectScopeService;
+  /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
+  selfHosted: boolean;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  /** Who pays for a priced Strict batch once credits are released (ADR-250). */
+  payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  spend: PiiRedactionSpendService;
+  metrics: PiiModelMetrics;
+  pieceAnswers?: PiiPieceAnswersService | undefined;
 };
 
 /**
@@ -93,23 +116,9 @@ type ModelClearInput = {
  * DLP: this never answers a failure with unredacted text or an empty result.
  */
 export class PiiRedactionModelService {
-  static create(input: {
-    model: PresidioRedactionService;
-    /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
-    splitSlots?: ConcurrencyLimiter | undefined;
-    featureFlags: FeatureFlagApi;
-    /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
-    organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
-    scopes: DataPrivacyProjectScopeService;
-    /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
-    selfHosted: boolean;
-    entitlements: Pick<EntitlementApi, "getActivePlan">;
-    spend: PiiRedactionSpendService;
-    metrics: PiiModelMetrics;
-    pieceAnswers?: PiiPieceAnswersService | undefined;
-    log?: UsageLogger;
-    now?: () => number;
-  }): PiiRedactionModelService {
+  static create(
+    input: ModelServiceInput & { log?: UsageLogger; now?: () => number },
+  ): PiiRedactionModelService {
     return new PiiRedactionModelService({
       ...input,
       log: input.log ?? logger,
@@ -137,20 +146,7 @@ export class PiiRedactionModelService {
   /** Every fallback's count and usage line. */
   private readonly usage: PiiRedactionModelUsageService;
 
-  private constructor(input: {
-    model: PresidioRedactionService;
-    splitSlots?: ConcurrencyLimiter | undefined;
-    featureFlags: FeatureFlagApi;
-    organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
-    scopes: DataPrivacyProjectScopeService;
-    selfHosted: boolean;
-    entitlements: Pick<EntitlementApi, "getActivePlan">;
-    spend: PiiRedactionSpendService;
-    metrics: PiiModelMetrics;
-    pieceAnswers?: PiiPieceAnswersService | undefined;
-    log: UsageLogger;
-    now: () => number;
-  }) {
+  private constructor(input: ModelServiceInput & { log: UsageLogger; now: () => number }) {
     this.model = input.model;
     this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
     this.splitCalls = PiiRedactionSplitCallsService.create({
@@ -264,15 +260,11 @@ export class PiiRedactionModelService {
         spareNamesAndPlaces: input.spareNamesAndPlaces,
         fields: input.fields,
       });
-    const record = (callDurationsMs: number[]) =>
-      this.spend.record({
-        organizationId,
-        projectId,
-        texts: input.texts,
-        recordKey: input.recordKey,
-        callDurationsMs,
-        priced,
-      });
+    const record = async (callDurationsMs: number[]) => {
+      for (const share of spendRecordsOf({ input, callDurationsMs })) {
+        await this.spend.record({ organizationId, projectId, ...share, priced });
+      }
+    };
     if (plan.pieces.length === 0) {
       // Every line held, or nothing worth sending: priced as the batch, with no call to cost.
       const cleared = clearOf([]);

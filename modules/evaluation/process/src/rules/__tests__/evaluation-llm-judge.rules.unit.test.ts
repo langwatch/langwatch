@@ -109,6 +109,26 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a prompt that names a filled variable and no input, output or contexts", () => {
+    /** @scenario A judge whose prompt names a filled variable reads it as its content */
+    it("asks the model with the variable's text in the task", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Read {{conversation}}. Pass if resolved." },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { input: "", output: "", conversation: "**User:** hi\n**Agent:** done" },
+        }),
+      );
+
+      expect(JSON.stringify(request.messages)).toContain("**User:** hi");
+    });
+  });
+
   describe("given a category judge whose settings list no categories", () => {
     /** @scenario A category judge with no categories is skipped without a call */
     it("skips, and reads the catalogue default only when the setting is unset", () => {
@@ -335,6 +355,235 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         cost: { amount: 0.0004, currency: "USD" },
       });
       expect(llmJudgeResultOf({ engine, verdict, costUsd: null })).not.toHaveProperty("cost");
+    });
+  });
+});
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  const SYSTEM_PROMPT = "You are ACME's support agent. Never promise refunds.";
+  const settings = llmJudgeSettingsOf({
+    resultType: "pass_fail",
+    settings: {
+      model: "anthropic/claude-sonnet-4-5",
+      prompt: "Return false when {{output}} breaks a rule in {{system_prompt}}",
+    },
+  });
+
+  function partsOf(request: ReturnType<typeof askOf>) {
+    const [turn] = request.messages;
+    if (turn?.role !== "user") throw new Error("expected one user turn");
+    return turn.content.map((part) => (part.type === "text" ? part : null));
+  }
+
+  function requestFor(data: Record<string, unknown>) {
+    return askOf(
+      llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data,
+        stableVariables: ["system_prompt"],
+      }),
+    );
+  }
+
+  describe("given two traces with the same stable system prompt and different content", () => {
+    /** @scenario The cached prefix is byte-identical across traces that share their stable content */
+    it("sends the same system turn and the same stable part, and only the part after differs", () => {
+      const first = requestFor({
+        system_prompt: SYSTEM_PROMPT,
+        input: "hi",
+        output: "Refund done",
+      });
+      const second = requestFor({ system_prompt: SYSTEM_PROMPT, input: "yo", output: "No refund" });
+
+      expect(first.system).toBe(second.system);
+      const [stableA, traceA] = partsOf(first);
+      const [stableB, traceB] = partsOf(second);
+      expect(stableA).toEqual(stableB);
+      expect(stableA).toMatchObject({ cacheBreakpoint: true });
+      expect(stableA?.text).toContain(`## system_prompt\n${SYSTEM_PROMPT}`);
+      expect(stableA?.text).not.toContain("hi");
+      expect(traceA?.text).not.toBe(traceB?.text);
+    });
+  });
+
+  describe("given a prompt that names a stable variable", () => {
+    /** @scenario A stable variable is sent once, in the stable block, and the task points at it */
+    it("fills its placeholder with a pointer to the stable block, not the value again", () => {
+      const request = requestFor({ system_prompt: SYSTEM_PROMPT, input: "hi", output: "ok" });
+
+      const [, trace] = partsOf(request);
+      expect(trace?.text).toContain('"system_prompt" in the stable context above');
+      expect(trace?.text).not.toContain(SYSTEM_PROMPT);
+      expect(trace).not.toHaveProperty("cacheBreakpoint");
+    });
+  });
+
+  describe("given a stable variable the run does not carry or carries empty", () => {
+    /** @scenario A stable variable the run does not carry sends no stable block */
+    it("sends one unmarked part, as a judge with nothing stable does", () => {
+      for (const data of [{ output: "ok" }, { output: "ok", system_prompt: "  " }]) {
+        const parts = partsOf(requestFor(data));
+        expect(parts).toHaveLength(1);
+        expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
+      }
+    });
+  });
+
+  describe("given a judge whose only content is stable", () => {
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks instead of skipping with no content", () => {
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { input: "The whole conversation" },
+        stableVariables: ["input"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks under a small token budget too", () => {
+      const tight = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 400 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tight,
+        data: { system_instructions: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["system_instructions"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A stable-only judge whose budget leaves no room for the stable content says so */
+    it("skips naming the token budget when no stable value fits", () => {
+      const tiny = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 120 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tiny,
+        data: { rubric: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["rubric"],
+      });
+
+      expect(request).toEqual({
+        kind: "skip",
+        details: "The maximum of 120 tokens leaves no room for the stable content",
+      });
+    });
+  });
+
+  describe("given a stable value larger than the judge's whole budget", () => {
+    const small = llmJudgeSettingsOf({
+      resultType: "pass_fail",
+      settings: {
+        model: "anthropic/claude-sonnet-4-5",
+        prompt: "Judge {{output}}",
+        max_tokens: 2000,
+      },
+    });
+    const huge = `start ${"policy line. ".repeat(4000)} end`;
+
+    function oversizedFor(output: string) {
+      return llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: small,
+        data: { system_prompt: huge, input: "hi", output },
+        stableVariables: ["system_prompt"],
+      });
+    }
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts the stable value keeping both ends and still asks", () => {
+      const request = askOf(oversizedFor("Refund done"));
+
+      const [stable, trace] = partsOf(request);
+      expect(stable?.text.length).toBeLessThan(huge.length);
+      expect(stable?.text).toContain("start");
+      expect(stable?.text).toContain("end");
+      expect(trace?.text).toContain("Refund done");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("leaves the per-trace content its room when the task itself is long", () => {
+      const longTask = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          model: "anthropic/claude-sonnet-4-5",
+          prompt: `${"rule ".repeat(560)}{{output}}`,
+          max_tokens: 2000,
+        },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: longTask,
+        data: { system_prompt: huge, input: "hi", output: "Refund done" },
+        stableVariables: ["system_prompt"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("asks with an oversized stable value whenever it would ask without one", () => {
+      const kinds = Array.from({ length: 300 }, (_, step) => {
+        const settingsOf = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: {
+            model: "anthropic/claude-sonnet-4-5",
+            prompt: `${"rule ".repeat(600 + step)}{{output}}`,
+            max_tokens: 2000,
+          },
+        });
+        const data = { input: "hi", output: "Refund done" };
+        const without = llmJudgeRequestOf({ resultType: "pass_fail", settings: settingsOf, data });
+        const withStable = llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: settingsOf,
+          data: { ...data, system_prompt: huge },
+          stableVariables: ["system_prompt"],
+        });
+        return { without: without.kind, withStable: withStable.kind };
+      });
+
+      expect(kinds.some(({ without }) => without === "ask")).toBe(true);
+      expect(kinds.filter(({ without }) => without === "ask")).toEqual(
+        kinds
+          .filter(({ without }) => without === "ask")
+          .map(() => ({ without: "ask", withStable: "ask" })),
+      );
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for every trace, so the prefix stays byte-identical", () => {
+      const [stableA] = partsOf(askOf(oversizedFor("Refund done")));
+      const [stableB] = partsOf(askOf(oversizedFor("No refund")));
+
+      expect(stableA).toEqual(stableB);
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for a trace whose input and output are empty", () => {
+      const [withContent] = partsOf(askOf(oversizedFor("Refund done")));
+      const stableOnly = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: small,
+          data: { system_prompt: huge, input: "", output: "" },
+          stableVariables: ["system_prompt"],
+        }),
+      );
+
+      expect(partsOf(stableOnly)[0]).toEqual(withContent);
     });
   });
 });

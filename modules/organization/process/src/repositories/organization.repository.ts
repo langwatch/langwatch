@@ -90,6 +90,7 @@ export type StoredOrganizationSettings = {
   presenceEnabled: boolean;
   traceSharingEnabled: boolean;
   primaryIntent: OrganizationIntent | null;
+  directorySeat: OrganizationSettings["directorySeat"];
   s3Endpoint: string | null;
   s3AccessKeyId: string | null;
   s3Bucket: string | null;
@@ -306,6 +307,8 @@ export abstract class OrganizationRepository {
     teamId?: string;
     limit?: number;
   }): Promise<OrganizationTeamProject[]>;
+  /** The organization of each live project with this address; slugs are unique, so one at most. */
+  abstract findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]>;
   /** Audits the owner's feature switch; project stores the switches on organization's fact. */
   abstract appendPersonalWorkspaceFeaturesAudit(input: {
     projectId: string;

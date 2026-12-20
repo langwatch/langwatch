@@ -259,8 +259,11 @@ export function browserNavigationHosts(port: NavigationHostClass): BrowserNaviga
     }
 
     /** "Check again" reloads the page, so a membership granted meanwhile is read afresh. */
-    override teamAccessWaiting({ organizationName }: { organizationName: string }): ReactNode {
-      return teamAccessWaiting({ organizationName, onCheckAccess: () => window.location.reload() });
+    override teamAccessWaiting(input: {
+      organizationName: string;
+      projectSlug?: string;
+    }): ReactNode {
+      return teamAccessWaiting({ ...input, onCheckAccess: () => window.location.reload() });
     }
 
     override organizationMfaGate(input: {

@@ -97,7 +97,8 @@ export class LangWatchQLRunScopeService {
     project,
     selection,
     userId,
-  }: Pick<LangWatchQLExecuteInput, "project" | "userId"> & {
+    rateBudget,
+  }: Pick<LangWatchQLExecuteInput, "project" | "userId" | "rateBudget"> & {
     selection: { named: readonly string[] | undefined; all: boolean };
     authorization: Authorization | undefined;
   }): Promise<LangWatchQLRunScope> {
@@ -115,7 +116,10 @@ export class LangWatchQLRunScopeService {
           hasSharedWindows: shared.length > 0,
         })
       : selection.named;
-    await bounds.assertQueryWithinBounds({ projectId: project.id });
+    await bounds.assertQueryWithinBounds({
+      projectId: project.id,
+      ...(rateBudget === undefined ? {} : { budget: rateBudget }),
+    });
 
     if (shared.length > 0) {
       const aggregate = await aggregateScope.getMemberScope({ shared });

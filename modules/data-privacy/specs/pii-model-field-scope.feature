@@ -302,7 +302,7 @@ Feature: Sending only chosen fields to the PII redaction model
 
   # The model runs its whole pipeline once per text it is sent, so a span's
   # listed values go as one text and repeated values are not sent again.
-  # ADR-207 decision 17.
+  # ADR-207 decision 18.
 
   @unit
   Scenario: A span's listed values reach the model as one text in one call

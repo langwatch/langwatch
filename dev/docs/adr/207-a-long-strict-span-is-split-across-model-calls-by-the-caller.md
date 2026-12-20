@@ -322,7 +322,21 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       masked, as Presidio would not mask it either.
       Rejected: per-process holding of whole texts (decision 14: misses a prompt at a new offset and
       every other process); per-piece keys for redaction (a piece's cut moves with the text before it).
-17. **A field rule's values go as one text, and are kept per field (v16).** Under a field rule
+17. **A trace's spans share calls (v17).** A coalesced record-span job hands all its spans to
+    redaction at once (`CommandHandler.handleBatch`). Spans at one level are sent in order, a span
+    joining the open call while the call stays within 8,000 characters; a span is never cut across
+    calls and a longer one goes alone, as before. Each span is still priced alone: the call's texts
+    are billed per span under the span's own record key, so its request id, characters and price are
+    those of the span sent by itself, and a retried job that groups spans differently bills nothing
+    twice. Our cost, request fee included, is shared by characters. A span delivered twice in one
+    job is sent in a second round, alone. A shared call that fails retries each span alone on
+    Presidio, so only a span Presidio fails on reaches Google DLP, with that span's texts only: no
+    more text goes to DLP than when spans were sent one by one, and a span Presidio answers keeps
+    its answer. Each span is stored as its call answers and, outside production, every call is
+    tried, so a call that fails marks only its own spans incomplete.
+    Rejected: a wait window joining spans of a trace across jobs (adds latency to every span for
+    the few traces split across jobs).
+18. **A field rule's values go as one text, and are kept per field (v16).** Under a field rule
     (`pii.fields`) a span sends a few short values, about 74 characters a call in production. The
     model runs its whole pipeline (two GLiNER label passes and the Tracer) once per text, so cost
     followed texts, not characters, and no value under 40 characters was ever kept, so every span
@@ -366,8 +380,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
 - **What waiting spans hold.** The queue lets one project have 50 groups in flight
   (`DEFAULT_TENANT_CAP`), by project and not by organisation, and a worker starts at 100 slots. So
   one project can hold half a worker's slots while its spans wait, and two can hold them all.
-- **Batches of spans.** A job can carry up to 64 spans of one trace and redacts them one after
-  another, storing at the end. Their deadlines add up: the 15 minutes bound a span, not a job.
+- **Batches of spans.** A job can carry up to 64 spans of one trace, storing at the end. Spans
+  under 8,000 characters share calls (decision 17); a longer span is still sent alone, one after
+  another, so their deadlines add up: the 15 minutes bound a span, not a job.
 
 The last three are why the deadline is not hours. A backlog over 15 minutes means the process is
 short of capacity, which a longer wait hides and more slots or pods fix.
@@ -515,7 +530,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
 | a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
-| a packed value is no less masked | each value of a packed text gets every finding of the packed answer that touches it; an answer that does not rebuild the model's masked text goes to Presidio | decision 17; pack rules and span unit tests |
+| a packed value is no less masked | each value of a packed text gets every finding of the packed answer that touches it; an answer that does not rebuild the model's masked text goes to Presidio | decision 18; pack rules and span unit tests |
 
 ## Assumptions
 
@@ -537,7 +552,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | split on for one organisation                | yes                                    | small (one organisation)                | the existing per-organisation flag (`feature-flag.ts:55`, new key `release_pii_redaction_model_split_enabled`, off by default); no env var, column or allowlist                                                                                                                                                                                                                                                                   |
 | held texts (decision 14)                     | yes                                    | large (every Strict org on the model)   | unit tests: size ranges on the whole span before holding (8,001 held with split off goes to Presidio, priced for nobody), every long text of a split span sent whole and held (v12), scope keys, ten minutes and 256 entries; human review of the PR                                                                                                                                                                              |
 | line answers (decision 16)                   | no: a missed mask stores customer text | large (every Strict org on the model)   | human review of the PR; unit tests of layout, plan, markers, skipped tokens, held-line names, Redis down and slow, failed spans; Redis integration test of the day TTL                                                                                                                                                                                                                                                            |
-| field packing and keeping (decision 17)      | no: a missed mask stores customer text | the organisations with a field rule     | human review of the PR; unit tests of packing, cut findings, refused answers, keys per field; Redis integration test across two processes                                                                                                                                                                                                                                                                                         |
+| field packing and keeping (decision 18)      | no: a missed mask stores customer text | the organisations with a field rule     | human review of the PR; unit tests of packing, cut findings, refused answers, keys per field; Redis integration test across two processes                                                                                                                                                                                                                                                                                         |
 | G1 one channel, no new setting               | yes                                    | small                                   | review: `PII_REDACTION_MODEL_ENDPOINT` is read once; no second channel; split calls use `detect(request, { context })`                                                                                                                                                                                                                                                                                                            |
 | G2 context rules in one table                | yes                                    | small                                   | typecheck: `MODEL_CALL_RULES` is a `Record<ModelCallContext, ModelCallRules>`; grep: no `context === "split"` outside it                                                                                                                                                                                                                                                                                                          |
 | G3 "can split" is the channel's              | yes                                    | small                                   | typecheck: only `SplittingPresidioChannel` (the Lambda channel) accepts `split`; a split call on the HTTP channel fails to compile                                                                                                                                                                                                                                                                                                |
@@ -696,7 +711,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 - v16, 2026-12-15: with a field rule on, the organisation it was made for made 73,000 model calls
   on 15 Dec of about 74 characters each (3.8 texts a call), at about the compute it cost before
   the rule, and no span was held since the rule: its values are under 40 characters.
-  Decision 17 packs a span's listed values into one model text and keeps short values per field.
+  Decision 18 packs a span's listed values into one model text and keeps short values per field.
 
 - v15, 2026-12-14: a load test planted a 262-character whitespace-free address (a long token,
   as in base64 or minified JSON) across a cut. With no whitespace near the cut the cut is hard,
@@ -781,6 +796,10 @@ through the outage and 5 minutes after it, 8 seeds each:
   before they reached it together at 15 minutes. All of this holds per process: with many pods
   on one model, 30 of 120 long spans in the four-process load test still spent calls and fell
   back (60 before), as other pods' throttles are not in the estimate.
+- v17, 2026-12-20: decision 17. On 15 Dec the organisation with a field rule made 73,000 model
+  calls of about 70 characters, about five per trace, one per span. A coalesced job now sends its
+  short spans together: 1,000 five-span traces made 5,000 calls before and 1,000 after, same
+  characters and texts, same spend facts.
 
 ## References
 

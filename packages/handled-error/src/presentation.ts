@@ -70,6 +70,20 @@ const CODEX_AUTH_FAILURE_COPY: Partial<Record<string, { title: string; descripti
     title: "The sign-in wasn't approved",
     description: "OpenAI says the code was declined. Start the sign-in again to try once more.",
   },
+  account_mismatch: {
+    title: "That ChatGPT account isn't yours",
+    description:
+      "Approve the code with the ChatGPT account that uses your LangWatch email. Nothing was connected.",
+  },
+  email_unconfirmed: {
+    title: "Confirm your LangWatch email first",
+    description:
+      "Codex connects only to the ChatGPT account that uses your confirmed LangWatch email. Confirm it, then start again.",
+  },
+  rate_limited: {
+    title: "Too many sign-in attempts",
+    description: "Wait up to ten minutes, then start the sign-in again.",
+  },
 };
 
 /**
@@ -498,6 +512,28 @@ const presentations = {
     describe: () =>
       "This trace was recorded while your organization has more members than its plan covers. It is saved and will show once you upgrade your plan or remove members.",
   },
+  trace_label_invalid: {
+    title: "Label not accepted",
+    describe: () => "A label is 1 to 200 characters, and one write adds or removes at most 50.",
+  },
+  automation_dataset_row_source_missing: {
+    title: "The dataset row has no source",
+    describe: () =>
+      "Map the trace to the dataset columns, or give the automation a query: its selected columns become the row.",
+  },
+  automation_label_query_required: {
+    title: "The label automation needs a query",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "no_evaluator") {
+        return "To take the label off when the evaluation passes, the query names one evaluation by its EvaluatorId. Or turn that off.";
+      }
+      if (reason === "unchecked_condition") {
+        return "To take the label off when the evaluation passes, every condition is on the result's own columns, such as EvaluatorId, Passed or Score. Or turn that off.";
+      }
+      return "Give the automation a query. A label is added to what the query matches, and comes off when the evaluation passes.";
+    },
+  },
   trace_id_ambiguous: {
     title: "Trace ID is ambiguous",
     describe: () => "That prefix matches more than one trace. Use a longer prefix.",
@@ -656,6 +692,11 @@ const presentations = {
     title: "FINAL and SAMPLE can't be used here",
     describe: () =>
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
+  },
+  lwql_pass_column_missing: {
+    title: "The query needs a ConversationId column",
+    describe: () =>
+      "This evaluation runs once per conversation, so its query has to output ConversationId. Add ConversationId to the SELECT and save it again.",
   },
   lwql_view_shadowed: {
     title: "A WITH name repeats a view's name",
@@ -1059,6 +1100,11 @@ const presentations = {
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.
@@ -1229,6 +1275,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1258,7 +1309,24 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {
@@ -1296,6 +1364,17 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -1797,10 +1876,15 @@ const presentations = {
     describe: () =>
       "The ones it has can no longer be used, and saving without new ones would take them away. Type the credentials again, then save.",
   },
-  model_provider_credentials_would_be_dropped: {
-    title: "That save would delete the stored credentials",
+  model_provider_header_value_required: {
+    title: "Type the header value again",
     describe: () =>
-      "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -3939,6 +4023,40 @@ const presentations = {
     title: "This plan isn't available in your billing currency",
     describe: () => "Contact support and we'll get you onto the right plan.",
   },
+  credit_amount_below_minimum: {
+    // ADR-250: the smallest purchase is $10, named by the dialog's own limit.
+    title: "That amount is below the minimum",
+    describe: (error) =>
+      `Credits are sold from $${num(error, "minimumUsd", 10)}. Choose a larger amount.`,
+  },
+  credit_amount_above_maximum: {
+    title: "That amount is above the maximum",
+    describe: (error) =>
+      `Credits are sold up to $${num(error, "maximumUsd", 5000).toLocaleString("en-US")} at a time. Choose a smaller amount, or buy twice.`,
+  },
+  auto_top_up_threshold_out_of_range: {
+    // ADR-253: the threshold runs from $5 up to the top-up amount.
+    title: "That auto top-up threshold is out of range",
+    describe: (error) =>
+      `Choose a threshold from $${num(error, "minimumUsd", 5)} up to the amount you add ($${num(error, "maximumUsd", 10)}).`,
+  },
+  auto_top_up_limit_out_of_range: {
+    title: "That monthly limit is out of range",
+    describe: (error) =>
+      `Choose a monthly limit from the amount you add ($${num(error, "minimumUsd", 10)}) up to $${num(error, "maximumUsd", 50000).toLocaleString("en-US")}.`,
+  },
+  auto_top_up_unavailable: {
+    title: "Auto top-up is not available here",
+    describe: () =>
+      "Auto top-up is not available for this organization yet. Buy credits without it, or contact support.",
+  },
+  credits_unavailable: {
+    title: "Prepaid credits are not available here",
+    describe: (error) =>
+      strEq(error, "reason", "not_cloud")
+        ? "Prepaid credits are sold on LangWatch Cloud only."
+        : "Prepaid credits are not available for this organization yet. Contact support if you need them.",
+  },
   billing_customer_deleted: {
     // fault: platform. Our stored billing profile points at a record the
     // provider has deleted. Nothing the customer can do, and retrying is not
@@ -4698,6 +4816,11 @@ const presentations = {
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
   },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never
@@ -4918,6 +5041,11 @@ const presentations = {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_credits_required: {
+    title: "PII calls need prepaid credits",
+    describe: () =>
+      "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
@@ -5184,6 +5312,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5812,6 +5945,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
@@ -5835,6 +5976,84 @@ const presentations = {
       "Header values belong to the endpoint they authenticate against, so " +
       "they are not carried over to a new one. Include each header's value " +
       "in the same request as the new URL.",
+  },
+
+  trigger_query_invalid: {
+    title: "This query could not be read",
+    describe: () =>
+      "Check it against the LangWatchQL syntax the query editor uses. It was not saved, so " +
+      "nothing has changed.",
+  },
+
+  trigger_query_unavailable: {
+    title: "Automations written as a query are not on for this project",
+    describe: () => "Say which traces it is about with filterQuery or filters instead.",
+  },
+
+  trigger_query_unsupported: {
+    title: "An automation cannot run this query yet",
+    describe: (error) =>
+      ({
+        view: "Read FROM traces or FROM evaluations.",
+        shape: "Select TraceId to fire once per row, or a value aliased AS value.",
+        limit: "Leave the LIMIT out: an automation fires on every row its query matches.",
+        window: "Bound the value's window with the dashboard period parameters.",
+        group: "Select every GROUP BY column beside the value.",
+        trace_id: "Select TraceId: this query is matched once a minute by its traces.",
+      })[str(error, "reason", "")] ?? "Select TraceId and keep to simple conditions.",
+  },
+
+  trigger_microbatch_limit: {
+    title: "This project has the most once-a-minute automations it may run",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 10)} automations checked once a minute, ` +
+      "and this save would go over. Delete one on the Automations page, save fewer, or keep " +
+      "this one to conditions LangWatch can check as each trace settles.",
+  },
+
+  trigger_value_alert_limit: {
+    title: "This project has the most value alerts it may run",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
+      "rate, and this save would go over. Delete one on the Automations page or save fewer.",
+  },
+
+  trigger_value_alert_action_unsupported: {
+    title: "An alert on a value only notifies",
+    describe: () => "Send it by email, to Slack or to a webhook.",
+  },
+
+  trigger_value_alert_rule_invalid: {
+    title: "The value alert's rule does not match its query",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
+  },
+
+  trigger_query_conflict: {
+    title: "Send the query on its own",
+    describe: () =>
+      "A query is the whole condition, so it is not combined with filters, filterQuery, a " +
+      "graph or a report.",
+  },
+
+  trigger_monitor_not_found: {
+    title: "This online evaluation does not exist",
+    describe: () => "Pick an online evaluation of this project, or leave monitorId out.",
+  },
+
+  trigger_monitor_mismatch: {
+    title: "The query does not read this evaluation's results",
+    describe: () =>
+      "A follow-up action reads FROM evaluations and names its evaluation with " +
+      "EvaluatorId = '<monitorId>'.",
   },
 
   trigger_filters_required: {
@@ -5982,7 +6201,7 @@ const presentations = {
   langy_local_request_expired: {
     title: "That request expired",
     describe: () =>
-      "A request to share a folder lasts fifteen minutes. Ask Langy for the code change again to get a new one.",
+      "A request to share a folder lasts thirty minutes. Ask Langy for the code change again to get a new one.",
   },
   langy_local_permission_timeout: {
     title: "Nobody answered the permission card",
@@ -6459,6 +6678,17 @@ const presentations = {
         "Requests are blocked until the limit is raised.";
       return `${reset} An admin can raise it in AI Gateway budgets.`;
     },
+  },
+  credits_required: {
+    // The gateway's 402 for a LangWatch models call nobody pays for (ADR-252).
+    title: "LangWatch models calls need prepaid credits",
+    describe: () =>
+      "This organization has not bought prepaid credits yet. Buy credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  credits_exhausted: {
+    title: "Your prepaid credits are used up",
+    describe: () =>
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. If Auto top-up is on, check it there: it stops at its monthly limit and turns off when a card is declined. Nothing was charged.",
   },
   end_user_required: {
     title: "This key needs a user on every request",

@@ -45,9 +45,14 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       judge: () => {
         throw new Error("no judge here");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
@@ -67,7 +72,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "thread",
       });
 
@@ -86,7 +94,10 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
         traceId: "trace-1",
         evaluatorType: "lingua/language_detection",
         settings: null,
-        mappings: { mapping: { input: { source: "input" } }, expansions: [] },
+        mappings: {
+          mapping: { input: { source: "input" }, output: { source: "output" } },
+          expansions: [],
+        },
         level: "trace",
       });
 

@@ -16,6 +16,14 @@ import {
   type FailedRowRun,
 } from "../../model/experiments-v3/results-view-rerun.ts";
 import {
+  EMPTY_REVIEW_COUNTS,
+  emptyCategoryCounts,
+  type CategoryCounts,
+  type ReviewCounts,
+  type Reviewer,
+  type ReviewScope,
+} from "../../model/experiments-v3/results-view-review.ts";
+import {
   summariseResults,
   type ResultsSummary,
 } from "../../model/experiments-v3/results-view-verdict.ts";
@@ -36,6 +44,8 @@ import {
   selectOnlyRows,
   useEvaluationsV3Store,
 } from "./use-evaluations-v3-store.ts";
+import { useHeldWhile } from "./use-held-while.ts";
+import { useReviewScope } from "./use-review-scope.ts";
 
 type RerunScope = { targetId?: string; evaluatorId?: string };
 
@@ -81,6 +91,18 @@ export type ResultsViewApi = {
   scoredEvaluatorIds: Set<string>;
   /** The same per target, for a menu scoped to one target. */
   scoredByTarget: Record<string, Set<string>>;
+  /** People with a verdict on a result in the table, the reader first. */
+  reviewers: Reviewer[];
+  /** Whether a result in the table has a verdict: with none, review choices are not offered. */
+  hasFeedback: boolean;
+  /** Rows each review choice would show with the other filters on. */
+  reviewCounts: ReviewCounts;
+  /** The categories used in the experiment, newest first, to offer in the menu. */
+  categories: readonly string[];
+  /** Rows each category and No category would show with the other filters on. */
+  categoryCounts: CategoryCounts;
+  /** Keeps a rated row shown under the review or category until the view changes. */
+  pinRow: (rowIndex: number) => void;
   /** Menus report opening and closing; counts are only worked out while one is open. */
   setMenuOpen: (open: boolean) => void;
   /** Reruns the failed rows of a scope: every target, or one target's cells. */
@@ -100,32 +122,14 @@ const EMPTY_SUMMARY: ResultsSummary = {
   failedByEvaluator: {},
   scoredEvaluatorIds: new Set(),
   scoredByTarget: {},
+  reviewCounts: EMPTY_REVIEW_COUNTS,
+  categoryCounts: emptyCategoryCounts(),
 };
 
 export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
 
 /** The results view, or nothing where no table provides one. */
 export const useResultsViewContext = (): ResultsViewApi | null => useContext(ResultsViewContext);
-
-/**
- * The results the rows were last ordered from while a run goes with a view on, so shown rows
- * hold still; live otherwise. A view turned on mid-run holds the results at that moment.
- */
-const useRunStartResults = ({
-  results,
-  freezes,
-}: {
-  results: EvaluationResults;
-  freezes: boolean;
-}): EvaluationResults => {
-  // A run clears the cells it reruns in the same update that marks it running.
-  // The snapshot is taken after commit, so it is the last results shown before holding.
-  const lastLive = useRef(results);
-  useEffect(() => {
-    if (!freezes) lastLive.current = results;
-  }, [results, freezes]);
-  return freezes ? lastLive.current : results;
-};
 
 /** The menus' counts cost a full pass, so they are worked out only while a menu is open. */
 const useMenuSummary = ({
@@ -135,6 +139,7 @@ const useMenuSummary = ({
   rowCount,
   targetId,
   evaluatorId,
+  feedback,
 }: {
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
@@ -142,13 +147,22 @@ const useMenuSummary = ({
   rowCount: number;
   targetId?: string;
   evaluatorId?: string;
+  feedback: ReviewScope;
 }) => {
   const [openMenus, setOpenMenus] = useState(0);
   const setMenuOpen = (open: boolean) =>
     setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)));
   const summary =
     openMenus > 0
-      ? summariseResults({ targets, evaluators, results, rowCount, targetId, evaluatorId })
+      ? summariseResults({
+          targets,
+          evaluators,
+          results,
+          rowCount,
+          targetId,
+          evaluatorId,
+          feedback,
+        })
       : EMPTY_SUMMARY;
   return { summary, setMenuOpen };
 };
@@ -170,34 +184,49 @@ const selectionOf = ({
   return { all: total > 0 && selected === total, some: selected > 0 && selected < total };
 };
 
+const NO_PINS = { rowCount: -1, rows: new Set<number>() };
+
 /**
  * The stored view, kept per dataset of an experiment: another one, or coming back, starts clean.
  * The dataset's id alone is not enough: every new experiment's sample data has the same one.
  */
 const useStoredView = ({
   activeDatasetId,
+  rowCount,
   targets,
   evaluators,
   onViewChange,
 }: {
   activeDatasetId: string;
+  rowCount: number;
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
   onViewChange?: () => void;
 }) => {
   const experimentId = useEvaluationsV3Store((state) => state.experimentId);
   const boardKey = `${experimentId ?? ""}|${activeDatasetId}`;
-  const [stored, setStored] = useState({ boardKey, view: DEFAULT_RESULTS_VIEW });
-  if (stored.boardKey !== boardKey) {
-    setStored({ boardKey, view: DEFAULT_RESULTS_VIEW });
+  const fresh = { boardKey, view: DEFAULT_RESULTS_VIEW, pins: NO_PINS };
+  const [stored, setStored] = useState(fresh);
+  if (stored.boardKey !== boardKey) setStored(fresh);
+  // Rows are pinned by position: another number of rows means others sit there.
+  else if (stored.pins !== NO_PINS && stored.pins.rowCount !== rowCount) {
+    setStored({ ...stored, pins: NO_PINS });
   }
   const view = normaliseResultsView({ view: stored.view, targets, evaluators });
   const setView = (next: ResultsView) => {
-    setStored({ boardKey, view: next });
+    setStored({ boardKey, view: next, pins: NO_PINS });
     onViewChange?.();
   };
   const clearView = () => setView(DEFAULT_RESULTS_VIEW);
-  return { view, setView, clearView };
+  const pinRow = (rowIndex: number) => {
+    if (view.review === "any" && view.categories.length === 0 && !view.noCategory) return;
+    setStored((now) =>
+      now.boardKey === boardKey
+        ? { ...now, pins: { rowCount, rows: new Set(now.pins.rows).add(rowIndex) } }
+        : now,
+    );
+  };
+  return { view, setView, clearView, pinRow, pinned: stored.pins.rows };
 };
 
 /** The board a rerun is planned from, read when asked for, so streamed results are no input. */
@@ -324,8 +353,9 @@ export const useResultsView = ({
   /** The rows shown are about to be others: the table goes back to its top. */
   onViewChange?: () => void;
 }): ResultsViewApi => {
-  const { view, setView, clearView } = useStoredView({
+  const { view, setView, clearView, pinRow, pinned } = useStoredView({
     activeDatasetId,
+    rowCount,
     targets,
     evaluators,
     onViewChange,
@@ -340,9 +370,14 @@ export const useResultsView = ({
   const holdsRows = isRunningAny && isActive;
   const hasResults = hasRunResults({ results }) || isRunning || isExecutionRunning;
 
-  const orderResults = useRunStartResults({
-    results,
-    freezes: holdsRows,
+  const orderResults = useHeldWhile({ value: results, freezes: holdsRows });
+  const { rowsScope, menuScope, reviewers, hasFeedback, categories } = useReviewScope({
+    view,
+    pinned,
+    holdsRows,
+    targets,
+    results: orderResults,
+    rowCount,
   });
   const allRows = Array.from({ length: displayRowCount }, (_, i) => i);
   // An inactive view keeps the same array across streamed results, so consumers do not re-render.
@@ -354,6 +389,7 @@ export const useResultsView = ({
         targets,
         evaluators,
         results: orderResults,
+        feedback: rowsScope,
       })
     : allRows;
 
@@ -370,9 +406,10 @@ export const useResultsView = ({
     rowCount,
     targetId: view.targetId,
     evaluatorId: view.evaluatorId,
+    feedback: menuScope,
   });
   const { counts, showCounts, failedByTarget, failedByEvaluator } = summary;
-  const { scoredEvaluatorIds, scoredByTarget } = summary;
+  const { scoredEvaluatorIds, scoredByTarget, reviewCounts, categoryCounts } = summary;
 
   const { rerunFailed, pendingRerun, confirmRerun, cancelRerun } = useRerunFailed({
     activeDatasetId,
@@ -403,6 +440,12 @@ export const useResultsView = ({
     failedByEvaluator,
     scoredEvaluatorIds,
     scoredByTarget,
+    reviewers,
+    hasFeedback,
+    reviewCounts,
+    categories,
+    categoryCounts,
+    pinRow,
     setMenuOpen,
     rerunFailed,
     pendingRerun,

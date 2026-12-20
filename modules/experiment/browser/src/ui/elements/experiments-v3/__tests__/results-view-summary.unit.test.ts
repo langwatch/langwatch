@@ -14,11 +14,13 @@ const summaryOf = ({
   shown = 2,
   targetName,
   hasManyTargets,
+  reviewerName,
 }: {
   view: Partial<ResultsView>;
   shown?: number;
   targetName?: string;
   hasManyTargets?: boolean;
+  reviewerName?: (id: string) => string;
 }) =>
   resultsViewSummary({
     api: {
@@ -29,6 +31,7 @@ const summaryOf = ({
     evaluatorName: (id) => (id === "e1" ? "Exact match" : id),
     targetName,
     hasManyTargets,
+    reviewerName,
   });
 
 describe("given a results view", () => {
@@ -78,5 +81,43 @@ describe("given an evaluator name that already ends in score", () => {
   it("does not repeat the word", () => {
     expect(scoreName("LLM score")).toBe("LLM score");
     expect(scoreName("Exact match")).toBe("Exact match score");
+  });
+});
+
+describe("given a view that looks at what people said", () => {
+  /** @scenario "The summary names the review and the person" */
+  it("says marked bad, good or not reviewed, with the person and beside other filters", () => {
+    const named = (id: string) => (id === "me" ? "You" : "Sam");
+
+    expect(summaryOf({ view: { review: "bad" } })).toBe("Marked bad · 2 of 10");
+    expect(summaryOf({ view: { review: "good" }, targetName: "GPT" })).toBe(
+      "Marked good on GPT · 2 of 10",
+    );
+    expect(
+      summaryOf({ view: { review: "unreviewed", reviewerId: "me" }, reviewerName: named }),
+    ).toBe("Not reviewed by you · 2 of 10");
+    expect(summaryOf({ view: { review: "bad", reviewerId: "sam" }, reviewerName: named })).toBe(
+      "Marked bad by Sam · 2 of 10",
+    );
+    expect(summaryOf({ view: { status: "failed", review: "bad" } })).toBe(
+      "Failed, marked bad · 2 of 10",
+    );
+  });
+});
+
+describe("given a view that looks at categories", () => {
+  /** @scenario "The summary names the categories" */
+  it("says in the category, in either of several, or with no category, beside other filters", () => {
+    expect(summaryOf({ view: { categories: ["Wrong tone"] } })).toBe("In Wrong tone · 2 of 10");
+    expect(summaryOf({ view: { categories: ["Wrong tone", "Too long"] } })).toBe(
+      "In Wrong tone or Too long · 2 of 10",
+    );
+    expect(summaryOf({ view: { noCategory: true } })).toBe("With no category · 2 of 10");
+    expect(summaryOf({ view: { noCategory: true, categories: ["Too long"] } })).toBe(
+      "In Too long or with no category · 2 of 10",
+    );
+    expect(summaryOf({ view: { status: "failed", review: "bad", categories: ["Too long"] } })).toBe(
+      "Failed, marked bad, in Too long · 2 of 10",
+    );
   });
 });

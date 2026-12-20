@@ -1,5 +1,5 @@
 /**
- * A Strict batch's listed field values read by the model as one text (ADR-207 decision 17): each
+ * A Strict batch's listed field values read by the model as one text (ADR-207 decision 18): each
  * value on a line of its own after its key, and the one answer cut back to each value.
  * Spec: modules/data-privacy/specs/pii-model-field-scope.feature
  */

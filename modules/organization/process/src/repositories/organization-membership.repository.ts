@@ -14,6 +14,7 @@ import type {
   TeamUserRole,
   User,
   OrganizationAdmission,
+  DirectorySeat,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -176,6 +177,8 @@ export interface AdmitWaitingMemberInput {
   seat: SeatTransition;
   /** Who gave them the seat; null for a service credential or the system. */
   actorUserId?: string | null;
+  /** The seat they were held for: a Lite Member seat keeps the Lite role. Full by default. */
+  heldFor?: "full" | "lite";
 }
 
 /**
@@ -230,6 +233,8 @@ export interface MemberSeatStanding {
   fullSeatSince: Instant | null;
   /** Set while admission keeps the person waiting for a seat. */
   seatPendingSince: Instant | null;
+  /** The person waits for a Lite Member seat, never a full one. */
+  seatPendingLite?: boolean;
   email: string | null;
   name: string | null;
   /** A Billing-only member holds no seat (ADR-205). */
@@ -458,6 +463,9 @@ export abstract class OrganizationMembershipRepository {
   /** The seat a joiner lands on when nobody decided one (ADR-171). */
   abstract readJoinerSeat: (input: { organizationId: string }) => Promise<"MEMBER" | "DEVELOPER">;
 
+  /** The seat a first single sign-on lands on while one is free (seat-limit-at-provisioning). */
+  abstract readDirectorySeat: (input: { organizationId: string }) => Promise<DirectorySeat>;
+
   /**
    * Writes the seat the service decided (ADR-171): a MEMBER carries the grant intent an
    * unfinished admission resumes from (ADR-129), any other seat none; `pending` writes it disabled.
@@ -470,6 +478,8 @@ export abstract class OrganizationMembershipRepository {
     via: DeveloperAdmissionVia;
     seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
     pending: boolean;
+    /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+    waitsForLite?: boolean;
     /** Where a join request was made, for the Developer admission audit row. */
     origin?: "web" | "cli";
     /** A full seat taken back from the person's hold: its date, and the hold goes. */

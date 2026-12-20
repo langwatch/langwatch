@@ -13,6 +13,7 @@ import {
   gqGroupStagingDepthMax,
   gqGroupsOverStagingDepth,
   gqOldestBacklogAgeMilliseconds,
+  gqOldestBlockedAgeMilliseconds,
   gqOldestPendingAgeMilliseconds,
   gqParkedGroups,
   gqPendingGroups,
@@ -123,6 +124,32 @@ end
 return out
 `);
 
+/**
+ * Each blocked group's `blockedAt`, its error `timestamp` (the blocked job's own score) and its
+ * head job's score, "" when absent; the last two are read only when `blockedAt` is missing.
+ * KEYS[1] is the first group's error hash, which routes the call to the queue's slot.
+ */
+const blockedSinceScript = new CachedLuaScript(`#!lua flags=no-writes,allow-oom
+local keyPrefix = ARGV[1]
+local out = {}
+for index = 2, #ARGV do
+  local groupPrefix = keyPrefix .. "group:" .. ARGV[index]
+  local fields = redis.call("HMGET", groupPrefix .. ":error", "blockedAt", "timestamp")
+  local blockedAt, stamp, headScore = fields[1] or "", "", ""
+  if blockedAt == "" then
+    stamp = fields[2] or ""
+    if stamp == "" then
+      local head = redis.call("ZRANGE", groupPrefix .. ":jobs", 0, 0, "WITHSCORES")
+      if head[2] then headScore = head[2] end
+    end
+  end
+  out[#out + 1] = blockedAt
+  out[#out + 1] = stamp
+  out[#out + 1] = headScore
+end
+return out
+`);
+
 /** A group's head job: its score and staged time, each null when unknown or not a timestamp. */
 type HeadAge = { scoreMs: number | null; stagedAtMs: number | null };
 
@@ -156,6 +183,8 @@ export class GroupQueueMetricsCollector {
   private blockedGroupLabels = new Map<string, GroupLabels>();
   /** Blocked-gauge series published last cycle, so a cleared one is set back to 0. */
   private blockedSeries = new Map<string, GroupLabels>();
+  /** Blocked-age series published last cycle, so a cleared one is set back to 0. */
+  private blockedAgeSeries = new Map<string, GroupLabels>();
   /** The oldest-pending series published last cycle, zeroed when another group takes over. */
   private oldestPendingSeries: GroupLabels | null = null;
   /** Parked group count per tenant last cycle, to log when a tenant starts or stops parking. */
@@ -386,6 +415,101 @@ export class GroupQueueMetricsCollector {
       gqBlockedGroups.set(count, { queue_name, ...labels });
     }
     this.blockedSeries = new Map([...counts].map(([key, { labels }]) => [key, labels]));
+    await this.publishOldestBlockedAges({
+      keyPrefix,
+      members,
+      scanned: total === 0 || members.length > 0,
+    });
+  }
+
+  /**
+   * The longest-blocked group's age per pipeline/job; series that emptied since last cycle are set
+   * to 0. A cycle that could not read every blocked group publishes nothing, so a failed read
+   * leaves the last ages in place rather than reporting that nothing is blocked.
+   */
+  private async publishOldestBlockedAges({
+    keyPrefix,
+    members,
+    scanned,
+  }: {
+    keyPrefix: string;
+    members: string[];
+    scanned: boolean;
+  }): Promise<void> {
+    const nowMs = nowEpochMs();
+    if (!scanned) {
+      this.params.logger.warn(
+        { queueName: this.params.queueName },
+        "Failed to read the blocked groups; blocked ages keep their last value",
+      );
+      return;
+    }
+    const { since, complete } = await this.readBlockedSince({ keyPrefix, groupIds: members });
+    if (!complete) return;
+    const oldest = new Map<string, { labels: GroupLabels; sinceMs: number }>();
+    for (const [groupId, sinceMs] of since) {
+      const labels = this.blockedGroupLabels.get(groupId) ?? UNKNOWN_LABELS;
+      const key = seriesKey(labels);
+      const current = oldest.get(key);
+      if (!current || sinceMs < current.sinceMs) oldest.set(key, { labels, sinceMs });
+    }
+
+    const queue_name = this.params.queueName;
+    for (const [key, labels] of this.blockedAgeSeries) {
+      if (!oldest.has(key)) gqOldestBlockedAgeMilliseconds.set(0, { queue_name, ...labels });
+    }
+    if (oldest.size === 0) gqOldestBlockedAgeMilliseconds.set(0, { queue_name });
+    for (const { labels, sinceMs } of oldest.values()) {
+      gqOldestBlockedAgeMilliseconds.set(Math.max(0, nowMs - sinceMs), { queue_name, ...labels });
+    }
+    this.blockedAgeSeries = new Map([...oldest].map(([key, { labels }]) => [key, labels]));
+  }
+
+  /**
+   * When each group was blocked: `blockedAt`, else (blocked before it was recorded) the blocked
+   * job's score, else the head job's score; neither is later than the block. `complete` is false
+   * when a batch failed.
+   */
+  private async readBlockedSince({
+    keyPrefix,
+    groupIds,
+  }: {
+    keyPrefix: string;
+    groupIds: string[];
+  }): Promise<{ since: Map<string, number>; complete: boolean }> {
+    const since = new Map<string, number>();
+    let complete = true;
+    for (let start = 0; start < groupIds.length; start += LABEL_RESOLVE_BATCH) {
+      const batch = groupIds.slice(start, start + LABEL_RESOLVE_BATCH);
+      try {
+        const reply = await blockedSinceScript.run(
+          this.params.redisConnection,
+          1,
+          `${keyPrefix}group:${batch[0]}:error`,
+          keyPrefix,
+          ...batch,
+        );
+        const fields = Array.isArray(reply) ? reply.map(String) : [];
+        for (const [index, groupId] of batch.entries()) {
+          const sinceMs =
+            plausibleTimestamp(fields[index * 3]) ??
+            plausibleTimestamp(fields[index * 3 + 1]) ??
+            plausibleTimestamp(fields[index * 3 + 2]);
+          if (sinceMs !== null) since.set(groupId, sinceMs);
+        }
+      } catch (error) {
+        complete = false;
+        this.params.logger.warn(
+          {
+            queueName: this.params.queueName,
+            groups: batch.length,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          "Failed to read when blocked groups were blocked; blocked ages keep their last value",
+        );
+      }
+    }
+    return { since, complete };
   }
 
   /** Distinct blocked members, up to {@link BLOCKED_LABEL_LIMIT}. */

@@ -5,7 +5,7 @@ import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { disambiguateNames } from "@langwatch/experiment-contract";
 import { ListFilter, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
 import { rerunQuestion } from "../../../model/experiments-v3/results-view-rerun.ts";
+import { categoryPhrase, reviewPhrase } from "../../../model/experiments-v3/results-view-review.ts";
 import {
   DEFAULT_RESULTS_VIEW,
   gradableTargets,
@@ -21,7 +22,11 @@ import {
   gradedKeysOfTarget,
   type ResultsStatusFilter,
   type ResultsSort,
+  type ResultsView,
 } from "../../../model/experiments-v3/results-view.ts";
+import { CategoryChoices } from "./results-view-category-menu.tsx";
+import { ChoiceGroup } from "./results-view-choice-group.tsx";
+import { ReviewChoices } from "./results-view-review-menu.tsx";
 
 const ANY_TARGET = "any";
 
@@ -88,7 +93,7 @@ export function ResultsCountsWhileOpen({ open }: { open: boolean }) {
 }
 
 /** The status part of the summary, naming the evaluator or target it is narrowed to. */
-const scopeLabel = ({
+const statusScopeLabel = ({
   api,
   evaluatorName,
   targetName,
@@ -109,6 +114,28 @@ const scopeLabel = ({
   }
   if (view.status === "all") return targetName ?? "All rows";
   return `${STATUS_LABEL[view.status]}${targetName ? ` on ${targetName}` : anyTarget}`;
+};
+
+/** The summary's scope: the status part, with what people said ("Failed, marked bad by Sam"). */
+const scopeLabel = ({
+  reviewerName,
+  ...input
+}: Parameters<typeof statusScopeLabel>[0] & { reviewerName?: (id: string) => string }): string => {
+  const { view } = input.api;
+  const said = [
+    reviewPhrase({
+      view,
+      reviewerLabel: view.reviewerId === undefined ? undefined : reviewerName?.(view.reviewerId),
+    }),
+    categoryPhrase({ view }),
+  ].filter((phrase): phrase is string => phrase !== undefined);
+  if (said.length === 0) return statusScopeLabel(input);
+  const review = said.join(", ");
+  if (view.status === "all" && view.evaluatorId === undefined) {
+    const phrase = `${review.charAt(0).toUpperCase()}${review.slice(1)}`;
+    return input.targetName ? `${phrase} on ${input.targetName}` : phrase;
+  }
+  return `${statusScopeLabel(input)}, ${review}`;
 };
 
 const sortLabel = ({
@@ -137,6 +164,8 @@ type ResultsViewSummaryInput = {
   targetName?: string;
   /** There is more than one target a row can fail on. */
   hasManyTargets?: boolean;
+  /** Names the person a review is narrowed to. */
+  reviewerName?: (id: string) => string;
 };
 
 /** The summary as its names, which may be long, and the count and sort that follow them. */
@@ -145,9 +174,15 @@ const summaryParts = ({
   evaluatorName = (id) => id,
   targetName,
   hasManyTargets,
+  reviewerName,
 }: ResultsViewSummaryInput): { scope: string; detail: string } => {
   const { view, visibleRows, rowCount } = api;
-  const filtered = view.status !== "all" || view.evaluatorId !== undefined;
+  const filtered =
+    view.status !== "all" ||
+    view.evaluatorId !== undefined ||
+    view.review !== "any" ||
+    view.categories.length > 0 ||
+    view.noCategory;
   if (!filtered && view.targetId === undefined) {
     if (view.sort.type === "score") {
       return { scope: `Sorted by ${evaluatorName(view.sort.evaluatorId)}`, detail: "" };
@@ -157,11 +192,18 @@ const summaryParts = ({
       detail: "",
     };
   }
-  const scope = scopeLabel({ api, evaluatorName, targetName, hasManyTargets });
+  const scope = scopeLabel({ api, evaluatorName, targetName, hasManyTargets, reviewerName });
   const count = filtered ? `${visibleRows.length} of ${rowCount}` : `all ${rowCount}`;
   const sorted = sortLabel({ sort: view.sort, evaluatorName });
   return { scope, detail: ` · ${count}${sorted ? ` · ${sorted}` : ""}` };
 };
+
+/** A rerun ignores the review and the category: its label says so, as it does for the evaluator. */
+const rerunIgnores = (view: ResultsView): string =>
+  [
+    view.review === "any" ? "" : ", any review",
+    view.categories.length > 0 || view.noCategory ? ", any category" : "",
+  ].join("");
 
 function MenuLine({
   value,
@@ -180,27 +222,6 @@ function MenuLine({
     <Menu.Item value={value} onClick={onSelect} disabled={disabled} data-testid={testId}>
       <Text flex={1}>{label}</Text>
     </Menu.Item>
-  );
-}
-
-/** One titled choice of the menu: the design system's radio group, so the choice is announced. */
-function ChoiceGroup({
-  title,
-  value,
-  onValueChange,
-  children,
-}: {
-  title: string;
-  value: string;
-  onValueChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Menu.ItemGroup title={title}>
-      <Menu.RadioItemGroup value={value} onValueChange={(event) => onValueChange(event.value)}>
-        {children}
-      </Menu.RadioItemGroup>
-    </Menu.ItemGroup>
   );
 }
 
@@ -303,6 +324,10 @@ export function ResultsViewReminder() {
   );
 }
 
+/** A person's name for the summary; one whose verdicts are gone from the list is "someone". */
+const reviewerLabelOf = ({ api, id }: { api: Pick<ResultsViewApi, "reviewers">; id: string }) =>
+  api.reviewers.find((reviewer) => reviewer.id === id)?.label ?? "someone";
+
 function ReminderText({ api }: { api: ResultsViewApi }) {
   const { graderName: evaluatorName, targetName } = useGraderNames(api);
   const summary = resultsViewSummary({
@@ -310,6 +335,7 @@ function ReminderText({ api }: { api: ResultsViewApi }) {
     evaluatorName,
     targetName: api.view.targetId === undefined ? undefined : targetName(api.view.targetId),
     hasManyTargets: gradableTargets({ targets: api.targets }).length > 1,
+    reviewerName: (id) => reviewerLabelOf({ api, id }),
   });
   return (
     <>
@@ -334,10 +360,11 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
   const chosenTargetName = view.targetId === undefined ? undefined : targetName(view.targetId);
   const onTarget = chosenTargetName === undefined ? "" : ` on ${chosenTargetName}`;
+  const anyReview = rerunIgnores(view);
   const rerunLabel =
     view.evaluatorId === undefined
-      ? `Rerun failed${onTarget} (${counts.failed})`
-      : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
+      ? `Rerun failed${onTarget}${anyReview} (${counts.failed})`
+      : `Rerun failed rows${onTarget}, all evaluators${anyReview} (${counts.failed})`;
   const graders = gradersFor({ api, targetId: view.targetId });
   const scoredHere = scoredOn({ api, targetId: view.targetId });
   const scoredGraders = graders.filter((id) => scoredHere.has(id));
@@ -367,6 +394,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     evaluatorName,
     targetName: chosenTargetName,
     hasManyTargets: targetChoices.length > 1,
+    reviewerName: (id) => reviewerLabelOf({ api, id }),
   });
   const sortOptions: { sort: ResultsSort; label: string }[] = [
     { sort: DEFAULT_RESULTS_VIEW.sort, label: "Dataset order" },
@@ -432,7 +460,12 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             )}
           </Button>
         </Menu.Trigger>
-        <Menu.Content minWidth="240px" maxWidth="calc(100vw - 16px)">
+        <Menu.Content
+          minWidth="240px"
+          maxWidth="calc(100vw - 16px)"
+          maxHeight="calc(100vh - 112px)"
+          overflowY="auto"
+        >
           <ChoiceGroup
             title="Show"
             value={view.evaluatorId === undefined ? view.status : ""}
@@ -450,6 +483,8 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
               </Menu.RadioItem>
             ))}
           </ChoiceGroup>
+          <ReviewChoices api={api} />
+          <CategoryChoices api={api} />
           {targetChoices.length > 1 && (
             <ChoiceGroup
               title="Target"
@@ -529,7 +564,13 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
 export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   const api = useResultsViewContext();
   if (!api) return null;
-  const message = api.view.status === "failed" ? "No failed rows" : "No rows match this filter";
+  const message =
+    api.view.status === "failed" &&
+    api.view.review === "any" &&
+    api.view.categories.length === 0 &&
+    !api.view.noCategory
+      ? "No failed rows"
+      : "No rows match this filter";
   return (
     <tr data-testid="results-view-empty">
       <td colSpan={columnCount} aria-label={message}>

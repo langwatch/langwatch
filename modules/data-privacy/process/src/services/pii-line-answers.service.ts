@@ -1,6 +1,6 @@
 /**
  * The model's answers per line, kept for a day and shared by every process (ADR-207 decision 16),
- * a listed field's under its key (decision 17).
+ * a listed field's under its key (decision 18).
  * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";

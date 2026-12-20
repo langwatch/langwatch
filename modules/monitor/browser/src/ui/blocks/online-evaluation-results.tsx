@@ -1,6 +1,6 @@
 /**
- * The Results tab's body: the window's result, runs and cost, the chart with a mark where each
- * new version started, the label share, the score spread and one row per version.
+ * The Results tab's body: result, runs, cost, why some were not judged, the chart marking where
+ * each new version started, the label share, the score spread and one row per version.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -14,20 +14,28 @@ import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system
 import { TimeSeriesChart, type TimeSeriesMarker } from "@langwatch/design-system/time-series-chart";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
 import {
   bucketLabelOf,
   bucketLabelsOf,
   costHintOf,
   costWordsOf,
+  failureReasonGroupsOf,
+  type FailureReasonGroup,
   formatCount,
   formatPercent,
   formatScore,
   headlineOf,
+  judgedNounOf,
   momentOf,
+  notJudgedWordsOf,
   resultOf,
   type MatchReading,
   versionNameOf,
 } from "../../model/online-evaluation-results-words.ts";
+import type { TopicTiles } from "../../model/online-evaluation-topics.ts";
+import { ReasonTracesLink, ResultTracesLinks } from "../elements/result-traces-links.tsx";
 import { CostWords, ResultBar } from "../elements/result-words.tsx";
 
 type Granularity = OnlineEvaluationResults["window"]["granularity"];
@@ -53,14 +61,16 @@ function labelOfResults({
   return (start) => labels.get(start) ?? bucketLabelOf({ start, granularity, timeZone });
 }
 
-/** The chart's series: the pass rate, the mean score, or the runs when the result is labels. */
+/** The chart's series: the pass rate, the mean score, or the judged count for label results. */
 function chartOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   if (results.metric === "pass_rate") {
     return {
       title: "Pass rate",
       name: "Pass rate",
       points: results.series.flatMap((point) =>
-        point.passRate === null ? [] : [{ label: label(point.start), value: point.passRate }],
+        point.passRate === null
+          ? []
+          : [{ label: label(point.start), value: point.passRate, start: point.start }],
       ),
       formatValue: ({ value }: { value: number }) => formatPercent(value),
     };
@@ -70,18 +80,34 @@ function chartOf({ results, label }: { results: OnlineEvaluationResults; label: 
       title: "Mean score",
       name: "Mean score",
       points: results.series.flatMap((point) =>
-        point.meanScore === null ? [] : [{ label: label(point.start), value: point.meanScore }],
+        point.meanScore === null
+          ? []
+          : [{ label: label(point.start), value: point.meanScore, start: point.start }],
       ),
       formatValue: ({ value }: { value: number }) => formatScore(value),
     };
   }
   return {
-    title: "Runs",
-    name: "Runs",
-    points: results.series.map((point) => ({ label: label(point.start), value: point.runs })),
-    formatValue: ({ value }: { value: number }) => `${formatCount(value)} runs`,
+    title: "Judged",
+    name: "Judged",
+    points: results.series.map((point) => ({
+      label: label(point.start),
+      value: point.runs,
+      start: point.start,
+    })),
+    // A trace judged again after the dedup window counts twice, so the count reads as judged.
+    formatValue: ({ value }: { value: number }) => `${formatCount(value)} judged`,
     formatTick: ({ value }: { value: number }) => formatCount(value),
   };
+}
+
+/**
+ * Whether a version in the window scored outside a pass or fail answer, whose scores are only 0 or
+ * 1. A window may mix a score version with a later pass or fail one.
+ */
+function hasScoredVersion(results: OnlineEvaluationResults): boolean {
+  if (results.metric !== "pass_rate") return true;
+  return results.versions.some(({ totals }) => totals.scoreCount > 0 && totals.passCount === 0);
 }
 
 /** Whether a bucket holds a value for the chart's metric. */
@@ -151,6 +177,66 @@ function LabelShares({ results }: { results: OnlineEvaluationResults }) {
   );
 }
 
+/** Why results failed with an error or were skipped, the most frequent reason first. */
+function FailureReasons({
+  groups,
+  level,
+  hrefOf,
+}: {
+  groups: FailureReasonGroup[];
+  level: string | undefined;
+  /** The traces behind one group, when the screen can open them. */
+  hrefOf?: ((status: FailureReasonGroup["status"]) => string) | undefined;
+}) {
+  return (
+    <Card
+      title={`Why some ${judgedNounOf(level).many} were not judged`}
+      description="Most frequent reasons first"
+      padding="lg"
+      data-testid="results-failure-reasons"
+    >
+      <VStack align="stretch" gap={4}>
+        {groups.map((group) => (
+          <VStack
+            key={group.status}
+            align="stretch"
+            gap={2}
+            data-testid={`results-failure-reasons-${group.status}`}
+          >
+            <HStack gap={3}>
+              <Text textStyle="xs" fontWeight="medium" color="fg.muted" flex={1}>
+                {group.title}
+              </Text>
+              {hrefOf && <ReasonTracesLink href={hrefOf(group.status)} />}
+            </HStack>
+            {group.reasons.map((reason) => (
+              <HStack
+                key={reason.message}
+                gap={3}
+                align="start"
+                data-testid="results-failure-reason"
+              >
+                <Text textStyle="sm" flex={1} minWidth={0} wordBreak="break-word">
+                  {reason.message}
+                </Text>
+                <Text
+                  textStyle="sm"
+                  color="fg.muted"
+                  flexShrink={0}
+                  textAlign="end"
+                  fontVariantNumeric="tabular-nums"
+                >
+                  {reason.count}
+                </Text>
+              </HStack>
+            ))}
+          </VStack>
+        ))}
+      </VStack>
+    </Card>
+  );
+}
+
 function ScoreSpread({
   histogram,
 }: {
@@ -182,11 +268,13 @@ function Versions({
   canViewCost,
   timeZone,
   matches,
+  level,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   matches: MatchReading | undefined;
+  level: string | undefined;
 }) {
   return (
     <Card title="By version" padding="none">
@@ -195,7 +283,7 @@ function Versions({
           <ListTable.Row>
             <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="12%">Runs</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Cost</ListTable.ColumnHeader>
           </ListTable.Row>
@@ -225,7 +313,12 @@ function Versions({
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <ResultBar
-                    result={resultOf({ metric: results.metric, totals: version.totals, matches })}
+                    result={resultOf({
+                      metric: results.metric,
+                      totals: version.totals,
+                      matches,
+                      level,
+                    })}
                   />
                 </ListTable.Cell>
                 <ListTable.Cell>
@@ -244,58 +337,109 @@ function Versions({
   );
 }
 
+/** The headline and Judged tiles over the results themselves. */
+function resultTilesOf({
+  results,
+  matches,
+  level,
+}: {
+  results: OnlineEvaluationResults;
+  matches: MatchReading | undefined;
+  level: string | undefined;
+}): TopicTiles {
+  const { metric, totals } = results;
+  return { headline: headlineOf({ metric, totals, matches, level }), judged: totals.runs };
+}
+
 export function OnlineEvaluationResultsBody({
   results,
   canViewCost,
   timeZone,
   matches,
+  level,
+  showsLabelShares = true,
+  topicTiles,
+  tracesHrefOf,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   /** Set for a deterministic evaluation, whose verdicts read as matches. */
   matches?: MatchReading | undefined;
+  /** The evaluation's level, so counts name traces or conversations. */
+  level?: string | undefined;
+  /** False when another card already shows the labels, as the Topics card does. */
+  showsLabelShares?: boolean;
+  /** A topic clustering evaluation's tiles, as the Topics card counts; null loading. */
+  topicTiles?: TopicTiles | "unavailable" | null | undefined;
+  /** The trace explorer behind the results, when the screen can open it. */
+  tracesHrefOf?: ResultTracesHrefOf | undefined;
 }) {
+  const host = useMonitorHost();
   const { totals } = results;
+  const reasonGroups = failureReasonGroupsOf({ reasons: results.failureReasons, level });
+  const { start, end } = results.window;
+  const reasonsHrefOf = tracesHrefOf
+    ? (verdict: FailureReasonGroup["status"]) => tracesHrefOf({ start, end, verdict })
+    : undefined;
+  const failureReasons =
+    reasonGroups.length > 0 ? (
+      <FailureReasons groups={reasonGroups} level={level} hrefOf={reasonsHrefOf} />
+    ) : null;
   if (totals.runs + totals.errors === 0) {
     return (
-      <Card padding="lg" data-testid="results-empty">
-        <ChartEmptyState
-          title="No runs in this window"
-          description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
-          height="220px"
-        />
-      </Card>
+      <VStack align="stretch" gap={4}>
+        <Card padding="lg" data-testid="results-empty">
+          <ChartEmptyState
+            title="Nothing judged in this window"
+            description="This evaluation judged nothing in this window. Pick a longer one, or check that traces match what it evaluates."
+            height="220px"
+          />
+        </Card>
+        {failureReasons}
+      </VStack>
     );
   }
 
-  const headline = headlineOf({ metric: results.metric, totals, matches });
+  const counted =
+    topicTiles === undefined ? resultTilesOf({ results, matches, level }) : topicTiles;
+  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
+  const tiles = counted === "unavailable" ? null : counted;
   const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
   const per = PER[results.window.granularity];
+  const starts = results.series.map((point) => point.start);
+  const openPoint = tracesHrefOf
+    ? ({ index }: { index: number }) => {
+        const point = chart.points[index];
+        if (!point) return;
+        const pointEnd = bucketEndOf({ starts, start: point.start, windowEnd: end });
+        host.navigate(tracesHrefOf({ start: point.start, end: pointEnd }));
+      }
+    : undefined;
 
   return (
     <VStack align="stretch" gap={4}>
       <StatTileGrid columns={3}>
         <StatTile
-          label={headline?.label ?? "Result"}
-          hint={headline?.hint}
+          label={tiles?.headline?.label ?? "Result"}
+          hint={tiles?.headline?.hint}
           data-testid="results-headline"
         >
-          <StatTileFigure muted={!headline}>{headline?.value ?? "No result"}</StatTileFigure>
+          <StatTileFigure muted={!tiles?.headline}>
+            {tiles ? (tiles.headline?.value ?? "No result") : pending}
+          </StatTileFigure>
         </StatTile>
         <StatTile
-          label="Runs"
-          hint={
-            totals.errors + totals.skipped > 0
-              ? `${formatCount(totals.errors)} errors, ${formatCount(totals.skipped)} skipped`
-              : undefined
-          }
+          label="Judged"
+          hint={notJudgedWordsOf({ totals, level })}
           data-testid="results-runs"
         >
-          <StatTileFigure>{formatCount(totals.runs)}</StatTileFigure>
+          <StatTileFigure muted={!tiles}>
+            {tiles ? formatCount(tiles.judged) : pending}
+          </StatTileFigure>
         </StatTile>
         <StatTile
           label="Cost"
@@ -306,8 +450,24 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
       </StatTileGrid>
 
-      <Card title={chart.title} description={per} padding="lg">
+      {failureReasons}
+
+      <Card
+        title={chart.title}
+        description={openPoint ? `${per}, click a point to open its traces` : per}
+        padding="lg"
+        actions={
+          tracesHrefOf && (
+            <ResultTracesLinks
+              results={results}
+              tracesHrefOf={tracesHrefOf}
+              showsFailed={matches === undefined}
+            />
+          )
+        }
+      >
         <TimeSeriesChart
+          onPointClick={openPoint}
           label={`${chart.title} ${per}`}
           series={[{ name: chart.name, points: chart.points }]}
           formatValue={chart.formatValue}
@@ -318,14 +478,17 @@ export function OnlineEvaluationResultsBody({
         />
       </Card>
 
-      {totals.labels.length > 0 && <LabelShares results={results} />}
-      {results.scoreHistogram && <ScoreSpread histogram={results.scoreHistogram} />}
+      {showsLabelShares && totals.labels.length > 0 && <LabelShares results={results} />}
+      {results.scoreHistogram && hasScoredVersion(results) && (
+        <ScoreSpread histogram={results.scoreHistogram} />
+      )}
       {results.versions.length > 0 && (
         <Versions
           results={results}
           canViewCost={canViewCost}
           timeZone={timeZone}
           matches={matches}
+          level={level}
         />
       )}
     </VStack>

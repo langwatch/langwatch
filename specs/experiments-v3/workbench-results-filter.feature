@@ -496,3 +496,228 @@ Feature: Workbench results filter, sort and rerun failed
   Scenario: The virtualized body renders only the filtered rows
     Given a virtualized table body showing 3 filtered rows of a larger dataset
     Then it sizes the virtualizer to the shown rows and labels each row with its dataset index
+
+  # ============================================================================
+  # Review: what people said about a result
+  # ============================================================================
+
+  @unit
+  Scenario: A thumbs-down marks the row bad and a thumbs-up marks it good
+    Given a result with a thumbs-down and another with a thumbs-up
+    When I look at rows marked bad or marked good
+    Then each shows only the rows with that verdict
+
+  @unit
+  Scenario: A row is read on the targets in scope, and one verdict is enough
+    Given a row with a thumbs-down on one of two targets
+    When I look at any target and then at the other target
+    Then the row is marked bad on any target and not reviewed on the other
+
+  @unit
+  Scenario: A verdict that belongs to an earlier result does not count
+    Given a verdict on a result that was rerun and now has another trace
+    Then the row is not reviewed
+
+  @unit
+  Scenario: Two people who disagree both find the row
+    Given one person marked a row good and another marked it bad
+    When I look at rows marked bad, marked good, or marked bad by one person
+    Then the row is in both lists, and with a person picked only that person's verdict counts
+
+  @unit
+  Scenario: Not reviewed lists the results that can still be rated
+    Given rows with a verdict, with none, with an error, with no output and still running
+    When I look at rows not reviewed
+    Then only the rows that can be rated and have no verdict show
+
+  @unit
+  Scenario: Not reviewed by one person lists what that person has not rated
+    Given a row only a colleague rated
+    When I look at rows not reviewed by someone else
+    Then the row shows
+
+  @unit
+  Scenario: A review combines with failed, passed, target and evaluator
+    Given rows that failed and rows marked bad
+    When I show failed rows marked bad
+    Then only the rows that are both show
+
+  @unit
+  Scenario: Each review choice is counted as the rows it would show
+    Given rows with verdicts and a status filter
+    Then the counts of marked bad, marked good and not reviewed match what each shows
+
+  @unit
+  Scenario: A review narrows the other counts but never the rerun
+    Given failed rows and a review that hides some of them
+    Then the Show counts follow the review, the rerun count and plan do not
+
+  @unit
+  Scenario: Only people who left a verdict are offered, you first
+    Given verdicts by me, a colleague and a deleted account
+    Then the people offered are me and the colleague, and I am named "You"
+
+  @unit
+  Scenario: The summary names the review and the person
+    Given views marked bad, marked good and not reviewed, with and without a person
+    Then each summary says so beside the other filters
+
+  @unit
+  Scenario: A row the person rated stays while the review is on
+    Given a review is on and I rate a shown row so it no longer matches
+    Then the row stays shown and counted until the filter changes
+    And the pin is dropped when the number of rows changes
+
+  @integration
+  Scenario: The review choices appear only once someone left a verdict
+    Given a run with no verdicts
+    When I open the results filter
+    Then there is no Review group
+    And once a verdict exists the Review group is offered with counts
+
+  @integration
+  Scenario: Showing the rows marked bad, by one person
+    Given two people marked rows bad and good
+    When I choose marked bad and then one person
+    Then only the rows that person marked bad show, and the trigger names them
+
+  @integration
+  Scenario: Rating a row while not reviewed is on keeps the row until the filter changes
+    Given the not reviewed filter is on
+    When I rate a shown row
+    Then the row stays under the pointer and leaves when I change the filter
+
+  @integration
+  Scenario: Taking back a verdict while a review is on keeps the row until the filter changes
+    Given the marked bad filter is on
+    When I take back my verdict on a shown row
+    Then the row stays under the pointer and leaves when I change the filter
+
+  @unit
+  Scenario: Only people whose verdicts still count are offered
+    Given a verdict was left on a result that was since rerun
+    When I open the review choices
+    Then its author is not offered, and a person with a verdict on a shown result is
+
+  @integration
+  Scenario: A review that matches no row says so, not that no row failed
+    Given the failed filter is on and failed rows exist
+    When the review I choose matches none of them
+    Then the empty table says no rows match the filter
+
+  @integration
+  Scenario: Rows hold still while a run goes with a review on
+    Given a review is on and a run is going
+    When a colleague's verdict arrives
+    Then the shown rows do not change until the run ends
+
+  @integration
+  Scenario: The review filter resets with the experiment and dataset and is not saved
+    Given a review filter is on
+    When I open another experiment or dataset
+    Then every row shows and the saved workbench state is unchanged
+
+  # ============================================================================
+  # Category: the words people put on a result
+  # ============================================================================
+
+  @unit
+  Scenario: Rows can be filtered to one or more categories
+    Given results that people gave a category
+    When I look at one category, and then at two
+    Then each shows the rows with a result in that category, or in either
+
+  @unit
+  Scenario: A category matches whatever its letter case
+    Given colleagues who wrote the same category in different letter case
+    When I look at that category
+    Then the rows of both show
+
+  @unit
+  Scenario: Rows with no category can be picked as No category
+    Given rows with a category and rows without
+    When I look at No category, alone and beside a category
+    Then the rows with no category show, alone or with the rows of that category
+
+  @unit
+  Scenario: A category is read on the targets in scope, whoever gave it
+    Given a category on one of two targets
+    When I look at any target and then at the other target
+    Then the row is in the category on any target and has no category on the other
+
+  @unit
+  Scenario: A category combines with failed, passed, review, target and evaluator
+    Given rows that failed and rows given a category
+    When I show failed rows in that category
+    Then only the rows that are both show
+
+  @unit
+  Scenario: A category is read on the same verdict and person as the review
+    Given a row where one person said bad in one category and another said good in another
+    When I pick a person or a verdict together with a category
+    Then the row shows only if that person or verdict gave that category, and the counts follow
+
+  @unit
+  Scenario: Each category is counted as the rows it would show
+    Given rows with categories and a status or review filter
+    Then the count of each category and of No category match what each shows
+    And the review counts follow the category
+
+  @unit
+  Scenario: The summary names the categories
+    Given views with one category, several, and No category
+    Then each summary says so beside the other filters
+
+  @unit
+  Scenario: A row the person rated stays while a category is on
+    Given a category filter is on and I rate a shown row so it no longer matches
+    Then the row stays shown until the filter changes
+
+  @integration
+  Scenario: The categories offered are the ones used in the experiment
+    Given the experiment's categories and a run with verdicts
+    When I open the results filter
+    Then a Category group offers each of them and No category, with counts
+    And without any category used there is no Category group
+
+  @integration
+  Scenario: No category counts the rows of a run nobody rated
+    Given the experiment has categories and this run has no verdicts
+    When I open the results filter
+    Then No category counts every row, and picking it shows every row
+
+  @integration
+  Scenario: A category named no-category is a different choice from No category
+    Given a category that is literally named no-category
+    When I pick No category
+    Then the rows with no category show, and the category named no-category stays unticked
+
+  @integration
+  Scenario: A chosen category stays offered once the experiment's list drops it
+    Given a category is chosen
+    When the experiment's list is refreshed without it
+    Then the category stays offered and ticked, and can be unticked
+
+  @integration
+  Scenario: Rerun failed ignores the category and says so
+    Given failed rows and a chosen category
+    When I open the results filter
+    Then the Rerun failed label says any category
+
+  @integration
+  Scenario: Showing the rows in two categories
+    Given rows in two categories and one without
+    When I choose both categories
+    Then only their rows show, and the trigger names them
+
+  @integration
+  Scenario: A category that matches no row says so
+    Given the failed filter is on and failed rows exist
+    When the category I choose matches none of them
+    Then the empty table says no rows match the filter
+
+  @integration
+  Scenario: The category filter resets with the experiment and dataset and is not saved
+    Given a category filter is on
+    When I open another experiment or dataset
+    Then every row shows and the saved workbench state is unchanged

@@ -123,6 +123,15 @@ export class PrismaAgentRepository
     }));
   }
 
+  async findLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]> {
+    const rows = await this.prisma.agent.findMany({
+      where: { projectId: input.projectId, archivedAt: null, workflowId: { not: null } },
+      select: { workflowId: true },
+      distinct: ["workflowId"],
+    });
+    return rows.flatMap(({ workflowId }) => (workflowId ? [workflowId] : []));
+  }
+
   async updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     await this.#writeWithVersion({
       projectId: input.projectId,

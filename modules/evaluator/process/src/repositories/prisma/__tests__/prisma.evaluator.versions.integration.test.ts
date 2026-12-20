@@ -128,6 +128,51 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     ).toBe(2);
   });
 
+  /** @scenario "Concurrent updates write one version each without a conflict error" */
+  it("writes one version per concurrent update, on one evaluator and on two", async () => {
+    const sharedId = `${namespace}-concurrent-shared`;
+    const otherId = `${namespace}-concurrent-other`;
+    for (const id of [sharedId, otherId]) {
+      await repository.create({
+        id,
+        projectId,
+        name: id,
+        type: "evaluator",
+        config: configAt(0),
+        author,
+      });
+    }
+    const thresholds = [11, 12, 13, 14, 15, 16];
+
+    const results = await Promise.all([
+      ...thresholds.map((threshold) =>
+        repository.update({
+          id: sharedId,
+          projectId,
+          data: { config: configAt(threshold) },
+          author,
+        }),
+      ),
+      repository.update({ id: otherId, projectId, data: { config: configAt(99) }, author }),
+    ]);
+
+    const sharedVersions = await repository.findVersions({ projectId, evaluatorId: sharedId });
+    expect(sharedVersions.map((row) => row.version)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    expect(
+      results
+        .slice(0, thresholds.length)
+        .map((row) => row.version)
+        .toSorted((a, b) => (a ?? 0) - (b ?? 0)),
+    ).toEqual([2, 3, 4, 5, 6, 7]);
+    const written = sharedVersions
+      .filter((row) => row.version > 1)
+      .map((row) => (row.config as { settings?: { threshold?: number } }).settings?.threshold);
+    expect(written.toSorted((a, b) => (a ?? 0) - (b ?? 0))).toEqual(thresholds);
+    const otherVersions = await repository.findVersions({ projectId, evaluatorId: otherId });
+    expect(otherVersions.map((row) => row.version)).toEqual([2, 1]);
+    expect(results.at(-1)?.version).toBe(2);
+  });
+
   /** @scenario "Existing evaluators get version 1 from their current settings" */
   it("backfills version 1 for an evaluator written before versions existed, once", async () => {
     const oldId = `${namespace}-old`;
@@ -175,6 +220,77 @@ describe.skipIf(!databaseUrl)("Prisma evaluator versions", () => {
     expect(versions.map((row) => [row.version, row.config])).toEqual([
       [2, configAt(4)],
       [1, configAt(3)],
+    ]);
+  });
+
+  /** @scenario "The upgrade step pins the workflow versions of an evaluator that now runs code" */
+  it("pins the workflow history of an evaluator whose head now runs code", async () => {
+    const movedId = `${namespace}-moved`;
+    const workflowId = `${namespace}-workflow`;
+    await connection.client.evaluator.create({
+      data: {
+        id: movedId,
+        projectId,
+        name: "Moved judge",
+        slug: `${namespace}-moved`,
+        type: "workflow",
+        config: {},
+        workflowId,
+      },
+    });
+    await repository.update({ id: movedId, projectId, data: { name: "Moved judge 2" }, author });
+    await repository.update({
+      id: movedId,
+      projectId,
+      data: { type: "code", workflowId: null },
+      author,
+    });
+    const before = await connection.client.evaluator.findUniqueOrThrow({ where: { id: movedId } });
+
+    expect(await repository.findUnpinnedVersionWorkflows({ id: movedId, projectId })).toEqual([
+      workflowId,
+    ]);
+    const written = await repository.pinWorkflowVersion({
+      id: movedId,
+      projectId,
+      workflowId,
+      workflowVersionId: `${workflowId}-v1`,
+    });
+
+    expect(written).toBe(2);
+    const versions = await repository.findVersions({ projectId, evaluatorId: movedId });
+    expect(versions.map((row) => [row.type, row.workflowVersionId])).toEqual([
+      ["code", null],
+      ["workflow", `${workflowId}-v1`],
+      ["workflow", `${workflowId}-v1`],
+    ]);
+    const after = await connection.client.evaluator.findUniqueOrThrow({ where: { id: movedId } });
+    expect(after.updatedAt).toEqual(before.updatedAt);
+  });
+
+  it("pins an unpinned workflow evaluator's row and keeps its updatedAt", async () => {
+    const headId = `${namespace}-head`;
+    const workflowId = `${namespace}-head-workflow`;
+    await connection.client.evaluator.create({
+      data: {
+        id: headId,
+        projectId,
+        name: "Head judge",
+        slug: `${namespace}-head`,
+        type: "workflow",
+        config: {},
+        workflowId,
+      },
+    });
+    const before = await connection.client.evaluator.findUniqueOrThrow({ where: { id: headId } });
+
+    const pin = { id: headId, projectId, workflowId, workflowVersionId: `${workflowId}-v3` };
+    expect(await repository.pinWorkflowVersion(pin)).toBe(1);
+    expect(await repository.pinWorkflowVersion(pin)).toBe(0);
+    const after = await connection.client.evaluator.findUniqueOrThrow({ where: { id: headId } });
+    expect([after.workflowVersionId, after.updatedAt]).toEqual([
+      `${workflowId}-v3`,
+      before.updatedAt,
     ]);
   });
 });

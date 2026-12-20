@@ -9,7 +9,16 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
 import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
-import { decisionFailureOf } from "../../rules/instant-eval-decision-wire.rules.ts";
+import {
+  decisionFailureOf,
+  isGatewayBudgetRefusal,
+  isKeyRefusal,
+} from "../../rules/instant-eval-decision-wire.rules.ts";
+import {
+  INSTANT_EVAL_OPENAI_EU_ORIGIN,
+  instantEvalDirectRouteOf,
+  type InstantEvalLegRoute,
+} from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import {
   instantEvalLlmJudgeBodyOf,
   instantEvalLlmJudgePromptOf,
@@ -32,15 +41,30 @@ import type {
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:llm-judge");
 
 /** The one level the leg logs at, injected so a test can read what a failure was named. */
-type InstantEvalLlmJudgeLogger = Pick<Logger, "warn">;
+type InstantEvalLlmJudgeLogger = Pick<Logger, "warn" | "error">;
 
-const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
-
-/** Gemini names its model in the path; the key never rides in the URL. */
-function endpointOf({ wire, model }: { wire: InstantEvalLlmJudgeWire; model: string }): string {
-  if (wire === "anthropic_messages") return "https://api.anthropic.com/v1/messages";
-  if (wire === "openai_responses") return "https://api.openai.com/v1/responses";
-  return `${GEMINI_MODELS_URL}/${encodeURIComponent(model)}:generateContent`;
+/** The gateway's matching surface when set, else the wire's EU host or none (no direct call). */
+function routeOf({
+  wire,
+  model,
+  gatewayBaseUrl,
+  openAiOrigin,
+}: {
+  wire: InstantEvalLlmJudgeWire;
+  model: string;
+  gatewayBaseUrl?: string;
+  openAiOrigin: string;
+}): InstantEvalLegRoute {
+  if (gatewayBaseUrl) {
+    const origin = gatewayBaseUrl.replace(/\/+$/, "");
+    if (wire === "anthropic_messages") return { outcome: "send", url: `${origin}/v1/messages` };
+    if (wire === "openai_responses") return { outcome: "send", url: `${origin}/v1/responses` };
+    return {
+      outcome: "send",
+      url: `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    };
+  }
+  return instantEvalDirectRouteOf({ wire, openAiOrigin });
 }
 
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -48,23 +72,67 @@ const ANTHROPIC_VERSION = "2023-06-01";
 type Keys = Readonly<Partial<Record<InstantEvalLlmJudgeWire, string>>>;
 
 export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChannel {
-  private constructor(
-    private readonly keys: Keys,
-    private readonly dispatcher: Dispatcher | undefined,
-    private readonly logger: InstantEvalLlmJudgeLogger,
-  ) {}
+  private readonly keys: Keys;
+  private readonly dispatcher: Dispatcher | undefined;
+  private readonly logger: InstantEvalLlmJudgeLogger;
+  private readonly gatewayBaseUrl: string | undefined;
+  private readonly gatewayGuard: (() => Promise<boolean>) | undefined;
+  private readonly openAiOrigin: string;
+
+  private constructor(settings: {
+    keys: Keys;
+    dispatcher: Dispatcher | undefined;
+    logger: InstantEvalLlmJudgeLogger;
+    gatewayBaseUrl: string | undefined;
+    gatewayGuard: (() => Promise<boolean>) | undefined;
+    openAiOrigin: string;
+  }) {
+    this.keys = settings.keys;
+    this.dispatcher = settings.dispatcher;
+    this.logger = settings.logger;
+    this.gatewayBaseUrl = settings.gatewayBaseUrl;
+    this.gatewayGuard = settings.gatewayGuard;
+    this.openAiOrigin = settings.openAiOrigin;
+  }
 
   /** A wire with no key skips as not configured; `dispatcher` is a suite's stand-in socket. */
   static create({
     keys,
     dispatcher,
     logger = defaultLogger,
+    gatewayBaseUrl,
+    gatewayGuard,
+    openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     keys: Keys;
     dispatcher?: Dispatcher;
     logger?: InstantEvalLlmJudgeLogger;
+    /** Set, every wire goes to the gateway's matching surface, on the same auth headers. */
+    gatewayBaseUrl?: string;
+    /** Asked before each gateway send; false skips the leg (the key may no longer be safe). */
+    gatewayGuard?: () => Promise<boolean>;
+    /** Where the OpenAI leg goes off the gateway; OpenAI's EU host unless an operator names one. */
+    openAiOrigin?: string;
   }): HttpInstantEvalLlmJudgeChannel {
-    return new HttpInstantEvalLlmJudgeChannel(keys, dispatcher, logger);
+    const offEu = gatewayBaseUrl
+      ? []
+      : (["anthropic_messages", "gemini_generate_content"] as const).filter(
+          (wire) => keys[wire] !== undefined,
+        );
+    if (offEu.length > 0) {
+      logger.warn(
+        { wires: offEu },
+        "Instant Evals LLM legs with no EU endpoint off the gateway skip; set the gateway to use them",
+      );
+    }
+    return new HttpInstantEvalLlmJudgeChannel({
+      keys,
+      dispatcher,
+      logger,
+      gatewayBaseUrl,
+      gatewayGuard,
+      openAiOrigin,
+    });
   }
 
   isConfigured(wire: InstantEvalLlmJudgeWire): boolean {
@@ -168,10 +236,24 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal: AbortSignal | undefined;
     timeoutMs: number;
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
+    const route = routeOf({
+      wire,
+      model,
+      openAiOrigin: this.openAiOrigin,
+      ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
+    });
+    if (this.gatewayGuard && !(await this.gatewayGuard())) {
+      return this.skip({ wire, reason: "classifier_provider_unavailable" });
+    }
+    if (route.outcome === "no_eu_endpoint") {
+      return this.skip({ wire, reason: "classifier_not_configured" });
+    }
     let response: Awaited<ReturnType<typeof undiciFetch>>;
     try {
-      response = await undiciFetch(endpointOf({ wire, model }), {
+      response = await undiciFetch(route.url, {
         method: "POST",
+        // A redirect would carry the key to another host; undici keeps custom key headers.
+        redirect: "error",
         headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
         body: JSON.stringify(body),
         signal: requestSignal({ signal, timeoutMs }),
@@ -185,8 +267,23 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       };
     }
     if (response.status !== 200) {
+      const isGateway = Boolean(this.gatewayBaseUrl);
+      const isBudgetExceeded =
+        isGateway && response.status === 402 && isGatewayBudgetRefusal(await readJson(response));
       await response.body?.cancel().catch(() => undefined);
-      const { reason } = decisionFailureOf({ status: response.status, isOwnModel: false });
+      const { reason } = decisionFailureOf({
+        status: response.status,
+        isOwnModel: false,
+        isGatewayMetered: isGateway,
+        isBudgetExceeded,
+        isOperatorGatewayKey: isGateway,
+      });
+      if (isGateway && isKeyRefusal(response.status)) {
+        this.logger.error(
+          { wire, status: response.status },
+          "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
+        );
+      }
       return this.skip({ wire, reason, status: response.status });
     }
     const parsed: unknown = await response.json().catch(() => undefined);
@@ -209,6 +306,10 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     this.logger.warn({ wire, reason, status }, "Instant Evals LLM leg did not answer");
     return skipped(reason);
   }
+}
+
+async function readJson(response: { json(): Promise<unknown> }): Promise<unknown> {
+  return response.json().catch(() => undefined);
 }
 
 type SkippedAnswer = Extract<InstantEvalLlmJudgeAnswer, { outcome: "skipped" }>;
