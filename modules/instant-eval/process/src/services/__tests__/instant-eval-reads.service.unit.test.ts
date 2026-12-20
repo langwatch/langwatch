@@ -21,6 +21,7 @@ import type {
   InstantEvalJudgmentsRepository,
 } from "../../repositories/instant-eval-judgments.repository.ts";
 import { MemoryInstantEvalRunRepository } from "../../repositories/memory/memory.instant-eval-run.repository.ts";
+import { INSTANT_EVAL_STALL_READ_GRACE_MS } from "../../rules/instant-eval-run-stall.rules.ts";
 import { InstantEvalReadsService } from "../instant-eval-reads.service.ts";
 
 const NOW = Temporal.Instant.from("2026-09-18T12:00:00Z");
@@ -164,7 +165,9 @@ describe("given the runs a client is looking at", () => {
 });
 
 /** Past the bound after which the run's own watchdog fails a run that stopped moving. */
-const STALLED_SINCE = NOW.subtract({ milliseconds: INSTANT_EVAL_STALL_THRESHOLD_MS + 1 });
+const STALLED_SINCE = NOW.subtract({
+  milliseconds: INSTANT_EVAL_STALL_THRESHOLD_MS + INSTANT_EVAL_STALL_READ_GRACE_MS + 1,
+});
 
 /** A run whose request a paused or drained queue held back, so no event ever moved it. */
 function neverStarted(createdAt: Instant) {
@@ -205,6 +208,19 @@ describe("given a run whose start never reached the pipeline", () => {
   describe("when it is read inside the stall bound", () => {
     it("still reads as queued", async () => {
       await store(neverStarted(NOW.subtract({ minutes: 1 })));
+
+      const row = await reads.getRun({ projectId: "project-1", runId: "run-1" });
+
+      expect(row).toMatchObject({ status: "QUEUED", error: null });
+    });
+  });
+
+  describe("when it is read just past the pipeline's bound", () => {
+    /** @scenario "A run whose start never reached the pipeline reads as stalled" */
+    it("still reads as queued, so a request landing now can still start it", async () => {
+      await store(
+        neverStarted(NOW.subtract({ milliseconds: INSTANT_EVAL_STALL_THRESHOLD_MS + 1 })),
+      );
 
       const row = await reads.getRun({ projectId: "project-1", runId: "run-1" });
 

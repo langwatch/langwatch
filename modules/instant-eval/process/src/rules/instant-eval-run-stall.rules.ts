@@ -10,6 +10,13 @@ import type { InstantEvalStoredStatus } from "./instant-eval-run-status.rules.ts
 
 const INSTANT_EVAL_STALLED_ERROR_CODE = "instant_eval_stalled";
 
+/**
+ * How much later than the pipeline a read calls the run stalled. The row is stamped a moment
+ * before the pipeline's own clock, so without it a read could say failed while the pipeline
+ * still starts; with it, a run that reads as stalled is one the pipeline will stall too.
+ */
+export const INSTANT_EVAL_STALL_READ_GRACE_MS = 60_000;
+
 interface RunTimes {
   status: InstantEvalStoredStatus;
   error: string | null;
@@ -33,7 +40,8 @@ export function instantEvalRunAsRead<Row extends RunTimes>({
 }): Row {
   if (row.status !== "QUEUED" && row.status !== "PLANNING" && row.status !== "RUNNING") return row;
   const since = row.status === "QUEUED" ? row.createdAt : row.updatedAt;
-  if (now.epochMilliseconds - since.epochMilliseconds < stallThresholdMs) return row;
+  const elapsedMs = now.epochMilliseconds - since.epochMilliseconds;
+  if (elapsedMs < stallThresholdMs + INSTANT_EVAL_STALL_READ_GRACE_MS) return row;
 
   return { ...row, status: "FAILED", error: INSTANT_EVAL_STALLED_ERROR_CODE };
 }

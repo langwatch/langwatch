@@ -260,17 +260,18 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
 
   # An operator can pause a pipeline, a job type or a tenant on the queue, or drain
   # its work. The run's own commands are then held back, so neither its progress nor
-  # the watchdog's failure reaches the row. The read applies the watchdog's bound.
+  # the watchdog's failure reaches the row. The read applies the watchdog's bound plus
+  # a minute, so a run that reads as stalled is always one the pipeline stalls too.
 
   @unit
   Scenario: A run whose start never reached the pipeline reads as stalled
-    Given a run accepted more than fifteen minutes ago whose request was held back on the queue
+    Given a run accepted more than sixteen minutes ago whose request was held back on the queue
     When the run or its progress is read
     Then it reads as failed with the stalled reason, not as queued
 
   @unit
   Scenario: A running run whose row stopped moving reads as stalled
-    Given a running run whose row was last written more than fifteen minutes ago
+    Given a running run whose row was last written more than sixteen minutes ago
     When the run is read
     Then it reads as failed with the stalled reason
     And it keeps the progress and price it reached
@@ -291,7 +292,7 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
 
   @unit
   Scenario: A page of a run that already reads as stalled judges nothing
-    Given a running run whose row was last written more than fifteen minutes ago
+    Given a running run whose row was last written more than sixteen minutes ago
     When one of its held-back pages runs
     Then no judge call is made and the page comes back empty
 
