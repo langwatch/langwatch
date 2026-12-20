@@ -1,15 +1,15 @@
 /**
  * The metrics above a single run's table: every evaluator side by side, then cost and latency.
- * Each metric is a strip of dots, one per row, with its average drawn across and written above.
+ * Each metric is a strip of dots, one per row, with its average written below it.
  * Spec: modules/experiment/specs/experiment-single-run-metrics.feature
  */
-import { formatCost } from "@langwatch/design-system/metric-value-formatters";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { system } from "@langwatch/design-system/system";
 import type { ReactNode } from "react";
 
 import {
   type MetricDistribution,
+  formatRowCost,
   positionOnAxis,
   type SingleRunMetrics,
 } from "../../../model/batch-evaluation-results.single-run-metrics.ts";
@@ -18,9 +18,8 @@ import { formatLatency } from "./presentation.tsx";
 const STRIP_HEIGHT = 120;
 const STRIP_WIDTH = 96;
 const DOT_RADIUS = 4;
-const DOT_COLOR = system.token.var("colors.chart.1");
+const DOT_COLOR = system.token.var("colors.chart.2");
 const SURFACE = system.token.var("colors.bg.subtle");
-const AVERAGE_COLOR = system.token.var("colors.fg");
 const AXIS_COLOR = system.token.var("colors.border");
 const PAD_Y = 8;
 
@@ -34,7 +33,7 @@ export const formatMetricValue = ({
   value: number;
 }): string => {
   if (kind === "passRate") return `${Math.round(value * 100)}%`;
-  if (kind === "cost") return value === 0 ? "$0" : formatCost(value);
+  if (kind === "cost") return formatRowCost(value);
   if (kind === "duration") return formatLatency(value);
   return roundScore(value);
 };
@@ -47,7 +46,6 @@ const DotStrip = ({ metric }: { metric: MetricDistribution }) => {
   const yOf = (value: number) =>
     PAD_Y + (1 - positionOnAxis({ value, domain: metric.domain })) * plotHeight;
   const spread = STRIP_WIDTH - DOT_RADIUS * 4;
-  const averageY = yOf(metric.average);
   const [low, high] = metric.domain;
   const label = `${metric.name}: average ${formatMetricValue({ kind: metric.kind, value: metric.average })} over ${metric.points.length} rows`;
 
@@ -71,25 +69,13 @@ const DotStrip = ({ metric }: { metric: MetricDistribution }) => {
             cy={yOf(point.value)}
             r={DOT_RADIUS}
             fill={DOT_COLOR}
-            fillOpacity={0.55}
             stroke={SURFACE}
-            strokeWidth={1}
+            strokeWidth={1.5}
             data-testid="metric-dot"
           >
             <title>{`Row ${point.rowIndex + 1}: ${formatMetricValue({ kind: metric.kind, value: point.value })}`}</title>
           </circle>
         ))}
-        <line
-          x1={2}
-          x2={STRIP_WIDTH - 2}
-          y1={averageY}
-          y2={averageY}
-          stroke={AVERAGE_COLOR}
-          strokeWidth={2}
-          strokeLinecap="round"
-        >
-          <title>{label}</title>
-        </line>
       </svg>
     </HStack>
   );
@@ -107,6 +93,7 @@ const MetricColumn = ({ metric }: { metric: MetricDistribution }) => (
     <Text textStyle="xs" color="fg.muted" lineClamp={2} minHeight="2lh" title={metric.name}>
       {metric.name}
     </Text>
+    <DotStrip metric={metric} />
     <HStack gap={1} align="baseline">
       <Text textStyle="md" fontWeight="semibold" data-testid="metric-average">
         {formatMetricValue({ kind: metric.kind, value: metric.average })}
@@ -115,7 +102,6 @@ const MetricColumn = ({ metric }: { metric: MetricDistribution }) => (
         {metric.kind === "passRate" ? "passed" : "average"}
       </Text>
     </HStack>
-    <DotStrip metric={metric} />
   </VStack>
 );
 

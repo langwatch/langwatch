@@ -1,7 +1,7 @@
 Feature: A single run shows its metrics above the results table
   A run with one target, shown on its own, draws its metrics above the table: one card with every
   evaluator side by side, then cost and latency. Each metric is a strip of dots, one per row, with
-  the average drawn across the strip and written above it. A run with several targets, or a
+  its average written below the strip; no average line is drawn. A run with several targets, or a
   comparison of runs, keeps its bar charts instead. The Charts button shows and hides the strip.
 
   @unit
@@ -30,11 +30,19 @@ Feature: A single run shows its metrics above the results table
     When its single-run metrics are built
     Then its axis runs from -2.5 to 6.9
 
+  @unit
+  Scenario: Cost stops at its first significant digit below a dollar
+    Given row costs averaging 0.002322, 0.00031, 0.0372 and 1.5 dollars
+    When the cost is written on the strip or its axis
+    Then it reads "$0.002", "$0.0003", "$0.04" and "$1.50"
+    And a cost of zero reads "$0"
+
   @integration
   Scenario: A single run with one target shows every evaluator, cost and latency above the table
     Given a run's results page with one target, two evaluators and costs and durations on each row
     When the page opens
-    Then one card shows both evaluators side by side, each with a dot per row and its average written
+    Then one card shows both evaluators side by side, each with a dot per row and its average written below
     And a cost card and a latency card each show a dot per row and the average
+    And no average line is drawn over the dots
     When the reader hides the charts
     Then the metrics strip is gone

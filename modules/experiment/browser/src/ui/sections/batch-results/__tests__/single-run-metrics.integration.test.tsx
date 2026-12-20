@@ -48,6 +48,11 @@ describe("SingleRunMetricsStrip", () => {
       const column = within(evaluators).getByTestId(`single-run-metric-${id}`);
       expect(within(column).getAllByTestId("metric-dot")).toHaveLength(3);
       expect(within(column).getByTestId("metric-average")).toHaveTextContent(average);
+      const strip = column.querySelector("svg");
+      expect(strip?.querySelectorAll("line")).toHaveLength(1);
+      expect(strip?.compareDocumentPosition(within(column).getByTestId("metric-average"))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
     }
 
     const cost = screen.getByTestId("single-run-metrics-cost");

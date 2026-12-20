@@ -189,3 +189,11 @@ export const positionOnAxis = ({
   const [low, high] = domain;
   return high === low ? 0.5 : Math.min(1, Math.max(0, (value - low) / (high - low)));
 };
+
+/** Money to its first significant digit below a dollar ($0.002, $0.0003), cents from $1 up. */
+export const formatRowCost = (value: number): string => {
+  if (value === 0) return "$0";
+  if (Math.abs(value) >= 1) return `$${value.toFixed(2)}`;
+  const decimals = Math.min(20, Math.ceil(-Math.log10(Math.abs(value))));
+  return `$${value.toFixed(decimals).replace(/0+$/, "")}`;
+};

@@ -1,7 +1,10 @@
 /** @vitest-environment node */
 import { describe, expect, it } from "vitest";
 
-import { singleRunMetricsOf } from "../batch-evaluation-results.single-run-metrics.ts";
+import {
+  formatRowCost,
+  singleRunMetricsOf,
+} from "../batch-evaluation-results.single-run-metrics.ts";
 
 type Result = {
   evaluatorId: string;
@@ -109,5 +112,17 @@ describe("singleRunMetricsOf", () => {
     });
 
     expect(metrics.evaluators[0]?.domain).toEqual([-2.5, 6.9]);
+  });
+});
+
+describe("formatRowCost", () => {
+  /** @scenario "Cost stops at its first significant digit below a dollar" */
+  it("stops at the first significant digit below a dollar and keeps cents above it", () => {
+    expect(formatRowCost(0.002322)).toBe("$0.002");
+    expect(formatRowCost(0.00031)).toBe("$0.0003");
+    expect(formatRowCost(0.0372)).toBe("$0.04");
+    expect(formatRowCost(1.5)).toBe("$1.50");
+    expect(formatRowCost(0.0999)).toBe("$0.1");
+    expect(formatRowCost(0)).toBe("$0");
   });
 });
