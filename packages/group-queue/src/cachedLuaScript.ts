@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 
-import type { ChainableCommander, Cluster, Redis as IORedis } from "ioredis";
+import type { ChainableCommander } from "ioredis";
+
+/** What a script runs on: an ioredis client or cluster, or a narrower port over one. */
+export type LuaScriptRedis = {
+  evalsha(sha: string, numKeys: number, ...keysAndArgs: (string | number)[]): Promise<unknown>;
+  eval(script: string, numKeys: number, ...keysAndArgs: (string | number)[]): Promise<unknown>;
+};
 
 /**
  * EVALSHA wrapper: send sha once (NOSCRIPT miss falls back to EVAL to warm cache).
@@ -16,7 +22,7 @@ export class CachedLuaScript {
   }
 
   async run(
-    redis: IORedis | Cluster,
+    redis: LuaScriptRedis,
     numKeys: number,
     ...keysAndArgs: (string | number)[]
   ): Promise<unknown> {
@@ -28,7 +34,7 @@ export class CachedLuaScript {
    * (ordering risk for stale commands; isCancelled closes the window).
    */
   async runCancellable(
-    redis: IORedis | Cluster,
+    redis: LuaScriptRedis,
     isCancelled: (() => boolean) | null,
     numKeys: number,
     ...keysAndArgs: (string | number)[]

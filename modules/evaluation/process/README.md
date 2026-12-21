@@ -320,7 +320,7 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:193` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:189` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -329,12 +329,12 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:201`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:197`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:208
+// Response: inline, src/transport/evaluations-legacy.rest.ts:204
 type Response = unknown;
 ```
 
@@ -342,7 +342,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:229`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:225`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -351,9 +351,9 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:236
+// Body: inline, src/transport/evaluations-legacy.rest.ts:232
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:241
+// Response: inline, src/transport/evaluations-legacy.rest.ts:237
 type Response = unknown;
 ```
 
@@ -361,7 +361,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:269`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:265`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -371,9 +371,9 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-// Body: inline, src/transport/evaluations-legacy.rest.ts:279
+// Body: inline, src/transport/evaluations-legacy.rest.ts:275
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:284
+// Response: inline, src/transport/evaluations-legacy.rest.ts:280
 type Response = unknown;
 ```
 
@@ -381,15 +381,15 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:manage`. Declared at `src/transport/evaluations-legacy.rest.ts:312`.
+Permission `evaluations:create`. Declared at `src/transport/evaluations-legacy.rest.ts:308`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
-// Body: inline, src/transport/evaluations-legacy.rest.ts:318
+// Body: inline, src/transport/evaluations-legacy.rest.ts:314
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/evaluations-legacy.rest.ts:321
+// Response: inline, src/transport/evaluations-legacy.rest.ts:317
 type Response = unknown;
 ```
 
@@ -403,7 +403,7 @@ Contract `../contract/src/evaluation.trpc.ts:40`, router `src/transport/evaluati
 | --------------------------------------------- | -------- | ------------------------------------------------ | ----------------------------------------- | ----------------------------------- |
 | `evaluations.availableEvaluators`             | query    | Permission `evaluations:view`                    | `evaluationProjectScopeSchema`            | `evaluatorCatalogueSchema`          |
 | `evaluations.availableCustomEvaluators`       | query    | Permission `evaluations:view`                    | `evaluationProjectScopeSchema`            | inline                              |
-| `evaluations.runEvaluation`                   | mutation | Permission `evaluations:manage`                  | `runTraceEvaluationInputSchema`           | `evaluationRunOutcomeSchema`        |
+| `evaluations.runEvaluation`                   | mutation | Permission `evaluations:create`                  | `runTraceEvaluationInputSchema`           | `evaluationRunOutcomeSchema`        |
 | `evaluations.testOnlineEvaluation`            | mutation | Permission `evaluations:manage and traces:view`  | `onlineEvaluationTestInputSchema`         | `onlineEvaluationTestResultSchema`  |
 | `evaluations.previewOnlineEvaluationTest`     | query    | Permission `evaluations:manage and traces:view`  | `onlineEvaluationTestPreviewInputSchema`  | `onlineEvaluationTestPreviewSchema` |
 | `evaluations.warmupLambda`                    | mutation | Permission `evaluations:view`                    | `warmupEvaluatorsInputSchema`             | `evaluationWarmupSchema`            |

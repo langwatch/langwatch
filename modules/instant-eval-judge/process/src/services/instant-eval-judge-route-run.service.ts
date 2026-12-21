@@ -87,6 +87,7 @@ export class InstantEvalJudgeRouteRunService {
   private readonly backends: InstantEvalJudgeBackendSendService;
   private readonly flags: string[] = [];
   private inputTokens = 0;
+  private outputTokens = 0;
   private costNanoUsd = 0;
 
   private constructor(input: InstantEvalJudgeRouteRunInput) {
@@ -380,13 +381,18 @@ export class InstantEvalJudgeRouteRunService {
   }): number {
     const before = this.costNanoUsd;
     const after = instantEvalJudgeSpendAfterCall({
-      spend: { inputTokens: this.inputTokens, costNanoUsd: before },
+      spend: {
+        inputTokens: this.inputTokens,
+        outputTokens: this.outputTokens,
+        costNanoUsd: before,
+      },
       backend,
       inputTokens,
       outputTokens,
       pricing: this.deps.pricing,
     });
     this.inputTokens = after.spend.inputTokens;
+    this.outputTokens = after.spend.outputTokens;
     this.costNanoUsd = after.spend.costNanoUsd;
     if (!after.isUnpriced) return this.costNanoUsd - before;
     this.flags.push(`unpriced:${backend}`);
@@ -438,7 +444,8 @@ export class InstantEvalJudgeRouteRunService {
   }
 
   private spent() {
-    return { inputTokens: this.inputTokens, costNanoUsd: this.costNanoUsd };
+    const { inputTokens, outputTokens, costNanoUsd } = this;
+    return { inputTokens, outputTokens, costNanoUsd };
   }
 
   /** Whether a leg billed anything, input tokens or a cost for output alone. */

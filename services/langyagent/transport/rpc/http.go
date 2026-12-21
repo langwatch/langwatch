@@ -83,6 +83,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 		secrets,
 		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleProbe),
 	))
+	// Turn state tells the liveness sweep whether a silent turn is still held.
+	mux.Handle("POST /worker/turn-state", requireInternalSecret(
+		secrets,
+		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleTurnState),
+	))
 	// Cancel aborts the named in-flight turn on the conversation's worker, the
 	// token-burn half of the user's Stop (ADR-078). Fire-and-forget: 204
 	// whether or not anything was left to halt.

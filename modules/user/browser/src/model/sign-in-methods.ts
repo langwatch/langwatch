@@ -4,6 +4,8 @@
  * Google account starts calling itself "Email/Password" in the UI.
  */
 
+import { AUTH0_BRIDGE_METHODS } from "@langwatch/identity-contract";
+
 /** Title-cases a provider id that has no friendlier name. */
 function titleCase(value: string): string {
   return value
@@ -32,7 +34,7 @@ export function isSsoConnectionProvider(provider: string): boolean {
 
 export function providerDisplayName(provider: string, providerAccountId: string): string {
   if (isSsoConnectionProvider(provider)) return "Single sign-on";
-  if (provider !== "auth0") return titleCase(provider);
+  if (provider !== "auth0") return FEDERATED_LABELS[provider] ?? titleCase(provider);
   const [strategy] = providerAccountId.split("|");
   // An account id with no strategy in it names nothing, and the platform
   // version title-cased it into an EMPTY STRING — a row in a list of sign-in
@@ -122,6 +124,7 @@ const FEDERATED_LABELS: Readonly<Record<string, string>> = {
   okta: "Okta",
   cognito: "Amazon Cognito",
   onelogin: "OneLogin",
+  claude: "Claude",
   "auth0-google": "Google",
   "auth0-github": "GitHub",
   "auth0-microsoft": "Microsoft",
@@ -156,10 +159,12 @@ export function linkedAccountMethodId({
   provider: string;
   providerAccountId: string;
 }): string {
+  // Microsoft is stored as `microsoft` but offered on the rail as `azure-ad`.
+  if (provider === "microsoft") return "azure-ad";
   if (provider !== "auth0") return provider;
-  // ponytail: main also maps strategy names to native ids (google-oauth2 is google);
-  // port that map if a strategy name differs from its method id.
-  return providerAccountId.split("|")[0] || provider;
+  const strategy = providerAccountId.split("|")[0] || provider;
+  const bridge = AUTH0_BRIDGE_METHODS.find(({ connection }) => connection === strategy);
+  return bridge?.nativeMethodId ?? strategy;
 }
 
 /**
@@ -261,10 +266,4 @@ export function connectableProviders({
     linked.filter((account) => !isCredentialAccount(account)).map(linkedAccountMethodId),
   );
   return Array.from(new Set(offered)).filter((id) => !held.has(id));
-}
-
-/** The button's noun: a provider's own name, else "single sign-on" in running text. */
-export function connectLabel(provider: string): string {
-  const label = federatedMethodLabel(provider);
-  return label === "Single sign-on" ? "single sign-on" : label;
 }

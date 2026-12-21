@@ -1418,10 +1418,22 @@ const registry = {
     ],
   },
   langy_turn_timeout: {
-    tips: ["Retry — or ask for a narrower slice: a shorter time range or a single trace"],
+    tips: [
+      "The reply hit its time limit; what it said and ran before the limit is kept, send a follow-up to continue",
+    ],
+  },
+  langy_turn_idle: {
+    tips: [
+      "The reply produced nothing for too long and was stopped; what it said and ran before that is kept, send a follow-up to continue",
+    ],
   },
   langy_worker_restarting: {
     tips: ["An update interrupted this reply; resend the message"],
+  },
+  langy_turn_result_undelivered: {
+    tips: [
+      "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",
+    ],
   },
 
   // ---- billing ----
