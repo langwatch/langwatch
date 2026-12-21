@@ -97,39 +97,76 @@ function readPending(file: string): PendingDeclaration | null {
   }
 }
 
+/** A lock older than this was left by a process that died holding it. */
+const STALE_LOCK_MS = 60_000;
+
+/**
+ * Run `step` holding the ref's lock, so a hook's claim and the fallback's take never interleave
+ * (a claim could otherwise recreate a file the fallback took). Null when another holds it.
+ */
+function withRefLock<T>(file: string, step: () => T | null): T | null {
+  const lock = `${file}.lock`;
+  try {
+    fs.mkdirSync(lock);
+  } catch {
+    try {
+      if (Date.now() - fs.statSync(lock).mtimeMs < STALE_LOCK_MS) return null;
+      fs.rmdirSync(lock);
+      fs.mkdirSync(lock);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return step();
+  } finally {
+    removeIfEmpty(lock);
+  }
+}
+
+/** When the declaration ran, in epoch milliseconds. */
+function declaredAtMs(declaration: PendingDeclaration): number {
+  return Math.floor(Number(declaration.timeUnixNano) / 1_000_000);
+}
+
 /**
  * Record which thread a held declaration belongs to before it is sent, so a hook cut off
- * mid-send leaves it for the fallback with its thread. Null when there is none to claim
- * (taken, claimed already, or unreadable). Never throws.
+ * mid-send leaves it for the fallback with its thread. Null when there is none to claim (taken,
+ * claimed, declared before `declaredSinceMs`, locked or unreadable). Never throws.
  */
 export function claimPendingDeclaration({
   stateDir,
   sessionId,
   ref,
   subagentId,
+  declaredSinceMs,
 }: {
   stateDir: string;
   sessionId: string;
   ref: string;
   subagentId: string | null;
+  declaredSinceMs?: number;
 }): PendingDeclaration | null {
   const file = pendingPath({ stateDir, sessionId, ref });
-  const declaration = readPending(file);
-  if (!declaration || declaration.subagentId !== undefined) return null;
-  const claimed = { ...declaration, subagentId };
-  try {
-    const temporary = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(claimed), { mode: 0o600 });
-    fs.renameSync(temporary, file);
-  } catch {
-    return null;
-  }
-  return claimed;
+  return withRefLock(file, () => {
+    const declaration = readPending(file);
+    if (!declaration || declaration.subagentId !== undefined) return null;
+    if (declaredSinceMs !== undefined && declaredAtMs(declaration) < declaredSinceMs) return null;
+    const claimed = { ...declaration, subagentId };
+    try {
+      const temporary = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(temporary, JSON.stringify(claimed), { mode: 0o600 });
+      fs.renameSync(temporary, file);
+    } catch {
+      return null;
+    }
+    return claimed;
+  });
 }
 
 /**
- * Take the declaration a ref names, or null when there is none (already taken,
- * never written, or unreadable). The unlink is the take, so the hook and the
+ * Take the declaration a ref names, or null when there is none (already taken, never written,
+ * locked or unreadable). The unlink is the take, under the ref's lock, so the hook and the
  * fallback can race for one and only one of them gets it. Never throws.
  */
 export function takePendingDeclaration({
@@ -142,12 +179,15 @@ export function takePendingDeclaration({
   ref: string;
 }): PendingDeclaration | null {
   const file = pendingPath({ stateDir, sessionId, ref });
-  const declaration = readPending(file);
-  try {
-    fs.unlinkSync(file);
-  } catch {
-    return null;
-  }
+  const declaration = withRefLock(file, () => {
+    const held = readPending(file);
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      return null;
+    }
+    return held;
+  });
   removeIfEmpty(path.dirname(file));
   removeIfEmpty(path.dirname(path.dirname(file)));
   return declaration;

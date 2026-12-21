@@ -22,7 +22,7 @@ import {
 import {
   contextCommand,
   runContextProcess,
-  isProcessRunning,
+  isProcessGroupRunning,
   processGroupFromStat,
   readProcessGroup,
   startSettleForThisCall,
@@ -760,11 +760,15 @@ describe("a declaration attributed by the Bash call that ran it", () => {
     command = "langwatch ingest context",
     stdout,
     fetchImpl = collector(),
+    endedAtMs = NOW,
+    durationMs,
   }: {
     agentId?: string;
     command?: string;
     stdout: string;
     fetchImpl?: typeof fetch;
+    endedAtMs?: number;
+    durationMs?: number;
   }) =>
     hookCommand({
       tool: "claude-code",
@@ -777,6 +781,7 @@ describe("a declaration attributed by the Bash call that ran it", () => {
             hook_event_name: "PostToolUse",
             tool_name: "Bash",
             tool_use_id: "toolu_01",
+            ...(durationMs === undefined ? {} : { duration_ms: durationMs }),
             tool_input: { command },
             tool_response: { stdout, stderr: "", interrupted: false },
             ...(agentId ? { agent_id: agentId } : {}),
@@ -784,7 +789,7 @@ describe("a declaration attributed by the Bash call that ran it", () => {
         ),
       runGit: gitRunner(WORKTREE_GIT),
       fetchImpl,
-      now: () => NOW,
+      now: () => endedAtMs,
       stateDir,
       claudeRegistryDir: path.join(stateDir, "claude-sessions"),
       readCliConfig: () => ({}),
@@ -843,6 +848,34 @@ describe("a declaration attributed by the Bash call that ran it", () => {
       agent_id: "agent-a",
       "vcs.ref.head.name": "feat/session-context",
     });
+  });
+
+  /** @scenario "Only the call that ran the declaration records it" */
+  it("takes nothing from a later declaring call that replays an earlier ref", async () => {
+    const output = await declareOn("feat/session-context");
+
+    await postToolUse({
+      agentId: "agent-b",
+      stdout: output,
+      endedAtMs: NOW + 60_000,
+      durationMs: 2_000,
+    });
+
+    expect(posted).toHaveLength(0);
+  });
+
+  /** @scenario "A subagent's declaration is recorded by the call that ran it" */
+  it("takes the declaration its own call made inside the call's time", async () => {
+    const output = await declareOn("feat/session-context");
+
+    await postToolUse({
+      agentId: "agent-a",
+      stdout: output,
+      endedAtMs: NOW + 900,
+      durationMs: 1_000,
+    });
+
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
   });
 
   /** @scenario "A declaration in a Bash call that fails afterwards still names the subagent" */
@@ -982,11 +1015,21 @@ describe("a declaration attributed by the Bash call that ran it", () => {
 
   /** @scenario "The fallback waits for a Bash call that is still running" */
   it("tells a running call from one that has ended", async () => {
-    const child = spawn(process.execPath, ["-e", ""]);
+    const child = spawn(process.execPath, ["-e", ""], { detached: true });
     await new Promise((resolve) => child.once("exit", resolve));
 
-    expect(isProcessRunning(process.pid)).toBe(true);
-    expect(isProcessRunning(child.pid!)).toBe(false);
+    expect(isProcessGroupRunning(readProcessGroup({ pid: process.pid })!)).toBe(true);
+    expect(isProcessGroupRunning(child.pid!)).toBe(false);
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("counts a call as running while anything in its group still runs", async () => {
+    const call = spawn("sh", ["-c", "sleep 1 & exit 0"], { detached: true, stdio: "ignore" });
+    await new Promise((resolve) => call.once("exit", resolve));
+
+    expect(isProcessGroupRunning(call.pid!)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(isProcessGroupRunning(call.pid!)).toBe(false);
   });
 
   /** @scenario "The fallback is this CLI run again on the settle path" */

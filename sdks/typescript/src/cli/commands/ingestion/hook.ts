@@ -347,6 +347,9 @@ async function runHook({
 /** A Bash call's hooks. PreToolUse, which older plugins still send, has nothing left to do. */
 const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure"]);
 
+/** How late a hook may start after its call; a declaration at the call's start still counts. */
+const CALL_START_TOLERANCE_MS = 5_000;
+
 /** The end of a Bash call, whether it succeeded or a later step in it failed. */
 const BASH_CALL_ENDS = new Set(["PostToolUse", "PostToolUseFailure"]);
 
@@ -374,10 +377,21 @@ async function deliverCallDeclarations({
   if (!BASH_CALL_ENDS.has(input.hookEventName ?? "") || agent !== "claude_code") return;
   if (!DECLARATION_COMMAND.test(input.toolCommand ?? "")) return;
   const subagentId = firstNonEmpty(input.agentId) ?? null;
+  // A ref declared before this call began was printed again by it, not declared by it.
+  const declaredSinceMs =
+    input.toolDurationMs === undefined
+      ? undefined
+      : now() - input.toolDurationMs - CALL_START_TOLERANCE_MS;
   // Every ref is claimed for this thread before any send, so a hook its deadline cuts off
   // leaves each declaration for the fallback still naming the thread that ran it.
   const claimed = declarationRefsIn(input.toolOutput).flatMap((ref) => {
-    const declaration = claimPendingDeclaration({ stateDir, sessionId, ref, subagentId });
+    const declaration = claimPendingDeclaration({
+      stateDir,
+      sessionId,
+      ref,
+      subagentId,
+      declaredSinceMs,
+    });
     return declaration ? [{ ref, declaration }] : [];
   });
   for (const { ref, declaration } of claimed) {

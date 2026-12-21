@@ -65,6 +65,8 @@ const hookInputSchema = z
       .catch(undefined),
     // PostToolUseFailure's account of a call that failed: its exit code, then what it printed.
     error: reportedText,
+    // How long that call ran, so a ref is taken only by the call it was declared in.
+    duration_ms: z.number().nonnegative().optional().catch(undefined),
   })
   .transform(
     (
@@ -79,6 +81,7 @@ const hookInputSchema = z
       agentId?: string;
       toolCommand?: string;
       toolOutput?: string;
+      toolDurationMs?: number;
     } => ({
       sessionId: payload.session_id ?? payload.sessionId,
       cwd: payload.cwd,
@@ -89,6 +92,7 @@ const hookInputSchema = z
       agentId: payload.agent_id,
       toolCommand: payload.tool_input?.command,
       toolOutput: payload.tool_response?.stdout ?? payload.error,
+      toolDurationMs: payload.duration_ms,
     }),
   );
 

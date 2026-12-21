@@ -294,10 +294,10 @@ export function startSettleForThisCall({
   spawnSettle({ ref, sessionId, callPid, ...(spawnImpl ? { spawnImpl } : {}) });
 }
 
-/** Whether the process running the Bash call is still there. */
-export function isProcessRunning(pid: number): boolean {
+/** Whether anything in the Bash call's process group still runs, not only its leader. */
+export function isProcessGroupRunning(pgid: number): boolean {
   try {
-    process.kill(pid, 0);
+    process.kill(process.platform === "win32" ? pgid : -pgid, 0);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
@@ -319,7 +319,7 @@ export async function settleContextDeclaration({
   now = Date.now,
   stateDir = defaultStateDir(),
   callPid,
-  isCallRunning = isProcessRunning,
+  isCallRunning = isProcessGroupRunning,
   pause = () => sleep(CALL_POLL_MS),
   waitForUnknownCall = () => sleep(LONGEST_BASH_CALL_MS),
   wait = () => sleep(SETTLE_AFTER_MS),
