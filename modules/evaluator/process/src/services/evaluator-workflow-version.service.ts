@@ -23,6 +23,8 @@ import {
   FOLLOW_LATEST_COMMIT_MESSAGE,
   workflowPinChoicesOf,
   workflowPinCommitMessage,
+  workflowPinsToNumber,
+  type WorkflowPinNumbers,
 } from "../rules/evaluator-workflow-pin.rules.ts";
 
 const UNPIN_PAGE = 200;
@@ -268,7 +270,8 @@ export class EvaluatorWorkflowVersionService {
         projectId: evaluator.projectId,
         evaluatorId: evaluator.id,
       });
-      const { automatic, rowPin } = automaticPinsOf({ evaluator, versions });
+      const pinNumbers = await this.#pinNumbersOf({ projectId: evaluator.projectId, versions });
+      const { automatic, rowPin } = automaticPinsOf({ evaluator, versions, pinNumbers });
       if (automatic.length === 0 && rowPin === null) {
         report.kept += 1;
         return;
@@ -296,14 +299,45 @@ export class EvaluatorWorkflowVersionService {
       });
     }
   }
+
+  /** The numbers of the pins the rule needs; a version the workflow lost stays unknown. */
+  async #pinNumbersOf(input: {
+    projectId: string;
+    versions: EvaluatorVersionRecord[];
+  }): Promise<WorkflowPinNumbers> {
+    const numbers = new Map<string, number>();
+    for (const pin of workflowPinsToNumber({ versions: input.versions })) {
+      if (numbers.has(pin.workflowVersionId)) continue;
+      try {
+        const { version } = await this.#deps.workflows.getFields({
+          workflowId: pin.workflowId,
+          projectId: input.projectId,
+          versionId: pin.workflowVersionId,
+        });
+        const number = Number(version?.version);
+        if (Number.isFinite(number)) numbers.set(pin.workflowVersionId, number);
+      } catch (error) {
+        if (!(error instanceof WorkflowVersionNotFoundError)) throw error;
+      }
+    }
+    return numbers;
+  }
 }
 
 /** The pins of one evaluator nobody chose: version rows, and the row's own pin when it is one. */
-function automaticPinsOf(input: { evaluator: Evaluator; versions: EvaluatorVersionRecord[] }): {
+function automaticPinsOf(input: {
+  evaluator: Evaluator;
+  versions: EvaluatorVersionRecord[];
+  pinNumbers: WorkflowPinNumbers;
+}): {
   automatic: { id: string; workflowVersionId: string }[];
   rowPin: string | null;
 } {
-  const choices = workflowPinChoicesOf({ row: input.evaluator, versions: input.versions });
+  const choices = workflowPinChoicesOf({
+    row: input.evaluator,
+    versions: input.versions,
+    pinNumbers: input.pinNumbers,
+  });
   const automatic = input.versions.flatMap((row) =>
     row.workflowVersionId && choices.automaticVersionIds.includes(row.id)
       ? [{ id: row.id, workflowVersionId: row.workflowVersionId }]
