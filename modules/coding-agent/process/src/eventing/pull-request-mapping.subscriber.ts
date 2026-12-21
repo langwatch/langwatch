@@ -67,6 +67,10 @@ const declaredFact = (facts: Record<string, unknown>, key: string): string => {
 
 type KeptPair = PullRequestMappingState["gitBranchRepositories"][number];
 
+/** Which parts of a pair an identity comparison reads. */
+type IdentityFields = { host: boolean; owner: boolean; name: boolean; branch: boolean };
+const REPOSITORY: IdentityFields = { host: true, owner: true, name: true, branch: false };
+
 /** A kept pair with an unknown repository reads as the session's, as the Sessions list reads it. */
 function asListReadsIt(pair: KeptPair, state: PullRequestMappingState): KeptPair {
   if (pair.repositoryOwner !== "" && pair.repositoryName !== "") return pair;
@@ -95,38 +99,49 @@ export function pullRequestMappingTarget(
   const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER);
   const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME);
   const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST);
-  // Each field the record names must match, folded as the stored key folds it (contextUsageKey);
-  // a field it leaves out matches any kept pair.
-  const declaredFields = { host: host !== "", owner: owner !== "", name: name !== "" };
-  const keyOf = (pair: Omit<KeptPair, "branch">, fields = declaredFields): string =>
+  // Every identity comparison below goes through `identityOf`: the stored key (contextUsageKey)
+  // over the normalised host, so case and an omitted github.com never split one repository.
+  const identityOf = (pair: KeptPair, fields: IdentityFields): string =>
     contextUsageKey({
       repositoryHost: fields.host ? github.normalizeRepositoryHost(pair.repositoryHost) : "",
       repositoryOwner: fields.owner ? pair.repositoryOwner : "",
       repositoryName: fields.name ? pair.repositoryName : "",
-      branch,
+      branch: fields.branch ? pair.branch : "",
     });
-  const declaredKey = keyOf({ repositoryHost: host, repositoryOwner: owner, repositoryName: name });
-  const whole = { host: true, owner: true, name: true };
+  const declaredRecord = {
+    repositoryHost: host,
+    repositoryOwner: owner,
+    repositoryName: name,
+    branch,
+  };
+  // A field the record leaves out matches any kept pair.
+  const declaredFields = {
+    host: host !== "",
+    owner: owner !== "",
+    name: name !== "",
+    branch: true,
+  };
+  const declaredKey = identityOf(declaredRecord, declaredFields);
   // One candidate per repository, so a pair kept under two spellings is not ambiguous.
   const candidates = [
     ...new Map(
       state.gitBranchRepositories
-        .filter((pair) => pair.branch === branch)
         .map((pair) => asListReadsIt(pair, state))
-        .filter((pair) => keyOf(pair) === declaredKey)
-        .map((pair) => [keyOf(pair, whole), pair] as const),
+        .filter((pair) => identityOf(pair, declaredFields) === declaredKey)
+        .map((pair) => [identityOf(pair, REPOSITORY), pair] as const),
     ).values(),
   ];
-  const inSession = keyOf(
+  const sessionRepository = identityOf(
     {
       repositoryHost: state.repositoryHost ?? "",
       repositoryOwner: state.repositoryOwner ?? "",
       repositoryName: state.repositoryName ?? "",
+      branch: "",
     },
-    { ...whole, host: false },
+    REPOSITORY,
   );
   const kept =
-    candidates.find((pair) => keyOf(pair, { ...whole, host: false }) === inSession) ??
+    candidates.find((pair) => identityOf(pair, REPOSITORY) === sessionRepository) ??
     (candidates.length === 1 ? candidates[0] : undefined);
   if (kept === undefined) return state;
   const declared = { ...kept, gitBranch: kept.branch };
