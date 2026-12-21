@@ -176,6 +176,25 @@ const ofTarget = ({
   target: string | null;
 }): boolean => target === null || targetId === target;
 
+/** Refuses a target the whole run never held, so a wrong id never reads as "nothing failed". */
+const assertTargetInRun = ({
+  results,
+  target,
+  complete,
+}: {
+  results: ExperimentRunResultsResponse;
+  target: string | null;
+  complete: boolean;
+}): void => {
+  if (target === null || !complete) return;
+  const targets = [...new Set(results.dataset.map((entry) => entry.targetId ?? ""))];
+  if (targets.includes(target)) return;
+  const known = targets.filter(Boolean).map((id) => `"${id}"`);
+  throw validationError(
+    `--target "${target}" is not a target of this run. Its targets are: ${known.join(", ") || "none"}`,
+  );
+};
+
 /**
  * Keeps the dataset rows `--index` names and drops the ones `--exclude-index` names. Run row
  * `r * repeat + k` is repetition `k` of dataset row `r`, so a named row takes all its repetitions.
@@ -274,6 +293,48 @@ const isFailedRow = ({
 }): boolean => {
   if (entry.error) return true;
   return evaluations.some((e) => isFailedEvaluation(e));
+};
+
+/**
+ * Comparison failures aren't visible through the dataset join: a comparison verdict covers
+ * every target on its row index, so it counts against each row at that index.
+ */
+const keepFailedRows = <
+  Row extends { entry: ExperimentRunDatasetEntry; evaluations: ExperimentRunEvaluation[] },
+>({
+  rows,
+  rowIndependentEvaluations,
+}: {
+  rows: Row[];
+  rowIndependentEvaluations: ExperimentRunEvaluation[];
+}): Row[] =>
+  rows.filter((row) =>
+    isFailedRow({
+      entry: row.entry,
+      evaluations: [
+        ...row.evaluations,
+        ...rowIndependentEvaluations.filter((e) => e.index === row.entry.index),
+      ],
+    }),
+  );
+
+/** Verdicts no dataset entry carries, such as a comparison judge's. */
+const rowIndependentOf = ({
+  results,
+  evaluatorFilter,
+  target,
+}: {
+  results: ExperimentRunResultsResponse;
+  evaluatorFilter: string | undefined;
+  target: string | null;
+}): ExperimentRunEvaluation[] => {
+  const datasetKeys = new Set(results.dataset.map((entry) => rowKey(entry.index, entry.targetId)));
+  return results.evaluations.filter(
+    (evaluation) =>
+      (!evaluatorFilter || evaluation.evaluator === evaluatorFilter) &&
+      ofTarget({ targetId: evaluation.targetId, target }) &&
+      !datasetKeys.has(rowKey(evaluation.index, evaluation.targetId)),
+  );
 };
 
 type RunStatus = ReturnType<typeof deriveRunStatus>;
@@ -468,52 +529,32 @@ export const experimentResultsCommand = async ({
       mustBeWhole: Boolean(options.requireComplete) || waitSeconds !== null,
     });
 
+    assertTargetInRun({ results, target, complete: completeness.complete });
+
     const evaluationsByRow = groupByRow({ evaluations: results.evaluations, evaluatorFilter });
 
     // Comparison evaluator verdicts: keyed to row, not (row, target).
     // They follow rows that survive filter and limit.
-    const datasetKeys = new Set(
-      results.dataset.map((entry) => rowKey(entry.index, entry.targetId)),
-    );
-    const rowIndependentEvaluations = results.evaluations.filter((evaluation) => {
-      if (evaluatorFilter && evaluation.evaluator !== evaluatorFilter) {
-        return false;
-      }
-      return !datasetKeys.has(rowKey(evaluation.index, evaluation.targetId));
-    });
+    const rowIndependentEvaluations = rowIndependentOf({ results, evaluatorFilter, target });
 
     // Determine evaluator columns to show, capped at 3 to keep table readable
     const evaluatorNames = evaluatorFilter
       ? [evaluatorFilter]
       : Array.from(new Set(results.evaluations.map((e) => e.evaluator))).slice(0, 3);
 
-    let rows = results.dataset.map((entry) => ({
-      entry,
-      evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
-    }));
-
-    // Comparison failures aren't visible through dataset join.
-    // Grouped by row index. The comparison covers the whole field on that row.
-    const rowIndependentByIndex = new Map<number, ExperimentRunEvaluation[]>();
-    for (const evaluation of rowIndependentEvaluations) {
-      const list = rowIndependentByIndex.get(evaluation.index) ?? [];
-      list.push(evaluation);
-      rowIndependentByIndex.set(evaluation.index, list);
-    }
-
-    if (filter === "failed") {
-      rows = rows.filter((r) =>
-        isFailedRow({
-          entry: r.entry,
-          evaluations: [...r.evaluations, ...(rowIndependentByIndex.get(r.entry.index) ?? [])],
-        }),
-      );
-    }
-
-    // Row indices narrow last, so they name dataset rows whatever the other filters dropped.
+    // Narrowing order: --target first (its rows, evaluations and comparison verdicts),
+    // then --index/--exclude-index, then --filter failed judged on what remains.
     const repeat = Math.max(results.repeat ?? 1, 1);
+    let rows = results.dataset
+      .filter((entry) => ofTarget({ targetId: entry.targetId, target }))
+      .map((entry) => ({
+        entry,
+        evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
+      }));
     rows = selectByIndex({ rows, selection, repeat });
-    rows = rows.filter((row) => ofTarget({ targetId: row.entry.targetId, target }));
+    if (filter === "failed") {
+      rows = keepFailedRows({ rows, rowIndependentEvaluations });
+    }
 
     const totalMatching = rows.length;
 
@@ -525,9 +566,9 @@ export const experimentResultsCommand = async ({
     // Carry a row-independent evaluation only when its row is in the answer,
     // so a verdict never describes a row the caller cannot see.
     const returnedIndices = new Set(rows.map((row) => row.entry.index));
-    const returnedRowIndependent = rowIndependentEvaluations
-      .filter((evaluation) => returnedIndices.has(evaluation.index))
-      .filter((evaluation) => ofTarget({ targetId: evaluation.targetId, target }));
+    const returnedRowIndependent = rowIndependentEvaluations.filter((evaluation) =>
+      returnedIndices.has(evaluation.index),
+    );
 
     return {
       data: {

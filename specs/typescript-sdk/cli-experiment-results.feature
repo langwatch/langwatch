@@ -129,6 +129,21 @@ Feature: CLI evaluation results command
     And an empty --target is refused before the run is read
 
   @unit
+  Scenario: A failed comparison does not fail a row of the target --target names
+    Given an experiment whose latest run compares targets "baseline" and "candidate"
+    And only the comparison judging row 0 errored
+    When I run `langwatch experiment results <experiment> --filter failed --target candidate`
+    Then no row is shown
+    And the comparison verdict is left out of the answer
+
+  @unit
+  Scenario: A target the run does not hold is refused
+    Given an experiment whose stored run holds targets "baseline" and "candidate"
+    When I run `langwatch experiment results <experiment> --filter failed --target typo`
+    Then the command fails with a validation error naming "baseline" and "candidate"
+    But a partial read whose target has no rows stored yet answers with no rows
+
+  @unit
   Scenario: Row indices that are not non-negative integers are refused
     When I run `langwatch experiment results <experiment> --exclude-index 1,x`
     Then the CLI says the flag takes comma-separated non-negative integers

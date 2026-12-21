@@ -86,6 +86,12 @@ const sampleResults = {
  * Comparison evaluator verdicts are keyed to row only, not (row, target).
  * They have no dataset entry to attach to. Test ensures they don't vanish.
  */
+const wholeRun = ({ rows, evaluations }: { rows: number; evaluations: number }) => ({
+  complete: true,
+  dataset: { received: rows, expected: rows },
+  evaluations: { received: evaluations, expected: evaluations },
+});
+
 const comparisonResults = {
   experimentId: "exp_2",
   runId: "run_2",
@@ -628,6 +634,41 @@ describe("experimentResultsCommand()", () => {
         expect(payload.dataset).toEqual([]);
       });
 
+      /** @scenario "A target the run does not hold is refused" */
+      it("refuses a target no dataset entry carries and names the run's targets", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          completeness: wholeRun({ rows: 4, evaluations: 4 }),
+        });
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { filter: "failed", target: "target_c" },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(oraMocks.fail).toHaveBeenCalledWith(
+          expect.stringContaining('--target "target_c" is not a target of this run'),
+        );
+        expect(oraMocks.fail).toHaveBeenCalledWith(
+          expect.stringContaining('"target_a", "target_b"'),
+        );
+      });
+
+      /** @scenario "A target the run does not hold is refused" */
+      it("answers a partial read whose target has no rows stored yet", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          completeness: { ...wholeRun({ rows: 4, evaluations: 4 }), complete: false },
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_c" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+        expect(payload.meta).toMatchObject({ complete: false, target: "target_c" });
+      });
+
       /** @scenario "User keeps only one target of a run that compares several" */
       it("refuses an empty target before reading the run", async () => {
         await expect(
@@ -985,6 +1026,31 @@ describe("experimentResultsCommand() — failures the row join cannot see", () =
 
       expect(result.data.dataset.length).toBeGreaterThan(0);
       expect(result.data.evaluations.some((e) => e.evaluator === "target_comparison")).toBe(true);
+    });
+  });
+
+  describe("given only the comparison failed and --target names one target", () => {
+    /** @scenario "A failed comparison does not fail a row of the target --target names" */
+    it("shows no rows under --filter failed, since nothing failed on that target", async () => {
+      const result = (await experimentResultsCommand({
+        experimentSlug: "exp",
+        options: { filter: "failed", target: "target_b" },
+      })) as { data: { dataset: unknown[]; evaluations: unknown[] } };
+
+      expect(result.data.dataset).toEqual([]);
+      expect(result.data.evaluations).toEqual([]);
+    });
+
+    /** @scenario "A failed comparison does not fail a row of the target --target names" */
+    it("leaves the comparison verdict out of the answer for that target", async () => {
+      const result = (await experimentResultsCommand({
+        experimentSlug: "exp",
+        options: { target: "target_b" },
+      })) as { data: { evaluations: { evaluator: string; targetId: string }[] } };
+
+      expect(result.data.evaluations.map((e) => [e.evaluator, e.targetId])).toEqual([
+        ["quality", "target_b"],
+      ]);
     });
   });
 
