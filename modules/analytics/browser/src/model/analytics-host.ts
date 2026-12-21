@@ -1,7 +1,7 @@
 /**
- * What analytics screens ask of their host app. No `pathname` — only two
- * screens still read the address. `setQuery` REPLACES the query rather than
- * merging, since a write here often means certain keys are now gone.
+ * What analytics screens ask of their host app. `pathname()` is only for a
+ * screen that rebuilds the address the reader is on. `setQuery` REPLACES the
+ * query rather than merging, since a write here often means certain keys are now gone.
  */
 
 import { isAggregateProjectKind } from "@langwatch/project-contract";
@@ -143,6 +143,9 @@ export abstract class AnalyticsHostApi {
   abstract featureFlag(flag: AnalyticsReleaseFlag): boolean | undefined;
 
   abstract route(): AnalyticsRouteReading;
+
+  /** The path the reader is on, without query or fragment; empty where the host has none. */
+  abstract pathname(): string;
 
   /** The drawn address with the mount's last query write that no render has drawn yet. */
   addressNow(): AnalyticsRouteReading {

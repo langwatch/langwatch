@@ -159,6 +159,10 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
     return this.live.now(this.route());
   }
 
+  pathname(): string {
+    return this.routeCapability.reading().pathname ?? "";
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },

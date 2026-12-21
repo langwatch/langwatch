@@ -6,11 +6,13 @@
 
 import { Center, Text, VStack } from "@langwatch/design-system/primitives";
 
+import type { OutsideDataFromCopy } from "../../model/board-data-from.ts";
+
 export function OutsideDataFrom({
   copy,
 }: {
   /** From `outsideDataFromMessage`, which names only the projects the reader can read. */
-  copy: Readonly<{ title: string; message: string }>;
+  copy: Readonly<OutsideDataFromCopy>;
 }) {
   return (
     <Center height="full" minHeight="120px" paddingX={6} data-testid="outside-data-from">
@@ -18,7 +20,8 @@ export function OutsideDataFrom({
         <Text textStyle="bodySm" fontWeight="medium">
           {copy.title}
         </Text>
-        <Text textStyle="caption" color="fg.muted">
+        {/* A capped list keeps every project on hover; the message itself counts the rest. */}
+        <Text textStyle="caption" color="fg.muted" title={copy.everyProject}>
           {copy.message}
         </Text>
       </VStack>

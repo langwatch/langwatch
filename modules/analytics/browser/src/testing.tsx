@@ -37,6 +37,8 @@ export type StubAnalyticsHostOptions = {
   /** A flag named here answers its value, `undefined` included; any other is off. */
   flags?: Readonly<Record<string, boolean | undefined>>;
   route?: AnalyticsRouteReading;
+  /** The path the reader is on; empty unless a test says otherwise. */
+  pathname?: string;
 };
 
 /** A member who reads and edits analytics; a test of a narrower role names its own grants. */
@@ -112,6 +114,10 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
 
   route(): AnalyticsRouteReading {
     return this.options.route ?? { params: {}, query: {} };
+  }
+
+  pathname(): string {
+    return this.options.pathname ?? "";
   }
 
   setQuery(next: Readonly<Record<string, string | undefined>>): void {

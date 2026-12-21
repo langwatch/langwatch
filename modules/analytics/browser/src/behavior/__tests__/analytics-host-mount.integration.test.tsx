@@ -227,17 +227,16 @@ function renderAtBoard(address: string) {
     seen.location = useLocation();
     return null;
   }
+  const atBoard = (
+    <RoutedHarness>
+      <Capture />
+    </RoutedHarness>
+  );
   render(
     <MemoryRouter initialEntries={[address]}>
       <Routes>
-        <Route
-          path="/dashboards/:dashboardId"
-          element={
-            <RoutedHarness>
-              <Capture />
-            </RoutedHarness>
-          }
-        />
+        <Route path="/dashboards/:dashboardId" element={atBoard} />
+        <Route path="/gateway/dashboards/:dashboardId" element={atBoard} />
       </Routes>
     </MemoryRouter>,
   );
@@ -263,6 +262,13 @@ describe("given a board opened by id at the organization level", () => {
       );
 
       expect(address()).toBe("/dashboards/board-b?range=7d&org=beta");
+    });
+
+    /** @scenario "A board of another organization I belong to offers to switch and open it" */
+    it("tells the screen the area's address it is on, for the switch to reopen", () => {
+      const { first } = renderAtBoard("/gateway/dashboards/board-b?range=7d");
+
+      expect(first.pathname()).toBe("/gateway/dashboards/board-b");
     });
   });
 });

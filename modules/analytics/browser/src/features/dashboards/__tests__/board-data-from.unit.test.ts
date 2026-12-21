@@ -429,6 +429,29 @@ describe("outsideDataFromMessage", () => {
         "names Ops, Billing and Shop, which aren't in this board's Data from",
       );
     });
+
+    /** @scenario "A widget outside Data from names the project it reads past" */
+    it("names the first three and counts the rest, keeping the whole list apart", () => {
+      const said = outsideDataFromMessage({
+        outside: ["ops", "billing", "shop", "search", "hidden-proj"],
+        readable: [...readable, { id: "search", name: "Search" }],
+        narrows: true,
+      });
+
+      expect(said.message).toContain("names Ops, Billing, Shop and 2 more, which aren't");
+      expect(said.everyProject).toBe("Ops, Billing, Shop, Search and a project you can't see");
+      expect(JSON.stringify(said)).not.toContain("hidden-proj");
+    });
+
+    it("keeps no separate list when every name fits", () => {
+      const said = outsideDataFromMessage({
+        outside: ["ops", "billing", "shop"],
+        readable,
+        narrows: true,
+      });
+
+      expect(said.everyProject).toBeUndefined();
+    });
   });
 
   describe("when a project outside is one I cannot read", () => {

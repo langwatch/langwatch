@@ -656,6 +656,7 @@ Feature: Organization-wide Dashboards area
     Then I see "This dashboard was deleted or isn't shared with you." and a "Back to Dashboards" button
     And the page names no organization and offers no switch
     And the same holds when a board of an organization I belong to cannot be opened there, or asking it fails
+    And the same holds when asking it again fails after it had answered, or reading my organizations fails
     # Evidence: a screenshot, and the resolve reads: one per organization I belong to
 
   @integration
@@ -665,6 +666,7 @@ Feature: Organization-wide Dashboards area
     Then I see "This dashboard is in Beta." and a "Switch to Beta and open" button
     When I click "Switch to Beta and open"
     Then "Beta" becomes my organization and "/dashboards/<id>" opens again, its query kept
+    And a link opened at "/gateway/dashboards/<id>" opens again at that address, in Gateway
     # Evidence: screenshots before and after the switch
 
   # The board runs in the project it opens in (`InProject`): that project's grants and events.

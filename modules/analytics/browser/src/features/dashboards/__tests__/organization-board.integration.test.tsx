@@ -7,7 +7,7 @@
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -99,11 +99,13 @@ const hostIn = (
   project: AnalyticsHostProject | undefined,
   options: StubAnalyticsHostOptions = {},
   query: Readonly<Record<string, string>> = {},
+  pathname = "/dashboards/board-org",
 ) =>
   new StubAnalyticsHost({
     ...options,
     project,
     route: { params: { dashboardId: "board-org" }, query },
+    pathname,
   });
 
 /** The LLM Ops top bar as a board sees it: the project in view, switched in place. */
@@ -137,6 +139,7 @@ function renderBoard({
   memberships,
   elsewhere = {},
   query = {},
+  pathname,
 }: {
   /** What resolve answers in the organization in view. */
   answer: unknown;
@@ -155,9 +158,16 @@ function renderBoard({
   elsewhere?: Readonly<Record<string, unknown>>;
   /** The page's query, which a switch keeps. */
   query?: Readonly<Record<string, string>>;
+  /** The address the board is open at; unset, `/dashboards/board-org`. */
+  pathname?: string;
 }) {
   const calls: UiProcedureCall[] = [];
-  const host = hostIn(projectInView ?? undefined, asLangyEditor ? LANGY_EDITOR : {}, query);
+  const host = hostIn(
+    projectInView ?? undefined,
+    asLangyEditor ? LANGY_EDITOR : {},
+    query,
+    pathname,
+  );
   const hosts = [host, ...switchTo.map((project) => hostIn(project))];
   const respond = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
@@ -191,8 +201,9 @@ function renderBoard({
       <OrganizationBoardScreen />
     </TopBarProjectSwitch>
   );
-  renderDashboards({ element, host, answer: respond });
-  return { host, hosts, calls, user: userEvent.setup({ pointerEventsCheck: 0 }) };
+  const { queryClient } = renderDashboards({ element, host, answer: respond });
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  return { host, hosts, calls, user, queryClient };
 }
 
 /** The projects the board's lists were read in, in order, once each. */
@@ -384,6 +395,23 @@ describe("a board opened at /dashboards/<id>", () => {
           { organizationSlug: BETA.slug, path: "/dashboards/board-org?range=7d" },
         ]);
       });
+
+      /** @scenario "A board of another organization I belong to offers to switch and open it" */
+      it("reopens a Gateway link in Gateway, not in Dashboards", async () => {
+        const { host, user } = renderBoard({
+          answer: NOT_HERE,
+          memberships: [ACME, BETA],
+          elsewhere: { [BETA.id]: OPENS_IN_BETA },
+          query: { range: "7d" },
+          pathname: "/gateway/dashboards/board-org",
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Switch to Beta and open" }));
+
+        expect(host.organizationSwitches).toEqual([
+          { organizationSlug: BETA.slug, path: "/gateway/dashboards/board-org?range=7d" },
+        ]);
+      });
     });
 
     describe("given it cannot be opened there either", () => {
@@ -407,6 +435,38 @@ describe("a board opened at /dashboards/<id>", () => {
 
         expect(await screen.findByRole("heading", { name: UNAVAILABLE })).toBeVisible();
         expectNoOtherOrganization();
+      });
+
+      /** @scenario "A board of an organization I am not a member of reads as not available" */
+      it("stops offering the switch when asking again fails after it had answered", async () => {
+        const elsewhere: Record<string, unknown> = { [BETA.id]: OPENS_IN_BETA };
+        const { queryClient } = renderBoard({
+          answer: NOT_HERE,
+          memberships: [ACME, BETA],
+          elsewhere,
+        });
+        await screen.findByRole("button", { name: "Switch to Beta and open" });
+
+        elsewhere[BETA.id] = new UiProcedureRefusal("forbidden", 403);
+        await act(() =>
+          queryClient.invalidateQueries({
+            predicate: ({ queryKey }) => JSON.stringify(queryKey).includes(BETA.id),
+          }),
+        );
+
+        expect(await screen.findByRole("heading", { name: UNAVAILABLE })).toBeVisible();
+        expectNoOtherOrganization();
+      });
+    });
+
+    describe("given reading my organizations fails", () => {
+      /** @scenario "A board of an organization I am not a member of reads as not available" */
+      it("says only what it says of a board that is not there", async () => {
+        const { calls } = renderBoard({ answer: NOT_HERE, dataFromReads: "refused" });
+
+        expect(await screen.findByRole("heading", { name: UNAVAILABLE })).toBeVisible();
+        expectNoOtherOrganization();
+        expect(resolvedIn(calls)).toEqual([ACME.id]);
       });
     });
   });

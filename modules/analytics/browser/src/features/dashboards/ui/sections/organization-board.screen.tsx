@@ -5,6 +5,7 @@
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
+import { areaBoardPath, organizationAreaBoardAt } from "@langwatch/analytics-client";
 import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks";
 import { Button, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
@@ -17,7 +18,7 @@ import { useBoardElsewhere } from "../../behavior/use-board-elsewhere.ts";
 import { holdDraftInDashboards, useDraftFrame } from "../../behavior/use-draft-board.ts";
 import { useOrganizationBoard } from "../../behavior/use-organization-board.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
-import { DRAFT_SEGMENT, organizationBoardPath, withQueryString } from "../../model/boards.ts";
+import { DRAFT_SEGMENT, withQueryString } from "../../model/boards.ts";
 import {
   OrganizationBoardElsewhere,
   OrganizationBoardUnavailable,
@@ -60,8 +61,10 @@ function NotInThisOrganization() {
   if (elsewhere.kind === "nowhere") return <OrganizationBoardUnavailable />;
   const { params, query } = host.route();
   const { slug, name } = elsewhere.organization;
+  // Reopened in the area it was shared from, so a Gateway link keeps the Gateway chrome.
+  const area = organizationAreaBoardAt(host.pathname())?.area ?? "dashboards";
   const path = withQueryString({
-    path: organizationBoardPath({ dashboardId: params.dashboardId ?? "" }),
+    path: areaBoardPath({ area, dashboardId: params.dashboardId ?? "" }),
     query: Object.fromEntries(Object.entries(query).filter(([key]) => !LEFT_BEHIND_KEYS.has(key))),
   });
   return (

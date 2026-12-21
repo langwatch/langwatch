@@ -346,9 +346,18 @@ function spokenList(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
+/** How many readable projects a card names before it counts the rest: a short card fits them. */
+export const OUTSIDE_DATA_FROM_NAMED_MAX = 3;
+
+/** A widget's outside-Data-from copy; `everyProject` is the uncapped list, set only when capped. */
+export type OutsideDataFromCopy = Pick<ChartQueryError, "title" | "message"> & {
+  everyProject?: string;
+};
+
 /**
  * What the card of a widget reading past Data from says, naming the projects outside that the
  * reader can read and only counting the rest: an unreadable project's name or id never shows.
+ * Past {@link OUTSIDE_DATA_FROM_NAMED_MAX} names, the rest are counted as "N more".
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 export function outsideDataFromMessage({
@@ -359,7 +368,7 @@ export function outsideDataFromMessage({
   outside: readonly string[];
   readable: readonly { id: string; name: string }[];
   narrows: boolean;
-}): Pick<ChartQueryError, "title" | "message"> {
+}): OutsideDataFromCopy {
   const { title } = OUTSIDE_DATA_FROM_ERROR;
   if (!narrows) {
     return {
@@ -377,13 +386,18 @@ export function outsideDataFromMessage({
     ...(unseen > 1 ? [`${unseen} projects you can't see`] : []),
   ];
   if (parts.length === 0) return { title, message: OUTSIDE_DATA_FROM_ERROR.message };
+  const capped = names.length > OUTSIDE_DATA_FROM_NAMED_MAX;
+  const said = capped
+    ? [
+        ...names.slice(0, OUTSIDE_DATA_FROM_NAMED_MAX),
+        `${outside.length - OUTSIDE_DATA_FROM_NAMED_MAX} more`,
+      ]
+    : parts;
   const which = outside.length === 1 ? "which isn't" : "which aren't";
-  return {
-    title,
-    message:
-      `This widget names ${spokenList(parts)}, ${which} in this board's Data from, so it reads ` +
-      "nothing. Edit its projects, or pick a wider Data from.",
-  };
+  const message =
+    `This widget names ${spokenList(said)}, ${which} in this board's Data from, so it reads ` +
+    "nothing. Edit its projects, or pick a wider Data from.";
+  return capped ? { title, message, everyProject: spokenList(parts) } : { title, message };
 }
 
 /** The one project the widgets read, which a card's projects line leaves unsaid. */

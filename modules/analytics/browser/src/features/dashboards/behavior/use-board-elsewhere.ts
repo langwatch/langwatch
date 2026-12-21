@@ -17,12 +17,12 @@ import {
 export function useBoardElsewhere(): BoardElsewhere {
   const host = useAnalyticsHost();
   const dashboardId = host.route().params.dashboardId ?? "";
-  const graph = analyticsApi.organization.getScopeGraph.useQuery({});
+  // Neither read is retried: a failing one would hold the not-available page on a spinner.
+  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { retry: false });
   const organizations = otherMemberOrganizations({
     graph: graph.data ?? [],
     organizationId: host.organizationId(),
   });
-  // Not retried: a failing organization would hold the not-available page on a spinner.
   const tries = analyticsApi.useQueries((t) =>
     organizations.map(({ id }) =>
       t.boards.resolve({ organizationId: id, dashboardId }, { retry: false }),
@@ -33,6 +33,10 @@ export function useBoardElsewhere(): BoardElsewhere {
   if (!graph.data) return { kind: "looking" };
   return boardElsewhere({
     organizations,
-    tries: tries.map(({ data, isError }) => ({ board: data, settled: data !== void 0 || isError })),
+    // A failed refetch keeps its last answer; it must not still offer the switch.
+    tries: tries.map(({ data, isError }) => ({
+      board: isError ? void 0 : data,
+      settled: data !== void 0 || isError,
+    })),
   });
 }

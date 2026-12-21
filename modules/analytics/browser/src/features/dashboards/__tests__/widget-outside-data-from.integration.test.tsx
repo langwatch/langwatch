@@ -7,11 +7,7 @@
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("../../dashboard-widget/ui/sections/sandboxed-chart-frame.tsx", () => ({
-  SandboxedChartFrame: () => <div data-testid="sandboxed-frame" />,
-}));
+import { describe, expect, it } from "vitest";
 
 import { StubAnalyticsHost } from "../../../testing.tsx";
 import { BoardDataFromContext } from "../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
@@ -33,6 +29,9 @@ const HIDDEN_ID = "proj-hidden-7f3a";
 const READABLE = [
   { id: "proj-shop", name: "Shop", slug: "shop" },
   { id: "proj-ops", name: "Ops", slug: "ops" },
+  { id: "proj-billing", name: "Billing", slug: "billing" },
+  { id: "proj-search", name: "Search", slug: "search" },
+  { id: "proj-support", name: "Support", slug: "support" },
 ];
 
 const widgetNaming = (projects: readonly string[]): BoardWidget => ({
@@ -46,9 +45,18 @@ const widgetNaming = (projects: readonly string[]): BoardWidget => ({
   placement: { graphId: "w-1", gridColumn: 0, gridRow: 0, colSpan: 4, rowSpan: 4 },
 });
 
-function renderCard({ projects, reads }: { projects: readonly string[]; reads: DataFromReads }) {
+function renderCard({
+  projects,
+  reads,
+  readableAnswered = true,
+}: {
+  projects: readonly string[];
+  reads: DataFromReads;
+  /** Unset, the readable projects answer at once; false, they never answer. */
+  readableAnswered?: boolean;
+}) {
   const answer = (call: UiProcedureCall): Promise<unknown> =>
-    call.path === "analytics.lwql.readableProjects"
+    call.path === "analytics.lwql.readableProjects" && readableAnswered
       ? Promise.resolve({ projects: READABLE })
       : new Promise<never>(() => void 0);
   return renderDashboards({
@@ -97,6 +105,45 @@ describe("given a board whose Data from is Shop", () => {
         await screen.findByText(/names Ops and a project you can't see, which aren't/),
       ).toBeVisible();
       expect(container.textContent).not.toContain(HIDDEN_ID);
+    });
+  });
+
+  describe("when the projects I can read have not answered yet", () => {
+    /** @scenario "A widget outside Data from never names a project I can't see" */
+    it("names no project while they load, so none reads as one I can't see", async () => {
+      renderCard({
+        projects: ["proj-ops", HIDDEN_ID],
+        reads: READS_SHOP,
+        readableAnswered: false,
+      });
+
+      expect(
+        await screen.findByText(
+          "This widget names data outside this board's Data from, so it reads nothing. Edit its " +
+            "projects, or pick a wider Data from.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(/you can't see/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when it names more projects than a short card fits", () => {
+    /** @scenario "A widget outside Data from names the project it reads past" */
+    it("names the first three, counts the rest, and keeps every name on hover", async () => {
+      renderCard({
+        projects: ["proj-ops", "proj-billing", "proj-search", "proj-support", HIDDEN_ID],
+        reads: READS_SHOP,
+      });
+
+      const message = await screen.findByText(
+        /^This widget names Ops, Billing, Search and 2 more, which aren't in/,
+      );
+      expect(message).toBeVisible();
+      expect(message).toHaveAttribute(
+        "title",
+        "Ops, Billing, Search, Support and a project you can't see",
+      );
+      expect(screen.getByTestId("outside-data-from").innerHTML).not.toContain(HIDDEN_ID);
     });
   });
 });
