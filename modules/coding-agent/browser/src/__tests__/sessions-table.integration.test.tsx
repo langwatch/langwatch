@@ -110,6 +110,8 @@ function sessionRow(over: Record<string, unknown> = {}) {
         number: 4218,
         url: "https://github.com/acme/widgets/pull/4218",
         title: "Link sessions to pull requests",
+        repositoryHost: "github.com",
+        repositoryFullName: "acme/widgets",
       },
     ],
     ...over,
@@ -364,6 +366,29 @@ describe("the personal Sessions table", () => {
       // The detail opens from the table's own query key now, rather than
       // through the application's drawer registry.
       expect(writtenQueries()).toEqual([{ pullRequest: "github.com|acme/widgets|4218" }]);
+    });
+
+    /** @scenario "A pull request from another repository opens in that repository" */
+    it("opens a subagent's pull request in the repository it was opened in", async () => {
+      pinSessions([
+        sessionRow({
+          pullRequests: [
+            {
+              number: 7,
+              url: "https://github.com/acme/gadgets/pull/7",
+              title: "Subagent work",
+              repositoryHost: "github.com",
+              repositoryFullName: "acme/gadgets",
+            },
+          ],
+        }),
+      ]);
+      const user = userEvent.setup();
+      renderTable();
+
+      await user.click(screen.getByText("#7"));
+
+      expect(writtenQueries()).toEqual([{ pullRequest: "github.com|acme/gadgets|7" }]);
     });
 
     /** @scenario "A pull request number is drawn as something to choose" */

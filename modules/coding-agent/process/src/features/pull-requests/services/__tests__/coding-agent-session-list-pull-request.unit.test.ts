@@ -36,7 +36,7 @@ const TENANT_ID = "project-1";
 const SESSION_ID = "session-across-repositories";
 const STARTED_AT_MS = TEST_NOW_MS - 120_000;
 
-type Declaration = { repositoryName: string; branch: string; subagentId?: string };
+type Declaration = { repositoryName: string; branch?: string; subagentId?: string };
 
 function createProjection(): CodingAgentSessionFoldProjection {
   return CodingAgentSessionFoldProjection.create({
@@ -116,7 +116,7 @@ function declarationEvent({
         "vcs.repository.host": "github.com",
         "vcs.repository.owner": "acme",
         "vcs.repository.name": declaration.repositoryName,
-        "vcs.ref.head.name": declaration.branch,
+        ...(declaration.branch === undefined ? {} : { "vcs.ref.head.name": declaration.branch }),
         ...(declaration.subagentId === undefined ? {} : { agent_id: declaration.subagentId }),
       },
     },
@@ -172,7 +172,13 @@ describe("CodingAgentSessionListPullRequestService", () => {
       expect(folded.repositoryName).toBe("widgets");
       expect(keys).toEqual(["acme/widgets@main", "acme/gadgets@feat/subagent-work"]);
       expect(keys).not.toContain("acme/widgets@feat/subagent-work");
-      expect(linked.get(sessionListKey(folded))?.map((row) => row.number)).toEqual([7]);
+      expect(linked.get(sessionListKey(folded))).toEqual([
+        expect.objectContaining({
+          number: 7,
+          repositoryHost: "github.com",
+          repositoryFullName: "acme/gadgets",
+        }),
+      ]);
     });
   });
 
@@ -279,6 +285,21 @@ describe("CodingAgentSessionListPullRequestService", () => {
         "https://github.com/acme/gadgets/pull/7",
         "https://github.com/acme/widgets/pull/7",
       ]);
+    });
+  });
+
+  describe("when a session moves repositories without naming a branch", () => {
+    /** @scenario A move to another repository keeps the repository of the branches before it */
+    it("still asks GitHub about the earlier branches in the repository they were driven in", async () => {
+      const folded = foldedSession(
+        [{ repositoryName: "gadgets" }],
+        stateCachedBeforePairs(["feat/old"]),
+      );
+
+      const { keys } = await listLookups({ sessions: [folded] });
+
+      expect(folded.repositoryName).toBe("gadgets");
+      expect(keys).toEqual(["acme/widgets@feat/old"]);
     });
   });
 });

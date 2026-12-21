@@ -454,6 +454,12 @@ Rule: A session lists every pull request it drove
     # further, in that detail's own header.
 
   @integration
+  Scenario: A pull request from another repository opens in that repository
+    Given a session row listing a pull request a subagent opened in another repository
+    When the user chooses the pull request number
+    Then the pull request's detail opens for the repository it was opened in
+
+  @integration
   Scenario: A pull request number is drawn as something to choose
     Given a session row that lists a pull request
     When the user reads the row

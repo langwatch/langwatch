@@ -336,7 +336,7 @@ export class CodingAgentSessionLogProjection {
       gitBranchRepositories:
         branch !== null
           ? this.withBranchRepository({ base, branch, repository })
-          : (base.gitBranchRepositories ?? []),
+          : this.pairsSeededFromNames(base),
     };
     // The context title is codex's prompt-derived name and fills an empty row only. The session
     // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces

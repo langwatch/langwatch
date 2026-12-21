@@ -323,6 +323,12 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
     Then both pull requests are linked to the session
 
   @unit
+  Scenario: A move to another repository keeps the repository of the branches before it
+    Given a session whose state was cached before branches kept their repository
+    When the session declares another repository without naming a branch
+    Then GitHub is asked about its earlier branches in the repository they were driven in
+
+  @unit
   Scenario: Fold state cached before branches kept their repository still folds
     Given fold state cached before branches kept their repository
     When the session declares a new branch

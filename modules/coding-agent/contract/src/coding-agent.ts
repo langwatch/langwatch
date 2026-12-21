@@ -572,14 +572,24 @@ export interface CodingAgentUsageTotalsInputSchema extends Named<
 export const codingAgentUsageTotalsInputSchema: CodingAgentUsageTotalsInputSchema =
   codingAgentUsageTotalsInputSchemaDefinition;
 
+/** One linked pull request, with the repository it was opened in (a subagent's may differ). */
 const codingAgentSessionListPullRequestSchemaDefinition = z
-  .object({ number: z.number(), url: z.string(), title: z.string() })
+  .object({
+    number: z.number(),
+    url: z.string(),
+    title: z.string(),
+    repositoryHost: z.string(),
+    repositoryFullName: z.string(),
+  })
   .strict();
 export interface CodingAgentSessionListPullRequestSchema extends Named<
   typeof codingAgentSessionListPullRequestSchemaDefinition
 > {}
 export const codingAgentSessionListPullRequestSchema: CodingAgentSessionListPullRequestSchema =
   codingAgentSessionListPullRequestSchemaDefinition;
+export type CodingAgentSessionListPullRequest = z.infer<
+  typeof codingAgentSessionListPullRequestSchema
+>;
 
 /** The exact row returned by the sessions screen. */
 const codingAgentSessionListRowSchemaDefinition = z

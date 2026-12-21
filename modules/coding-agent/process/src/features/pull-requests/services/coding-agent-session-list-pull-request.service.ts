@@ -1,6 +1,7 @@
 import type {
   CodingAgentSession,
   CodingAgentSessionBranchRepository,
+  CodingAgentSessionListPullRequest as ListedPullRequest,
 } from "@langwatch/coding-agent-contract";
 import type { GithubPullRequest, GithubApi } from "@langwatch/github-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -28,7 +29,7 @@ export class CodingAgentSessionListPullRequestService {
   async findForProject(input: {
     projectId: string;
     sessions: CodingAgentSession[];
-  }): Promise<Map<string, { number: number; url: string; title: string }[]>> {
+  }): Promise<Map<string, ListedPullRequest[]>> {
     const drives = this.listBranchDrives(input.sessions);
     if (drives.length === 0) {
       return new Map();
@@ -113,8 +114,8 @@ export class CodingAgentSessionListPullRequestService {
   private linkedPullRequests(
     drives: readonly ListBranchDrive[],
     candidates: readonly GithubPullRequest[],
-  ): Map<string, { number: number; url: string; title: string }[]> {
-    const found = new Map<string, Map<string, { number: number; url: string; title: string }>>();
+  ): Map<string, ListedPullRequest[]> {
+    const found = new Map<string, Map<string, ListedPullRequest>>();
     const byRepository = new Map<string, ListBranchDrive[]>();
     for (const drive of drives) {
       const key = `${drive.repositoryHost.toLowerCase()} ${drive.repositoryFullName.toLowerCase()}`;
@@ -156,6 +157,8 @@ export class CodingAgentSessionListPullRequestService {
           number: candidate.prNumber,
           url: candidate.htmlUrl,
           title: candidate.title,
+          repositoryHost: candidate.repositoryHost,
+          repositoryFullName: candidate.repositoryFullName,
         });
         found.set(sessionListKey(drive), rows);
       }
