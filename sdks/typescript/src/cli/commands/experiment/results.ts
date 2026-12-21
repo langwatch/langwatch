@@ -187,9 +187,12 @@ const assertTargetInRun = ({
   complete: boolean;
 }): void => {
   if (target === null || !complete) return;
-  const targets = [...new Set(results.dataset.map((entry) => entry.targetId ?? ""))];
-  if (targets.includes(target)) return;
-  const known = targets.filter(Boolean).map((id) => `"${id}"`);
+  const targets = new Set([
+    ...(results.targets ?? []).map(({ id }) => id),
+    ...results.dataset.map((entry) => entry.targetId ?? ""),
+  ]);
+  if (targets.has(target)) return;
+  const known = [...targets].filter(Boolean).map((id) => `"${id}"`);
   throw validationError(
     `--target "${target}" is not a target of this run. Its targets are: ${known.join(", ") || "none"}`,
   );
@@ -212,6 +215,27 @@ const selectByIndex = <Row extends { entry: { index: number } }>({
     const datasetRow = datasetRowOf({ index: row.entry.index, repeat });
     return (keep === null || keep.includes(datasetRow)) && !drop?.includes(datasetRow);
   });
+
+/** Rows `--index` named that no entry carries, warned on stderr so a gap never reads as a pass. */
+const missingRowsOf = ({
+  rows,
+  keep,
+  repeat,
+}: {
+  rows: { entry: { index: number } }[];
+  keep: number[] | null;
+  repeat: number;
+}): number[] | null => {
+  if (keep === null) return null;
+  const present = new Set(rows.map((row) => datasetRowOf({ index: row.entry.index, repeat })));
+  const missing = keep.filter((datasetRow) => !present.has(datasetRow));
+  if (missing.length > 0) {
+    console.error(
+      chalk.yellow(`No result for dataset rows ${missing.join(", ")} named by --index.`),
+    );
+  }
+  return missing;
+};
 
 /** The dataset row a run index belongs to: the key `--index` and `--exclude-index` take. */
 const datasetRowOf = ({ index, repeat }: { index: number; repeat: number }): number =>
@@ -307,16 +331,20 @@ const keepFailedRows = <
 }: {
   rows: Row[];
   rowIndependentEvaluations: ExperimentRunEvaluation[];
-}): Row[] =>
-  rows.filter((row) =>
+}): Row[] => {
+  const byIndex = new Map<number, ExperimentRunEvaluation[]>();
+  for (const evaluation of rowIndependentEvaluations) {
+    const list = byIndex.get(evaluation.index) ?? [];
+    list.push(evaluation);
+    byIndex.set(evaluation.index, list);
+  }
+  return rows.filter((row) =>
     isFailedRow({
       entry: row.entry,
-      evaluations: [
-        ...row.evaluations,
-        ...rowIndependentEvaluations.filter((e) => e.index === row.entry.index),
-      ],
+      evaluations: [...row.evaluations, ...(byIndex.get(row.entry.index) ?? [])],
     }),
   );
+};
 
 /** Verdicts no dataset entry carries, such as a comparison judge's. */
 const rowIndependentOf = ({
@@ -552,6 +580,7 @@ export const experimentResultsCommand = async ({
         evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
       }));
     rows = selectByIndex({ rows, selection, repeat });
+    const missingIndex = missingRowsOf({ rows, keep: selection.keep, repeat });
     if (filter === "failed") {
       rows = keepFailedRows({ rows, rowIndependentEvaluations });
     }
@@ -596,6 +625,8 @@ export const experimentResultsCommand = async ({
           evaluator: evaluatorFilter ?? null,
           index: selection.keep,
           excludeIndex: selection.drop,
+          /** Rows `--index` named that the answer holds no entry for: they did not run. */
+          missingIndex,
           target,
         },
       },

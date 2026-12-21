@@ -119,6 +119,7 @@ Feature: CLI evaluation results command
     When I run `langwatch experiment results <experiment> --index 0,2`
     Then the answer carries only rows 0 and 2 with their evaluations
     And the table says no rows matched when none of the indices exist
+    And `meta.missingIndex` lists every named row the answer holds no entry for, with a warning on stderr
 
   @unit
   Scenario: User keeps only one target of a run that compares several
@@ -142,6 +143,7 @@ Feature: CLI evaluation results command
     When I run `langwatch experiment results <experiment> --filter failed --target typo`
     Then the command fails with a validation error naming "baseline" and "candidate"
     But a partial read whose target has no rows stored yet answers with no rows
+    And a target the run recorded with no dataset entry answers with no rows
 
   @unit
   Scenario: Row indices that are not non-negative integers are refused

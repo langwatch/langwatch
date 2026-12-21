@@ -38,6 +38,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
+import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
 import { evaluatorColumnHeaders, experimentResultsCommand, parseIndexList } from "../results";
 
 class ProcessExitError extends Error {
@@ -561,7 +562,20 @@ describe("experimentResultsCommand()", () => {
         expect(payload.evaluations.map((e) => e.index).toSorted((a, b) => a - b)).toEqual([
           0, 0, 2,
         ]);
-        expect(payload.meta).toMatchObject({ index: [0, 2], excludeIndex: null });
+        expect(payload.meta).toMatchObject({ index: [0, 2], excludeIndex: null, missingIndex: [] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("lists the named rows the run holds no entry for", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,9" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0]);
+        expect(payload.meta).toMatchObject({ index: [0, 9], missingIndex: [9] });
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("dataset rows 9"));
       });
     });
 
@@ -640,18 +654,34 @@ describe("experimentResultsCommand()", () => {
           ...comparisonResults,
           completeness: wholeRun({ rows: 4, evaluations: 4 }),
         });
+        await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
         await expect(
           experimentResultsCommand({
             experimentSlug: "doc-qa",
             options: { filter: "failed", target: "target_c" },
           }),
         ).rejects.toMatchObject({ code: 1 });
-        expect(oraMocks.fail).toHaveBeenCalledWith(
-          expect.stringContaining('--target "target_c" is not a target of this run'),
-        );
-        expect(oraMocks.fail).toHaveBeenCalledWith(
-          expect.stringContaining('"target_a", "target_b"'),
-        );
+        await applyOutputContext(resolveOutputOptions({}, {}));
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        const { error } = JSON.parse(printed) as { error: { code: string; message: string } };
+        expect(error.code).toBe("validation_error");
+        expect(error.message).toContain('"target_a", "target_b"');
+      });
+
+      /** @scenario "A target the run does not hold is refused" */
+      it("accepts a target the run recorded that has no dataset entry", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          targets: [{ id: "target_c", name: "always throws" }],
+          completeness: wholeRun({ rows: 4, evaluations: 4 }),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_c" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+        expect(payload.meta).toMatchObject({ target: "target_c" });
       });
 
       /** @scenario "A target the run does not hold is refused" */
