@@ -450,6 +450,76 @@ describe.skipIf(clickHouseUrl === null)("coding_agent_sessions git context round
     expect(read!.usageByContext).toEqual([]);
     expect(read!.inputTokens).toBe(100);
   });
+
+  /** @scenario "Each branch's repository round-trips through the session row" */
+  it("writes each branch with its repository and reads them back in order", async () => {
+    const gitBranchRepositories = [
+      {
+        repositoryHost: "github.com",
+        repositoryOwner: "acme",
+        repositoryName: "widgets",
+        branch: "main",
+      },
+      {
+        repositoryHost: "github.com",
+        repositoryOwner: "acme",
+        repositoryName: "gadgets",
+        branch: "feat/subagent-work",
+      },
+    ];
+    const row = session({
+      tenantId,
+      sessionId: `${tag}-branch-repositories`,
+      startedAtMs: baseMs,
+      repositoryName: "widgets",
+      gitBranches: ["main", "feat/subagent-work"],
+      gitBranchRepositories,
+    });
+    await sessions.upsert(row, 30, []);
+
+    const read = await sessions.findBySessionId({
+      tenantId,
+      sessionId: `${tag}-branch-repositories`,
+      window: { fromMs: baseMs - 60_000, toMs: baseMs + 60_000 },
+    });
+
+    expect(read).not.toBeNull();
+    expect(read!.gitBranchRepositories).toEqual(gitBranchRepositories);
+    expect(read!.gitBranches).toEqual(["main", "feat/subagent-work"]);
+  });
+
+  /** @scenario "A session row from before branches kept their repository decodes with none" */
+  it("decodes a row written before the branch repository column with its names only", async () => {
+    const sessionId = `${tag}-pre-branch-repositories`;
+    // A writer from before migration 00148 emits no GitBranchRepositories field, so ClickHouse
+    // supplies the column's DEFAULT [].
+    await ch.insert({
+      table: "coding_agent_sessions",
+      values: [
+        {
+          TenantId: tenantId,
+          SessionId: sessionId,
+          StartedAt: new Date(baseMs),
+          Version: "2026-07-21",
+          RepositoryOwner: "acme",
+          RepositoryName: "widgets",
+          GitBranch: "feat/second",
+          GitBranches: ["feat/first", "feat/second"],
+        },
+      ],
+      format: "JSONEachRow",
+    });
+
+    const read = await sessions.findBySessionId({
+      tenantId,
+      sessionId,
+      window: { fromMs: baseMs - 60_000, toMs: baseMs + 60_000 },
+    });
+
+    expect(read).not.toBeNull();
+    expect(read!.gitBranchRepositories).toEqual([]);
+    expect(read!.gitBranches).toEqual(["feat/first", "feat/second"]);
+  });
 });
 
 describe.skipIf(clickHouseUrl === null)("coding_agent_sessions by repository branch", () => {

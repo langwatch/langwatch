@@ -55,6 +55,24 @@ export const codingAgentSessionContextUsageSchema: CodingAgentSessionContextUsag
   codingAgentSessionContextUsageSchemaDefinition;
 export type CodingAgentSessionContextUsage = z.infer<typeof codingAgentSessionContextUsageSchema>;
 
+/** One branch of a session's branch set with the repository it was declared in. */
+const codingAgentSessionBranchRepositorySchemaDefinition = z
+  .object({
+    repositoryHost: z.string(),
+    repositoryOwner: z.string(),
+    repositoryName: z.string(),
+    branch: z.string(),
+  })
+  .strict();
+export interface CodingAgentSessionBranchRepositorySchema extends Named<
+  typeof codingAgentSessionBranchRepositorySchemaDefinition
+> {}
+export const codingAgentSessionBranchRepositorySchema: CodingAgentSessionBranchRepositorySchema =
+  codingAgentSessionBranchRepositorySchemaDefinition;
+export type CodingAgentSessionBranchRepository = z.infer<
+  typeof codingAgentSessionBranchRepositorySchema
+>;
+
 /** The complete durable `coding_agent_sessions` read row. */
 const codingAgentSessionSchemaDefinition = z
   .object({
@@ -79,6 +97,8 @@ const codingAgentSessionSchemaDefinition = z
     repositoryName: z.string(),
     gitBranch: z.string(),
     gitBranches: z.array(z.string()),
+    /** Each branch with the repository it was declared in; empty on a row folded before 00148. */
+    gitBranchRepositories: z.array(codingAgentSessionBranchRepositorySchema).default([]),
     /** Where the session's usage went; empty on a row folded before 00099. */
     usageByContext: z.array(codingAgentSessionContextUsageSchema).default([]),
     gitWorktree: z.string(),

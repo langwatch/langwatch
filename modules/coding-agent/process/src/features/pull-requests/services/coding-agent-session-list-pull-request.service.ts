@@ -1,4 +1,7 @@
-import type { CodingAgentSession } from "@langwatch/coding-agent-contract";
+import type {
+  CodingAgentSession,
+  CodingAgentSessionBranchRepository,
+} from "@langwatch/coding-agent-contract";
 import type { GithubPullRequest, GithubApi } from "@langwatch/github-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -55,19 +58,38 @@ export class CodingAgentSessionListPullRequestService {
         continue;
       }
 
-      for (const headBranch of this.dependencies.assignments.branchesOf(session)) {
+      for (const branch of this.branchRepositoriesOf(session)) {
         drives.push({
           tenantId: session.tenantId,
           sessionId: session.sessionId,
           startedAtMs: session.startedAtMs,
-          repositoryHost: this.dependencies.github.normalizeRepositoryHost(session.repositoryHost),
-          repositoryFullName: `${session.repositoryOwner}/${session.repositoryName}`.toLowerCase(),
-          headBranch,
+          repositoryHost: this.dependencies.github.normalizeRepositoryHost(branch.repositoryHost),
+          repositoryFullName: `${branch.repositoryOwner}/${branch.repositoryName}`.toLowerCase(),
+          headBranch: branch.branch,
         });
       }
     }
 
     return drives;
+  }
+
+  /**
+   * Each branch with the repository it was declared in. A branch with none on record (a row
+   * folded before 00148, or a declaration that named no repository) takes the session's.
+   */
+  private branchRepositoriesOf(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
+    const declared = new Set(session.gitBranchRepositories.map((entry) => entry.branch));
+    const undeclared = this.dependencies.assignments
+      .branchesOf(session)
+      .filter((branch) => !declared.has(branch))
+      .map((branch) => ({
+        repositoryHost: session.repositoryHost,
+        repositoryOwner: session.repositoryOwner,
+        repositoryName: session.repositoryName,
+        branch,
+      }));
+
+    return [...session.gitBranchRepositories, ...undeclared];
   }
 
   private uniqueBranchKeys(

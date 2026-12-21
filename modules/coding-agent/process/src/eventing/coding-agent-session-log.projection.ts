@@ -1,4 +1,5 @@
 import {
+  type CodingAgentSessionBranchRepository,
   EVENTS_FOLD_TOOL_RUNS_AGENT_IDS,
   LOGS_ONLY_AGENT_IDS,
   WRAPPER_TOOL_NAMES_BY_AGENT_ID,
@@ -67,6 +68,12 @@ interface CodingAgentSessionLogProjectionInput {
 }
 
 /** What one log record's fold reads: the identity-stamped state and the record itself. */
+/** The repository a declaration names, each field falling back to the session's. */
+type DeclaredRepository = Pick<
+  CodingAgentSessionData,
+  "repositoryHost" | "repositoryOwner" | "repositoryName"
+>;
+
 type LogFoldStep = {
   base: CodingAgentSessionData;
   attrs: CodingAgentSessionLogProjectionInput["attributes"];
@@ -303,25 +310,22 @@ export class CodingAgentSessionLogProjection {
     // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
+    const repository = this.declaredRepository({ base, attrs });
     // A subagent's declaration names where that subagent works, not where the
-    // session is: the branch joins the set, and the row stays put.
+    // session is: the branch joins the set with its repository, and the row stays put.
     if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR])) {
       return branch === null
         ? base
-        : { ...base, gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch) };
+        : {
+            ...base,
+            gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch),
+            gitBranchRepositories: this.withBranchRepository({ base, branch, repository }),
+          };
     }
     const placed: CodingAgentSessionData = {
       ...base,
+      ...repository,
       agent: base.agent ?? agent ?? null,
-      repositoryHost:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
-        base.repositoryHost,
-      repositoryOwner:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_OWNER]) ??
-        base.repositoryOwner,
-      repositoryName:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_NAME]) ??
-        base.repositoryName,
       gitWorktree:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.WORKTREE]) ?? base.gitWorktree,
       gitBranch: branch ?? base.gitBranch,
@@ -329,6 +333,10 @@ export class CodingAgentSessionLogProjection {
         branch !== null
           ? this.stateProjection.addToBoundedSet(base.gitBranches, branch)
           : base.gitBranches,
+      gitBranchRepositories:
+        branch !== null
+          ? this.withBranchRepository({ base, branch, repository })
+          : base.gitBranchRepositories,
     };
     // The context title is codex's prompt-derived name and fills an empty row only. The session
     // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
@@ -341,6 +349,39 @@ export class CodingAgentSessionLogProjection {
       }),
       value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
       source: "name",
+    });
+  }
+
+  private declaredRepository({
+    base,
+    attrs,
+  }: Pick<LogFoldStep, "base" | "attrs">): DeclaredRepository {
+    const declared = (key: string): string | null => this.stateProjection.coerceString(attrs[key]);
+    return {
+      repositoryHost: declared(LANGWATCH.ATTR.REPOSITORY_HOST) ?? base.repositoryHost,
+      repositoryOwner: declared(LANGWATCH.ATTR.REPOSITORY_OWNER) ?? base.repositoryOwner,
+      repositoryName: declared(LANGWATCH.ATTR.REPOSITORY_NAME) ?? base.repositoryName,
+    };
+  }
+
+  /** A branch with no known repository stays a bare name; readers give it the session's. */
+  private withBranchRepository({
+    base,
+    branch,
+    repository,
+  }: {
+    base: CodingAgentSessionData;
+    branch: string;
+    repository: DeclaredRepository;
+  }): CodingAgentSessionBranchRepository[] {
+    if (repository.repositoryOwner === null || repository.repositoryName === null) {
+      return base.gitBranchRepositories;
+    }
+    return this.stateProjection.addBranchRepository(base.gitBranchRepositories, {
+      repositoryHost: repository.repositoryHost ?? "",
+      repositoryOwner: repository.repositoryOwner,
+      repositoryName: repository.repositoryName,
+      branch,
     });
   }
 

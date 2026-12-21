@@ -1,5 +1,6 @@
 import {
   AUXILIARY_SESSION_FACT,
+  type CodingAgentSessionBranchRepository,
   type CodingAgentSessionContextUsage,
   classifyToolCall,
   isUsableSessionTitle,
@@ -64,6 +65,8 @@ export interface CodingAgentSessionData {
   gitBranch: string | null;
   /** Bounded first-seen history used for pull-request mapping. */
   gitBranches: string[];
+  /** Each branch with the repository it was declared in, first seen first. */
+  gitBranchRepositories: CodingAgentSessionBranchRepository[];
   gitWorktree: string | null;
   title: string | null;
   /** Persists title precedence across row read-back. */
@@ -162,6 +165,8 @@ export const MAX_SET = SESSION_SET_LIMIT;
  * per pull request reaches fifty in weeks. A record of exactly this size reads as saturated.
  */
 export const MAX_USAGE_CONTEXTS = 200;
+/** One branch name can sit in two repositories, so the pairs get room past the set's bound. */
+export const MAX_BRANCH_REPOSITORIES = 2 * MAX_SET;
 
 const TITLE_RANK: Record<SessionTitleSource, number> = {
   prompt: 1,
@@ -203,6 +208,7 @@ export class CodingAgentSessionStateProjection {
       repositoryName: null,
       gitBranch: null,
       gitBranches: [],
+      gitBranchRepositories: [],
       gitWorktree: null,
       title: null,
       titleSource: null,
@@ -299,6 +305,17 @@ export class CodingAgentSessionStateProjection {
 
   addToBoundedSet(set: string[], value: string): string[] {
     if (set.includes(value) || set.length >= MAX_SET) return set;
+    return [...set, value];
+  }
+
+  /** Keeps a branch with its repository once, first seen first, up to `MAX_BRANCH_REPOSITORIES`. */
+  addBranchRepository(
+    set: CodingAgentSessionBranchRepository[],
+    value: CodingAgentSessionBranchRepository,
+  ): CodingAgentSessionBranchRepository[] {
+    const key = contextUsageKey(value);
+    if (set.length >= MAX_BRANCH_REPOSITORIES) return set;
+    if (set.some((entry) => contextUsageKey(entry) === key)) return set;
     return [...set, value];
   }
 

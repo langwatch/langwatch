@@ -282,6 +282,33 @@ Rule: Sessions attach to pull requests by the pull request's lifetime
     When sessions are assigned to pull requests
     Then it attaches to the same pull request as its lower case twin
 
+Rule: The Sessions list looks each branch up in the repository it was declared in
+
+  # A session's branch set spans repositories: a subagent declares a branch in
+  # another checkout, and the main thread can move between repositories. A
+  # branch name looked up in the wrong repository links an unrelated pull
+  # request that shares the name, and misses the real one.
+
+  @unit
+  Scenario: A subagent's branch in another repository is looked up in that repository
+    Given a session in one repository whose subagent declared a branch in another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about the subagent's branch in the subagent's repository
+    And never about that branch in the session's repository
+    And the subagent's pull request is linked to the session
+
+  @unit
+  Scenario: A branch the main thread drove before moving repositories keeps its repository
+    Given a session that drove a branch in one repository and then moved to another
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each branch in the repository it was driven in
+
+  @unit
+  Scenario: A session row that kept branch names only is looked up in the session's repository
+    Given a session row written before branches kept their repository
+    When the Sessions list reads its pull requests
+    Then GitHub is asked about each of its branches in the session's repository
+
 Rule: Pull request status is read live, never maintained by the queue
 
   @unit

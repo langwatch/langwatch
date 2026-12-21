@@ -213,6 +213,35 @@ Rule: A session remembers every branch it drove
     When the session fold runs
     Then the set holds the first branches it saw and no more
 
+  # The branch set holds names only; a branch name means nothing without its
+  # repository, so the row also keeps each branch with the repository it was
+  # declared in, and readers look pull requests up there.
+
+  @unit
+  Scenario: A branch the session drove keeps its repository after the session moves on
+    Given a session that drove a branch in one repository
+    When the session declares a branch in another repository
+    Then each branch is kept with the repository it was declared in
+
+  @unit
+  Scenario: A subagent's branch is kept with the repository the subagent declared
+    Given a session that declared a repository and branch
+    When a subagent declares another repository and branch
+    Then the subagent's branch is kept with the subagent's repository
+    And the session's repository stays as it was
+
+  @unit
+  Scenario: One branch name in two repositories is kept once for each
+    Given a session that declared a branch in one repository
+    When a subagent declares the same branch name in another repository
+    Then the branch is kept once with each repository
+
+  @unit
+  Scenario: The branches' repositories survive the row and rebuild identically
+    Given a session that drove branches in two repositories
+    When the session fold writes its row and the state is rebuilt from it
+    Then the rebuilt state keeps each branch with the same repository
+
 Rule: The session title lifts from the generated conversation title
 
   @unit
@@ -269,6 +298,18 @@ Rule: The session row stores and reads back the git context
     Given a session that drove several branches
     When the session fold writes and the row is read back
     Then the row carries every branch it drove, in the order they were reported
+
+  @integration
+  Scenario: Each branch's repository round-trips through the session row
+    Given a session that drove branches in two repositories
+    When the session fold writes and the row is read back
+    Then the row keeps each branch with the repository it was declared in
+
+  @integration
+  Scenario: A session row from before branches kept their repository decodes with none
+    Given a session row written before the branch repository column existed
+    When the row is read back
+    Then the session decodes with its branch set and no branch repositories
 
   @unit
   Scenario: A session row from before the branch set column falls back to its one branch

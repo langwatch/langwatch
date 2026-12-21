@@ -12,6 +12,7 @@ import { tenantScope, tenantSet } from "@langwatch/clickhouse-markers";
 import type {
   CodingAgentSession,
   CodingAgentSessionBranchRecord,
+  CodingAgentSessionBranchRepository,
   CodingAgentSessionContextUsage,
   CodingAgentDailySessionCount,
   CodingAgentUsageCount,
@@ -189,6 +190,8 @@ interface ClickHouseWriteRecord {
   RepositoryName: string;
   GitBranch: string;
   GitBranches: string[];
+  // Array(Tuple(RepositoryHost, RepositoryOwner, RepositoryName, Branch)), migration 00148.
+  GitBranchRepositories: [string, string, string, string][];
   GitWorktree: string;
   Title: string;
   TitleSource: string;
@@ -353,6 +356,12 @@ function toRecord({
     RepositoryName: row.repositoryName,
     GitBranch: row.gitBranch,
     GitBranches: row.gitBranches,
+    GitBranchRepositories: row.gitBranchRepositories.map((entry) => [
+      entry.repositoryHost,
+      entry.repositoryOwner,
+      entry.repositoryName,
+      entry.branch,
+    ]),
     UsageByContext: row.usageByContext.map((usage) => [
       usage.repositoryHost,
       usage.repositoryOwner,
@@ -1519,6 +1528,20 @@ const asContextUsageRows = (value: unknown): CodingAgentSessionContextUsage[] =>
       })
     : [];
 
+/** Parse `GitBranchRepositories`; a row from before 00148 carries the DEFAULT []. */
+const asBranchRepositories = (value: unknown): CodingAgentSessionBranchRepository[] =>
+  Array.isArray(value)
+    ? value.map((entry) => {
+        const tuple: unknown[] = Array.isArray(entry) ? entry : [];
+        return {
+          repositoryHost: asString(tuple[0]),
+          repositoryOwner: asString(tuple[1]),
+          repositoryName: asString(tuple[2]),
+          branch: asString(tuple[3]),
+        };
+      })
+    : [];
+
 const asNumberMap = (value: unknown): Record<string, number> => {
   const parsed = numberMapSchema.safeParse(value);
   if (!parsed.success) {
@@ -1631,6 +1654,7 @@ function fromRecord(record: Record<string, unknown>): CodingAgentSessionRow {
     gitBranch: asString(record.GitBranch),
     usageByContext: asContextUsageRows(record.UsageByContext),
     gitBranches: asStringArray(record.GitBranches),
+    gitBranchRepositories: asBranchRepositories(record.GitBranchRepositories),
     gitWorktree: asString(record.GitWorktree),
     title: asString(record.Title),
     titleSource: asString(record.TitleSource),

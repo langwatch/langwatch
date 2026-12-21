@@ -3907,6 +3907,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       AgentReportedCostUsd: { access: { allOf: ["cost:view"] } },
       Auxiliary: "inherit",
       UsageByContext: "omit",
+      GitBranchRepositories: "omit",
     },
   }),
   coding_session_events: defineTableCatalogue({

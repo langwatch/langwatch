@@ -1,0 +1,188 @@
+/**
+ * The Sessions list asks GitHub about each branch in the repository it was declared in, from
+ * the row the real session fold writes.
+ * @see specs/coding-agent/pull-request-linkage.feature
+ */
+import {
+  LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
+  type CodingAgentSession,
+  type LogFactsContributedEvent,
+} from "@langwatch/coding-agent-contract";
+import { createTenantId } from "@langwatch/eventing";
+import { describe, expect, it } from "vitest";
+
+import { TestModelProviderService } from "../../../../__tests__/fixtures/coding-agent-processing.fixture.ts";
+import {
+  TEST_NOW_MS,
+  TestGithubService,
+  createTestProjects,
+  pullRequest,
+  session,
+} from "../../../../__tests__/fixtures/coding-agent.fixture.ts";
+import { ClaudeAnswersTraceCanonicalisation } from "../../../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
+import {
+  CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
+  CodingAgentSessionFoldProjection,
+} from "../../../../eventing/coding-agent-session.projection.ts";
+import { toCodingAgentSessionRow } from "../../../../rules/coding-agent-session-row-mapper.rules.ts";
+import { CodingAgentPullRequestAssignmentService } from "../coding-agent-pull-request-assignment.service.ts";
+import {
+  CodingAgentSessionListPullRequestService,
+  sessionListKey,
+} from "../coding-agent-session-list-pull-request.service.ts";
+
+const TENANT_ID = "project-1";
+const SESSION_ID = "session-across-repositories";
+const STARTED_AT_MS = TEST_NOW_MS - 120_000;
+
+type Declaration = { repositoryName: string; branch: string; subagentId?: string };
+
+/** The row the session fold writes after these `langwatch ingest context` declarations. */
+function foldedSession(declarations: readonly Declaration[]): CodingAgentSession {
+  const projection = CodingAgentSessionFoldProjection.create({
+    store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
+    traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
+    modelProviders: new TestModelProviderService(() => 0),
+  });
+  let state = projection.init();
+  for (const [index, declaration] of declarations.entries()) {
+    state = projection.handleCodingAgentSessionLogFactsContributed(
+      declarationEvent({ declaration, timeMs: STARTED_AT_MS + index * 1_000 }),
+      state,
+    );
+  }
+
+  return toCodingAgentSessionRow({
+    state,
+    tenantId: TENANT_ID,
+    sessionId: SESSION_ID,
+    version: CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
+  });
+}
+
+function declarationEvent({
+  declaration,
+  timeMs,
+}: {
+  declaration: Declaration;
+  timeMs: number;
+}): LogFactsContributedEvent {
+  return {
+    id: `evt-${timeMs}`,
+    aggregateId: SESSION_ID,
+    aggregateType: "coding_agent_session",
+    createdAt: timeMs,
+    occurredAt: timeMs,
+    version: "2025-01-01",
+    tenantId: createTenantId(TENANT_ID),
+    type: LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
+    data: {
+      tenantId: TENANT_ID,
+      sessionId: SESSION_ID,
+      sessionKeySource: "provider",
+      agent: "claude_code",
+      occurredAt: timeMs,
+      recordId: `rec-${timeMs}`,
+      traceId: null,
+      spanId: null,
+      timeUnixMs: timeMs,
+      severityNumber: 9,
+      providerKind: "claude_code",
+      scopeName: "com.anthropic.claude_code.events",
+      facts: {
+        "event.name": "langwatch.session_context",
+        "vcs.repository.host": "github.com",
+        "vcs.repository.owner": "acme",
+        "vcs.repository.name": declaration.repositoryName,
+        "vcs.ref.head.name": declaration.branch,
+        ...(declaration.subagentId === undefined ? {} : { agent_id: declaration.subagentId }),
+      },
+    },
+  };
+}
+
+async function listLookups({
+  sessions,
+  github = new TestGithubService(),
+}: {
+  sessions: CodingAgentSession[];
+  github?: TestGithubService;
+}) {
+  const service = CodingAgentSessionListPullRequestService.create({
+    github,
+    projects: createTestProjects(),
+    assignments: CodingAgentPullRequestAssignmentService.create(),
+  });
+  const linked = await service.findForProject({ projectId: TENANT_ID, sessions });
+  const keys = github.branchLookupInputs.flatMap((input) =>
+    input.keys.map((key) => `${key.repositoryFullName}@${key.headBranch}`),
+  );
+
+  return { keys, linked };
+}
+
+describe("CodingAgentSessionListPullRequestService", () => {
+  describe("when a subagent declared a branch in another repository", () => {
+    /** @scenario A subagent's branch in another repository is looked up in that repository */
+    it("asks GitHub about that branch in the subagent's repository and links its pull request", async () => {
+      const github = new TestGithubService();
+      github.pullRequests = [
+        pullRequest({
+          repositoryFullName: "acme/gadgets",
+          headBranch: "feat/subagent-work",
+          prNumber: 7,
+          htmlUrl: "https://github.com/acme/gadgets/pull/7",
+        }),
+        pullRequest({
+          repositoryFullName: "acme/widgets",
+          headBranch: "feat/subagent-work",
+          prNumber: 9,
+          htmlUrl: "https://github.com/acme/widgets/pull/9",
+        }),
+      ];
+      const folded = foldedSession([
+        { repositoryName: "widgets", branch: "main" },
+        { repositoryName: "gadgets", branch: "feat/subagent-work", subagentId: "agent-a" },
+      ]);
+
+      const { keys, linked } = await listLookups({ sessions: [folded], github });
+
+      expect(folded.repositoryName).toBe("widgets");
+      expect(keys).toEqual(["acme/widgets@main", "acme/gadgets@feat/subagent-work"]);
+      expect(keys).not.toContain("acme/widgets@feat/subagent-work");
+      expect(linked.get(sessionListKey(folded))?.map((row) => row.number)).toEqual([7]);
+    });
+  });
+
+  describe("when the main thread moved to another repository", () => {
+    /** @scenario A branch the main thread drove before moving repositories keeps its repository */
+    it("asks GitHub about each branch in the repository it was driven in", async () => {
+      const folded = foldedSession([
+        { repositoryName: "widgets", branch: "feat/first" },
+        { repositoryName: "gadgets", branch: "feat/second" },
+      ]);
+
+      const { keys } = await listLookups({ sessions: [folded] });
+
+      expect(folded.repositoryName).toBe("gadgets");
+      expect(keys).toEqual(["acme/widgets@feat/first", "acme/gadgets@feat/second"]);
+    });
+  });
+
+  describe("when the row kept branch names only", () => {
+    /** @scenario A session row that kept branch names only is looked up in the session's repository */
+    it("asks GitHub about each branch in the session's repository", async () => {
+      const legacy = session({
+        repositoryOwner: "acme",
+        repositoryName: "widgets",
+        gitBranch: "feat/second",
+        gitBranches: ["feat/first", "feat/second"],
+      });
+
+      const { keys } = await listLookups({ sessions: [legacy] });
+
+      expect(legacy.gitBranchRepositories).toEqual([]);
+      expect(keys).toEqual(["acme/widgets@feat/first", "acme/widgets@feat/second"]);
+    });
+  });
+});

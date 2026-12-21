@@ -769,6 +769,91 @@ describe("CodingAgentSessionFoldProjection", () => {
       expect(state.gitBranch).toBe(`feat/${MAX_SET + 9}`);
     });
 
+    const inRepository = (repositoryName: string, branch: string) => ({
+      repositoryHost: "github.com",
+      repositoryOwner: "acme",
+      repositoryName,
+      branch,
+    });
+
+    /** @scenario A branch the session drove keeps its repository after the session moves on */
+    it("keeps each branch with the repository it was declared in when the session moves", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts({ "vcs.ref.head.name": "feat/a" }) }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({ "vcs.repository.name": "gadgets", "vcs.ref.head.name": "feat/b" }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("gadgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "feat/a"),
+        inRepository("gadgets", "feat/b"),
+      ]);
+    });
+
+    /** @scenario A subagent's branch is kept with the repository the subagent declared */
+    it("keeps a subagent's branch with the subagent's repository, not the session's", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({
+          facts: contextFacts({
+            "vcs.repository.name": "gadgets",
+            "vcs.ref.head.name": "feat/subagent-work",
+            agent_id: "agent-a",
+          }),
+          timeMs: 2_500,
+        }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("gadgets", "feat/subagent-work"),
+      ]);
+    });
+
+    /** @scenario One branch name in two repositories is kept once for each */
+    it("keeps one branch name once per repository it was declared in", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      for (const [index, agentId] of ["agent-a", "agent-b"].entries()) {
+        state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: contextFacts({ "vcs.repository.name": "gadgets", agent_id: agentId }),
+            timeMs: 2_500 + index,
+          }),
+          state,
+        );
+      }
+
+      expect(state.gitBranches).toEqual(["main"]);
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("gadgets", "main"),
+      ]);
+    });
+
     /** @scenario A session context event from Codex folds its git identity */
     /** @scenario A session context event from opencode folds its git identity */
     /** @scenario A session context event from pi folds its git identity */
@@ -2668,6 +2753,42 @@ describe("usage by declared context", () => {
       // A row from before the column decodes to no record.
       expect(codingAgentSessionStateFromRow({ ...row, usageByContext: [] }).usageByContext).toEqual(
         {},
+      );
+    });
+
+    /** @scenario The branches' repositories survive the row and rebuild identically */
+    it("writes each branch with its repository and decodes them back in order", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+      for (const [index, repositoryName] of ["widgets", "gadgets"].entries()) {
+        state = projection.handleCodingAgentSessionLogFactsContributed(
+          logFactsEvent({
+            facts: {
+              "event.name": "langwatch.session_context",
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "acme",
+              "vcs.repository.name": repositoryName,
+              "vcs.ref.head.name": `feat/${repositoryName}`,
+            },
+            timeMs: 1_000 + index * 500,
+          }),
+          state,
+        );
+      }
+
+      const row = toCodingAgentSessionRow({
+        state,
+        tenantId: "tenant-1",
+        sessionId: SESSION_ID,
+        version: CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
+      });
+
+      expect(row.gitBranchRepositories.map((entry) => entry.repositoryName)).toEqual([
+        "widgets",
+        "gadgets",
+      ]);
+      expect(codingAgentSessionStateFromRow(row).gitBranchRepositories).toEqual(
+        state.gitBranchRepositories,
       );
     });
   });
