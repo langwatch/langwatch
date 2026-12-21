@@ -78,7 +78,8 @@ afterAll(async () => {
 });
 
 function buildAuth({ guarded }: { guarded: boolean }) {
-  const db: Record<string, Record<string, unknown>[]> = {
+  type Rows = Record<string, unknown>[];
+  const db: { user: Rows; session: Rows; account: Rows; verification: Rows } = {
     user: [],
     session: [],
     account: [],
