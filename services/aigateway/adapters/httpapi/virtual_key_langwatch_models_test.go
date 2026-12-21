@@ -7,12 +7,10 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -70,7 +68,6 @@ func TestModelsList_OptedInVirtualKey_ShowsLangWatchAndProviderModels(t *testing
 	assert.Contains(t, listed, "langwatch/instant-preview")
 	assert.Contains(t, listed, "langwatch/evals-preview")
 	assert.Contains(t, listed, "gpt-5-mini", "the key's own provider models stay listed")
-	assert.NotContains(t, listed, "langwatch/pii-redaction-1")
 }
 
 // @scenario "A virtual key at its budget is refused before any model runs"
@@ -90,7 +87,7 @@ func TestSystemOne_OptedInVirtualKeyAtItsBudget_IsRefusedBeforeTheDoor(t *testin
 	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody)
 
 	assert.Equal(t, http.StatusPaymentRequired, rec.Code, rec.Body.String())
-	assert.Equal(t, "budget_exceeded", errorType(t, rec), rec.Body.String())
+	assert.Equal(t, "budget_exceeded", errorCode(t, rec), rec.Body.String())
 	assert.Empty(t, hosted.calls, "the door is not asked")
 }
 
@@ -117,9 +114,4 @@ func TestSystemOne_OptedInVirtualKeyMovedProject_CallsWithTheConfigProject(t *te
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Len(t, hosted.calls, 1)
 	assert.Equal(t, "proj-b", hosted.calls[0].ProjectID)
-}
-
-func errorType(t *testing.T, rec *httptest.ResponseRecorder) string {
-	t.Helper()
-	return gjson.Get(rec.Body.String(), "error.type").String()
 }

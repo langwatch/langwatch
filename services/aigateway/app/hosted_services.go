@@ -63,7 +63,7 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		Operation:      call.Operation,
 		VirtualKeyID:   bundle.VirtualKeyID,
 		OrganizationID: bundle.OrganizationID,
-		ProjectID:      bundle.ProjectID,
+		ProjectID:      hostedProjectID(bundle, call.Operation),
 		Body:           call.Body,
 	})
 	if err != nil {
@@ -73,6 +73,17 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		return domain.HostedServiceResponse{}, refusal
 	}
 	return answer, nil
+}
+
+// hostedProjectID is the project a hosted call is charged to. A virtual key's
+// LangWatch models call takes the trace project from the same config that
+// served it the models, never the sign-in token's, which may predate a move
+// (ADR-269 decision 6).
+func hostedProjectID(bundle *domain.Bundle, op domain.HostedServiceOperation) string {
+	if op.LangWatchModels() && !bundle.LangWatchModelsOnly {
+		return bundle.Config.TraceProjectID
+	}
+	return bundle.ProjectID
 }
 
 // creditsTips names the way out of each credits refusal, by code.

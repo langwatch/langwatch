@@ -6,6 +6,7 @@ Feature: A virtual key with its own budget calls LangWatch models
   # ADR-269. The organisation's payer pays (credits, monthly bill or licence, ADR-252);
   # the key's budget is only a cap, charged by each call's price. Off by default.
   # The key needs a trace project its scopes reach: that project carries the call.
+  # Every key written today names one (virtual-key-creation.feature), so no save refuses it.
   # PII routes stay LangWatch API key only. Issue #10830.
 
   Background:
@@ -26,14 +27,8 @@ Feature: A virtual key with its own budget calls LangWatch models
   @unit
   Scenario: A key whose scopes do not reach its trace project is offered no LangWatch models
     Given a virtual key with LangWatch models switched on
-    And its scopes no longer reach its trace project
+    And its scopes no longer reach its trace project, or it has none from before trace projects were required
     Then the key's gateway config lists no LangWatch model
-
-  @integration
-  Scenario: LangWatch models cannot be switched on for a key without a trace project
-    Given a virtual key without a trace project
-    When an admin switches LangWatch models on through the API
-    Then the change is refused with status 422
 
   @unit
   Scenario: A changed LangWatch model price moves a switched-on key's config version

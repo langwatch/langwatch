@@ -698,16 +698,22 @@ export const NO_PROVIDER_EXCLUSIONS = {
 
 /**
  * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
- * project's provider credentials or agent targets (ruling 2), keeping its budgets; others as built.
+ * project's provider credentials or agent targets (ruling 2), keeping its budgets; a customer key
+ * with LangWatch models on gets them beside its own reach (ADR-269); others as built.
  */
 export function confineToLangwatchModels({
   vkId,
+  servesLangwatchModels,
   payload,
 }: {
   vkId: string;
+  servesLangwatchModels: boolean;
   payload: GatewayConfigPayload;
 }): GatewayConfigPayload {
-  if (!isLangwatchModelsKeyId(vkId)) return payload;
+  if (!isLangwatchModelsKeyId(vkId)) {
+    const models = servedLangwatchModels({ vkId, servesLangwatchModels });
+    return models.length === 0 ? payload : { ...payload, ...langwatchModelsBundleWire({ models }) };
+  }
   return {
     ...payload,
     ...langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }),
@@ -718,9 +724,29 @@ export function confineToLangwatchModels({
   };
 }
 
+/** The LangWatch models a key serves; a customer key never gets PII, kept for Strict (ADR-269). */
+function servedLangwatchModels({
+  vkId,
+  servesLangwatchModels,
+}: {
+  vkId: string;
+  servesLangwatchModels: boolean;
+}): readonly LangWatchHostedModel[] {
+  if (isLangwatchModelsKeyId(vkId)) return LANGWATCH_HOSTED_MODELS;
+  if (!servesLangwatchModels) return [];
+  return LANGWATCH_HOSTED_MODELS.filter((model) => model.job !== "pii");
+}
+
 /** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
-export function langwatchModelsVersionParts({ vkId }: { vkId: string }): string[] {
-  if (!isLangwatchModelsKeyId(vkId)) return [];
-  const served = JSON.stringify(langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }));
+export function langwatchModelsVersionParts({
+  vkId,
+  servesLangwatchModels,
+}: {
+  vkId: string;
+  servesLangwatchModels: boolean;
+}): string[] {
+  const models = servedLangwatchModels({ vkId, servesLangwatchModels });
+  if (models.length === 0) return [];
+  const served = JSON.stringify(langwatchModelsBundleWire({ models }));
   return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
 }

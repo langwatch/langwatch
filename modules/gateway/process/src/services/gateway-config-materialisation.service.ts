@@ -188,7 +188,28 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id })].join(".");
+    const servesLangwatchModels = this.servesLangwatchModels({
+      vk,
+      config: parseVirtualKeyConfig(vk.config),
+      traceProject,
+    });
+    return [...parts, ...langwatchModelsVersionParts({ vkId: vk.id, servesLangwatchModels })].join(
+      ".",
+    );
+  }
+
+  /** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-269). */
+  private servesLangwatchModels({
+    vk,
+    config,
+    traceProject,
+  }: {
+    vk: VirtualKeyWithScopes;
+    config: ReturnType<typeof parseVirtualKeyConfig>;
+    traceProject: { id: string; teamId: string } | null;
+  }): boolean {
+    if (!config.langwatchModels || !traceProject) return false;
+    return keyScopesReachProject({ vk, project: traceProject });
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -311,7 +332,8 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({ vkId: vk.id, payload });
+    const servesLangwatchModels = this.servesLangwatchModels({ vk, config, traceProject });
+    return confineToLangwatchModels({ vkId: vk.id, servesLangwatchModels, payload });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

@@ -127,4 +127,6 @@ export type InstantEvalJudgeSpendTarget = Readonly<{
   beforeRecord?: ((priceUsd: number) => Promise<void>) | undefined;
   /** A paid LangWatch models call (ADR-252): its priced fact is marked so the ledger says so. */
   billedAs?: InstantEvalBilledAs | undefined;
+  /** The gateway key that made the call (ADR-269): its priced fact names it. */
+  virtualKeyId?: string | undefined;
 }>;

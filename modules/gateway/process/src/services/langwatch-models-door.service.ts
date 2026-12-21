@@ -280,6 +280,7 @@ export class LangwatchModelsDoorService {
         requestKey: getRequestKey({ operation, envelope }),
         signal,
         spendModel: model.id,
+        virtualKeyId: envelope.virtual_key_id,
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({
