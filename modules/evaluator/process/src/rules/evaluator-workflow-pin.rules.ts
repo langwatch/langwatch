@@ -29,13 +29,14 @@ type PinnedRow = { workflowId: string | null; workflowVersionId?: string | null 
 export type WorkflowPinChoices = {
   /** Versions holding a pin nobody chose: written at create, on a workflow change or at upgrade. */
   automaticVersionIds: string[];
-  /** Whether the row holds a pin nobody chose. */
+  /** Whether the row holds a pin nobody chose: the latest version wrote it, for someone. */
   automaticRow: boolean;
 };
 
 /**
  * Walks the versions oldest first. A pin is chosen when a version wrote it from the editor (see
- * `choosesPin`), and stays chosen while later versions keep the same workflow and pin.
+ * `choosesPin`), and stays chosen while later versions keep the same workflow and pin. A row pin
+ * no version records (written outside the evaluator's writes) proves nothing, so it is kept.
  */
 export function workflowPinChoicesOf(input: {
   row: PinnedRow;
@@ -52,12 +53,11 @@ export function workflowPinChoicesOf(input: {
     if (version.workflowVersionId && !chosen) automaticVersionIds.push(version.id);
     previous = version;
   }
-  const rowPin = input.row.workflowVersionId ?? null;
-  const latestChosen =
+  const automaticRow =
     previous !== undefined &&
-    !automaticVersionIds.includes(previous.id) &&
+    automaticVersionIds.includes(previous.id) &&
     samePin(previous, input.row);
-  return { automaticVersionIds, automaticRow: rowPin !== null && !latestChosen };
+  return { automaticVersionIds, automaticRow };
 }
 
 /** A version written from the editor, with either release's message. */

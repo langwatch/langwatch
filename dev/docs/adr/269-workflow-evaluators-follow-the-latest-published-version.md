@@ -46,9 +46,11 @@ reach an online evaluation or guardrail.
    from a pin written for someone. Both count as chosen: keeping a pin never changes what an
    evaluator runs compared with the previous release, unpinning does. An evaluator kept up to
    date with "Use version N" stays pinned and its editor offers the unpin. A chosen pin stays
-   chosen while later versions keep the same workflow and pin. Every other pin was written for
-   someone: at create, on a workflow change, or in place by #10755's step
-   (`evaluator-workflow-pin.rules.ts`). No new column is needed, so the previous release reads
+   chosen while later versions keep the same workflow and pin. Every other pin a version records
+   was written for someone: at create, on a workflow change, or in place by #10755's step
+   (`evaluator-workflow-pin.rules.ts`). The row's pin is cleared only when the latest version
+   records it as written for someone; a row pin no version records (written outside the
+   evaluator's own writes) proves nothing and is kept. No new column is needed, so the previous release reads
    every row this release writes.
 5. **`evaluator:unpin-automatic-workflow-versions`** is a background, checkpointed, idempotent
    step with `needsOldWritersGone`. It clears the automatic pins on rows and versions without

@@ -152,14 +152,33 @@ describe("which workflow pins a person chose", () => {
     });
   });
 
-  describe("when the row is pinned but has no versions", () => {
-    it("calls the row automatic", () => {
+  describe("when no version records the row's pin", () => {
+    /** @scenario "The upgrade step keeps a pin no version records" */
+    it("keeps a row pin its latest version does not hold", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
+          versions: [version(1, null), version(2, null, "Renamed")],
+        }),
+      ).toEqual({ automaticVersionIds: [], automaticRow: false });
+    });
+
+    it("keeps a row pin that differs from the latest version's", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
+          versions: [version(1, "a_1")],
+        }),
+      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
+    });
+
+    it("keeps a row pin with no versions at all", () => {
       expect(
         workflowPinChoicesOf({
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [],
         }),
-      ).toEqual({ automaticVersionIds: [], automaticRow: true });
+      ).toEqual({ automaticVersionIds: [], automaticRow: false });
     });
   });
 });
