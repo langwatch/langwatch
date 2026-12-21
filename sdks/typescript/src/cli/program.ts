@@ -1855,6 +1855,14 @@ function registerExperimentCommands(program: Command): void {
       .option("--run-id <id>", "Specific run id to fetch (defaults to the latest run)")
       .option("--filter <filter>", "Filter rows: failed | all (default)", "all")
       .option("--evaluator <name>", "Show only this evaluator's column")
+      .option(
+        "--index <list>",
+        "Keep only these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations",
+      )
+      .option(
+        "--exclude-index <list>",
+        "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table")
       .option(
         "--limit <n>",
@@ -1878,6 +1886,8 @@ function registerExperimentCommands(program: Command): void {
         limit?: string;
         requireComplete?: boolean;
         wait?: string;
+        index?: string;
+        excludeIndex?: string;
       },
     ) => {
       const { experimentResultsCommand: impl } = await import("./commands/experiment/results.js");

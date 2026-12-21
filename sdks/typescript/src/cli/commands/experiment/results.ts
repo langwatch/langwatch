@@ -11,6 +11,7 @@ import {
 import { deriveRunStatus, isTerminalStatus } from "@/client-sdk/services/experiments/run-status";
 
 import { resolveCredentials } from "../../utils/apiKey";
+import { commandValidationError } from "../../utils/errorOutput";
 import { formatTable } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
@@ -30,6 +31,10 @@ export interface ExperimentResultsOptions {
   wait?: string;
   /** Poll interval of `wait`, for tests. */
   pollMs?: number;
+  /** Comma-separated dataset row indices to keep. */
+  index?: string;
+  /** Comma-separated dataset row indices to drop. */
+  excludeIndex?: string;
 }
 
 const DEFAULT_LIMIT = 20;
@@ -111,10 +116,51 @@ const parseWaitSeconds = (wait: string | undefined): number | null => {
   if (wait === undefined) return null;
   const seconds = Number(wait);
   if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`--wait takes a number of seconds, got "${wait}"`);
+    throw commandValidationError(`--wait takes a number of seconds, got "${wait}"`);
   }
   return seconds;
 };
+
+/** Parses a comma-separated list of dataset row indices, such as "3,7,12". */
+export const parseIndexList = ({
+  value,
+  flag,
+}: {
+  value: string | undefined;
+  flag: string;
+}): number[] | null => {
+  if (value === undefined) return null;
+  const parts = value.split(",").map((part) => part.trim());
+  const invalid = parts.find((part) => !/^\d+$/.test(part));
+  if (invalid !== undefined) {
+    throw commandValidationError(
+      `${flag} takes comma-separated row indices (non-negative integers), got "${invalid}" in "${value}"`,
+    );
+  }
+  return [...new Set(parts.map(Number))];
+};
+
+type IndexSelection = { keep: number[] | null; drop: number[] | null };
+
+const indexSelectionOf = (options: ExperimentResultsOptions): IndexSelection => ({
+  keep: parseIndexList({ value: options.index, flag: "--index" }),
+  drop: parseIndexList({ value: options.excludeIndex, flag: "--exclude-index" }),
+});
+
+const isNarrowedByIndex = ({ keep, drop }: IndexSelection): boolean =>
+  keep !== null || drop !== null;
+
+/** Keeps the rows `--index` names and drops the ones `--exclude-index` names, by row index. */
+const selectByIndex = <Row extends { entry: { index: number } }>({
+  rows,
+  selection: { keep, drop },
+}: {
+  rows: Row[];
+  selection: IndexSelection;
+}): Row[] =>
+  rows.filter(
+    (row) => (keep === null || keep.includes(row.entry.index)) && !drop?.includes(row.entry.index),
+  );
 
 const storedSoFar = (pending: ExperimentRunCompleteness | null): string =>
   pending ? countPhrase({ ...pending.evaluations, noun: "evaluations" }) : "nothing yet";
@@ -232,12 +278,14 @@ const rowStatus = ({ entry, evaluations }: ResultRow): string => {
 
 const emptyResultsNotice = ({
   filter,
+  narrowedByIndex,
   runStatus,
 }: {
   filter: ExperimentResultsFilter;
+  narrowedByIndex: boolean;
   runStatus: RunStatus;
 }): string => {
-  if (filter === "failed") return "No rows matched the filter.";
+  if (filter === "failed" || narrowedByIndex) return "No rows matched the filter.";
   if (runStatus === "running") {
     return "No rows recorded yet. The run is still in progress; run this again shortly.";
   }
@@ -249,6 +297,7 @@ const printResultsTable = ({
   runStatus,
   shownRows,
   filter,
+  narrowedByIndex,
   evaluatorNames,
   tableTruncated,
   totalMatching,
@@ -256,6 +305,7 @@ const printResultsTable = ({
   runStatus: RunStatus;
   shownRows: ResultRow[];
   filter: ExperimentResultsFilter;
+  narrowedByIndex: boolean;
   evaluatorNames: string[];
   tableTruncated: boolean;
   totalMatching: number;
@@ -271,7 +321,7 @@ const printResultsTable = ({
   }
 
   if (shownRows.length === 0) {
-    console.log(chalk.gray(emptyResultsNotice({ filter, runStatus })));
+    console.log(chalk.gray(emptyResultsNotice({ filter, narrowedByIndex, runStatus })));
     return;
   }
 
@@ -320,6 +370,7 @@ export const experimentResultsCommand = async ({
   const spinner = createSpinner(`Fetching results for "${experimentSlug}"...`).start();
 
   try {
+    const selection = indexSelectionOf(options);
     const runId = await resolveRunId({
       service,
       experimentSlug,
@@ -386,6 +437,9 @@ export const experimentResultsCommand = async ({
       );
     }
 
+    // Row indices narrow last, so they name dataset rows whatever the other filters dropped.
+    rows = selectByIndex({ rows, selection });
+
     const totalMatching = rows.length;
 
     // `--limit` shortens table only, never the answer.
@@ -422,6 +476,8 @@ export const experimentResultsCommand = async ({
           runSelection: options.runId?.trim() ? "explicit" : "latest-at-call-time",
           filter,
           evaluator: evaluatorFilter ?? null,
+          index: selection.keep,
+          excludeIndex: selection.drop,
         },
       },
       table: () =>
@@ -429,6 +485,7 @@ export const experimentResultsCommand = async ({
           runStatus,
           shownRows,
           filter,
+          narrowedByIndex: isNarrowedByIndex(selection),
           evaluatorNames,
           tableTruncated,
           totalMatching,

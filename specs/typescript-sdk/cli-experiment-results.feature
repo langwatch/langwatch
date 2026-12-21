@@ -99,6 +99,31 @@ Feature: CLI evaluation results command
     # The filter names one evaluator; honouring it matters more than
     # surfacing the comparison.
 
+  # An agent that sets some failing rows aside picks them by index before it
+  # reads any output, then reads only the rest. Positions in the answer shift
+  # with --filter and --evaluator, so rows are named by their index.
+
+  @unit
+  Scenario: User drops chosen rows by index
+    Given an experiment whose latest run has several failing rows
+    When I run `langwatch experiment results <experiment> --filter failed --exclude-index 3,7`
+    Then the answer carries no dataset entry and no evaluation for rows 3 and 7
+    And the other failing rows keep their evaluations with score, verdict and details
+    And rows are matched by their index whatever --evaluator narrows
+
+  @unit
+  Scenario: User keeps only chosen rows by index
+    Given an experiment whose latest run has several rows
+    When I run `langwatch experiment results <experiment> --index 0,2`
+    Then the answer carries only rows 0 and 2 with their evaluations
+    And the table says no rows matched when none of the indices exist
+
+  @unit
+  Scenario: Row indices that are not non-negative integers are refused
+    When I run `langwatch experiment results <experiment> --exclude-index 1,x`
+    Then the CLI says the flag takes comma-separated non-negative integers
+    And the CLI exits with status 1 without reading the run
+
   @unit
   Scenario: User views a run that is still running
     Given an experiment whose latest run has not finished yet but has logged some rows

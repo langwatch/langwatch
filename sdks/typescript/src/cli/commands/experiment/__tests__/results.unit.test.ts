@@ -498,6 +498,107 @@ describe("experimentResultsCommand()", () => {
     });
   });
 
+  describe("given row indices to keep or drop", () => {
+    type IndexPayload = {
+      dataset: { index: number; targetId?: string }[];
+      evaluations: { index: number; evaluator: string; details?: string }[];
+      meta: Record<string, unknown>;
+    };
+
+    describe("when --exclude-index follows --filter failed", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("drops those rows and their evaluations from the answer", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed", excludeIndex: "1" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([2]);
+        expect(payload.evaluations).toEqual([
+          expect.objectContaining({ index: 2, evaluator: "quality", details: "low score" }),
+        ]);
+        expect(payload.meta).toMatchObject({ totalMatching: 1, excludeIndex: [1], index: null });
+      });
+    });
+
+    describe("when --evaluator narrows the columns as well", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("matches the row index, not the row's position in the answer", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { evaluator: "quality", excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([1, 2]);
+        expect(payload.evaluations.map((e) => e.index)).toEqual([2]);
+      });
+    });
+
+    describe("when --index keeps chosen rows", () => {
+      /** @scenario "User keeps only chosen rows by index" */
+      it("returns only those rows and their evaluations", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0, 2" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0, 2]);
+        expect(payload.evaluations.map((e) => e.index).toSorted((a, b) => a - b)).toEqual([
+          0, 0, 2,
+        ]);
+        expect(payload.meta).toMatchObject({ index: [0, 2], excludeIndex: null });
+      });
+    });
+
+    describe("when a dropped row carries a comparison verdict", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("drops every target of that row and its verdict", async () => {
+        mockGetRunResults.mockResolvedValue(comparisonResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([1, 1]);
+        expect(payload.evaluations.every((e) => e.index === 1)).toBe(true);
+      });
+    });
+
+    describe("when the table would be empty", () => {
+      /** @scenario "User keeps only chosen rows by index" */
+      it("says no rows matched", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "9" },
+        });
+        result?.table?.();
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        expect(printed).toContain("No rows matched the filter.");
+      });
+    });
+
+    describe("when an index is not a non-negative integer", () => {
+      /** @scenario "Row indices that are not non-negative integers are refused" */
+      it.each(["1,x", "-1", "1.5", "1,,2", ""])(
+        "refuses %j before reading the run",
+        async (value) => {
+          await expect(
+            experimentResultsCommand({
+              experimentSlug: "doc-qa",
+              options: { runId: "run_1", excludeIndex: value },
+            }),
+          ).rejects.toMatchObject({ code: 1 });
+          expect(mockGetRunResults).not.toHaveBeenCalled();
+          expect(oraMocks.fail).toHaveBeenCalledWith(expect.stringContaining("--exclude-index"));
+        },
+      );
+    });
+  });
+
   describe("given the results fetch fails", () => {
     describe("when the run is missing", () => {
       it("exits with code 1", async () => {
