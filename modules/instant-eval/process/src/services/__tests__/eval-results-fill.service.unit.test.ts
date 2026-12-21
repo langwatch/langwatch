@@ -225,6 +225,13 @@ describe("given a fill that saved its progress", () => {
     expect(result?.done).toEqual(["org-a", "shared"]);
   });
 
+  /** @scenario "A trace erased while the results fill copies is gone from the copy once marked" */
+  it("still sweeps erased traces from a target already marked, without copying or marking", async () => {
+    const { copies } = await fill({ stores: { shared: { partitions: ["202650"], filled: true } } });
+
+    expect(copies.steps).toEqual(["erase shared"]);
+  });
+
   /** @scenario "A resumed results fill skips the partitions it already copied" */
   it("starts over from a progress it cannot read", async () => {
     const { copies } = await fill({

@@ -416,7 +416,8 @@
     "kind": "data",
     "mode": "background",
     "owner": "instant-eval",
-    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again."
+    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+    "needsOldWritersGone": true
   },
   {
     "id": "instant-eval:copy-judge-spend",

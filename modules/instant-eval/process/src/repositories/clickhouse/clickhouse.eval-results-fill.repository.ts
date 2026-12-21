@@ -14,6 +14,8 @@ import type {
 
 const SOURCE_TABLE = "eval_results" as const;
 export const EVAL_RESULTS_BY_QUESTION_TABLE = "eval_results_by_question" as const;
+/** 00148's view: never altered, so its metadata time is when the copy started filling. */
+const EVAL_RESULTS_BY_QUESTION_VIEW = "eval_results_by_question_mv";
 
 /** The QuestionHash of the tenantless row written once a target's older rows are in the copy. */
 export const EVAL_RESULTS_FILLED_MARKER = "__fill_complete__";
@@ -115,12 +117,16 @@ export class ClickHouseEvalResultsFillRepository implements EvalResultsFillRepos
   async eraseDeletedTraces({ target }: { target: EvalResultsFillTarget }): Promise<void> {
     const { rows } = await this.clickhouse.query<{ TenantId: string; TraceId: string }>({
       ...routeOf(target),
-      // Only the traces the copy holds rows of, so the list of deletions stays small.
+      // Only erasures since 00148's view existed can have left rows in the copy: earlier ones
+      // emptied eval_results before the fill read it. The set held in memory is those alone.
       sql:
-        `SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE} ` +
-        "WHERE (TenantId, TraceId) IN (SELECT DISTINCT TenantId, TraceId " +
-        `FROM ${EVAL_RESULTS_BY_QUESTION_TABLE} WHERE TenantId != '') AND State = 'deleted'`,
-      table: TRACE_REMOVALS_TABLE,
+        `SELECT DISTINCT TenantId, TraceId FROM ${EVAL_RESULTS_BY_QUESTION_TABLE} ` +
+        "WHERE TenantId != '' AND (TenantId, TraceId) IN (" +
+        `SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE} WHERE State = 'deleted' ` +
+        "AND UpdatedAt >= (SELECT metadata_modification_time - INTERVAL 1 DAY FROM system.tables " +
+        "WHERE database = currentDatabase() AND name = {view:String}))",
+      params: { view: EVAL_RESULTS_BY_QUESTION_VIEW },
+      table: EVAL_RESULTS_BY_QUESTION_TABLE,
       kind: "read",
       // Every tenant's deletions the copy holds; each pair is erased under its own tenant below.
       SKIP_TENANT_CHECK: true,

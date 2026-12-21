@@ -423,9 +423,10 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Then nothing is copied or marked
     And it reports how many partitions are left to copy
 
-  @unit
+  @unit @integration
   Scenario: A trace erased while the results fill copies is gone from the copy once marked
     Given a fill that copied a trace's results
-    And the trace was erased before the fill marked the server
+    And the trace was erased from eval_results alone, as the previous release erases
     When the fill finishes the server
-    Then it deletes every trace deleted forever from the copy, then marks the server filled
+    Then it deletes from the copy every trace deleted forever since the copy existed, then marks the server filled
+    And a server already marked is still swept, and the same trace id of another tenant stays

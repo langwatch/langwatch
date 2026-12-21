@@ -44,6 +44,7 @@ const clickHouseUrl = testClickHouseUrl();
 const tag = randomUUID();
 const PROJECT_ID = `${tag}-project`;
 const UPGRADED_PROJECT_ID = `${tag}-upgraded`;
+const NEIGHBOUR_PROJECT_ID = `${tag}-neighbour`;
 const OLD_TEXT = "a text judged before the copy existed";
 const OCCURRED_AT = Date.now() - 24 * 60 * 60 * 1000;
 const SKIPPED_TEXT = "a text the judge skips";
@@ -152,9 +153,13 @@ describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", ()
     for (const table of ["eval_results", "eval_results_by_question"]) {
       await ch.command({
         query: `ALTER TABLE ${table} DELETE WHERE TenantId IN {tenants:Array(String)}`,
-        query_params: { tenants: [PROJECT_ID, UPGRADED_PROJECT_ID] },
+        query_params: { tenants: [PROJECT_ID, UPGRADED_PROJECT_ID, NEIGHBOUR_PROJECT_ID] },
       });
     }
+    await ch.command({
+      query: "ALTER TABLE trace_removals DELETE WHERE TenantId IN {tenants:Array(String)}",
+      query_params: { tenants: [UPGRADED_PROJECT_ID, NEIGHBOUR_PROJECT_ID] },
+    });
     await ch.close();
   });
 
@@ -264,6 +269,60 @@ describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", ()
       expect(judge.sent).toEqual([]);
       expect(recorded).toEqual([]);
       expect(verdictOf(answer.rows)).toBe(0.8);
+    });
+
+    /** @scenario "A trace erased while the results fill copies is gone from the copy once marked" */
+    it("sweeps from the marked copy a trace the previous release erased from eval_results alone", async () => {
+      const erasedTrace = `${tag}-erased`;
+      for (const projectId of [UPGRADED_PROJECT_ID, NEIGHBOUR_PROJECT_ID]) {
+        await harness().queries.judgeQuery({
+          projectId,
+          judgements: [ANNOYED],
+          rows: rowsOf({ erased: "a trace erased during the rollout" }),
+        });
+      }
+      // The previous release's erasure: a 'deleted' marker, and a delete from eval_results only.
+      const now = new Date().toISOString();
+      await ch.insert({
+        table: "trace_removals",
+        values: [
+          {
+            TenantId: UPGRADED_PROJECT_ID,
+            TraceId: erasedTrace,
+            State: "deleted",
+            OccurredAt: now,
+            RemovedAt: now,
+            RemovedByUserId: `${tag}-user`,
+            UpdatedAt: now,
+          },
+        ],
+        format: "JSONEachRow",
+      });
+      await deleteWhere({ table: "eval_results", where: `TenantId = {tenant:String}` });
+      const copiedOf = async (tenant: string) => {
+        const result = await ch.query({
+          query:
+            "SELECT count() AS rows FROM eval_results_by_question " +
+            "WHERE TenantId = {tenant:String} AND TraceId = {trace:String}",
+          query_params: { tenant, trace: erasedTrace },
+          format: "JSONEachRow",
+        });
+        const [row] = await result.json<{ rows: string }>();
+        return Number(row?.rows ?? 0);
+      };
+      expect(await copiedOf(UPGRADED_PROJECT_ID)).toBeGreaterThan(0);
+
+      const copies = ClickHouseEvalResultsFillRepository.create({ clickhouse: memberOf() });
+      expect(await copies.isFilled({ target: { key: "shared" } })).toBe(true);
+      await EvalResultsFillService.create({ copies }).fill({
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: null,
+        onProgress: () => Promise.resolve(),
+      });
+
+      expect(await copiedOf(UPGRADED_PROJECT_ID)).toBe(0);
+      expect(await copiedOf(NEIGHBOUR_PROJECT_ID)).toBeGreaterThan(0);
     });
   });
 });

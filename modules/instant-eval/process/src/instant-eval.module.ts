@@ -39,6 +39,8 @@ export const instantEvalProcessModule: PublishedProcessModule<
       mode: "background",
       description:
         "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+      // An old worker still erasing traces deletes from eval_results alone; the sweep follows it.
+      needsOldWritersGone: true,
       run: ({ checkpoint, dryRun, signal }) =>
         EvalResultsFillService.create({ copies: repositories.evalResultsFill }).fill({
           dryRun,
