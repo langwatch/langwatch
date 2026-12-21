@@ -4727,6 +4727,11 @@ const presentations = {
     describe: () =>
       "Your model provider refused the key for this project's Instant Evals model, or it has none. Check it in Settings > Model Providers.",
   },
+  instant_eval_decision_model_not_found: {
+    title: "The Instant Evals model wasn't found",
+    describe: () =>
+      "Your model provider could not find the model or deployment set for this project's Instant Evals. Check its name in Settings > Model Providers.",
+  },
   instant_eval_estimate_unavailable: {
     title: "We couldn't work out the size of this run",
     describe: () => "The estimate failed on our side. Try again, or start the run without one.",
@@ -4830,6 +4835,11 @@ const presentations = {
     title: "The judgement couldn't be recorded",
     describe: () =>
       "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
+  instant_eval_stalled: {
+    title: "This Instant Eval stopped before it finished",
+    describe: () =>
+      "Its judgements stopped arriving, so we ended it. What was judged is kept. Retry it to judge the rest.",
   },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an

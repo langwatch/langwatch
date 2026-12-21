@@ -54,6 +54,7 @@ export type CodeStepId =
   | "identity:reopen-unproven-accounts-after-rollout"
   | "identity:carry-over-sign-in-switch"
   | "identity:clear-stored-oauth-tokens"
+  | "instant-eval:fill-eval-results-by-question"
   | "instant-eval:copy-judge-spend"
   | "licensing:copy-organization-licenses"
   | "model-provider:seal-plaintext-custom-keys"
