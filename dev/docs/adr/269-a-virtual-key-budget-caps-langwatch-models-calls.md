@@ -14,13 +14,13 @@
 
 ## Options for who pays (decision 1)
 
-| | A. The key's budget is a cap; the organisation's payer pays (recommended) | B. The key's budget is the payer |
-|---|---|---|
-| Who is charged | Credits first, then the monthly bill or licence, as for any models call | The key's budget is a balance the call draws down; nothing else pays |
-| Balances | One per organisation (ADR-250 holds) | One per key plus the organisation's: two places money lives |
-| Invoices and VAT | Unchanged: credits and the monthly bill already collect tax | A key budget is a number an admin types, not money paid: needs its own purchase, receipt and tax, or calls are free up to it |
-| Code | Carry the key id to the spend row; admit the key in the gateway | A new payer kind, a new ledger, refunds and expiry per key |
-| What the key's budget means | The same as for any other provider: a spending limit | Something different for LangWatch models only |
+|                             | A. The key's budget is a cap; the organisation's payer pays (recommended) | B. The key's budget is the payer                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Who is charged              | Credits first, then the monthly bill or licence, as for any models call   | The key's budget is a balance the call draws down; nothing else pays                                                         |
+| Balances                    | One per organisation (ADR-250 holds)                                      | One per key plus the organisation's: two places money lives                                                                  |
+| Invoices and VAT            | Unchanged: credits and the monthly bill already collect tax               | A key budget is a number an admin types, not money paid: needs its own purchase, receipt and tax, or calls are free up to it |
+| Code                        | Carry the key id to the spend row; admit the key in the gateway           | A new payer kind, a new ledger, refunds and expiry per key                                                                   |
+| What the key's budget means | The same as for any other provider: a spending limit                      | Something different for LangWatch models only                                                                                |
 
 **Recommendation: A.** It keeps one balance, needs no new money flow, and a key's budget means the same thing for every model. B would make a typed-in limit act as prepaid money, which is either free usage or a second billing system.
 
@@ -37,7 +37,7 @@
 
 - A team uses its existing virtual keys for LangWatch models, with a per-key limit; no second kind of key to hand out.
 - A LangWatch API key with a budget on it starts being held to that budget.
-- A virtual key's own rate limit and guardrails do not apply to its LangWatch models calls, as for a LangWatch API key today; the organisation's models rate limit does. Follow-up.
+- A virtual key's own rate limit, guardrails, policy rules and allowed-models list do not apply to its LangWatch models calls, as for a LangWatch API key today; the switch is the key's only say, and the organisation's models rate limit still applies. Follow-up.
 - Trade-off: the key's cap is checked before the call and charged after it, so concurrent calls at the edge can overshoot by their own prices (decision 3). A hard per-call hold would need a reservation in the gateway that no other provider has.
 
 ## Revisions

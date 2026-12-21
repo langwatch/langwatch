@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import {
   type GatewayA2aTargetWire,
   type GatewayConnectUpstream,
-  type parseVirtualKeyConfig,
+  parseVirtualKeyConfig,
   type GatewayBudget,
   type ModelProvider,
   type VirtualKey,
@@ -31,6 +31,8 @@ import {
   type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
+
+import { keyScopesReachProject } from "./gateway-a2a-target.rules.ts";
 
 type GuardrailWire = {
   id: string;
@@ -702,16 +704,12 @@ export const NO_PROVIDER_EXCLUSIONS = {
  * with LangWatch models on gets them beside its own reach (ADR-269); others as built.
  */
 export function confineToLangwatchModels({
-  vkId,
-  servesLangwatchModels,
+  vk,
+  traceProject,
   payload,
-}: {
-  vkId: string;
-  servesLangwatchModels: boolean;
-  payload: GatewayConfigPayload;
-}): GatewayConfigPayload {
-  if (!isLangwatchModelsKeyId(vkId)) {
-    const models = servedLangwatchModels({ vkId, servesLangwatchModels });
+}: ServedKey & { payload: GatewayConfigPayload }): GatewayConfigPayload {
+  if (!isLangwatchModelsKeyId(vk.id)) {
+    const models = servedLangwatchModels({ vk, traceProject });
     return models.length === 0 ? payload : { ...payload, ...langwatchModelsBundleWire({ models }) };
   }
   return {
@@ -724,28 +722,25 @@ export function confineToLangwatchModels({
   };
 }
 
+/** A key and the trace project materialise resolved for it. */
+type ServedKey = { vk: VirtualKeyWithScopes; traceProject: { id: string; teamId: string } | null };
+
+/** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-269). */
+function servesLangwatchModels({ vk, traceProject }: ServedKey): boolean {
+  if (!traceProject || !parseVirtualKeyConfig(vk.config).langwatchModels) return false;
+  return keyScopesReachProject({ vk, project: traceProject });
+}
+
 /** The LangWatch models a key serves; a customer key never gets PII, kept for Strict (ADR-269). */
-function servedLangwatchModels({
-  vkId,
-  servesLangwatchModels,
-}: {
-  vkId: string;
-  servesLangwatchModels: boolean;
-}): readonly LangWatchHostedModel[] {
-  if (isLangwatchModelsKeyId(vkId)) return LANGWATCH_HOSTED_MODELS;
-  if (!servesLangwatchModels) return [];
+function servedLangwatchModels({ vk, traceProject }: ServedKey): readonly LangWatchHostedModel[] {
+  if (isLangwatchModelsKeyId(vk.id)) return LANGWATCH_HOSTED_MODELS;
+  if (!servesLangwatchModels({ vk, traceProject })) return [];
   return LANGWATCH_HOSTED_MODELS.filter((model) => model.job !== "pii");
 }
 
 /** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
-export function langwatchModelsVersionParts({
-  vkId,
-  servesLangwatchModels,
-}: {
-  vkId: string;
-  servesLangwatchModels: boolean;
-}): string[] {
-  const models = servedLangwatchModels({ vkId, servesLangwatchModels });
+export function langwatchModelsVersionParts(key: ServedKey): string[] {
+  const models = servedLangwatchModels(key);
   if (models.length === 0) return [];
   const served = JSON.stringify(langwatchModelsBundleWire({ models }));
   return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
