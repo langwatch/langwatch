@@ -65649,6 +65649,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -67469,6 +67472,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },

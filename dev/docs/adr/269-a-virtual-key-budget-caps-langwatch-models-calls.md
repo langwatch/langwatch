@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-21
 
-**Status:** Proposed. Draft: decision 1 waits for the owner's yes. Extends [ADR-252](./252-prepaid-credits-pay-for-langwatch-models-calls.md) to calls made with a gateway virtual key; keeps [ADR-250](./250-prepaid-credits-are-spent-first.md)'s one balance per organisation.
+**Status:** Accepted (owner, 2026-12-21). Extends [ADR-252](./252-prepaid-credits-pay-for-langwatch-models-calls.md) to calls made with a gateway virtual key; keeps [ADR-250](./250-prepaid-credits-are-spent-first.md)'s one balance per organisation.
 
 > One line: a virtual key with **LangWatch models switched on** may call `langwatch/*` models on System One and Decisions; the **organisation's payer** (credits, monthly bill or licence) pays, exactly as for a LangWatch API key; the key's own **budget is only a cap**, charged by every call's price and refusing with **402 `budget_exceeded`** once spent. The switch is **off by default**.
 
@@ -22,14 +22,14 @@
 | Code                        | Carry the key id to the spend row; admit the key in the gateway           | A new payer kind, a new ledger, refunds and expiry per key                                                                   |
 | What the key's budget means | The same as for any other provider: a spending limit                      | Something different for LangWatch models only                                                                                |
 
-**Recommendation: A.** It keeps one balance, needs no new money flow, and a key's budget means the same thing for every model. B would make a typed-in limit act as prepaid money, which is either free usage or a second billing system.
+**Chosen: A** (owner, 2026-12-21). It keeps one balance, needs no new money flow, and a key's budget means the same thing for every model. B would make a typed-in limit act as prepaid money, which is either free usage or a second billing system.
 
-## Decision (draft)
+## Decision
 
-1. **The organisation's payer pays** (option A, owner's yes pending). A virtual key's models call asks the same payer as a LangWatch API key's: `credits`, `monthly_bill` or `licence`, else 402 `credits_required` or `credits_exhausted` (ADR-252 decisions 2 and 3). Nothing about allocation, meters or the balance changes.
+1. **The organisation's payer pays** (option A, owner's decision 2026-12-21, recorded on issue #10830). A virtual key's models call asks the same payer as a LangWatch API key's: `credits`, `monthly_bill` or `licence`, else 402 `credits_required` or `credits_exhausted` (ADR-252 decisions 2 and 3). Nothing about allocation, meters or the balance changes.
 2. **The key's budget is a cap, charged by the price.** The door passes the envelope's `virtual_key_id` to the judge, the judge's priced fact carries it, and the spend row names the key, so every budget scoped to the key rises by the call's price (the customer price, never our cost). This also starts charging budgets set on LangWatch API keys, which were checked but never charged; that is a fix, not a new rule.
 3. **Refused before any model runs.** A key whose blocking budget is spent gets 402 `budget_exceeded` from the gateway's existing precheck, before the door, the payer read or the judge. Calls in flight when the cap is reached may finish and overshoot it by at most their own prices, the same rule as every other provider's calls on that key.
-4. **Opt-in per key, off by default.** `VirtualKey.config.langwatchModels` (boolean, default false, in the existing JSON column: no migration). Off, the key is refused exactly as today. On, the key's served list gains the LangWatch models beside its own providers. It is a separate switch, not an entry in `modelsAllowed`, because `modelsAllowed: null` means "every model" and must not silently start spending on LangWatch models for every existing key.
+4. **Opt-in per key, off by default.** `VirtualKey.config.langwatchModels` (boolean, default false, in the existing JSON column: no migration). Set by one checkbox on the key's edit drawer, or `config.langwatchModels` on the API. Off, the key is refused exactly as today. On, the key's served list gains the LangWatch models beside its own providers. It is a separate switch, not an entry in `modelsAllowed`, because `modelsAllowed: null` means "every model" and must not silently start spending on LangWatch models for every existing key.
 5. **System One and Decisions only.** The gateway admits a virtual key on those two operations by name; `/v1/pii/*` keeps its Strict payer and stays LangWatch API key only, and the list served to a virtual key leaves the PII model out. Chat completions and Responses, when they land, add their operation to that list deliberately.
 6. **A project the key reaches carries the call.** The judge's spend and rate share are per project, so the switch acts only while the key has a trace project its scopes reach (the reach check agent targets use). Every key saved today names a trace project, so no save is refused for it; a key whose scopes no longer reach it, or an older key with none, is offered no LangWatch models and is refused as today, with a message naming the fix. The gateway sends the project from the same config snapshot that admitted the key, never the one its sign-in token was made with, so a key moved between projects is never let in for one and charged to the other.
 
@@ -43,3 +43,4 @@
 ## Revisions
 
 - v1, 2026-12-21: draft with both options and the recommendation; decision 1 open for the owner.
+- v2, 2026-12-21, captain Sergio: option A accepted, and LangWatch models are one checkbox on the key's edit drawer, off by default (decision 4).

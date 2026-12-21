@@ -56,6 +56,7 @@ import {
   VirtualKeyExpirationSection,
   type VirtualKeyExpirationValue,
 } from "../elements/virtual-key-expiration-section.tsx";
+import { VirtualKeyLangwatchModelsSection } from "../elements/virtual-key-langwatch-models-section.tsx";
 import {
   routingValueFromKey,
   VirtualKeyRoutingSection,
@@ -230,6 +231,7 @@ function updateVirtualKeyInput(form: {
   rpd: string;
   maxOpenSessions: string;
   tagsCsv: string;
+  langwatchModels: boolean;
 }): UpdateVirtualKeyInput {
   const trimmedLimit = form.budget.limitUsd.trim();
   const clearedBudget = form.hadManagedBudget ? null : undefined;
@@ -259,6 +261,7 @@ function updateVirtualKeyInput(form: {
       metadata: {
         tags: parseTagsCsv(form.tagsCsv),
       },
+      langwatchModels: form.langwatchModels,
     },
   };
 }
@@ -432,6 +435,7 @@ export function VirtualKeyEditDrawer({
   const [tpm, setTpm] = useState<string>("");
   const [rpd, setRpd] = useState<string>("");
   const [maxOpenSessions, setMaxOpenSessions] = useState<string>("");
+  const [langwatchModels, setLangwatchModels] = useState(false);
   const [expiration, setExpiration] = useState<VirtualKeyExpirationValue>(NEVER_EXPIRES);
   const [expiryFieldError, setExpiryFieldError] = useState<string | null>(null);
 
@@ -448,6 +452,7 @@ export function VirtualKeyEditDrawer({
     setTpm(config.rateLimits?.tpm?.toString() ?? "");
     setRpd(config.rateLimits?.rpd?.toString() ?? "");
     setMaxOpenSessions(config.realtime?.maxOpenSessions?.toString() ?? "");
+    setLangwatchModels(config.langwatchModels);
     const providersAllowed = config.providersAllowed ?? null;
     setProviderAccess({
       allProviders: !providersAllowed || providersAllowed.length === 0,
@@ -599,6 +604,7 @@ export function VirtualKeyEditDrawer({
           rpd,
           maxOpenSessions,
           tagsCsv,
+          langwatchModels,
         }),
       );
       onSaved();
@@ -710,6 +716,12 @@ export function VirtualKeyEditDrawer({
               availableProjects={availableProjects}
               providers={providers}
               isLoading={orgProvidersQuery.isLoading}
+            />
+
+            <Separator />
+            <VirtualKeyLangwatchModelsSection
+              value={langwatchModels}
+              onChange={setLangwatchModels}
             />
 
             <Separator />

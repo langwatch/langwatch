@@ -385,6 +385,36 @@ describe("given the edit drawer for an existing key", () => {
     });
   });
 
+  describe("when an admin edits a key with LangWatch models off", () => {
+    /** @scenario "The virtual key drawer switches LangWatch models on" */
+    it("shows the LangWatch models checkbox off, and saves it on once ticked", async () => {
+      renderDrawer({ config: {}, traceProjectId: PROJECT_ID });
+      const box = () =>
+        screen.getByTestId("vk-langwatch-models").querySelector("input[type=checkbox]");
+
+      await waitFor(() => expect(box()).not.toBeChecked());
+      await userEvent.click(screen.getByText("Let this key call LangWatch models"));
+      await waitFor(() => expect(box()).toBeChecked());
+      await save();
+
+      expect(lastUpdateInput().config.langwatchModels).toBe(true);
+    });
+  });
+
+  describe("when the key already has LangWatch models on", () => {
+    it("keeps them on through an unrelated edit", async () => {
+      renderDrawer({ config: { langwatchModels: true } });
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("vk-langwatch-models").querySelector("input[type=checkbox]"),
+        ).toBeChecked(),
+      );
+      await save();
+      expect(lastUpdateInput().config.langwatchModels).toBe(true);
+    });
+  });
+
   describe("when the key's traces land in a project the viewer can open", () => {
     it("offers the trace destination's traces next to where they land", async () => {
       renderDrawer({ traceProjectId: PROJECT_ID, traceProjectArchived: false });

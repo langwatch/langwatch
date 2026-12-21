@@ -14,7 +14,7 @@ tag: "Preview"
 
 ## What they are
 
-LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them.
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them. A [virtual key](/ai-gateway/virtual-keys#langwatch-models) can call them too once you switch LangWatch models on for it, with its budget as the limit.
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -74,7 +74,7 @@ Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a 
 | `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
 | `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
 | `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
-| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key calls them only with LangWatch models switched on and a trace project it reaches. |
 | `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
 
 ## Next steps
