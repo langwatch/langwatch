@@ -341,7 +341,7 @@ Feature: The daily insights run before a wider rollout
     Scenario: A run's limits keep their order: its wait, its lease, Langy's turn ceiling
       Given a daily run's limits
       Then it waits 25 minutes for Langy's turn and holds its outbox lease for 35
-      And Langy's own turn ceiling, 45 minutes, outlasts both
+      And Langy's own turn ceiling, 4 hours, outlasts both
       And a run with no outcome 80 minutes after it started is lost
 
     @unit
