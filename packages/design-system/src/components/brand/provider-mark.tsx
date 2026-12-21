@@ -69,7 +69,7 @@ export function ProviderMark({ provider, size = 16 }: { provider: string; size?:
       aria-hidden="true"
       data-testid={`provider-mark-${provider}`}
     >
-      {(MARKS[provider] ?? KEY)(size)}
+      {(Object.hasOwn(MARKS, provider) ? MARKS[provider]! : KEY)(size)}
     </Box>
   );
 }

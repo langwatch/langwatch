@@ -10,6 +10,8 @@ import { SignInMethodIcon } from "../sign-in-method-icon.tsx";
 
 /** The button's mark box, in px: 18 wide and 18 tall. */
 const MARK_BOX = "18";
+/** The svg's own width and height: a bare number or the same edge in px. */
+const SVG_EDGE = new RegExp(`^${MARK_BOX}(px)?$`);
 
 afterEach(() => cleanup());
 
@@ -28,8 +30,8 @@ describe("given the sign-in screen offers a social provider", () => {
         expect(getComputedStyle(box).height).toBe(`${MARK_BOX}px`);
         const svg = box.querySelector("svg");
         expect(svg).not.toBeNull();
-        expect(svg).toHaveAttribute("width", expect.stringMatching(/^18(px)?$/));
-        expect(svg).toHaveAttribute("height", expect.stringMatching(/^18(px)?$/));
+        expect(svg).toHaveAttribute("width", expect.stringMatching(SVG_EDGE));
+        expect(svg).toHaveAttribute("height", expect.stringMatching(SVG_EDGE));
       },
     );
   });
