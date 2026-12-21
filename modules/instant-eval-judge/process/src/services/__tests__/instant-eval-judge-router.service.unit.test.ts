@@ -1142,6 +1142,7 @@ describe("InstantEvalJudgeRouterService", () => {
     });
 
     /** @scenario "A caller's stop keeps the legs already paid billed" */
+    /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
     it("bills a shared send once when the caller stops during another kind's escalation", async () => {
       const stop = new AbortController();
       const CLEAR = rating("clear", "how clear is the reply, 1 to 5");
@@ -1174,6 +1175,7 @@ describe("InstantEvalJudgeRouterService", () => {
       // The shared send's 1000 tokens once, plus the one LLM score that came back.
       expect(error).toMatchObject({
         inputTokens: 1000 + 900,
+        outputTokens: 80,
         costNanoUsd: 100_000 + 1_800_000 + 640_000,
       });
     });
