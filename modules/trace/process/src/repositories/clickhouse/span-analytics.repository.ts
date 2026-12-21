@@ -9,6 +9,20 @@ import type { TraceClickHouseWriteResolver } from "./clickhouse.trace-member-cli
 
 const TABLE_NAME = "span_analytics" as const;
 
+/**
+ * The stored keys of a batch. The plain `SpanId IN` lets the `idx_span_id` bloom filter drop the
+ * granule the primary key opens in each part for a key it does not hold; the StartTime bound keeps
+ * the lookup to the few weekly partitions the batch can sit in.
+ */
+export const EXISTING_SPAN_KEYS_SQL = `
+  SELECT TraceId, SpanId
+  FROM ${TABLE_NAME}
+  WHERE TenantId = {tenantId:String}
+    AND (TraceId, SpanId) IN arrayZip({traceIds:Array(String)}, {spanIds:Array(String)})
+    AND SpanId IN {spanIds:Array(String)}
+    AND StartTime BETWEEN fromUnixTimestamp64Milli({fromMs:Int64}) AND fromUnixTimestamp64Milli({toMs:Int64})
+`;
+
 const spanKeysSchema = z.array(z.object({ TraceId: z.string(), SpanId: z.string() }));
 
 const logger = createLogger("langwatch:trace:span-analytics-repository");
@@ -149,15 +163,8 @@ export class SpanAnalyticsClickHouseRepository extends SpanAnalyticsRepository {
     EventUtils.validateTenantId({ tenantId }, "SpanAnalyticsClickHouseRepository.existingSpanKeys");
     try {
       const client = await this.options.resolveClient(tenantId);
-      // The StartTime bound keeps the lookup to the few weekly partitions the batch can sit in.
       const result = await client.query({
-        query: `
-          SELECT TraceId, SpanId
-          FROM ${TABLE_NAME}
-          WHERE TenantId = {tenantId:String}
-            AND (TraceId, SpanId) IN arrayZip({traceIds:Array(String)}, {spanIds:Array(String)})
-            AND StartTime BETWEEN fromUnixTimestamp64Milli({fromMs:Int64}) AND fromUnixTimestamp64Milli({toMs:Int64})
-        `,
+        query: EXISTING_SPAN_KEYS_SQL,
         query_params: {
           tenantId,
           traceIds: keys.map((key) => key.traceId),
