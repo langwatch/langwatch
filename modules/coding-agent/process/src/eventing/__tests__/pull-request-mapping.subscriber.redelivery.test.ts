@@ -16,6 +16,7 @@ import {
 } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { TestGithubService } from "../../__tests__/fixtures/coding-agent.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
+import { MAX_BRANCH_REPOSITORIES } from "../coding-agent-session-state.projection.ts";
 import {
   CodingAgentSessionFoldProjection,
   type CodingAgentSessionState,
@@ -62,6 +63,17 @@ const event: CodingAgentProcessingEvent = {
   },
 };
 
+/** The host fact a declaration carries: github.com when it names a repository, unless given. */
+function hostFact(input: {
+  repositoryName: string | null;
+  host?: string | null;
+}): Record<string, string> {
+  if (input.host === null) return {};
+  if (input.host !== undefined) return { "vcs.repository.host": input.host };
+  if (input.repositoryName === null) return {};
+  return { "vcs.repository.host": "github.com" };
+}
+
 /** A `langwatch ingest context` declaration, from the main thread or a subagent. */
 function declaration(input: {
   repositoryName: string | null;
@@ -69,6 +81,8 @@ function declaration(input: {
   subagentId?: string;
   /** Leaves the owner out, as a record that names only part of its repository. */
   withoutOwner?: boolean;
+  /** The host fact: github.com by default when a repository is named, null to leave it out. */
+  host?: string | null;
   timeMs: number;
 }): CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE } {
   const declared = {
@@ -86,10 +100,10 @@ function declaration(input: {
       timeUnixMs: input.timeMs,
       facts: {
         "event.name": "langwatch.session_context",
+        ...hostFact(input),
         ...(input.repositoryName === null
           ? {}
           : {
-              "vcs.repository.host": "github.com",
               ...(input.withoutOwner ? {} : { "vcs.repository.owner": "acme" }),
               "vcs.repository.name": input.repositoryName,
             }),
@@ -484,6 +498,60 @@ describe("pullRequestMapping subscriber", () => {
       ]);
 
       expect(requests).toEqual(["acme/gadgets:feat/x", "acme/other:main"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch declared with only github.com as its host where the session left it out", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", host: null, branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: null,
+          host: "github.com",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/widgets:feat/sub"]);
+    });
+  });
+
+  describe("when a session already keeps the most branch repositories it holds", () => {
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("maps the newly declared branch in its repository", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const earlier = Array.from({ length: MAX_BRANCH_REPOSITORIES }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const newest = declaration({
+        repositoryName: "gadgets",
+        branch: "feat/newest",
+        subagentId: "a",
+        timeMs: 9_000,
+      });
+      const folded = foldDeclarations([...earlier, newest]);
+
+      await handler(newest, contextFor(folded.at(-1)!.state));
+
+      expect(github.mappingRequests.map((request) => request.headBranch)).toEqual(["feat/newest"]);
+      expect(github.mappingRequests[0]?.repositoryName).toBe("gadgets");
+    });
+
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("keeps every other declared pair on later folds", () => {
+      const earlier = Array.from({ length: MAX_BRANCH_REPOSITORIES }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const later = [9_000, 9_001, 9_002].map((timeMs) =>
+        declaration({ repositoryName: "gadgets", branch: "feat/newest", timeMs }),
+      );
+      const pairs = foldDeclarations([...earlier, ...later]).at(-1)!.state.gitBranchRepositories;
+
+      expect(pairs).toHaveLength(MAX_BRANCH_REPOSITORIES);
+      expect(pairs.filter((pair) => pair.repositoryName === "")).toEqual([]);
+      expect(pairs.at(-1)).toMatchObject({ repositoryName: "gadgets", branch: "feat/newest" });
     });
   });
 });

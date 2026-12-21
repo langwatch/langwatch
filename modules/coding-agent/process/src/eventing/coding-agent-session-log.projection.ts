@@ -18,6 +18,7 @@ import {
 import {
   type CodingAgentSessionStateProjection,
   type CodingAgentSessionData,
+  MAX_BRANCH_REPOSITORIES,
 } from "./coding-agent-session-state.projection.ts";
 
 const CLAUDE = {
@@ -399,18 +400,13 @@ export class CodingAgentSessionLogProjection {
   ): CodingAgentSessionBranchRepository[] {
     const pairs = base.gitBranchRepositories ?? [];
     const paired = new Set(pairs.map((entry) => entry.branch));
-    return base.gitBranches
+    // Only free room: an unknown name never evicts a declared pair (readers already give it the
+    // session's repository).
+    const unpaired = base.gitBranches
       .filter((branch) => !paired.has(branch))
-      .reduce(
-        (kept, branch) =>
-          this.stateProjection.addBranchRepository(kept, {
-            repositoryHost: "",
-            repositoryOwner: "",
-            repositoryName: "",
-            branch,
-          }),
-        pairs,
-      );
+      .slice(0, Math.max(0, MAX_BRANCH_REPOSITORIES - pairs.length))
+      .map((branch) => ({ repositoryHost: "", repositoryOwner: "", repositoryName: "", branch }));
+    return [...pairs, ...unpaired];
   }
 
   private foldToolResult({

@@ -308,15 +308,17 @@ export class CodingAgentSessionStateProjection {
     return [...set, value];
   }
 
-  /** Keeps a branch with its repository once, first seen first, up to `MAX_BRANCH_REPOSITORIES`. */
+  /**
+   * Keeps a branch with its repository once, first seen first. Past `MAX_BRANCH_REPOSITORIES` the
+   * oldest pair makes room, so the newest declaration is always kept and mapped.
+   */
   addBranchRepository(
     set: CodingAgentSessionBranchRepository[],
     value: CodingAgentSessionBranchRepository,
   ): CodingAgentSessionBranchRepository[] {
     const key = contextUsageKey(value);
-    if (set.length >= MAX_BRANCH_REPOSITORIES) return set;
     if (set.some((entry) => contextUsageKey(entry) === key)) return set;
-    return [...set, value];
+    return [...set.slice(Math.max(0, set.length - MAX_BRANCH_REPOSITORIES + 1)), value];
   }
 
   /**

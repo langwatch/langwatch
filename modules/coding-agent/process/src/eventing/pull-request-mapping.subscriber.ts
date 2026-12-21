@@ -14,6 +14,9 @@ export interface CodingAgentPullRequestMapping {
   /** Whether this instance's GitHub App can answer for that repository host. */
   canMapRepositoryHost(repositoryHost: string): boolean;
 
+  /** The host as the GitHub module compares it: a host left out is the instance's GitHub host. */
+  normalizeRepositoryHost(repositoryHost: string): string;
+
   /** Asks the organization's connection which pull requests host this branch. */
   requestBranchMapping(input: {
     tenantId: string;
@@ -99,7 +102,9 @@ export function pullRequestMappingTarget(
       (pair) =>
         (owner === "" || pair.repositoryOwner === owner) &&
         (name === "" || pair.repositoryName === name) &&
-        (host === "" || pair.repositoryHost === host),
+        (host === "" ||
+          github.normalizeRepositoryHost(pair.repositoryHost) ===
+            github.normalizeRepositoryHost(host)),
     );
   const kept =
     candidates.find(
