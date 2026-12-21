@@ -131,7 +131,7 @@ Feature: A virtual key with its own budget calls LangWatch models
     Given a personal virtual key with LangWatch models switched on
     When the judge's priced call is recorded as spend
     Then the row names the key's owner
-    So their personal and group budgets, checked before the call, are charged by it
+    And their personal and group budgets, checked before the call, are charged by it
 
   @integration
   Scenario: The key's budget rises by the call's price
