@@ -13,11 +13,15 @@ import { useEffect } from "react";
 
 import { InProject } from "../../../../behavior/in-project.tsx";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
+import { useBoardElsewhere } from "../../behavior/use-board-elsewhere.ts";
 import { holdDraftInDashboards, useDraftFrame } from "../../behavior/use-draft-board.ts";
 import { useOrganizationBoard } from "../../behavior/use-organization-board.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
-import { DRAFT_SEGMENT } from "../../model/boards.ts";
-import { OrganizationBoardUnavailable } from "../blocks/board-unavailable.tsx";
+import { DRAFT_SEGMENT, organizationBoardPath, withQueryString } from "../../model/boards.ts";
+import {
+  OrganizationBoardElsewhere,
+  OrganizationBoardUnavailable,
+} from "../blocks/board-unavailable.tsx";
 import { Board } from "./dashboard-board.screen.tsx";
 
 export default function OrganizationBoardScreen() {
@@ -45,12 +49,33 @@ function DraftBoard() {
   );
 }
 
+/** Another organization of the member's may open it; any other answer reads as not found. */
+function NotInThisOrganization() {
+  const host = useAnalyticsHost();
+  const elsewhere = useBoardElsewhere();
+  if (elsewhere.kind === "looking") return <UiPageLoading />;
+  if (elsewhere.kind === "nowhere") return <OrganizationBoardUnavailable />;
+  const { params, query } = host.route();
+  const { slug, name } = elsewhere.organization;
+  const path = withQueryString({
+    path: organizationBoardPath({ dashboardId: params.dashboardId ?? "" }),
+    query,
+  });
+  return (
+    <OrganizationBoardElsewhere
+      organizationName={name}
+      currentOrganizationName={host.organizationName()}
+      onSwitch={() => host.switchOrganization({ organizationSlug: slug, path })}
+    />
+  );
+}
+
 function ResolvedBoard() {
   const { place, isLoading, loadError, retry } = useOrganizationBoard();
   const code = readHandledError(loadError)?.code;
 
   if (code === "dashboards_not_enabled") return <UiPageNotFound />;
-  if (code === "dashboard_not_found") return <OrganizationBoardUnavailable />;
+  if (code === "dashboard_not_found") return <NotInThisOrganization />;
   if (loadError) {
     // A failed read never reads as deleted: the board may well be there.
     return (

@@ -158,6 +158,15 @@ export abstract class AnalyticsHostApi {
   /** Sends the reader somewhere else; `replace` leaves no history entry to come back to. */
   abstract navigate(to: string, options?: { replace?: boolean }): void;
 
+  /** Makes another organization the member belongs to theirs, then opens `path` in it. */
+  abstract switchOrganization({
+    organizationSlug,
+    path,
+  }: {
+    organizationSlug: string;
+    path: string;
+  }): void;
+
   /** Opens automation's drawer, which owns alert authoring; analytics never renders it. */
   abstract openAutomationDrawer(request: AnalyticsAlertAuthoring): void;
 

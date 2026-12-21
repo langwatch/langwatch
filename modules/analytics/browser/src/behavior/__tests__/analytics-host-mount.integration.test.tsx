@@ -18,7 +18,15 @@ import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type Location,
+  type NavigateFunction,
+} from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 const PROJECT = { id: "proj-1", slug: "local-dev-project", name: "Local Dev Project" };
@@ -211,11 +219,12 @@ function RoutedHarness({ children }: { children: ReactNode }) {
 
 /** Hands out the first host it is drawn with, as a store keeps the host it started with. */
 function renderAtBoard(address: string) {
-  const seen: { first?: AnalyticsHostApi; navigate?: NavigateFunction } = {};
+  const seen: { first?: AnalyticsHostApi; navigate?: NavigateFunction; location?: Location } = {};
   function Capture() {
     const host = useAnalyticsHost();
     seen.first ??= host;
     seen.navigate = useNavigate();
+    seen.location = useLocation();
     return null;
   }
   render(
@@ -233,8 +242,30 @@ function renderAtBoard(address: string) {
     </MemoryRouter>,
   );
   if (!seen.first) throw new Error("the mount drew no host");
-  return { first: seen.first, back: () => seen.navigate?.(-1) };
+  return {
+    first: seen.first,
+    back: () => seen.navigate?.(-1),
+    address: () => `${seen.location?.pathname}${seen.location?.search}`,
+  };
 }
+
+describe("given a board opened by id at the organization level", () => {
+  describe("when the screen switches to another organization the member belongs to", () => {
+    /** @scenario "A board of another organization I belong to offers to switch and open it" */
+    it("opens the same address with the shell's organization switch, its query kept", async () => {
+      const { first, address } = renderAtBoard("/dashboards/board-b?range=7d");
+
+      await act(async () =>
+        first.switchOrganization({
+          organizationSlug: "beta",
+          path: "/dashboards/board-b?range=7d",
+        }),
+      );
+
+      expect(address()).toBe("/dashboards/board-b?range=7d&org=beta");
+    });
+  });
+});
 
 describe("given a host kept from an earlier render under the router", () => {
   describe("when another render's write has been drawn", () => {

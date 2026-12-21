@@ -63,6 +63,8 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
   readonly langyScreens: (AnalyticsLangyDraftAbout | null)[] = [];
   /** The new chats the screens had Langy start, in order. */
   readonly langyChats: AnalyticsLangyChatStart[] = [];
+  /** The organizations the screens switched to, and the address each opened there. */
+  readonly organizationSwitches: { organizationSlug: string; path: string }[] = [];
 
   constructor(private readonly options: StubAnalyticsHostOptions = {}) {
     super();
@@ -119,6 +121,10 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
   navigate(to: string, options?: { replace?: boolean }): void {
     this.navigations.push(to);
     if (options?.replace) this.replacements.push(to);
+  }
+
+  switchOrganization(target: { organizationSlug: string; path: string }): void {
+    this.organizationSwitches.push(target);
   }
 
   openAutomationDrawer(request: AnalyticsAlertAuthoring): void {
