@@ -34,9 +34,19 @@ A run can fail two ways, and they triage differently:
 
 ## Step 2: Isolate the Failing Rows
 
+Before you read any output, list only the failing row indices, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
+
 ```bash
-langwatch experiment results <slug> --filter failed -o json
-langwatch experiment results <slug> --filter failed --evaluator <name> -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].index"
+```
+
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+
+Then read the failing rows and skip the holdout indices; a JSON read returns every failing row, so leave the holdout entries unread:
+
+```bash
+langwatch experiment results <slug> --run-id <id> --filter failed -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <name> -o json
 langwatch experiment results <slug> --run-id <id> --limit 50 -o json
 ```
 
@@ -44,15 +54,9 @@ langwatch experiment results <slug> --run-id <id> --limit 50 -o json
 - `--wait <seconds>` keeps reading until the run has ended and every result it reported is stored. Results are stored after the run reports them, so a read taken straight after a large run holds only part of it; the CLI warns on stderr when that happens. Pass `--run-id <id> --wait 600` after a run you just started, and treat exit status 2 as "still partial".
 - `--evaluator <name>` shows one evaluator's column when several ran: is the regression concentrated in one evaluator (a scoring problem) or spread across all of them (a real behavior regression)?
 
-Before you read any output, list only the failing row indices, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
+For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-```bash
-langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].index"
-```
-
-`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. Outside the holdout, keep at least one row that failed in every run you have (compare the same index lists across runs), so Step 4 has a consistent failure to diagnose. When only one or two distinct rows fail, or no consistent failure would be left, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows. Then read the other failing rows and skip the holdout indices. For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
-
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. If none of the rows you read fails consistently, take a holdout row back into diagnosis and say so in your report. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 
