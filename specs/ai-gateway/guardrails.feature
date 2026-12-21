@@ -196,6 +196,12 @@ Feature: Guardrails wrap every gateway dispatch
       When the gateway checks a request whose content is "hello"
       Then the evaluator runs as a built-in evaluator over input "hello" and an empty output
 
+    @unit @integration
+    Scenario: the gateway runs the oldest enabled guardrail monitor of an evaluator
+      Given one evaluator with two enabled guardrail monitors on different version labels
+      When the gateway checks a request
+      Then it runs the monitor created first, by creation time and then id, on every request
+
     @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check
       Given a guardrail whose monitor maps "question" from the trace input

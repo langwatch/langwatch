@@ -134,6 +134,8 @@ export class PrismaMonitorRepository
         executionMode: "AS_GUARDRAIL",
         enabled: true,
       },
+      // The gateway runs an evaluator's first monitor; a fixed order keeps it the same one.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: guardrailSelect,
     });
 

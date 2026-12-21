@@ -172,6 +172,7 @@ const evaluateErrorSchemaDefinition = z.object({
     .record(z.string(), z.unknown())
     .optional()
     .describe("What the code needs to be acted on, such as the missing field"),
+  retryable: z.boolean().optional().describe("True when the same call can simply be sent again"),
 });
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;

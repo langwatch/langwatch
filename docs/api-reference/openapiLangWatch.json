@@ -51874,6 +51874,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -51905,6 +51909,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -51936,6 +51944,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -51967,6 +51979,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52226,6 +52277,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52257,6 +52312,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52288,6 +52347,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52319,6 +52382,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52587,6 +52689,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52618,6 +52724,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52649,6 +52759,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52680,6 +52794,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57174,6 +57327,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57205,6 +57362,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57793,6 +57954,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57824,6 +57989,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
