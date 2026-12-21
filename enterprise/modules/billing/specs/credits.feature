@@ -262,6 +262,21 @@ Feature: Prepaid credits are bought once and spent first
       But had Stripe already closed that later chargeback as won, it is stamped of no length and stops nothing
 
     @unit
+    Scenario: A win the previous release recorded during the rollout is read again from Stripe
+      Given this release stamped a chargeback on a purchase
+      And the previous release, still serving, recorded its win on the purchase alone
+      When any dispute event for that payment arrives
+      Then billing reads the payment's disputes at Stripe and stamps the win at our clock now
+      And the purchase pays again from then
+
+    @unit
+    Scenario: A purchase whose disputes only Stripe can say waits for Stripe
+      Given a purchase stamped disputed and won before disputes were kept one by one
+      When a dispute event for its payment arrives and Stripe cannot be read
+      Then the webhook answers an error so Stripe delivers the event again
+      And nothing on the purchase changes
+
+    @unit
     Scenario: A checkout recorded after a won dispute and a second chargeback stamps both
       Given Stripe won one dispute on a credits payment and a second chargeback is open
       When the paid checkout is recorded

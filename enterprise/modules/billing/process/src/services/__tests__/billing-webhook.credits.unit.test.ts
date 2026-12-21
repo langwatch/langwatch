@@ -716,6 +716,55 @@ describe("given the Stripe callback with credits composed", () => {
       expect(purchase?.disputes).toHaveLength(2);
     });
 
+    /** @scenario "A win the previous release recorded during the rollout is read again from Stripe" */
+    it("reads Stripe again when the previous release recorded a win and left the dispute open", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = at(5);
+      await webhook().handleEvent(opened("dp_1"));
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputes: [{ id: "dp_1", status: "won" }] },
+      });
+      clock = at(12);
+
+      await webhook().handleEvent(opened("dp_1"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("kept");
+      expect(timesOf(purchase)).toEqual([
+        {
+          stripeDisputeId: "dp_1",
+          disputedAt: "2026-12-19T10:05:00Z",
+          keptAt: "2026-12-26T10:05:00Z",
+        },
+      ]);
+    });
+
+    /** @scenario "A purchase whose disputes only Stripe can say waits for Stripe" */
+    it("answers an error and changes nothing when Stripe cannot be read for an older purchase", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      const before = await stored();
+      payments.refuseStanding({ error: new Error("Stripe is unreachable") });
+      clock = at(20);
+
+      const result = await webhook().handleEvent(opened("dp_2"));
+
+      expect(result).toMatchObject({ status: "error" });
+
+      expect(await stored()).toEqual(before);
+    });
+
     /** @scenario "A second dispute that opens as an inquiry stops nothing" */
     it("keeps paying through a second dispute that opens as an inquiry", async () => {
       await firstDisputeWon();

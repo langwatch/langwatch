@@ -51,6 +51,21 @@ const STAMP_ALERTS = {
 } as const satisfies Record<string, CreditsPaymentAlert["event"]>;
 
 /**
+ * Whether only Stripe can say where a purchase's disputes stand (ADR-250 decision 18): stamped
+ * before disputes were kept apart, or won by a previous release while a dispute row stayed open,
+ * which this release never writes (it records a win on the purchase only once none is open).
+ */
+function disputesNeedStripe({ disputedAt, keptAt, disputes }: CreditPurchaseRecord): boolean {
+  if (disputedAt && disputes.length === 0) return true;
+  return disputes.some(
+    (dispute) =>
+      dispute.keptAt === null &&
+      keptAt !== null &&
+      dispute.disputedAt.epochMilliseconds <= keptAt.epochMilliseconds,
+  );
+}
+
+/**
  * Records a paid credits purchase once (ADR-250), whether a checkout or an auto top-up paid it,
  * with Stripe's word on its standing: a refund or chargeback that came first is stamped with it,
  * and the answer says so, so nothing turns auto top-up on from a reversed payment.
@@ -151,10 +166,7 @@ export class CreditPurchaseRecordService {
     stripePaymentIntentId: string;
   }): Promise<void> {
     const stored = await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId });
-    const untracked = stored.some(
-      ({ disputedAt, disputes }) => disputedAt && disputes.length === 0,
-    );
-    if (!untracked) return;
+    if (!stored.some(disputesNeedStripe)) return;
     await this.#stampStanding({
       eventId,
       stripePaymentIntentId,
