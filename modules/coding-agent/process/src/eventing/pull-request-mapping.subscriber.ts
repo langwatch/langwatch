@@ -91,16 +91,15 @@ export function pullRequestMappingTarget(
   const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER);
   const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME);
   const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST);
-  const namesRepository = owner !== "" || name !== "";
+  // Each field the record names must match; a field it leaves out matches any kept pair.
   const candidates = state.gitBranchRepositories
     .filter((pair) => pair.branch === branch)
     .map((pair) => asListReadsIt(pair, state))
     .filter(
       (pair) =>
-        !namesRepository ||
-        (pair.repositoryOwner === owner &&
-          pair.repositoryName === name &&
-          (host === "" || pair.repositoryHost === host)),
+        (owner === "" || pair.repositoryOwner === owner) &&
+        (name === "" || pair.repositoryName === name) &&
+        (host === "" || pair.repositoryHost === host),
     );
   const kept =
     candidates.find(

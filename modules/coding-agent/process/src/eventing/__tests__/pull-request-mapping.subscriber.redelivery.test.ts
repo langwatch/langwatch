@@ -67,6 +67,8 @@ function declaration(input: {
   repositoryName: string | null;
   branch: string;
   subagentId?: string;
+  /** Leaves the owner out, as a record that names only part of its repository. */
+  withoutOwner?: boolean;
   timeMs: number;
 }): CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE } {
   const declared = {
@@ -88,7 +90,7 @@ function declaration(input: {
           ? {}
           : {
               "vcs.repository.host": "github.com",
-              "vcs.repository.owner": "acme",
+              ...(input.withoutOwner ? {} : { "vcs.repository.owner": "acme" }),
               "vcs.repository.name": input.repositoryName,
             }),
         "vcs.ref.head.name": input.branch,
@@ -466,6 +468,22 @@ describe("pullRequestMapping subscriber", () => {
       ]);
 
       expect(requests).toEqual(["acme/widgets:feat/next", "acme/gadgets:main"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch whose record names only part of its repository in the pair it was kept in", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          withoutOwner: true,
+          branch: "feat/x",
+          timeMs: 2_000,
+        }),
+        declaration({ repositoryName: "other", branch: "main", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/x", "acme/other:main"]);
     });
   });
 });
