@@ -16,6 +16,7 @@ import {
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
+  InstantEvalJudgeStoppedError,
   type InstantEvalRoutedSearchCall,
   type InstantEvalRoutedSearchCallInput,
   SEARCH_ROUTE,
@@ -177,9 +178,9 @@ export class InstantEvalJudgeCompletionService {
     try {
       const spend: InstantEvalJudgeSendSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
       const answer = await this.writeOn({ call, writers, spend, hold }).catch(async (error) => {
-        if (call.signal?.aborted)
-          priceUsd = await this.recordStop({ call, organizationId, spend, hold });
-        throw error;
+        if (!call.signal?.aborted) throw error;
+        priceUsd = await this.recordStop({ call, organizationId, spend, hold });
+        throw new InstantEvalJudgeStoppedError({ ...spend, priceUsd, cause: error });
       });
       priceUsd = await this.record({ call, organizationId, spend, hold });
       if (answer.outcome === "unsent" && capped && priceUsd === 0) {

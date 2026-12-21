@@ -56,7 +56,8 @@ Feature: A completion is answered in the caller's JSON schema
   Scenario: A completion stopped after a paid LLM attempt still records what it was charged
     Given the first LLM on the route billed an attempt and gave no answer
     When the caller stops the call while the fallback LLM is asked
-    Then the paid attempt is recorded once, and the stop is passed on
+    Then the paid attempt is recorded once
+    And the stop is passed on naming its tokens and recorded price, so the caller gets 422 with usage
 
   @unit
   Scenario: A fitted Instant call honours the project's routed Instant flag

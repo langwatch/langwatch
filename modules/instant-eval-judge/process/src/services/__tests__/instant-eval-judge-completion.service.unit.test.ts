@@ -3,6 +3,7 @@
  * written by one LLM call with the schema as its forced tool, and one priced fact. No network.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-completion.feature
  */
+import { InstantEvalJudgeStoppedError } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -171,14 +172,20 @@ describe("a completion in the caller's JSON schema", () => {
       },
     });
 
-    await expect(
-      service.complete(
-        completion({ schema: { name: "verdict", schema: REASONING }, signal: stop.signal }),
-      ),
-    ).rejects.toThrow("stopped");
+    const stopped = await service
+      .complete(completion({ schema: { name: "verdict", schema: REASONING }, signal: stop.signal }))
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
     expect(sends).toBe(2);
     expect(recorded).toHaveLength(1);
     expect(recorded[0]?.inputTokens).toBe(700);
+    expect(stopped).toBeInstanceOf(InstantEvalJudgeStoppedError);
+    const paid = stopped as InstantEvalJudgeStoppedError;
+    expect(paid.inputTokens).toBe(700);
+    expect(paid.priceUsd).toBe((recorded[0]?.priceNanoUsd ?? 0) / 1e9);
+    expect(paid.priceUsd).toBeGreaterThan(0);
   });
 
   /** @scenario "A schema no LLM can take is refused before anything is sent" */
