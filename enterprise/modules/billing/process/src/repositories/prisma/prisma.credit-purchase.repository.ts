@@ -3,7 +3,7 @@ import { currencySchema } from "@langwatch/enterprise-billing-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
-import { creditPurchaseStateOf } from "../../rules/credit-dispute.rules.ts";
+import { creditPurchaseStateOf, disputeWonAt } from "../../rules/credit-dispute.rules.ts";
 import {
   CreditPurchaseRepository,
   type CreditDisputesMark,
@@ -222,7 +222,15 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     if (dispute) {
       await tx.creditPurchaseDispute.updateMany({
         where: { ...where, keptAt: null },
-        data: { keptAt: toDate(at) },
+        data: {
+          keptAt: toDate(
+            disputeWonAt({
+              disputedAt: instantOf(dispute.disputedAt),
+              purchaseKeptAt: row.keptAt ? instantOf(row.keptAt) : null,
+              at,
+            }),
+          ),
+        },
       });
     } else {
       await tx.creditPurchaseDispute.createMany({

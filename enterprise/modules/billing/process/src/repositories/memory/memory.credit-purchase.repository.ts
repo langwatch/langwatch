@@ -2,7 +2,7 @@
 import { generate } from "@langwatch/ksuid";
 import type { Instant } from "@langwatch/time";
 
-import { creditPurchaseStateOf } from "../../rules/credit-dispute.rules.ts";
+import { creditPurchaseStateOf, disputeWonAt } from "../../rules/credit-dispute.rules.ts";
 import {
   CreditPurchaseRepository,
   type CreditDisputesMark,
@@ -118,7 +118,12 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     if (dispute?.keptAt) return null;
     if (dispute) {
       const index = this.store.creditPurchaseDisputes.indexOf(dispute);
-      this.store.creditPurchaseDisputes[index] = { ...dispute, keptAt: at };
+      const keptAt = disputeWonAt({
+        disputedAt: dispute.disputedAt,
+        purchaseKeptAt: row.keptAt,
+        at,
+      });
+      this.store.creditPurchaseDisputes[index] = { ...dispute, keptAt };
     } else {
       // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
       this.store.creditPurchaseDisputes.push({

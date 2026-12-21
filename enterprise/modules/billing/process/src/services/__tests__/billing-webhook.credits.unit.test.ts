@@ -9,7 +9,7 @@ import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensin
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import type Stripe from "stripe";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -627,7 +627,7 @@ describe("given the Stripe callback with credits composed", () => {
       });
     });
 
-    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe once and stops only from then" */
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
     it("reads Stripe's disputes for a purchase stamped before, stamping each at our clock now", async () => {
       await webhook().handleEvent(checkoutEvent());
       const [legacy] = store.creditPurchases;
@@ -671,10 +671,10 @@ describe("given the Stripe callback with credits composed", () => {
         ]),
       );
       expect(purchase?.disputes).toHaveLength(2);
-      expect(payments.standingReads.slice(readsBefore)).toEqual(["pi_credits_1"]);
+      expect(payments.standingReads.slice(readsBefore)).toEqual(["pi_credits_1", "pi_credits_1"]);
     });
 
-    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe once and stops only from then" */
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
     it("keeps paying when the chargeback Stripe holds for an older purchase was already won", async () => {
       await webhook().handleEvent(checkoutEvent());
       store.creditPurchases[0] = {
@@ -717,7 +717,7 @@ describe("given the Stripe callback with credits composed", () => {
     });
 
     /** @scenario "A win the previous release recorded during the rollout is read again from Stripe" */
-    it("reads Stripe again when the previous release recorded a win and left the dispute open", async () => {
+    it("keeps the win the previous release recorded, so spend it paid from then stays paid", async () => {
       await webhook().handleEvent(checkoutEvent());
       clock = at(5);
       await webhook().handleEvent(opened("dp_1"));
@@ -740,9 +740,93 @@ describe("given the Stripe callback with credits composed", () => {
         {
           stripeDisputeId: "dp_1",
           disputedAt: "2026-12-19T10:05:00Z",
-          keptAt: "2026-12-26T10:05:00Z",
+          keptAt: "2026-12-23T10:05:00Z",
         },
       ]);
+    });
+
+    /** @scenario "A chargeback the previous release dropped after our win is read from Stripe" */
+    it.each([
+      ["a replayed win", () => closed("dp_1", "won")],
+      ["an inquiry", () => opened("dp_3", "warning_needs_response")],
+      ["a closed inquiry", () => closed("dp_3", "warning_closed")],
+    ])("stops the purchase from now when %s finds a dropped chargeback", async (_, event) => {
+      await firstDisputeWon();
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(event());
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(timesOf(purchase)?.find(({ stripeDisputeId }) => stripeDisputeId === "dp_2")).toEqual({
+        stripeDisputeId: "dp_2",
+        disputedAt: "2027-01-03T10:05:00Z",
+        keptAt: null,
+      });
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).not.toContain(
+        "dp_3",
+      );
+    });
+
+    /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
+    it("reads Stripe for an older purchase on an inquiry, stamping nothing for the inquiry", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(opened("dp_3", "warning_needs_response"));
+
+      const purchase = await stored();
+      expect(purchase?.state).toBe("disputed");
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId).toSorted()).toEqual([
+        "dp_1",
+        "dp_2",
+      ]);
+    });
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it("tells ops of a chargeback found on a replayed checkout even when the refund write fails", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputes: [{ id: "dp_1", status: "needs_response" }] },
+      });
+      const refund = vi
+        .spyOn(MemoryCreditPurchaseRepository.prototype, "markRefunded")
+        .mockRejectedValueOnce(new Error("database unavailable"));
+      clock = at(3);
+
+      const result = await webhook()
+        .handleEvent(checkoutEvent())
+        .finally(() => refund.mockRestore());
+
+      expect(result).toMatchObject({ status: "error" });
+      expect(host.creditsAlerts.map((alert) => alert.event)).toContain("dispute_opened");
     });
 
     /** @scenario "A purchase whose disputes only Stripe can say waits for Stripe" */

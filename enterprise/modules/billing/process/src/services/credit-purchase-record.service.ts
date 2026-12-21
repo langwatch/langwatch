@@ -61,20 +61,8 @@ function disputeAlertsOf({
   });
 }
 
-/**
- * Whether only Stripe can say where a purchase's disputes stand (ADR-250 decision 18): stamped
- * before disputes were kept apart, or won by a previous release while a dispute row stayed open,
- * which this release never writes (it records a win on the purchase only once none is open).
- */
-function disputesNeedStripe({ disputedAt, keptAt, disputes }: CreditPurchaseRecord): boolean {
-  if (disputedAt && disputes.length === 0) return true;
-  return disputes.some(
-    (dispute) =>
-      dispute.keptAt === null &&
-      keptAt !== null &&
-      dispute.disputedAt.epochMilliseconds <= keptAt.epochMilliseconds,
-  );
-}
+/** Any purchase ever disputed reads Stripe: the previous release may have dropped or won one (ADR-250 d18). */
+const disputesNeedStripe = ({ disputedAt }: CreditPurchaseRecord): boolean => disputedAt !== null;
 
 /**
  * Records a paid credits purchase once (ADR-250), whether a checkout or an auto top-up paid it,
@@ -247,6 +235,11 @@ export class CreditPurchaseRecordService {
       disputes.length > 0
         ? await this.options.purchases.markDisputes({ stripePaymentIntentId, disputes, at })
         : [];
+    for (const purchase of disputed) {
+      for (const event of disputeAlertsOf({ purchase, at })) {
+        await this.#alertEach({ purchases: [purchase], event });
+      }
+    }
     const refunded = standing.refunded
       ? await this.options.purchases.markRefunded({ stripePaymentIntentId, at })
       : [];
@@ -255,11 +248,6 @@ export class CreditPurchaseRecordService {
         { eventId, organizationId: purchase.organizationId },
         `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
       );
-    }
-    for (const purchase of disputed) {
-      for (const event of disputeAlertsOf({ purchase, at })) {
-        await this.#alertEach({ purchases: [purchase], event });
-      }
     }
     await this.#alertEach({ purchases: refunded, event: "refunded" });
   }

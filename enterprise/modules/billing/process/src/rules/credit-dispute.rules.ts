@@ -84,3 +84,21 @@ export function creditPurchaseStateOf({
   if (open) return "disputed";
   return disputedAt !== null || disputes.length > 0 ? "kept" : "paid";
 }
+
+/**
+ * When a dispute's win counts from: our clock now, or the win the previous release already recorded
+ * on the purchase for a dispute opened before it, so spend it paid stays paid (ADR-250 decision 18).
+ */
+export function disputeWonAt({
+  disputedAt,
+  purchaseKeptAt,
+  at,
+}: {
+  disputedAt: Instant;
+  purchaseKeptAt: Instant | null;
+  at: Instant;
+}): Instant {
+  return purchaseKeptAt && disputedAt.epochMilliseconds <= purchaseKeptAt.epochMilliseconds
+    ? purchaseKeptAt
+    : at;
+}

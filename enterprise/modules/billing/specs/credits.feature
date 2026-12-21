@@ -252,10 +252,10 @@ Feature: Prepaid credits are bought once and spent first
       And its later opening stops nothing
 
     @unit
-    Scenario: A purchase disputed before each dispute was kept apart reads Stripe once and stops only from then
+    Scenario: A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then
       Given a purchase stamped disputed and won before disputes were kept one by one
       And Stripe holds a later chargeback on its payment that was never stamped and is still open
-      When any dispute event for that payment arrives
+      When any dispute event for that payment arrives, an inquiry included
       Then billing reads the payment's disputes at Stripe and stamps each at our clock now
       And the purchase pays for nothing from now, while spend before now is paid as it was
       And the old dispute delivered again stops nothing
@@ -266,8 +266,16 @@ Feature: Prepaid credits are bought once and spent first
       Given this release stamped a chargeback on a purchase
       And the previous release, still serving, recorded its win on the purchase alone
       When any dispute event for that payment arrives
-      Then billing reads the payment's disputes at Stripe and stamps the win at our clock now
-      And the purchase pays again from then
+      Then billing reads the payment's disputes at Stripe and keeps the win the previous release recorded
+      And spend the previous release paid from that win stays paid
+
+    @unit
+    Scenario: A chargeback the previous release dropped after our win is read from Stripe
+      Given this release stamped a chargeback on a purchase and its win
+      And the previous release, still serving, dropped a later chargeback on the same payment
+      When any dispute event for that payment arrives, an inquiry included
+      Then billing reads the payment's disputes at Stripe and stamps the later chargeback at our clock now
+      And the purchase pays for nothing from then
 
     @unit
     Scenario: A purchase whose disputes only Stripe can say waits for Stripe
