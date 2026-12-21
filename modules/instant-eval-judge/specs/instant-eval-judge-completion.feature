@@ -59,6 +59,27 @@ Feature: A completion is answered in the caller's JSON schema
     Then the paid attempt is recorded once, and the stop is passed on
 
   @unit
+  Scenario: A fitted Instant call honours the project's routed Instant flag
+    Given a schema that fits and the Instant model
+    When the completion is asked with the project's routed Instant flag on
+    Then the fitted question is checked as System One checks a call
+    And the judge is sent the "search" route only when that check says routed
+    And with the flag off nothing is checked and no route is sent
+
+  @unit
+  Scenario: A paid completion writes one spend row at the answer's price
+    Given a completion billed as a model call on "langwatch/evals-preview"
+    When it is answered by a decision or written by an LLM
+    Then one spend row is recorded under that model, billed as a model call
+    And the answer's price is that row's price
+
+  @unit
+  Scenario: A writer that answers no tool falls back to the next, and both are charged in one row
+    Given a route whose first LLM falls back to a second
+    When the first LLM answers no tool and the second answers
+    Then one spend row carries both calls' tokens and price
+
+  @unit
   Scenario: Instant has no LLM leg
     Given a schema that does not fit and the Instant model
     When the completion is asked

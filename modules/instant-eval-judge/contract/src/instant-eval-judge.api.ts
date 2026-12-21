@@ -506,6 +506,8 @@ export interface InstantEvalJudgeCompletionCall {
   readonly requestKey?: string;
   readonly signal?: AbortSignal;
   readonly billedAs?: InstantEvalBilledAs;
+  /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
+  readonly isInstantRouted?: boolean;
 }
 
 /** Why a charged completion has no answer: nothing writable, or written outside the schema. */

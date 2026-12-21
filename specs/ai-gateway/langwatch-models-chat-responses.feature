@@ -27,6 +27,12 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     Then the call goes to the LangWatch models door as the "responses" operation, not to a provider
 
   @unit
+  Scenario: Instant on chat honours the project's routed Instant flag
+    When a chat completion on "langwatch/instant-preview" reaches the models door
+    Then the completion is asked with the project's routed Instant flag, read as System One reads it
+    And a call on Evals or Judge never reads the flag
+
+  @unit
   Scenario: A streamed chat completion or Responses call on a LangWatch model is refused by name
     When the client POSTs /v1/chat/completions or /v1/responses with model "langwatch/evals-preview" and "stream" true
     Then the call is refused with code "operation_unsupported"
@@ -127,17 +133,19 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
   # ============================================================================
 
   @integration
-  Scenario: An answered chat completion writes one spend row billed as a model call
+  Scenario: An answered chat completion is asked of the judge billed as a model call
     Given an organization with prepaid credits
     When the client calls chat completions on "langwatch/evals-preview" through the door
-    Then one spend row is written under "langwatch/evals-preview", billed as a model call
-    And the answer's "cost_usd" is that row's price
+    Then the judge is asked one completion under "langwatch/evals-preview", billed as a model call
+    And the answer's "cost_usd" is the price the judge recorded
+    # The judge writes that one spend row: instant-eval-judge-completion.feature,
+    # "A paid completion writes one spend row at the answer's price".
 
   @integration
-  Scenario: An answered Responses call writes one spend row billed as a model call
+  Scenario: An answered Responses call is asked of the judge billed as a model call
     Given an organization with prepaid credits
     When the client calls Responses on "langwatch/judge-preview" through the door
-    Then one spend row is written under "langwatch/judge-preview", billed as a model call
+    Then the judge is asked one completion under "langwatch/judge-preview", billed as a model call
 
   @unit
   Scenario: A chat completion is paid by the same payer a System One call has

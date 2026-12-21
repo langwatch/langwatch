@@ -13,6 +13,15 @@ import {
 } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
+import {
+  incompleteAnswer,
+  JUDGE_REFUSALS,
+  type LangwatchModelsDoorAnswer,
+  publicRefusal,
+  refusal,
+  unchargedSkipRefusal,
+} from "./langwatch-models-door-refusals.rules.ts";
+
 export type CompletionWire = "chat" | "responses";
 
 /** A LangWatch model that answers a completion on the gateway: Instant, Evals or Judge. */
@@ -220,4 +229,51 @@ export function completionWireOf({
     },
     langwatch: { route },
   };
+}
+
+const SCHEMA_NEEDS_LLM =
+  "only an LLM can write this json_schema: call langwatch/evals-preview or " +
+  "langwatch/judge-preview. Nothing was charged";
+
+/** The judge's completion as the door answers it: the wire's own shape, or a named refusal. */
+export function completionDoorAnswerOf({
+  wire,
+  model,
+  answer,
+  id,
+  createdAt,
+}: {
+  wire: CompletionWire;
+  model: CompletionModel;
+  answer: InstantEvalJudgeCompletionAnswer;
+  id: string;
+  createdAt: number;
+}): LangwatchModelsDoorAnswer {
+  switch (answer.outcome) {
+    case "completed":
+      return {
+        status: 200,
+        headers: { "x-langwatch-route": answer.route },
+        body: completionWireOf({ wire, model, answer, id, createdAt }),
+      };
+    case "skipped":
+      return publicRefusal(unchargedSkipRefusal(answer.reason));
+    case "incomplete":
+      return incompleteAnswer({
+        input_tokens: answer.inputTokens,
+        output_tokens: answer.outputTokens,
+        cost_usd: answer.priceUsd,
+      });
+    case "refused":
+      switch (answer.code) {
+        case "schema_needs_llm":
+          return refusal(400, answer.code, SCHEMA_NEEDS_LLM);
+        case "schema_unusable":
+          return refusal(400, answer.code, answer.message);
+        case "llm_unavailable":
+          return refusal(503, answer.code, answer.message);
+        default:
+          return publicRefusal(JUDGE_REFUSALS[answer.code]);
+      }
+  }
 }

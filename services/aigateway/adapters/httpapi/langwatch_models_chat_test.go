@@ -115,20 +115,7 @@ func TestChatAndResponses_VirtualKeyLangWatchPrefix_KeepsItsProviderRoute(t *tes
 
 // @scenario "The model list shows a tiered price as its tiers"
 func TestModelsList_TieredPrice_ListsItsTiers(t *testing.T) {
-	below := 8000
-	bundle := langWatchKeyBundle()
-	bundle.Config.HostedModels = append(bundle.Config.HostedModels, domain.HostedModel{
-		ID: "langwatch/judge-preview", OwnedBy: "langwatch",
-		Pricing: domain.HostedModelPricing{
-			InputPer1MTokensUSD: usd(0.24), OutputPer1MTokensUSD: usd(0), IsAverage: true,
-			Tiers: []domain.HostedModelPriceTier{
-				{BelowInputTokens: &below, InputPer1MTokensUSD: 0.24, PricingVersion: "2026-11-27.prod-1"},
-				{InputPer1MTokensUSD: 1.57, ChargedFrom: "2027-01-01"},
-			},
-		},
-	})
-
-	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: bundle, provider: &countingProvider{}}))
+	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
 
 	require.Contains(t, listed, "langwatch/judge-preview")
 	pricing := listed["langwatch/judge-preview"].Pricing

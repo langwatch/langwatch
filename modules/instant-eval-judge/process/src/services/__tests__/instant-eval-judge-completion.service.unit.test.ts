@@ -3,7 +3,7 @@
  * written by one LLM call with the schema as its forced tool, and one priced fact. No network.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-completion.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   completion,
@@ -215,6 +215,92 @@ describe("a completion in the caller's JSON schema", () => {
 
     expect(answer).toMatchObject({ outcome: "completed", route: "llm" });
     expect(llmJudge.calls).toHaveLength(1);
+  });
+
+  /** @scenario "A fitted Instant call honours the project's routed Instant flag" */
+  it.each([
+    ["flag on and routable: sends the search route", true, true, { job: "search" }],
+    ["flag on, not routable: sends no route", true, false, undefined],
+    ["flag off: sends no route and asks nothing", false, true, undefined],
+  ] as const)("%s", async (_name, isInstantRouted, isSearchRoutable, route) => {
+    const { service, judge, searchCalls } = harness({ isSearchRoutable });
+    const judged = vi.spyOn(judge, "judge");
+
+    const answer = await service.complete(
+      completion({ job: "instant", spendModel: "langwatch/instant-preview", isInstantRouted }),
+    );
+
+    expect(answer).toMatchObject({ outcome: "completed" });
+    expect(judged.mock.calls[0]?.[0].route).toEqual(route);
+    expect(searchCalls).toHaveLength(isInstantRouted ? 1 : 0);
+    expect(searchCalls[0]?.text ?? "").toBe(isInstantRouted ? completion().transcript : "");
+  });
+
+  /** @scenario "A schema that does not fit is written by one LLM call with the schema as its forced tool" */
+  it("sends a one-type-list object root to the LLM as the plain object type", async () => {
+    const { service, llmJudge } = harness();
+
+    await service.complete(
+      completion({ schema: { name: "verdict", schema: { ...REASONING, type: ["object"] } } }),
+    );
+
+    expect(llmJudge.calls[0]?.tools[0]?.parameters).toEqual({ ...REASONING, type: "object" });
+  });
+
+  /** @scenario "A paid completion writes one spend row at the answer's price" */
+  it.each([
+    ["a decision", POLITE_WITH_PROBABILITY, "decision"],
+    ["an LLM", REASONING, "llm"],
+  ] as const)(
+    "records one model-call row at the answer's price for %s",
+    async (_n, schema, route) => {
+      const { service, recorded } = harness();
+
+      const answer = await service.complete(completion({ schema: { name: "verdict", schema } }));
+
+      expect(answer).toMatchObject({ outcome: "completed", route });
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({
+        model: "langwatch/evals-preview",
+        billedAs: "model_call",
+      });
+      expect(answer.outcome === "completed" && answer.priceUsd).toBe(
+        (recorded[0]?.priceNanoUsd ?? 0) / 1e9,
+      );
+    },
+  );
+
+  /** @scenario "A writer that answers no tool falls back to the next, and both are charged in one row" */
+  it("records one row with both writers' tokens and price when the fallback writer answers", async () => {
+    let sends = 0;
+    const { service, recorded, llmJudge } = harness({
+      table: completionRouteTable({ llmFallsBack: true }),
+      toolCall: () => {
+        sends += 1;
+        if (sends === 1) {
+          return {
+            outcome: "skipped",
+            reason: "classifier_failed",
+            inputTokens: 700,
+            outputTokens: 10,
+          };
+        }
+        return written({ verdict: "fail", reasoning: "The policy says 30 days." });
+      },
+    });
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(llmJudge.calls.map((call) => call.model)).toEqual(["llm-model-a", "llm-model-b"]);
+    expect(answer).toMatchObject({ outcome: "completed", route: "llm", inputTokens: 2_700 });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ inputTokens: 2_700, outputTokens: 90 });
+    expect(recorded[0]?.priceNanoUsd).toBeGreaterThan(0);
+    expect(answer.outcome === "completed" && answer.priceUsd).toBe(
+      (recorded[0]?.priceNanoUsd ?? 0) / 1e9,
+    );
   });
 
   /** @scenario "Instant has no LLM leg" */

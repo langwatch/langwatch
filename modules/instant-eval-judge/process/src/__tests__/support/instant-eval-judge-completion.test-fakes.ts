@@ -5,6 +5,7 @@
  */
 import {
   type InstantEvalJudgeCompletionCall,
+  type InstantEvalRoutedSearchCallInput,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
   instantEvalJudgeRouteTableSchema,
@@ -144,7 +145,10 @@ export function completionHarness({
   spentNanoUsd = 0n,
   realLlmJudge,
   decision,
+  isSearchRoutable = false,
 }: {
+  /** What the routed-Instant check says of a call: routable sends `search`. */
+  isSearchRoutable?: boolean;
   /** Every decision backend answers nothing and bills nothing. */
   decisionFails?: boolean;
   /** The decision backend's answer: a probability, or a choice by its label. */
@@ -218,6 +222,7 @@ export function completionHarness({
     logger,
   });
   const recorded: InstantEvalJudgeSpendPricedEventData[] = [];
+  const searchCalls: InstantEvalRoutedSearchCallInput[] = [];
   let minted = 0;
   const judge = InstantEvalJudgeService.create({
     decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
@@ -240,6 +245,10 @@ export function completionHarness({
     pricing,
     llmJudge: realLlmJudge ?? llmJudge,
     limiter,
+    searchCall: (input) => {
+      searchCalls.push(input);
+      return isSearchRoutable ? { outcome: "routed", ceilingNanoUsd: 1 } : { outcome: "unrouted" };
+    },
     logger,
   });
   const seed = async () => {
@@ -251,7 +260,16 @@ export function completionHarness({
       occurredAtMs: 1,
     });
   };
-  return { service, hostedDecisions, classifierRequests, llmJudge, recorded, seed };
+  return {
+    service,
+    judge,
+    hostedDecisions,
+    classifierRequests,
+    llmJudge,
+    recorded,
+    seed,
+    searchCalls,
+  };
 }
 
 export function completion(

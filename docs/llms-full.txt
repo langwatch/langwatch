@@ -5880,6 +5880,10 @@ The body is an OpenAI [Chat Completions](https://platform.openai.com/docs/api-re
 
 Point any OpenAI SDK at the gateway: set the base URL to `https://gateway.langwatch.ai/v1` and the API key to the virtual key. The key also works in an `x-api-key` header.
 
+## LangWatch models
+
+The `langwatch/*` models answer here with a LangWatch API key. The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash
@@ -6572,7 +6576,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
 | `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. | Retry later, or send a schema one decision can answer. |
-| `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) or [PII](/ai-gateway/api/pii) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
+| `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -8211,6 +8215,10 @@ Content-Type: application/json
 The body is an OpenAI [Responses](https://platform.openai.com/docs/api-reference/responses/create) request: `input`, `instructions`, `tools` with their native types, and the Responses stream events on the way back. The gateway reads `model` and `stream` from the whole body, so a `stream` field at the end of a large body is still found.
 
 Codex CLI and opencode send this shape; see [OpenAI Codex](/coding-agents/openai-codex).
+
+## LangWatch models
+
+The `langwatch/*` models answer here with a LangWatch API key. The call must ask for a `json_schema` (`text.format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
 
 ## Request
 
@@ -12140,8 +12148,9 @@ LangWatch models are models LangWatch runs for you, named `langwatch/...`. You n
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
-| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/judge-preview`   | Judges a conversation with a large language model, and answers in your JSON schema. | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
 | `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
 
 ## Get a key
@@ -12222,7 +12231,7 @@ To see which models your key can call, and their prices, send `GET /v1/models` w
 
 Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One or Decisions call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## When a call fails
 

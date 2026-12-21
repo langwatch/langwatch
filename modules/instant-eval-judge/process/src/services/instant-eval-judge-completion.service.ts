@@ -14,7 +14,11 @@ import {
   type InstantEvalJudgeCompletionCall,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
+  type InstantEvalRoutedSearchCall,
+  type InstantEvalRoutedSearchCallInput,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
@@ -44,6 +48,8 @@ type InstantEvalJudgeCompletionServiceDeps = Readonly<{
   pricing: InstantEvalJudgeRoutePricing;
   llmJudge: InstantEvalLlmJudgeChannel;
   limiter: InstantEvalRateLimiter;
+  /** Whether a routed Instant call sends `search`, as System One asks it. */
+  searchCall: (input: InstantEvalRoutedSearchCallInput) => InstantEvalRoutedSearchCall;
   logger?: Pick<Logger, "error">;
 }>;
 
@@ -91,7 +97,7 @@ export class InstantEvalJudgeCompletionService {
     call: InstantEvalJudgeCompletionCall;
     fit: Fitted;
   }): Promise<InstantEvalJudgeCompletionAnswer> {
-    const { projectId, transcript, requestKey, signal, spendModel, billedAs, job } = call;
+    const { projectId, transcript, requestKey, signal, spendModel, billedAs } = call;
     const answered = await this.deps.judge.judge({
       projectId,
       text: transcript,
@@ -100,7 +106,7 @@ export class InstantEvalJudgeCompletionService {
       ...(requestKey ? { requestKey } : {}),
       ...(signal ? { signal } : {}),
       ...(billedAs ? { billedAs } : {}),
-      ...(job === "instant" ? {} : { route: { job: "llm_judge" as const } }),
+      ...this.fittedRouteOf({ call, fit }),
     });
     if (answered.outcome === "refused") return answered;
     const { judgement, priceUsd } = answered;
@@ -119,6 +125,16 @@ export class InstantEvalJudgeCompletionService {
       return { outcome: "incomplete", reason: "decision_unwritable", ...spent };
     }
     return { outcome: "completed", json: filled.content, route, ...spent };
+  }
+
+  /** Evals and Judge ask llm_judge; Instant sends `search` behind the routed flag. */
+  private fittedRouteOf({ call, fit }: { call: InstantEvalJudgeCompletionCall; fit: Fitted }): {
+    route?: InstantEvalJudgeRouteRequest;
+  } {
+    if (call.job !== "instant") return { route: { job: "llm_judge" } };
+    if (!call.isInstantRouted) return {};
+    const routed = this.deps.searchCall({ text: call.transcript, questions: [fit.question] });
+    return routed.outcome === "routed" ? { route: SEARCH_ROUTE } : {};
   }
 
   /** `llm` when a routed judgement was answered by an LLM backend; a decision otherwise. */
@@ -215,7 +231,7 @@ export class InstantEvalJudgeCompletionService {
           {
             name,
             description: "Answer in this shape.",
-            parameters: call.schema.schema as Record<string, unknown>,
+            parameters: toolParametersOf(call.schema.schema),
           },
         ],
         forcedTool: name,
@@ -297,6 +313,12 @@ function refused(
   message: string,
 ): InstantEvalJudgeCompletionAnswer {
   return { outcome: "refused", code, message };
+}
+
+/** The schema as tool parameters: providers take only the string "object" as the root type. */
+function toolParametersOf(schema: unknown): Record<string, unknown> {
+  const parameters = schema as Record<string, unknown>;
+  return Array.isArray(parameters.type) ? { ...parameters, type: "object" } : parameters;
 }
 
 /** The caller's schema name when every provider takes it as a tool name, else a plain one. */

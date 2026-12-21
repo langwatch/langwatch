@@ -62,7 +62,7 @@ const envelope = (payload: unknown) => ({
 });
 
 describe("the models door over HTTP", () => {
-  /** @scenario "An answered chat completion writes one spend row billed as a model call" */
+  /** @scenario "An answered chat completion is asked of the judge billed as a model call" */
   it("asks one completion billed as a model call and answers its price", async () => {
     const { app, complete } = doorWithCredits();
 
@@ -87,7 +87,7 @@ describe("the models door over HTTP", () => {
     );
   });
 
-  /** @scenario "An answered Responses call writes one spend row billed as a model call" */
+  /** @scenario "An answered Responses call is asked of the judge billed as a model call" */
   it("asks one completion for a Responses call, billed as a model call under Judge", async () => {
     const { app, complete } = doorWithCredits();
 

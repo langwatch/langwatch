@@ -1,3 +1,8 @@
+/**
+ * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
+ * One, Decisions, chat and Responses on the judge, PII on data-privacy. Specs, in specs/ai-gateway:
+ * systemone-langwatch-models, decisions-endpoint and langwatch-models-chat-responses (.feature).
+ */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
@@ -8,19 +13,13 @@ import {
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
-/**
- * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
- * One and Decisions on the metered judge, PII on data-privacy.
- * Specs: specs/ai-gateway/systemone-langwatch-models and decisions-endpoint (.feature).
- */
 import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
 import {
   checkCompletion,
-  type CompletionModel,
   type CompletionWire,
-  completionWireOf,
+  completionDoorAnswerOf,
 } from "../rules/langwatch-models-completion-wire.rules.ts";
 import {
   checkDecisionsWire,
@@ -261,11 +260,25 @@ export class LangwatchModelsDoorService {
           schema: checked.schema,
           requestKey: getRequestKey({ operation: wire, envelope }),
           signal: deadline.signal,
+          ...(checked.model.job === "instant"
+            ? {
+                isInstantRouted: await this.instantRouting.isFlagOn({
+                  organizationId: envelope.organization_id,
+                  projectId: envelope.project_id,
+                }),
+              }
+            : {}),
         });
       } catch (error) {
         return stoppedAnswer(error);
       }
-      return completionAnswerOf({ wire, model: checked.model, answer });
+      return completionDoorAnswerOf({
+        wire,
+        model: checked.model,
+        answer,
+        id: generate("gateway").toString(),
+        createdAt: Math.floor(nowEpochMs() / 1000),
+      });
     } finally {
       deadline.stop();
     }
@@ -424,55 +437,6 @@ export class LangwatchModelsDoorService {
         usage: usageWireOf(redacted.usage),
       },
     };
-  }
-}
-
-const SCHEMA_NEEDS_LLM =
-  "only an LLM can write this json_schema: call langwatch/evals-preview or " +
-  "langwatch/judge-preview. Nothing was charged";
-
-/** The judge's completion as the door answers it: the wire's own shape, or a named refusal. */
-function completionAnswerOf({
-  wire,
-  model,
-  answer,
-}: {
-  wire: CompletionWire;
-  model: CompletionModel;
-  answer: InstantEvalJudgeCompletionAnswer;
-}): LangwatchModelsDoorAnswer {
-  switch (answer.outcome) {
-    case "completed":
-      return {
-        status: 200,
-        headers: { "x-langwatch-route": answer.route },
-        body: completionWireOf({
-          wire,
-          model,
-          answer,
-          id: generate("gateway").toString(),
-          createdAt: Math.floor(nowEpochMs() / 1000),
-        }),
-      };
-    case "skipped":
-      return publicRefusal(unchargedSkipRefusal(answer.reason));
-    case "incomplete":
-      return incompleteAnswer({
-        input_tokens: answer.inputTokens,
-        output_tokens: answer.outputTokens,
-        cost_usd: answer.priceUsd,
-      });
-    case "refused":
-      switch (answer.code) {
-        case "schema_needs_llm":
-          return refusal(400, answer.code, SCHEMA_NEEDS_LLM);
-        case "schema_unusable":
-          return refusal(400, answer.code, answer.message);
-        case "llm_unavailable":
-          return refusal(503, answer.code, answer.message);
-        default:
-          return publicRefusal(JUDGE_REFUSALS[answer.code]);
-      }
   }
 }
 

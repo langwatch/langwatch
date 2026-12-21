@@ -33,6 +33,7 @@ func usd(v float64) *float64 { return &v }
 // OpenAI slot, so a refusal of a provider model is the policy and not a
 // missing credential.
 func langWatchKeyBundle() *domain.Bundle {
+	below := 8000
 	b := testBundle()
 	b.LangWatchModelsOnly = true
 	b.Config.HostedModels = []domain.HostedModel{
@@ -41,6 +42,14 @@ func langWatchKeyBundle() *domain.Bundle {
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.37), OutputPer1MTokensUSD: usd(0),
 				IsAverage: true, PricingVersion: "2026-11-27.prod-1"}},
+		{ID: "langwatch/judge-preview", OwnedBy: "langwatch",
+			Pricing: domain.HostedModelPricing{
+				InputPer1MTokensUSD: usd(0.24), OutputPer1MTokensUSD: usd(0), IsAverage: true,
+				Tiers: []domain.HostedModelPriceTier{
+					{BelowInputTokens: &below, InputPer1MTokensUSD: 0.24, PricingVersion: "2026-11-27.prod-1"},
+					{InputPer1MTokensUSD: 1.57, ChargedFrom: "2027-01-01"},
+				},
+			}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -172,7 +181,7 @@ const systemOneBody = `{"model":"langwatch/instant-preview","text":"Release the 
 func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.T) {
 	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
 
-	for _, id := range []string{"langwatch/instant-preview", "langwatch/evals-preview", "langwatch/pii-redaction-1"} {
+	for _, id := range []string{"langwatch/instant-preview", "langwatch/evals-preview", "langwatch/judge-preview", "langwatch/pii-redaction-1"} {
 		require.Contains(t, listed, id)
 		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
 	}
@@ -181,6 +190,12 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 	assert.InDelta(t, 0.37, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
 	assert.InDelta(t, 0.0, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
 	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
+	judge := listed["langwatch/judge-preview"].Pricing
+	assert.InDelta(t, 0.24, judge["input_per_1m_tokens_usd"], 1e-9)
+	assert.Equal(t, []any{
+		map[string]any{"below_input_tokens": 8000.0, "input_per_1m_tokens_usd": 0.24, "pricing_version": "2026-11-27.prod-1"},
+		map[string]any{"input_per_1m_tokens_usd": 1.57, "charged_from": "2027-01-01"},
+	}, judge["tiers"])
 }
 
 // @scenario "The model list marks the Evals price as an average"

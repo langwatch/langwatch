@@ -100,8 +100,11 @@ function responsesBody({
 function doorOver({
   answer = DECIDED,
   payers,
+  isInstantRouted = false,
 }: {
   answer?: InstantEvalJudgeCompletionAnswer;
+  /** The project's routed Instant flag. */
+  isInstantRouted?: boolean;
   /** Billing's answer with credits released; absent, credits are not released. */
   payers?: ModelCallPayerRead;
 } = {}) {
@@ -116,7 +119,7 @@ function doorOver({
     judge: createApiFixture<InstantEvalJudgeApi>({ complete }),
     pii: createApiFixture<DataPrivacyApi>({}, "PII, never asked on chat"),
     payer,
-    isInstantRouted: async () => false,
+    isInstantRouted: async () => isInstantRouted,
   });
   const call = (operation: LangwatchModelsOperation, payload: unknown) =>
     door.answer({
@@ -140,6 +143,19 @@ const errorCodeOf = (body: unknown) =>
   (body as { error?: { code?: string } } | undefined)?.error?.code;
 
 describe("the models door on chat completions", () => {
+  /** @scenario "Instant on chat honours the project's routed Instant flag" */
+  it.each([
+    ["instant with the flag on", "langwatch/instant-preview", true, true],
+    ["instant with the flag off", "langwatch/instant-preview", false, false],
+    ["evals, where the flag is never read", "langwatch/evals-preview", true, undefined],
+  ] as const)("passes the routed flag for %s", async (_name, model, flag, expected) => {
+    const { call, asked } = doorOver({ isInstantRouted: flag });
+
+    await call("chat", chatBody({ model }));
+
+    expect(asked().isInstantRouted).toBe(expected);
+  });
+
   /** @scenario "A schema a decision can fill is answered by a decision in that schema" */
   it("answers a chat completion with the completion's JSON, its route and its priced usage", async () => {
     const { call, asked } = doorOver();

@@ -223,6 +223,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       pricing: routePricing,
       llmJudge: setup.channels.llmJudge,
       limiter,
+      searchCall: (input) => this.#searchCall(input),
     });
   }
 
