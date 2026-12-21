@@ -68,6 +68,12 @@ Feature: A scenario judgement answered by the judge router
     And when the shared call settled every criterion its reasoning is carried
 
   @unit
+  Scenario: A verdict read from a cut text says so
+    Given criteria judged from a transcript a leg had to shorten
+    When the verdict is judged
+    Then the verdict carries the size of the cut that dropped the most, in estimated tokens
+
+  @unit
   Scenario: Criteria past the parallel cap share the same send and keep their order
     Given nine criteria that all get an unsure decision answer
     When the verdict is judged

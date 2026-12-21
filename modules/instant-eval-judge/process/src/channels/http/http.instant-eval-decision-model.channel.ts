@@ -210,7 +210,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     if (!fitting) return;
     this.settings.logger.warn(
       { model, ...fitting },
-      "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
+      "Instant Evals shortened the text to fit the judge",
     );
   }
 

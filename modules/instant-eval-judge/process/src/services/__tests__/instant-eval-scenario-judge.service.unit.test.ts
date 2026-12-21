@@ -8,6 +8,7 @@ import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   INSTANT_EVAL_PRICING,
   type InstantEvalJudgement,
+  type InstantEvalTextFitting,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
@@ -59,6 +60,7 @@ const SURE: Probabilities = { criterion_0: 0.995, criterion_1: 0.002, criterion_
 function decisionAnswer(
   probabilities: Probabilities,
   questionId: string | undefined,
+  cut?: InstantEvalTextFitting,
 ): InstantEvalJudgement {
   const probability = questionId === undefined ? undefined : probabilities[questionId];
   if (questionId === undefined || probability === undefined) {
@@ -67,7 +69,8 @@ function decisionAnswer(
   return {
     verdicts: [{ questionId, probability }],
     inputTokens: DECISION_TOKENS,
-    isTextTruncated: false,
+    isTextTruncated: cut !== undefined,
+    ...(cut ? { textFitting: cut } : {}),
   };
 }
 
@@ -109,7 +112,10 @@ function harness({
   usageBilled = true,
   beforeDecision,
   unreadable = [],
+  cuts = {},
 }: {
+  /** The cut each criterion's decision read, by criterion key; one left out read the whole text. */
+  cuts?: Readonly<Record<string, InstantEvalTextFitting>>;
   /** Criterion keys the decision model bills for but answers with no verdict. */
   unreadable?: readonly string[];
   /**
@@ -155,7 +161,7 @@ function harness({
       if (id !== undefined && unreadable.includes(id)) {
         return { verdicts: [], inputTokens: DECISION_TOKENS, isTextTruncated: false };
       }
-      return decisionAnswer(probabilities, id);
+      return decisionAnswer(probabilities, id, id === undefined ? undefined : cuts[id]);
     },
   });
   const classifierRequests: string[] = [];
@@ -264,6 +270,22 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(hostedDecisions.requests[0]?.text).toBe(
         "# Scenario\nA customer asks for a refund on a late order\n\n<transcript>user: my order is late\nassistant: I refunded it</transcript>",
       );
+    });
+  });
+
+  describe("when the decisions read a transcript they had to shorten", () => {
+    /** @scenario "A verdict read from a cut text says so" */
+    it("carries the cut that dropped the most, and none when every criterion read it whole", async () => {
+      const wide = { originalTokens: 800_000, fittedTokens: 12_000 };
+      const narrow = { originalTokens: 20_000, fittedTokens: 13_000 };
+      const cut = harness({ cuts: { criterion_0: narrow, criterion_2: wide } });
+      const whole = harness();
+
+      const answer = await cut.service.judge(scenarioJudgeCall());
+      const wholeAnswer = await whole.service.judge(scenarioJudgeCall());
+
+      expect(answer).toMatchObject({ outcome: "judged", phase: "verdict", textFitting: wide });
+      expect(wholeAnswer).not.toHaveProperty("textFitting");
     });
   });
 

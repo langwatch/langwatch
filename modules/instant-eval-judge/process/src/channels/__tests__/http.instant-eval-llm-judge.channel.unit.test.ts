@@ -9,6 +9,7 @@ import type {
   InstantEvalCategoryQuestion,
   InstantEvalScoreQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -97,12 +98,12 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
 
   /** @scenario "An LLM leg tells the caller when it shortened a text too long for it" */
   it("reports the size before and after when it cuts a text, and logs it", async () => {
-    const warnings: unknown[] = [];
+    const { logger, lines } = createTestLogger();
     const channel = HttpInstantEvalLlmJudgeChannel.create({
       keys: { anthropic_messages: "lw-anthropic" },
       dispatcher: agent,
       gatewayBaseUrl: GATEWAY,
-      logger: { warn: (...args: unknown[]) => void warnings.push(args), error: () => undefined },
+      logger,
     });
     let sent = "";
     agent
@@ -126,7 +127,13 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     expect(fitting?.originalTokens).toBeGreaterThan(500_000);
     expect(fitting?.fittedTokens).toBeLessThanOrEqual(128_000);
     expect(sent.length).toBeLessThan(text.length);
-    expect(warnings).toHaveLength(1);
+    // Both ends are kept, with the marker between them; the middle is what was cut.
+    expect(sent).toContain("first first");
+    expect(sent).toContain("last last");
+    expect(sent).toMatch(/tokens omitted from the middle/);
+    expect(
+      lines.filter((line) => line.level === 40 && String(line.msg).includes("shortened")),
+    ).toHaveLength(1);
   });
 
   /** @scenario "An LLM leg tells the caller when it shortened a text too long for it" */

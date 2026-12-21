@@ -416,10 +416,7 @@ function fittingAnnouncedOn({
     fitted: state.text,
     limits: state.limits,
   });
-  logger.warn(
-    textFitting,
-    "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
-  );
+  logger.warn(textFitting, "Instant Evals shortened the text to fit the judge");
   return { ...judgement, textFitting };
 }
 

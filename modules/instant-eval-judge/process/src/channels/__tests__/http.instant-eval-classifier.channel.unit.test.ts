@@ -921,3 +921,78 @@ describe("given an unbounded conversation larger than the judge takes", () => {
     });
   });
 });
+
+describe("given a judgement read from a text that was cut", () => {
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries the caller's text size and the size of the last text sent, after a retry cut", async () => {
+    const sent: string[] = [];
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(400, (options) => {
+        sent.push(JSON.parse(sentText(options.body)).state);
+        return TOO_LARGE;
+      });
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sent.push(JSON.parse(sentText(options.body)).state);
+        return ANSWER;
+      });
+    const text = `OPENING ${"x".repeat(385)} ENDING`;
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text,
+      questions: [QUESTION],
+    });
+
+    expect(judgement.textFitting).toEqual({
+      originalTokens: estimateJudgedTextTokens({ text }),
+      fittedTokens: estimateJudgedTextTokens({ text: sent[1]! }),
+    });
+    expect(judgement.textFitting!.fittedTokens).toBeLessThan(judgement.textFitting!.originalTokens);
+  });
+
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries the sizes of a text cut to the budget before the first send", async () => {
+    const text = "a".repeat(400_000);
+    let sentState = "";
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sentState = JSON.parse(sentText(options.body)).state;
+        return ANSWER;
+      });
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text,
+      questions: [QUESTION],
+    });
+
+    expect(judgement.textFitting).toEqual({
+      originalTokens: estimateJudgedTextTokens({ text }),
+      fittedTokens: estimateJudgedTextTokens({ text: sentState }),
+    });
+  });
+
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
+  it("carries no sizes for a text sent whole, or for a text refused twice", async () => {
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(200, ANSWER);
+    const whole = await judge().classify({
+      projectId: "project-1",
+      text: "short",
+      questions: [QUESTION],
+    });
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(400, TOO_LARGE).times(2);
+    const refused = await judge().classify({
+      projectId: "project-1",
+      text: "x".repeat(400),
+      questions: [QUESTION],
+    });
+
+    expect(whole).not.toHaveProperty("textFitting");
+    expect(refused.skippedReason).toBe("classifier_input_too_large");
+    expect(refused).not.toHaveProperty("textFitting");
+  });
+});

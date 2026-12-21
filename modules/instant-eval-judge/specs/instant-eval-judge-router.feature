@@ -166,6 +166,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And for a score or category the surer answer by its kind's sureness rule is kept
 
   @unit
+  Scenario: A judgement reports the cut only of the legs whose verdicts it returns
+    Given a decision model that cut the text and answered unsure, escalated to an LLM that read the whole text
+    When the judgement is returned
+    Then it carries no size before and after a cut, as the verdict came from the whole text
+    And a pair's judgement carries the cut of the leg whose answer was kept, never the one that lost
+    And of several cuts in one judgement the one that dropped the most is reported
+
+  @unit
   Scenario: A gate names a hosted classifier backend and an escalation, nothing else
     Given a route table whose entry carries a gate
     When the deployment boots

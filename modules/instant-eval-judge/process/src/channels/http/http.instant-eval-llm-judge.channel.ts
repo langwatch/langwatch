@@ -246,10 +246,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     fitting: InstantEvalTextFitting | undefined;
   }): void {
     if (!fitting) return;
-    this.logger.warn(
-      { wire, ...fitting },
-      "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
-    );
+    this.logger.warn({ wire, ...fitting }, "Instant Evals shortened the text to fit the judge");
   }
 
   /** One send, never a retry: the parsed answer, or the platform's skip for what went wrong. */

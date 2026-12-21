@@ -347,6 +347,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then the whole conversation is sent
     And the row is not marked truncated
 
+  @unit
+  Scenario: A judgement read from a cut text carries the size before and after the cut
+    Given a text cut to the budget, or cut again after the judge refused it as too large
+    When the judge answers
+    Then the judgement carries the size of the caller's text and of the last text sent, in estimated tokens
+    And a text sent whole, or skipped, carries no such size
+
   # ---------------------------------------------------------------------------
   # The memory judge: a development stand-in chosen by configuration
   # ---------------------------------------------------------------------------

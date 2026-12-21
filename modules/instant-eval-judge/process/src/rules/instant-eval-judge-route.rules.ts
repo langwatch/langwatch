@@ -418,19 +418,24 @@ export function instantEvalRoutedVerdictsOf({
 }): {
   verdicts: InstantEvalVerdict[];
   answeredBy: Record<string, number>;
+  /** The legs that supplied a returned verdict; a leg whose answers all lost supplied none. */
+  supplyingLegs: InstantEvalJudgeAnsweredLeg[];
 } {
   const answeredBy: Record<string, number> = {};
   const verdicts: InstantEvalVerdict[] = [];
+  const supplyingLegs = new Set<InstantEvalJudgeAnsweredLeg>();
   for (const question of questions) {
     const leg = pick?.(question.id) ?? legs.find((l) => l.answers.has(question.id));
     const answer = leg?.answers.get(question.id);
     if (!leg || !answer) continue;
     verdicts.push(answer.verdict);
+    supplyingLegs.add(leg);
     const backend = answer.backend ?? leg.backend;
     answeredBy[backend] = (answeredBy[backend] ?? 0) + 1;
   }
-  return { verdicts, answeredBy };
+  return { verdicts, answeredBy, supplyingLegs: [...supplyingLegs] };
 }
+
 /** One send's ask of the limiter: a tenant share per leg kind, under the shared global cap. */
 export function instantEvalJudgeLegPermitOf({
   projectId,

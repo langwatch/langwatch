@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   cutInstantEvalTextForRetry,
+  instantEvalTextFittingFieldOf,
   prepareInstantEvalText,
 } from "../instant-eval-classifier-text.rules.ts";
 
@@ -146,3 +147,27 @@ function transcript(turns: number): string {
       `## Turn ${i + 1}\n\n**User:**\n\nWhat time does activity ${i} start tomorrow?\n\n**Assistant:**\n\nActivity ${i} starts at nine at the reception.`,
   ).join("\n\n");
 }
+
+describe("given several cuts one judgement made", () => {
+  /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+  it("reports the one that dropped the most, and none when nothing was cut", () => {
+    const small = { originalTokens: 20_000, fittedTokens: 13_000 };
+    const large = { originalTokens: 900_000, fittedTokens: 110_000 };
+
+    expect(instantEvalTextFittingFieldOf([small, undefined, large, small])).toEqual({
+      textFitting: large,
+    });
+    expect(instantEvalTextFittingFieldOf([undefined, undefined])).toEqual({});
+  });
+
+  /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+  it("measures a prepared text's cut from the caller's text to the cut one", () => {
+    const text = "sentence. ".repeat(1_000);
+    const prepared = prepareInstantEvalText({ text, budgetTokens: 100 });
+    const whole = prepareInstantEvalText({ text: "short", budgetTokens: 100 });
+
+    expect(prepared.fitting?.originalTokens).toBeGreaterThan(prepared.fitting?.fittedTokens ?? 0);
+    expect(prepared.fitting?.fittedTokens).toBeLessThanOrEqual(100);
+    expect(whole).not.toHaveProperty("fitting");
+  });
+});

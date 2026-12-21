@@ -420,4 +420,38 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
       expect(judgement.skippedReason).toBe("classifier_provider_unavailable");
     });
   });
+
+  describe("when the text is longer than the model's budget", () => {
+    /** @scenario "An own decision model's answer carries the size of a text it was given cut" */
+    it("carries the size before and after the cut, and none for a text that fits", async () => {
+      let sent = "";
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, (options) => {
+          sent = typeof options.body === "string" ? options.body : "";
+          return {
+            answers: { annoyed: { type: "noul", noul: 0.8 } },
+            usage: { input_tokens: 9, output_tokens: 1 },
+          };
+        });
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, {
+          answers: { annoyed: { type: "noul", noul: 0.8 } },
+          usage: { input_tokens: 9, output_tokens: 1 },
+        });
+      const text = `first ${"middle ".repeat(400_000)} last`;
+
+      const cut = await channel().classify({ text, questions: [QUESTION], decisionModel: MODEL });
+      const whole = await classify();
+
+      expect(cut.isTextTruncated).toBe(true);
+      expect(cut.textFitting?.originalTokens).toBe(estimateJudgedTextTokens({ text }));
+      expect(cut.textFitting?.fittedTokens).toBeLessThan(cut.textFitting?.originalTokens ?? 0);
+      expect(sent.length).toBeLessThan(text.length);
+      expect(whole).not.toHaveProperty("textFitting");
+    });
+  });
 });

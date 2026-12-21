@@ -294,6 +294,13 @@ Feature: Instant Evals decision model column in Default models
     Then the judgement reports no billed tokens
 
   @unit
+  Scenario: An own decision model's answer carries the size of a text it was given cut
+    Given a text longer than the decision model's budget
+    When an own decision model answers
+    Then the judgement carries the size of the text before and after the cut, in estimated tokens
+    And a text within the budget carries no such size
+
+  @unit
   Scenario: A refused key is not retried and names the key as the reason
     When the provider answers 401
     Then the text is skipped as "classifier_key_invalid" after one attempt
