@@ -430,3 +430,11 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When the fill finishes the server
     Then it deletes from the copy every trace deleted forever since the copy existed, then marks the server filled
     And a server already marked is still swept, and the same trace id of another tenant stays
+
+  @unit @integration
+  Scenario: A retention the previous release restamped reaches the copy
+    Given a tenant whose results are in the copy
+    And the previous release restamped that tenant's retention in eval_results alone
+    When the fill runs, on a server already marked or not
+    Then the copy's live rows of that tenant carry the retention eval_results holds
+    And rows past their retention are never given a longer one

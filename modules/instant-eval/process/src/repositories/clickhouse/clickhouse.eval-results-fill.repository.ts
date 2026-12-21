@@ -14,8 +14,11 @@ import type {
 
 const SOURCE_TABLE = "eval_results" as const;
 export const EVAL_RESULTS_BY_QUESTION_TABLE = "eval_results_by_question" as const;
-/** 00148's view: never altered, so its metadata time is when the copy started filling. */
-const EVAL_RESULTS_BY_QUESTION_VIEW = "eval_results_by_question_mv";
+/** goose's version of 00148: its applied time is when the copy started filling. */
+const EVAL_RESULTS_BY_QUESTION_VERSION = 148;
+
+/** A row the table's TTL has not reached yet; one past it is gone at the next merge. */
+const LIVE_ROW = "toDateTime(OccurredAt) + toIntervalDay(_retention_days) > now()";
 
 /** The QuestionHash of the tenantless row written once a target's older rows are in the copy. */
 export const EVAL_RESULTS_FILLED_MARKER = "__fill_complete__";
@@ -115,17 +118,17 @@ export class ClickHouseEvalResultsFillRepository implements EvalResultsFillRepos
   }
 
   async eraseDeletedTraces({ target }: { target: EvalResultsFillTarget }): Promise<void> {
+    const since = await this.copyCreatedAt({ target });
     const { rows } = await this.clickhouse.query<{ TenantId: string; TraceId: string }>({
       ...routeOf(target),
-      // Only erasures since 00148's view existed can have left rows in the copy: earlier ones
+      // Only erasures since 00148 was applied can have left rows in the copy: earlier ones
       // emptied eval_results before the fill read it. The set held in memory is those alone.
       sql:
         `SELECT DISTINCT TenantId, TraceId FROM ${EVAL_RESULTS_BY_QUESTION_TABLE} ` +
         "WHERE TenantId != '' AND (TenantId, TraceId) IN (" +
         `SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE} WHERE State = 'deleted' ` +
-        "AND UpdatedAt >= (SELECT metadata_modification_time - INTERVAL 1 DAY FROM system.tables " +
-        "WHERE database = currentDatabase() AND name = {view:String}))",
-      params: { view: EVAL_RESULTS_BY_QUESTION_VIEW },
+        "AND UpdatedAt >= {since:DateTime} - INTERVAL 1 DAY)",
+      params: { since },
       table: EVAL_RESULTS_BY_QUESTION_TABLE,
       kind: "read",
       // Every tenant's deletions the copy holds; each pair is erased under its own tenant below.
@@ -149,6 +152,25 @@ export class ClickHouseEvalResultsFillRepository implements EvalResultsFillRepos
     }
   }
 
+  async realignRetention({ target }: { target: EvalResultsFillTarget }): Promise<void> {
+    const [source, copy] = await Promise.all([
+      this.liveRetentions({ target, table: SOURCE_TABLE }),
+      this.liveRetentions({ target, table: EVAL_RESULTS_BY_QUESTION_TABLE }),
+    ]);
+    for (const [tenantId, copied] of copy) {
+      const kept = source.get(tenantId);
+      // A tenant with no live source rows has nothing to compare against; erasures are swept.
+      if (!kept) continue;
+      const stale = copied.filter((days) => !kept.includes(days));
+      if (stale.length === 0) continue;
+      if (kept.length === 1) {
+        await this.restampCopy({ target, tenantId, retentionDays: kept[0] ?? 0 });
+      } else {
+        await this.recopyTenant({ target, tenantId, stale });
+      }
+    }
+  }
+
   async markFilled({ target }: { target: EvalResultsFillTarget }): Promise<void> {
     await this.clickhouse.command({
       ...routeOf(target),
@@ -160,6 +182,117 @@ export class ClickHouseEvalResultsFillRepository implements EvalResultsFillRepos
       table: EVAL_RESULTS_BY_QUESTION_TABLE,
       kind: "write",
       // The mark belongs to no tenant: its TenantId is '', which no real tenant has.
+      SKIP_TENANT_CHECK: true,
+    });
+  }
+
+  /** When goose applied 00148 on the target; a target without that record fails the step. */
+  private async copyCreatedAt({ target }: { target: EvalResultsFillTarget }): Promise<string> {
+    const { rows } = await this.clickhouse.query<{ applied: string }>({
+      ...routeOf(target),
+      sql:
+        "SELECT toString(min(tstamp)) AS applied FROM goose_db_version " +
+        "WHERE version_id = {version:Int64} AND is_applied = 1 HAVING count() > 0",
+      params: { version: EVAL_RESULTS_BY_QUESTION_VERSION },
+      table: "goose_db_version",
+      kind: "read",
+      // goose's history describes the server, which no tenant owns.
+      SKIP_TENANT_CHECK: true,
+    });
+    const applied = rows[0]?.applied;
+    if (!applied) {
+      throw new Error(
+        `no applied goose version ${EVAL_RESULTS_BY_QUESTION_VERSION} on ${target.key}`,
+      );
+    }
+    return applied;
+  }
+
+  /** Each tenant's distinct retentions over the table's rows its TTL has not reached. */
+  private async liveRetentions({
+    target,
+    table,
+  }: {
+    target: EvalResultsFillTarget;
+    table: string;
+  }): Promise<Map<string, number[]>> {
+    const { rows } = await this.clickhouse.query<{ TenantId: string; days: number[] }>({
+      ...routeOf(target),
+      sql:
+        "SELECT TenantId, groupUniqArray(_retention_days) AS days " +
+        `FROM ${table} WHERE TenantId != '' AND ${LIVE_ROW} GROUP BY TenantId`,
+      table,
+      kind: "read",
+      settings: COPY_SETTINGS,
+      // Every tenant's retentions are compared; each change is made under its own tenant below.
+      SKIP_TENANT_CHECK: true,
+      // Two narrow columns over every partition, once per fill run.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return new Map(rows.map((row) => [row.TenantId, row.days.map(Number)]));
+  }
+
+  /** Sets the one retention eval_results holds for the tenant on its live copy rows. */
+  private async restampCopy({
+    target,
+    tenantId,
+    retentionDays,
+  }: {
+    target: EvalResultsFillTarget;
+    tenantId: string;
+    retentionDays: number;
+  }): Promise<void> {
+    await this.clickhouse.command({
+      ...routeOf(target),
+      sql:
+        `ALTER TABLE ${EVAL_RESULTS_BY_QUESTION_TABLE} ` +
+        "UPDATE _retention_days = {retentionDays:UInt16} " +
+        `WHERE TenantId = {tenantId:String} AND _retention_days != {retentionDays:UInt16} AND ${LIVE_ROW}`,
+      params: { tenantId, retentionDays },
+      table: EVAL_RESULTS_BY_QUESTION_TABLE,
+      kind: "write",
+      settings: { mutations_sync: 2 },
+      // Routed to the target read above, which the tenant's own route may not be.
+      SKIP_TENANT_CHECK: true,
+    });
+  }
+
+  /**
+   * Copies the tenant's live rows again, which replace the older copies at the next merge, then
+   * deletes the copy rows still carrying a retention eval_results no longer holds.
+   */
+  private async recopyTenant({
+    target,
+    tenantId,
+    stale,
+  }: {
+    target: EvalResultsFillTarget;
+    tenantId: string;
+    stale: readonly number[];
+  }): Promise<void> {
+    await this.clickhouse.command({
+      ...routeOf(target),
+      sql:
+        `INSERT INTO ${EVAL_RESULTS_BY_QUESTION_TABLE} (${COPIED_COLUMNS}) ` +
+        `SELECT ${COPIED_COLUMNS} FROM ${SOURCE_TABLE} WHERE TenantId = {tenantId:String} AND ${LIVE_ROW}`,
+      params: { tenantId },
+      table: EVAL_RESULTS_BY_QUESTION_TABLE,
+      kind: "write",
+      settings: COPY_SETTINGS,
+      // Routed to the target read above, which the tenant's own route may not be.
+      SKIP_TENANT_CHECK: true,
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    await this.clickhouse.command({
+      ...routeOf(target),
+      sql:
+        `ALTER TABLE ${EVAL_RESULTS_BY_QUESTION_TABLE} DELETE ` +
+        "WHERE TenantId = {tenantId:String} AND _retention_days IN {stale:Array(UInt16)}",
+      params: { tenantId, stale: [...stale] },
+      table: EVAL_RESULTS_BY_QUESTION_TABLE,
+      kind: "write",
+      settings: { mutations_sync: 2 },
+      // Routed to the target read above, which the tenant's own route may not be.
       SKIP_TENANT_CHECK: true,
     });
   }

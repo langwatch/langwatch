@@ -324,5 +324,42 @@ describe.skipIf(!clickHouseUrl)("recall over eval_results (real ClickHouse)", ()
       expect(await copiedOf(UPGRADED_PROJECT_ID)).toBe(0);
       expect(await copiedOf(NEIGHBOUR_PROJECT_ID)).toBeGreaterThan(0);
     });
+
+    /** @scenario "A retention the previous release restamped reaches the copy" */
+    it("gives the marked copy the retention the previous release restamped in eval_results", async () => {
+      await harness().queries.judgeQuery({
+        projectId: NEIGHBOUR_PROJECT_ID,
+        judgements: [ANNOYED],
+        rows: rowsOf({ kept: "a text kept longer after the rollout" }),
+      });
+      // The previous release's retroactive retention: eval_results alone, to 90 days.
+      await ch.command({
+        query:
+          "ALTER TABLE eval_results UPDATE _retention_days = 90 WHERE TenantId = {tenant:String}",
+        query_params: { tenant: NEIGHBOUR_PROJECT_ID },
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+      const retentionsOf = async () => {
+        const result = await ch.query({
+          query:
+            "SELECT DISTINCT _retention_days AS days FROM eval_results_by_question " +
+            "WHERE TenantId = {tenant:String}",
+          query_params: { tenant: NEIGHBOUR_PROJECT_ID },
+          format: "JSONEachRow",
+        });
+        return (await result.json<{ days: number }>()).map((row) => Number(row.days));
+      };
+      expect(await retentionsOf()).toEqual([30]);
+
+      const copies = ClickHouseEvalResultsFillRepository.create({ clickhouse: memberOf() });
+      await EvalResultsFillService.create({ copies }).fill({
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: null,
+        onProgress: () => Promise.resolve(),
+      });
+
+      expect(await retentionsOf()).toEqual([90]);
+    });
   });
 });

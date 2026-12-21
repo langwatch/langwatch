@@ -26,5 +26,7 @@ export interface EvalResultsFillRepository {
   isFilled(input: { target: EvalResultsFillTarget }): Promise<boolean>;
   /** Removes from the copy every trace erased while the fill was copying it. */
   eraseDeletedTraces(input: { target: EvalResultsFillTarget }): Promise<void>;
+  /** Gives the copy's rows the retention eval_results holds for them where the two differ. */
+  realignRetention(input: { target: EvalResultsFillTarget }): Promise<void>;
   markFilled(input: { target: EvalResultsFillTarget }): Promise<void>;
 }

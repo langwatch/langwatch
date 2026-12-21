@@ -48,6 +48,8 @@ export class MemoryEvalResultsFillRepository implements EvalResultsFillRepositor
 
   async eraseDeletedTraces(): Promise<void> {}
 
+  async realignRetention(): Promise<void> {}
+
   async markFilled({ target }: { target: EvalResultsFillTarget }): Promise<void> {
     this.#filled.add(target.key);
   }

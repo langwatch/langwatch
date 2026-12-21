@@ -82,6 +82,11 @@ class RecordingCopies implements EvalResultsFillRepository {
     return Promise.resolve();
   }
 
+  realignRetention({ target }: { target: EvalResultsFillTarget }): Promise<void> {
+    this.steps.push(`realign ${target.key}`);
+    return Promise.resolve();
+  }
+
   markFilled({ target }: { target: EvalResultsFillTarget }): Promise<void> {
     this.marked.push(target.key);
     this.steps.push(`mark ${target.key}`);
@@ -159,7 +164,12 @@ describe("given eval_results rows older than the copy's view", () => {
   it("erases the traces deleted meanwhile from the copy, then marks the target", async () => {
     const { copies } = await fill({ stores: { shared: { partitions: ["202650"] } } });
 
-    expect(copies.steps).toEqual(["copy shared 202650 0/1", "erase shared", "mark shared"]);
+    expect(copies.steps).toEqual([
+      "copy shared 202650 0/1",
+      "erase shared",
+      "realign shared",
+      "mark shared",
+    ]);
   });
 });
 
@@ -229,7 +239,7 @@ describe("given a fill that saved its progress", () => {
   it("still sweeps erased traces from a target already marked, without copying or marking", async () => {
     const { copies } = await fill({ stores: { shared: { partitions: ["202650"], filled: true } } });
 
-    expect(copies.steps).toEqual(["erase shared"]);
+    expect(copies.steps).toEqual(["erase shared", "realign shared"]);
   });
 
   /** @scenario "A resumed results fill skips the partitions it already copied" */

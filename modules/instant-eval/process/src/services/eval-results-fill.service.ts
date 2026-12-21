@@ -110,8 +110,8 @@ export class EvalResultsFillService {
 
   /**
    * Copies every partition not copied yet, erases from the copy the traces deleted meanwhile,
-   * then marks the target; stops early when aborted. A marked target is still swept, since a
-   * previous release serving after a rollback erases from eval_results alone.
+   * realigns its retention, then marks the target; stops early when aborted. A marked target is
+   * still swept and realigned: a previous release erases and restamps eval_results alone.
    */
   private async fillTarget({
     target,
@@ -136,6 +136,7 @@ export class EvalResultsFillService {
     }
     if (signal.aborted) return;
     await this.copies.eraseDeletedTraces({ target });
+    await this.copies.realignRetention({ target });
     if (!filled) await this.copies.markFilled({ target });
   }
 
