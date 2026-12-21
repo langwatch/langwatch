@@ -114,7 +114,7 @@ export class CodingAgentSessionListPullRequestService {
     drives: readonly ListBranchDrive[],
     candidates: readonly GithubPullRequest[],
   ): Map<string, { number: number; url: string; title: string }[]> {
-    const found = new Map<string, Map<number, { number: number; url: string; title: string }>>();
+    const found = new Map<string, Map<string, { number: number; url: string; title: string }>>();
     const byRepository = new Map<string, ListBranchDrive[]>();
     for (const drive of drives) {
       const key = `${drive.repositoryHost.toLowerCase()} ${drive.repositoryFullName.toLowerCase()}`;
@@ -152,7 +152,7 @@ export class CodingAgentSessionListPullRequestService {
         }
 
         const rows = found.get(sessionListKey(drive)) ?? new Map();
-        rows.set(candidate.prNumber, {
+        rows.set(`${bucket} ${candidate.prNumber}`, {
           number: candidate.prNumber,
           url: candidate.htmlUrl,
           title: candidate.title,
@@ -164,7 +164,7 @@ export class CodingAgentSessionListPullRequestService {
     return new Map(
       [...found].map(([key, rows]) => [
         key,
-        [...rows.values()].toSorted((a, b) => a.number - b.number),
+        [...rows.values()].toSorted((a, b) => a.number - b.number || a.url.localeCompare(b.url)),
       ]),
     );
   }

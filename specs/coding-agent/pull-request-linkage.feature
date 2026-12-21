@@ -309,6 +309,26 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
     When the Sessions list reads its pull requests
     Then GitHub is asked about each of its branches in the session's repository
 
+  @unit
+  Scenario: An older branch keeps the session's repository when another repository declares the same name
+    Given a session whose state was cached before branches kept their repository, with branch "main"
+    When a subagent declares "main" in another repository
+    Then GitHub is asked about "main" in both repositories
+
+  @unit
+  Scenario: Pull requests with one number in two repositories are both linked
+    Given a session that drove a branch in each of two repositories
+    And each repository has a pull request numbered 7 on that branch
+    When the Sessions list reads its pull requests
+    Then both pull requests are linked to the session
+
+  @unit
+  Scenario: Fold state cached before branches kept their repository still folds
+    Given fold state cached before branches kept their repository
+    When the session declares a new branch
+    Then the declaration folds without error
+    And the row keeps the cached branch and the new one, each with its repository
+
 Rule: Pull request status is read live, never maintained by the queue
 
   @unit

@@ -336,7 +336,7 @@ export class CodingAgentSessionLogProjection {
       gitBranchRepositories:
         branch !== null
           ? this.withBranchRepository({ base, branch, repository })
-          : base.gitBranchRepositories,
+          : (base.gitBranchRepositories ?? []),
     };
     // The context title is codex's prompt-derived name and fills an empty row only. The session
     // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
@@ -374,15 +374,36 @@ export class CodingAgentSessionLogProjection {
     branch: string;
     repository: DeclaredRepository;
   }): CodingAgentSessionBranchRepository[] {
+    const pairs = this.pairsSeededFromNames(base);
     if (repository.repositoryOwner === null || repository.repositoryName === null) {
-      return base.gitBranchRepositories;
+      return pairs;
     }
-    return this.stateProjection.addBranchRepository(base.gitBranchRepositories, {
+    return this.stateProjection.addBranchRepository(pairs, {
       repositoryHost: repository.repositoryHost ?? "",
       repositoryOwner: repository.repositoryOwner,
       repositoryName: repository.repositoryName,
       branch,
     });
+  }
+
+  /**
+   * The pairs a fold extends. State folded before 00148 holds names only, absent from a cached
+   * entry; those names were driven in the session's repository, so they take it before a new pair.
+   */
+  private pairsSeededFromNames(base: CodingAgentSessionData): CodingAgentSessionBranchRepository[] {
+    const pairs = base.gitBranchRepositories ?? [];
+    const { repositoryHost, repositoryOwner, repositoryName } = base;
+    if (pairs.length > 0 || repositoryOwner === null || repositoryName === null) return pairs;
+    return base.gitBranches.reduce(
+      (seeded, branch) =>
+        this.stateProjection.addBranchRepository(seeded, {
+          repositoryHost: repositoryHost ?? "",
+          repositoryOwner,
+          repositoryName,
+          branch,
+        }),
+      pairs,
+    );
   }
 
   private foldToolResult({

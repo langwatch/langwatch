@@ -23,6 +23,7 @@ import { ClaudeAnswersTraceCanonicalisation } from "../../../../__tests__/fixtur
 import {
   CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
   CodingAgentSessionFoldProjection,
+  type CodingAgentSessionState,
 } from "../../../../eventing/coding-agent-session.projection.ts";
 import { toCodingAgentSessionRow } from "../../../../rules/coding-agent-session-row-mapper.rules.ts";
 import { CodingAgentPullRequestAssignmentService } from "../coding-agent-pull-request-assignment.service.ts";
@@ -37,14 +38,35 @@ const STARTED_AT_MS = TEST_NOW_MS - 120_000;
 
 type Declaration = { repositoryName: string; branch: string; subagentId?: string };
 
-/** The row the session fold writes after these `langwatch ingest context` declarations. */
-function foldedSession(declarations: readonly Declaration[]): CodingAgentSession {
-  const projection = CodingAgentSessionFoldProjection.create({
+function createProjection(): CodingAgentSessionFoldProjection {
+  return CodingAgentSessionFoldProjection.create({
     store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
     traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
     modelProviders: new TestModelProviderService(() => 0),
   });
-  let state = projection.init();
+}
+
+/** Fold state cached before 00148: the session's repository and branch names, no pairs. */
+function stateCachedBeforePairs(branches: string[]): CodingAgentSessionState {
+  const { gitBranchRepositories: _absent, ...cached } = {
+    ...createProjection().init(),
+    sessionId: SESSION_ID,
+    repositoryHost: "github.com",
+    repositoryOwner: "acme",
+    repositoryName: "widgets",
+    gitBranch: branches.at(-1) ?? null,
+    gitBranches: branches,
+  };
+  return JSON.parse(JSON.stringify(cached)) as CodingAgentSessionState;
+}
+
+/** The row the session fold writes after these `langwatch ingest context` declarations. */
+function foldedSession(
+  declarations: readonly Declaration[],
+  restored?: CodingAgentSessionState,
+): CodingAgentSession {
+  const projection = createProjection();
+  let state = restored ?? projection.init();
   for (const [index, declaration] of declarations.entries()) {
     state = projection.handleCodingAgentSessionLogFactsContributed(
       declarationEvent({ declaration, timeMs: STARTED_AT_MS + index * 1_000 }),
@@ -183,6 +205,80 @@ describe("CodingAgentSessionListPullRequestService", () => {
 
       expect(legacy.gitBranchRepositories).toEqual([]);
       expect(keys).toEqual(["acme/widgets@feat/first", "acme/widgets@feat/second"]);
+    });
+  });
+
+  describe("when fold state cached before the pairs existed meets a new declaration", () => {
+    /** @scenario Fold state cached before branches kept their repository still folds */
+    it("folds the declaration and writes the row with the pairs", () => {
+      const restored = stateCachedBeforePairs(["feat/old"]);
+
+      const folded = foldedSession([{ repositoryName: "widgets", branch: "feat/new" }], restored);
+
+      expect(folded.gitBranches).toEqual(["feat/old", "feat/new"]);
+      expect(folded.gitBranchRepositories.map((entry) => entry.branch)).toEqual([
+        "feat/old",
+        "feat/new",
+      ]);
+    });
+
+    it("writes a row with no pairs when the next record declares nothing", () => {
+      const restored = stateCachedBeforePairs(["feat/old"]);
+
+      const row = toCodingAgentSessionRow({
+        state: restored,
+        tenantId: TENANT_ID,
+        sessionId: SESSION_ID,
+        version: CODING_AGENT_SESSION_PROJECTION_VERSION_LATEST,
+      });
+
+      expect(row.gitBranchRepositories).toEqual([]);
+    });
+  });
+
+  describe("when a subagent declares a branch name the session's repository already had", () => {
+    /** @scenario An older branch keeps the session's repository when another repository declares the same name */
+    it("asks GitHub about the name in both repositories", async () => {
+      const folded = foldedSession(
+        [{ repositoryName: "gadgets", branch: "main", subagentId: "agent-a" }],
+        stateCachedBeforePairs(["main"]),
+      );
+
+      const { keys } = await listLookups({ sessions: [folded] });
+
+      expect(keys.toSorted()).toEqual(["acme/gadgets@main", "acme/widgets@main"]);
+    });
+  });
+
+  describe("when two repositories each have a pull request with the same number", () => {
+    /** @scenario Pull requests with one number in two repositories are both linked */
+    it("links both pull requests to the session", async () => {
+      const github = new TestGithubService();
+      github.pullRequests = [
+        pullRequest({
+          repositoryFullName: "acme/widgets",
+          headBranch: "feat/first",
+          prNumber: 7,
+          htmlUrl: "https://github.com/acme/widgets/pull/7",
+        }),
+        pullRequest({
+          repositoryFullName: "acme/gadgets",
+          headBranch: "feat/second",
+          prNumber: 7,
+          htmlUrl: "https://github.com/acme/gadgets/pull/7",
+        }),
+      ];
+      const folded = foldedSession([
+        { repositoryName: "widgets", branch: "feat/first" },
+        { repositoryName: "gadgets", branch: "feat/second" },
+      ]);
+
+      const { linked } = await listLookups({ sessions: [folded], github });
+
+      expect(linked.get(sessionListKey(folded))?.map((row) => row.url)).toEqual([
+        "https://github.com/acme/gadgets/pull/7",
+        "https://github.com/acme/widgets/pull/7",
+      ]);
     });
   });
 });
