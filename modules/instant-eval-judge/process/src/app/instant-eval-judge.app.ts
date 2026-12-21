@@ -19,6 +19,8 @@ import {
   type InstantEvalPricing,
   type InstantEvalRoutedSearchCall,
   type InstantEvalRoutedSearchCallInput,
+  type InstantEvalJudgeCompletionAnswer,
+  type InstantEvalJudgeCompletionCall,
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
@@ -62,6 +64,7 @@ import {
   instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
 import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
+import { InstantEvalJudgeCompletionService } from "../services/instant-eval-judge-completion.service.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
 import { InstantEvalJudgeOwnModelUsageService } from "../services/instant-eval-judge-own-model-usage.service.ts";
@@ -138,6 +141,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #classifier: InstantEvalClassifierChannel | undefined;
   readonly #judge: InstantEvalJudgeService;
   readonly #scenarioJudge: InstantEvalScenarioJudgeService;
+  readonly #completion: InstantEvalJudgeCompletionService;
   readonly #queryHoldPricing: InstantEvalPricing;
   readonly #routeTable: InstantEvalJudgeRouteTable;
   readonly #routePricing: InstantEvalJudgeRoutePricing;
@@ -208,6 +212,13 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#scenarioJudge = InstantEvalScenarioJudgeService.create({
       judge: this.#judge,
       router,
+      table: routeTable,
+      pricing: routePricing,
+      llmJudge: setup.channels.llmJudge,
+      limiter,
+    });
+    this.#completion = InstantEvalJudgeCompletionService.create({
+      judge: this.#judge,
       table: routeTable,
       pricing: routePricing,
       llmJudge: setup.channels.llmJudge,
@@ -333,6 +344,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   judgeScenario(input: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer> {
     return this.#scenarioJudge.judge(input);
+  }
+
+  complete(input: InstantEvalJudgeCompletionCall): Promise<InstantEvalJudgeCompletionAnswer> {
+    return this.#completion.complete(input);
   }
 
   async isScenarioJudgeConfigured(): Promise<boolean> {

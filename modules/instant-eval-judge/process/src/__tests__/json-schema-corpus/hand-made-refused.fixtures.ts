@@ -73,7 +73,8 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
       patternProperties: { "^x-": { type: "string" } },
     },
     expected: { outcome: "refused", reason: "unsupported_keyword" },
-    examples: [{ json: { ok: true } }],
+    examples: [],
+    notSendable: "patternProperties would run the caller's regex on our servers (ADR-004).",
   },
   {
     ...base,

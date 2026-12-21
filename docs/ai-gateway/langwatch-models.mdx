@@ -57,6 +57,37 @@ The answer holds a verdict for each question the model answered, and what the ca
 }
 ```
 
+## From any OpenAI client
+
+Instant, Evals and Judge also answer `POST /v1/chat/completions` and `POST /v1/responses`, so an OpenAI SDK pointed at the gateway can call them. Each call must ask for a JSON schema (`response_format` on chat, `text.format` on Responses), and the answer is JSON in that schema:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key=LANGWATCH_API_KEY)
+answer = client.chat.completions.create(
+    model="langwatch/evals-preview",
+    messages=[
+        {"role": "system", "content": "Did the agent resolve the issue?"},
+        {"role": "user", "content": "My parcel never arrived."},
+        {"role": "assistant", "content": "I have sent a new one, it arrives Friday."},
+    ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "verdict",
+            "schema": {
+                "type": "object",
+                "properties": {"resolved": {"type": "boolean"}},
+                "required": ["resolved"],
+            },
+        },
+    },
+)
+```
+
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered. A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. Nothing refused is charged.
+
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 
 ## Prices and credits

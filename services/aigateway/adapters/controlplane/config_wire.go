@@ -86,6 +86,12 @@ type hostedModelWire struct {
 		Per1MCharactersUSD   *float64 `json:"per_1m_characters_usd"`
 		IsAverage            bool     `json:"is_average"`
 		PricingVersion       string   `json:"pricing_version"`
+		Tiers                []struct {
+			BelowInputTokens    *int    `json:"below_input_tokens"`
+			InputPer1MTokensUSD float64 `json:"input_per_1m_tokens_usd"`
+			PricingVersion      string  `json:"pricing_version"`
+			ChargedFrom         string  `json:"charged_from"`
+		} `json:"tiers"`
 	} `json:"pricing"`
 }
 
@@ -106,10 +112,28 @@ func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
 				Per1MCharactersUSD:   w.Pricing.Per1MCharactersUSD,
 				IsAverage:            w.Pricing.IsAverage,
 				PricingVersion:       w.Pricing.PricingVersion,
+				Tiers:                toHostedPriceTiers(w),
 			},
 		})
 	}
 	return out
+}
+
+// toHostedPriceTiers reads a tiered price's steps; nil when the price has one rate.
+func toHostedPriceTiers(w hostedModelWire) []domain.HostedModelPriceTier {
+	if len(w.Pricing.Tiers) == 0 {
+		return nil
+	}
+	tiers := make([]domain.HostedModelPriceTier, 0, len(w.Pricing.Tiers))
+	for _, t := range w.Pricing.Tiers {
+		tiers = append(tiers, domain.HostedModelPriceTier{
+			BelowInputTokens:    t.BelowInputTokens,
+			InputPer1MTokensUSD: t.InputPer1MTokensUSD,
+			PricingVersion:      t.PricingVersion,
+			ChargedFrom:         t.ChargedFrom,
+		})
+	}
+	return tiers
 }
 
 // privateEndpoints decodes the bindings. A malformed list is an error: taking

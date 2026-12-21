@@ -11,7 +11,7 @@ The Instant Evals judge, a dependency leaf that calls no peer (ADR-174 decision 
 | Classification | core (`modules/catalogue.json`)                                                                                                               |
 | Subjects       | instant-eval-judge                                                                                                                            |
 | Halves         | [contract](contract) · [process](process/README.md)                                                                                           |
-| Api token      | `InstantEvalJudgeApi` = `moduleApi<InstantEvalJudgeApi>()("instant-eval-judge")`, `contract/src/instant-eval-judge.api.ts:84` (10 operations) |
+| Api token      | `InstantEvalJudgeApi` = `moduleApi<InstantEvalJudgeApi>()("instant-eval-judge")`, `contract/src/instant-eval-judge.api.ts:93` (11 operations) |
 | Installed by   | api, worker, tasks (process)                                                                                                                  |
 
 ## What instant-eval-judge owns
@@ -24,7 +24,7 @@ The Instant Evals judge, a dependency leaf that calls no peer (ADR-174 decision 
 | Stores required                |                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `process/src/channels/http/http.instant-eval-judge.channels.ts:37`                         |
 | Stores required                | prisma, redis                                                                                                                                                                                                                                                                                                                                                                                                                                        | `process/src/repositories/live/live.instant-eval-judge.repositories.ts:14`                 |
 | Stores required                | ≈ `ownedRepositories.requires`                                                                                                                                                                                                                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.instant-eval-judge.repositories.ts:17`             |
-| Secrets                        | `classifierApiKey` (JEV_API_KEY), `hostedDecisionsApiKey` (INSTANT_EVAL_DECISIONS_API_KEY), `gatewayApiKey` (INSTANT_EVAL_GATEWAY_API_KEY), `llmJudgeAnthropicApiKey` (INSTANT_EVAL_ANTHROPIC_API_KEY), `llmJudgeGeminiApiKey` (INSTANT_EVAL_GEMINI_API_KEY), `llmJudgeOpenAiApiKey` (INSTANT_EVAL_OPENAI_API_KEY), `anthropicApiKey` (ANTHROPIC_API_KEY), `geminiApiKey` (GEMINI_API_KEY), `openAiApiKey` (OPENAI_API_KEY)                          | `process/src/app/instant-eval-judge.app.ts:126`                                            |
+| Secrets                        | `classifierApiKey` (JEV_API_KEY), `hostedDecisionsApiKey` (INSTANT_EVAL_DECISIONS_API_KEY), `gatewayApiKey` (INSTANT_EVAL_GATEWAY_API_KEY), `llmJudgeAnthropicApiKey` (INSTANT_EVAL_ANTHROPIC_API_KEY), `llmJudgeGeminiApiKey` (INSTANT_EVAL_GEMINI_API_KEY), `llmJudgeOpenAiApiKey` (INSTANT_EVAL_OPENAI_API_KEY), `anthropicApiKey` (ANTHROPIC_API_KEY), `geminiApiKey` (GEMINI_API_KEY), `openAiApiKey` (OPENAI_API_KEY)                          | `process/src/app/instant-eval-judge.app.ts:129`                                            |
 | Config                         | `classifierBaseUrl` (JEV_BASE_URL), `classifierModel` (JEV_MODEL), `gatewayBaseUrl` (INSTANT_EVAL_GATEWAY_BASE_URL), `globalTokensPerSecond` (INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND), `tenantTokensPerSecond` (INSTANT_EVAL_TENANT_TOKENS_PER_SECOND), `judgeRoutes` (INSTANT_EVAL_JUDGE_ROUTES), `judgeRoutePricing` (INSTANT_EVAL_JUDGE_PRICING), `openAiBaseUrl` (INSTANT_EVAL_OPENAI_BASE_URL), `isSaas` (IS_SAAS), `nodeEnvironment` (NODE_ENV) | `contract/src/instant-eval-judge.config.ts:130`                                            |
 
 Anything else instant-eval-judge needs belongs to another module and is reached through its `*Api`.
@@ -42,9 +42,10 @@ None: instant-eval-judge declares no peers.
 ## Filling a caller's JSON schema
 
 `fitInstantEvalJsonSchema` (in the contract) says whether a decision backend can answer a caller's
-`response_format` JSON schema without inventing anything, and how. **Nothing calls it yet**: it is
-for the chat endpoint, which is built apart, and on merge no behaviour changes. Spec:
-`specs/json-schema-passthrough.feature`. Decision: `adrs/003-...md`. The corpus that tests it:
+`response_format` JSON schema without inventing anything, and how. `complete` calls it for the
+gateway's chat completions and Responses calls: a fitting schema is filled from one decision, any
+other is written by one LLM tool call. Specs: `specs/json-schema-passthrough.feature`,
+`specs/instant-eval-judge-completion.feature`. Decisions: `adrs/003-...md`, `adrs/004-...md`. The corpus that tests it:
 `process/src/__tests__/json-schema-corpus/README.md`.
 
 ```ts

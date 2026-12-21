@@ -225,22 +225,24 @@ func TestModelsList_VirtualKey_HidesTheHostedModels(t *testing.T) {
 	}
 }
 
-// @scenario "A chat call naming a LangWatch model is refused by name"
-func TestChat_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
+// @scenario "A messages call naming a LangWatch model is refused by name"
+func TestMessages_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
 
-	rec := lwCall(router, http.MethodPost, "/v1/chat/completions",
-		`{"model":"langwatch/evals-preview","messages":[{"role":"user","content":"hi"}]}`)
+	rec := lwCall(router, http.MethodPost, "/v1/messages",
+		`{"model":"langwatch/evals-preview","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
 
 	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "/v1/chat/completions", "the refusal names the routes that answer it")
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
-func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing.T) {
+// supports: "A LangWatch key's chat completion on a LangWatch model goes to LangWatch"
+func TestChat_LangWatchModel_GzipBody_GoesToTheModelsDoor(t *testing.T) {
 	provider := &countingProvider{}
-	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted, provider: provider})
 	var compressed bytes.Buffer
 	zw := gzip.NewWriter(&compressed)
 	// Long and repetitive, so gzip compresses it instead of storing it verbatim.
@@ -252,11 +254,13 @@ func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing
 	rec := lwCall(router, http.MethodPost, "/v1/chat/completions", compressed.String(),
 		"Content-Encoding", "gzip")
 
-	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1, "the door gets the decoded body")
+	assert.Contains(t, string(hosted.calls[0].Body), `"langwatch/evals-preview"`)
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
+// supports: "A LangWatch key's chat completion on a LangWatch model goes to LangWatch"
 func TestChat_LangWatchKey_BrokenGzipBody_IsAnsweredAsABadBody(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
@@ -283,7 +287,7 @@ func TestDecisions_LangWatchModel_IsAnsweredByTheModelsDoor(t *testing.T) {
 	assert.Zero(t, provider.count(), "OpenAI is not called")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
+// supports: "A messages call naming a LangWatch model is refused by name"
 func TestOperationUnsupported_IsAGatewayErrorCodeAnswered400(t *testing.T) {
 	registerErrorStatusesOnce()
 	rec := httptest.NewRecorder()

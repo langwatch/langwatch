@@ -233,7 +233,7 @@ describe("the configuration of a project's managed model key", () => {
         keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
       );
 
-      expect(wire.hosted_models).toHaveLength(3);
+      expect(wire.hosted_models).toHaveLength(4);
       expect(wire.providers).toEqual([]);
       expect(wire.fallback.chain).toEqual([]);
       expect(wire.a2a_targets).toEqual([]);
@@ -286,6 +286,24 @@ describe("the configuration of a project's managed model key", () => {
             output_per_1m_tokens_usd: 0,
             is_average: true,
             pricing_version: "2026-11-27.prod-1",
+          },
+        },
+        {
+          id: "langwatch/judge-preview",
+          aliases: [],
+          owned_by: "langwatch",
+          pricing: {
+            input_per_1m_tokens_usd: 0.24,
+            output_per_1m_tokens_usd: 0,
+            is_average: true,
+            tiers: [
+              {
+                below_input_tokens: 8000,
+                input_per_1m_tokens_usd: 0.24,
+                pricing_version: "2026-11-27.prod-1",
+              },
+              { input_per_1m_tokens_usd: 1.57, charged_from: "2027-01-01" },
+            ],
           },
         },
         {

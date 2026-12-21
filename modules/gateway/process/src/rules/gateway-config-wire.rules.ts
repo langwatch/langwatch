@@ -16,7 +16,6 @@ import {
   type GatewayResolvedBudget,
   effectiveBudgetPeriod,
   type GatewayBudgetResource,
-  GatewayHostedPriceTiersUnsupportedError,
 } from "@langwatch/gateway-contract";
 /**
  * The wire shapes the Go data plane reads, and the pure mapping from control-plane rows onto them.
@@ -643,6 +642,7 @@ type HostedModelWire = {
         output_per_1m_tokens_usd: number;
         is_average: boolean;
         pricing_version?: string;
+        tiers?: HostedPriceTierWire[];
       }
     | { per_1m_characters_usd: number; is_average: false };
 };
@@ -670,12 +670,22 @@ export function langwatchModelsBundleWire({
   };
 }
 
-/** A listed price as the gateway reads it; a tiered one is refused until the gateway reads them. */
-function hostedPricingWire({ id, listedPrice }: LangWatchHostedModel): HostedModelWire["pricing"] {
+/** One listed step of a tiered price, as the gateway reads it. */
+type HostedPriceTierWire = {
+  below_input_tokens?: number;
+  input_per_1m_tokens_usd: number;
+  pricing_version?: string;
+  charged_from?: string;
+};
+
+/**
+ * A listed price as the gateway reads it. A tiered one keeps its first step as the flat input
+ * price, so a gateway that reads no tiers lists that (ADR-004 in instant-eval-judge).
+ */
+function hostedPricingWire({ listedPrice }: LangWatchHostedModel): HostedModelWire["pricing"] {
   if (listedPrice.unit === "characters") {
     return { per_1m_characters_usd: listedPrice.usdPer1M, is_average: false };
   }
-  if (listedPrice.tiers) throw new GatewayHostedPriceTiersUnsupportedError(id);
   return {
     input_per_1m_tokens_usd: listedPrice.inputUsdPer1M,
     output_per_1m_tokens_usd: listedPrice.outputUsdPer1M,
@@ -683,6 +693,20 @@ function hostedPricingWire({ id, listedPrice }: LangWatchHostedModel): HostedMod
     ...(listedPrice.routePricingVersion
       ? { pricing_version: listedPrice.routePricingVersion }
       : {}),
+    ...(listedPrice.tiers ? { tiers: listedPrice.tiers.map(hostedPriceTierWire) } : {}),
+  };
+}
+
+function hostedPriceTierWire(
+  tier: NonNullable<
+    Extract<LangWatchHostedModel["listedPrice"], { unit: "tokens" }>["tiers"]
+  >[number],
+): HostedPriceTierWire {
+  return {
+    ...(tier.belowInputTokens === undefined ? {} : { below_input_tokens: tier.belowInputTokens }),
+    input_per_1m_tokens_usd: tier.inputUsdPer1M,
+    ...(tier.routePricingVersion ? { pricing_version: tier.routePricingVersion } : {}),
+    ...(tier.chargedFrom ? { charged_from: tier.chargedFrom } : {}),
   };
 }
 

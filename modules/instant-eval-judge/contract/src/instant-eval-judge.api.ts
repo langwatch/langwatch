@@ -13,6 +13,10 @@ import type {
   InstantEvalJudgeRouting,
 } from "./instant-eval-judge-route.ts";
 import type {
+  InstantEvalJudgeCompletionAnswer,
+  InstantEvalJudgeCompletionCall,
+} from "./instant-eval-judge-completion.ts";
+import type {
   InstantEvalScenarioJudgeAnswer,
   InstantEvalScenarioJudgeCall,
 } from "./instant-eval-scenario-judge.ts";
@@ -45,6 +49,11 @@ export interface InstantEvalJudgeApi {
    * unavailable judge is returned, never thrown, and a verdict is never made up.
    */
   judgeScenario(input: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer>;
+  /**
+   * One metered completion in the caller's JSON schema (ADR-004): one `judge` call filled when the
+   * schema fits, else one LLM call with the schema as its forced tool. Refusals are returned.
+   */
+  complete(input: InstantEvalJudgeCompletionCall): Promise<InstantEvalJudgeCompletionAnswer>;
   /**
    * Whether this install's route table can answer a scenario judge: it names a turn decision
    * backend an enabled LLM backend can take. A run is refused before it starts where not.
