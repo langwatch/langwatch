@@ -216,6 +216,14 @@ Feature: Prepaid credits are bought once and spent first
       And spend between the 5th and the 9th is not paid from it
 
     @unit
+    Scenario: A chargeback after a refund is still recorded and told to ops
+      Given a purchase Stripe refunded
+      When a chargeback opens on its payment
+      Then the dispute is recorded and ops hear of it in Slack
+      And the purchase stays refunded and pays for nothing
+      And a later win of that dispute changes nothing
+
+    @unit
     Scenario: A dispute won before its opening event is seen keeps the credit paying
       Given a recorded purchase
       When Stripe delivers charge.dispute.closed as won before charge.dispute.created

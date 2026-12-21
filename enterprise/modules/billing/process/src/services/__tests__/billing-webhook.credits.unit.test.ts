@@ -9,7 +9,7 @@ import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensin
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import type Stripe from "stripe";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -110,6 +110,8 @@ describe("given the Stripe callback with credits composed", () => {
   /** What the webhook asked of auto top-up; `failReversal` fails the next turn-off once. */
   let autoTopUpAsked: { agreementPaid: string[]; reversed: { keys: string[]; reason: string }[] };
   let failReversal: boolean;
+  /** Fails the next refund write once, through the twin the webhook is given. */
+  let failRefund: boolean;
   /** Runs while the agreement is written, as a refund delivered at that moment would. */
   let duringAgreement: (() => Promise<unknown>) | null;
   /** The real auto top-up service, when a test needs the agreement it writes. */
@@ -159,9 +161,20 @@ describe("given the Stripe callback with credits composed", () => {
     });
   };
 
+  const purchasesWithFaults = () => {
+    const purchases = MemoryCreditPurchaseRepository.create(store);
+    const markRefunded = purchases.markRefunded.bind(purchases);
+    purchases.markRefunded = async (input) => {
+      if (!failRefund) return markRefunded(input);
+      failRefund = false;
+      throw new Error("refund write failed");
+    };
+    return purchases;
+  };
+
   const credits = () =>
     CreditPurchaseWebhookService.create({
-      purchases: MemoryCreditPurchaseRepository.create(store),
+      purchases: purchasesWithFaults(),
       payments,
       alerts: host,
       failedPayments: {
@@ -181,6 +194,7 @@ describe("given the Stripe callback with credits composed", () => {
   beforeEach(() => {
     autoTopUpAsked = { agreementPaid: [], reversed: [] };
     failReversal = false;
+    failRefund = false;
     duringAgreement = null;
     autoTopUpService = null;
     store = MemoryBillingStore.create();
@@ -821,14 +835,10 @@ describe("given the Stripe callback with credits composed", () => {
         paymentIntentId: "pi_credits_1",
         standing: { refunded: true, disputes: [{ id: "dp_1", status: "needs_response" }] },
       });
-      const refund = vi
-        .spyOn(MemoryCreditPurchaseRepository.prototype, "markRefunded")
-        .mockRejectedValueOnce(new Error("database unavailable"));
+      failRefund = true;
       clock = at(3);
 
-      const result = await webhook()
-        .handleEvent(checkoutEvent())
-        .finally(() => refund.mockRestore());
+      const result = await webhook().handleEvent(checkoutEvent());
 
       expect(result).toMatchObject({ status: "error" });
       expect(host.creditsAlerts.map((alert) => alert.event)).toContain("dispute_opened");
@@ -1416,7 +1426,7 @@ describe("given the Stripe callback with credits composed", () => {
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
     });
 
-    /** @scenario "A chargeback after a refund ends auto top-up as refunded" */
+    /** @scenario "A chargeback after a refund is still recorded and told to ops" */
     it("still records and tells ops of a chargeback after a refund, and the purchase stays refunded", async () => {
       await webhook().handleEvent(checkoutEvent());
       await webhook().handleEvent(
@@ -1430,12 +1440,20 @@ describe("given the Stripe callback with credits composed", () => {
           status: "needs_response",
         }),
       );
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "won",
+        }),
+      );
 
       const [purchase] = await MemoryCreditPurchaseRepository.create(store).findByOrganization({
         organizationId: ORGANIZATION,
       });
       expect(purchase?.state).toBe("refunded_by_stripe");
       expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).toEqual(["dp_1"]);
+      expect(purchase?.disputes[0]?.keptAt).toBeNull();
       expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
         "purchase_recorded",
         "refunded",
