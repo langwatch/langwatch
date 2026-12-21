@@ -107,9 +107,9 @@ Feature: Authentication settings - every way in, in one place, with the guards v
   @unit
   Scenario: A provider linked through Auth0 or under another id is not offered again
     Given the deployment offers Google, Microsoft and GitHub
-    And "sam" has Google and Microsoft linked through Auth0, and Microsoft linked directly
     When the Connect menu's providers are worked out
-    Then only GitHub is offered
+    Then an account with Google and Microsoft linked through Auth0 is offered only GitHub
+    And an account with Microsoft linked directly is offered Google and GitHub
 
   @integration
   Scenario: A deployment with no federated providers offers no connect buttons
