@@ -454,6 +454,12 @@ Rule: A session lists every pull request it drove
     # further, in that detail's own header.
 
   @integration
+  Scenario: Pull requests with one number in two repositories are told apart
+    Given a session row listing pull request 7 in two repositories
+    When the row is drawn
+    Then each pull request is labelled with its repository and number
+
+  @integration
   Scenario: A pull request from another repository opens in that repository
     Given a session row listing a pull request a subagent opened in another repository
     When the user chooses the pull request number

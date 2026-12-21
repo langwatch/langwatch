@@ -368,6 +368,29 @@ describe("the personal Sessions table", () => {
       expect(writtenQueries()).toEqual([{ pullRequest: "github.com|acme/widgets|4218" }]);
     });
 
+    /** @scenario "Pull requests with one number in two repositories are told apart" */
+    it("names each same-numbered pull request by its repository", () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const linked = (repositoryFullName: string) => ({
+        number: 7,
+        url: `https://github.com/${repositoryFullName}/pull/7`,
+        title: "Same number",
+        repositoryHost: "github.com",
+        repositoryFullName,
+      });
+      pinSessions([sessionRow({ pullRequests: [linked("acme/widgets"), linked("acme/gadgets")] })]);
+      renderTable();
+
+      expect(
+        screen.getByRole("button", { name: "Open pull request acme/widgets#7" }),
+      ).toHaveTextContent("widgets#7");
+      expect(
+        screen.getByRole("button", { name: "Open pull request acme/gadgets#7" }),
+      ).toHaveTextContent("gadgets#7");
+      expect(consoleError.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+      consoleError.mockRestore();
+    });
+
     /** @scenario "A pull request from another repository opens in that repository" */
     it("opens a subagent's pull request in the repository it was opened in", async () => {
       pinSessions([
@@ -410,6 +433,8 @@ describe("the personal Sessions table", () => {
             number,
             url: `https://github.com/acme/widgets/pull/${number}`,
             title: `Pull request ${number}`,
+            repositoryHost: "github.com",
+            repositoryFullName: "acme/widgets",
           })),
         }),
       ]);
@@ -442,6 +467,8 @@ describe("the personal Sessions table", () => {
               number: 7001,
               url: "https://github.com/acme/gateway/pull/7001",
               title: "Retry the ingestion queue",
+              repositoryHost: "github.com",
+              repositoryFullName: "acme/gateway",
             },
           ],
         }),
