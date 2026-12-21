@@ -39,28 +39,41 @@ export const useFocusedRow = ({
   rows,
   scrollToPosition,
   container,
+  onRowHidden,
+  onHandled,
 }: {
   request: RowFocusRequest | null | undefined;
   /** The rows the table shows, in the order it shows them. */
   rows: readonly Readonly<{ index: number }>[];
   scrollToPosition: (position: number) => void;
   container: HTMLElement | null;
+  /** Shows a row the filters hide; the ask is tried again once with the new rows. */
+  onRowHidden?: () => void;
+  /** The ask is done with, so its owner can drop it and a remounted table does not repeat it. */
+  onHandled?: () => void;
 }): number | null => {
   const [highlighted, setHighlighted] = useState<RowFocusRequest | null>(null);
   const handled = useRef<RowFocusRequest | null>(null);
+  const unhid = useRef<RowFocusRequest | null>(null);
   const cancelReveal = useRef<(() => void) | null>(null);
 
   // Each ask is handled once: a live run's new rows re-run this without scrolling again.
   useEffect(() => {
     if (!request || !container || handled.current === request) return;
-    handled.current = request;
     const position = rows.findIndex((row) => row.index === request.rowIndex);
+    if (position < 0 && onRowHidden && unhid.current !== request) {
+      unhid.current = request;
+      onRowHidden();
+      return;
+    }
+    handled.current = request;
+    onHandled?.();
     if (position < 0) return;
     scrollToPosition(position);
     setHighlighted(request);
     cancelReveal.current?.();
     cancelReveal.current = revealRow({ container, rowIndex: request.rowIndex });
-  }, [request, rows, scrollToPosition, container]);
+  }, [request, rows, scrollToPosition, container, onRowHidden, onHandled]);
 
   useEffect(() => () => cancelReveal.current?.(), []);
 

@@ -643,6 +643,7 @@ export function BatchEvaluationResults({
                     renderDatasetImage={renderDatasetImage}
                     rowView={shownRowView}
                     focusRow={focusRow}
+                    onFocusRowHandled={() => setFocusRow(null)}
                   />
                 </Card.Body>
               </Card.Root>

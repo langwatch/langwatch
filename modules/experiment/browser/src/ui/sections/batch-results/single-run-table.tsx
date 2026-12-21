@@ -99,6 +99,8 @@ type SingleRunTableProps = {
   rowView?: ResultRowViewControls;
   /** A row to scroll to and highlight for a moment, such as a dot clicked on the metrics strip. */
   focusRow?: RowFocusRequest | null;
+  /** The table is done with `focusRow`, so the page can drop it. */
+  onFocusRowHandled?: () => void;
 };
 
 // Column helper for type-safe column definitions
@@ -526,6 +528,7 @@ export function SingleRunTable({
   renderDatasetImage,
   rowView,
   focusRow,
+  onFocusRowHandled,
 }: SingleRunTableProps) {
   // Check if target colors should be shown (non-empty means X-axis is "target")
   const showTargetColors = Object.keys(targetColors).length > 0;
@@ -643,6 +646,8 @@ export function SingleRunTable({
     rows: heldRows,
     scrollToPosition: (position) => rowVirtualizer.scrollToIndex(position, { align: "center" }),
     container: scrollContainer,
+    onRowHidden: rowView?.clearFilters,
+    onHandled: onFocusRowHandled,
   });
   const rowMarks = (index: number) => rowMarksOf({ index, highlightedRow });
 

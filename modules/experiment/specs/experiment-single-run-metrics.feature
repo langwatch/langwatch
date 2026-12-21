@@ -65,6 +65,18 @@ Feature: A single run shows its metrics above the results table
     Then the table scrolls to that row and highlights it, as a click does
 
   @integration
+  Scenario: A dot whose row the filters hide clears the filters first
+    Given a results table whose filters hide the second row
+    When the reader clicks the second row's dot
+    Then the filters are cleared and the table scrolls to the second row and highlights it
+
+  @integration
+  Scenario: A clicked dot takes the reader to its row once
+    Given the reader clicked a dot and the table went to its row
+    When the table is drawn again, such as after leaving a comparison of runs
+    Then it does not scroll to that row again
+
+  @integration
   Scenario: A single run with one target shows every evaluator, cost and latency above the table
     Given a run's results page with one target, two evaluators and costs and durations on each row
     When the page opens

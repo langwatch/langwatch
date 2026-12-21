@@ -73,6 +73,8 @@ type BatchEvaluationResultsTableProps = {
   rowView?: ResultRowViewControls;
   /** A single run's row to scroll to and highlight for a moment. */
   focusRow?: RowFocusRequest | null;
+  /** The table is done with `focusRow`, so the page can drop it. */
+  onFocusRowHandled?: () => void;
 };
 
 /**
@@ -315,6 +317,7 @@ export function BatchEvaluationResultsTable({
   renderDatasetImage,
   rowView,
   focusRow,
+  onFocusRowHandled,
 }: BatchEvaluationResultsTableProps) {
   // Determine if we're in comparison mode
   if (comparisonData && comparedRunsOf(comparisonData)) {
@@ -357,6 +360,7 @@ export function BatchEvaluationResultsTable({
       rowView={rowView}
       renderDatasetImage={renderDatasetImage}
       focusRow={focusRow}
+      onFocusRowHandled={onFocusRowHandled}
     />
   );
 }
