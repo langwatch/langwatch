@@ -494,6 +494,13 @@ export const digestWeekTemplate = defineTemplate({
       folded: [],
       steadyEvals: [],
     },
+    "coding sessions past the session cap": {
+      ...common,
+      organizationName: "Northwind Labs",
+      rows: [{ ...floodedCoding, sessions: 200, sessionsAtLeast: true }],
+      folded: [],
+      steadyEvals: [],
+    },
   },
 });
 

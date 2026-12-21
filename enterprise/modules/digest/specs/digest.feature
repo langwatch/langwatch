@@ -255,7 +255,7 @@ Feature: Weekly digest emails
     Then its totals are the sums of the series it kept, each shown as "at least"
     And a week whose series all fit shows its totals without "at least"
 
-  @unit
+  @unit @regression
   Scenario: A person with more sessions than the digest keeps sees the count shown as a floor
     Given a person's week that already holds as many coding-agent sessions as it keeps
     When two more sessions send several facts each

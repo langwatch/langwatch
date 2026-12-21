@@ -179,10 +179,11 @@ function codingCopy(row: Extract<DigestWeekRow, { kind: "coding" }>): RowCopy {
   const totals = work.length > 0 ? work : [`${formatCompact(row.tokens)} tokens`];
   // One "at least" covers the whole list: every total was floored by the same series cap.
   const floor = row.totalsAtLeast ? "at least " : "";
+  const sessionsFloor = row.sessionsAtLeast ? "at least " : "";
   const repository = row.topRepository ? ` Busiest repository: ${row.topRepository.name}.` : "";
   return {
     kind: row.kind,
-    title: `Your coding agents ran ${row.sessionsAtLeast ? "at least " : ""}${plural({ count: row.sessions, one: "session", many: "sessions" })}`,
+    title: `Your coding agents ran ${sessionsFloor}${plural({ count: row.sessions, one: "session", many: "sessions" })}`,
     href: row.url,
     context: `${capitalise(`${floor}${joinAnd(totals)}`)}.${repository}`,
     needsYou: false,

@@ -231,7 +231,7 @@ export function userWeekTotals(state: UserWeekState): {
   /** Sessions arrived past the cap, so the session count is a floor. */
   sessionsAtLeast: boolean;
   /** Series were dropped past the cap, so each metric total is a floor. */
-  atLeast: boolean;
+  totalsAtLeast: boolean;
 } {
   const sum = (metric: string) =>
     Object.values(state.series)
@@ -246,6 +246,6 @@ export function userWeekTotals(state: UserWeekState): {
     linesChanged: Math.round(sum("lines_of_code")),
     commits: Math.round(sum("commit")),
     pullRequests: Math.round(sum("pull_request")),
-    atLeast: state.seriesOverflow > 0,
+    totalsAtLeast: state.seriesOverflow > 0,
   };
 }

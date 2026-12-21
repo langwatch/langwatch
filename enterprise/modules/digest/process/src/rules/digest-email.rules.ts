@@ -357,7 +357,7 @@ function codingRows({ user, link }: { user: UserWeekState; link: AppLink }): Dig
         ? { topRepository: { name: topRepository[0] } }
         : {}),
       sessionsAtLeast: totals.sessionsAtLeast,
-      totalsAtLeast: totals.atLeast,
+      totalsAtLeast: totals.totalsAtLeast,
       url: link(),
     },
   ];
