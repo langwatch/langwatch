@@ -141,7 +141,10 @@ export const userWeekStateSchema = z.object({
   organizationId: z.string(),
   isoWeek: z.string(),
   sessions: z.array(z.string()),
-  /** Sessions seen after the capped set filled; counted, not kept. */
+  /**
+   * Above 0 once a session arrived after the capped set filled: a flag, not a count. Kept a
+   * number so rows that held the old per-fact count still read as past the cap.
+   */
   sessionOverflow: z.number(),
   series: z.record(
     z.string(),
@@ -225,6 +228,8 @@ export function userWeekTotals(state: UserWeekState): {
   linesChanged: number;
   commits: number;
   pullRequests: number;
+  /** Sessions arrived past the cap, so the session count is a floor. */
+  sessionsAtLeast: boolean;
   /** Series were dropped past the cap, so each metric total is a floor. */
   atLeast: boolean;
 } {
@@ -233,7 +238,8 @@ export function userWeekTotals(state: UserWeekState): {
       .filter((series) => series.metric === metric)
       .reduce((total, series) => total + series.value, 0);
   return {
-    sessions: state.sessions.length + state.sessionOverflow,
+    sessions: state.sessions.length,
+    sessionsAtLeast: state.sessionOverflow > 0,
     tokens: Math.round(sum("token_usage")),
     costUsd: sum("cost_usage"),
     activeSeconds: sum("active_time"),

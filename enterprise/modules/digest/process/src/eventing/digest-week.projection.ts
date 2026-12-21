@@ -107,8 +107,8 @@ export function applyUserActivity({
     organizationId: activity.organizationId,
     isoWeek: activity.isoWeek,
     sessions: seen || !room ? state.sessions : [...state.sessions, activity.sessionId],
-    // ponytail: past the cap a session is counted per fact, not per id; raise MAX_SESSIONS if it bites.
-    sessionOverflow: state.sessionOverflow + (!seen && !room ? 1 : 0),
+    // A flag, not a count: past the cap no id is kept, so a repeat fact looks like a new session.
+    sessionOverflow: !seen && !room ? 1 : state.sessionOverflow,
     series:
       series && seriesFits
         ? {
@@ -143,7 +143,7 @@ function applyRepository({
   const bindingFits = Object.keys(sessionRepositories).length < MAX_SESSIONS;
   return {
     repositories: countCapped({ counts: repositories, key: repository, cap: MAX_REPOSITORIES }),
-    // Past the cap, a session's repository counts per fact, as sessionOverflow does.
+    // Past the cap no binding is kept, so a session's repository counts per fact.
     sessionRepositories: bindingFits
       ? { ...sessionRepositories, [sessionId]: repository }
       : sessionRepositories,

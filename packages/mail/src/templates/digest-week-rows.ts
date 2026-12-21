@@ -182,7 +182,7 @@ function codingCopy(row: Extract<DigestWeekRow, { kind: "coding" }>): RowCopy {
   const repository = row.topRepository ? ` Busiest repository: ${row.topRepository.name}.` : "";
   return {
     kind: row.kind,
-    title: `Your coding agents ran ${plural({ count: row.sessions, one: "session", many: "sessions" })}`,
+    title: `Your coding agents ran ${row.sessionsAtLeast ? "at least " : ""}${plural({ count: row.sessions, one: "session", many: "sessions" })}`,
     href: row.url,
     context: `${capitalise(`${floor}${joinAnd(totals)}`)}.${repository}`,
     needsYou: false,

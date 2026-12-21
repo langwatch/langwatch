@@ -256,6 +256,13 @@ Feature: Weekly digest emails
     And a week whose series all fit shows its totals without "at least"
 
   @unit
+  Scenario: A person with more sessions than the digest keeps sees the count shown as a floor
+    Given a person's week that already holds as many coding-agent sessions as it keeps
+    When two more sessions send several facts each
+    Then their coding-agent row shows the kept session count as "at least", not one per fact
+    And a week whose sessions all fit counts a repeated session once, without "at least"
+
+  @unit
   Scenario: Impersonating staff can see a person's email choice but not change it
     Given staff impersonating a person
     When they read and set the person's weekly digest preference
