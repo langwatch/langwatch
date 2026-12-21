@@ -946,7 +946,9 @@ Never seed test data in production. The guard in `require_test_environment` rais
 
 A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
 
-`payments` stands for your own test back end. Setup refuses to run without a run id, so no two runs share a tag. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+`payments` stands for your own test back end. Setup refuses to run without a run id, so no two runs share a tag. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data.
+
+Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
 ### What the judge reads
 
@@ -1016,7 +1018,9 @@ Compare one fact, not the whole `state_of_world` object, because a whole-object 
 ## Caveats
 
 - **Keep the facts short and flat.** The judge reads a digest of the trace. A large trace becomes a structure-only tree that the judge has to expand, and a repeated long string is shown once. A few scalar facts read the same at any trace size.
-- **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records. Like the hooks, the sweep calls `require_test_environment()` first. It deletes only test-flagged records whose `external_ref` names a finished run and that are older than a few hours. It never touches the shared read-only seed data from [Designing a suite](/agent-testing/designing-a-suite#how-to-seed-test-data-for-a-scenario), which carries its own marker instead of a run id.
+- **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records.
+
+  Like the hooks, the sweep calls `require_test_environment()` first. It deletes only test-flagged records whose `external_ref` names a finished run and that are older than a few hours. It never touches the shared read-only seed data from [Designing a suite](/agent-testing/designing-a-suite#how-to-seed-test-data-for-a-scenario), which carries its own marker instead of a run id.
 - **Self-hosted: run langevals.** Exact Match runs in langevals. If langevals is not running, the evaluator errors, and a required one fails the run.
 - **Background work is not covered.** The span reports the state when the function returns. Work that continues after the call, such as a queued job, is not in it.
 
