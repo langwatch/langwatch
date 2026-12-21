@@ -84,7 +84,11 @@ export class InstantEvalJsonSchemaAnswerService {
   isSendable(schema: unknown): boolean {
     if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return false;
     const type = (schema as Record<string, unknown>).type;
-    if (type !== undefined && type !== "object") return false;
+    const isObjectType =
+      type === undefined ||
+      type === "object" ||
+      (Array.isArray(type) && type.length === 1 && type[0] === "object");
+    if (!isObjectType) return false;
     if (hasPatternProperties(schema)) return false;
     try {
       compile(schema);
@@ -112,16 +116,29 @@ function classFor(declared: string): Ajv {
 }
 
 /** Maps whose keys are names the caller chose, not keywords. */
-const NAMED_MAPS: readonly string[] = ["properties", "$defs", "definitions", "dependentSchemas"];
+const NAMED_MAPS: readonly string[] = [
+  "properties",
+  "$defs",
+  "definitions",
+  "dependentSchemas",
+  "dependencies",
+];
+
+/** Keywords whose values are data, not schemas: never read as keywords. */
+const LITERALS: readonly string[] = ["const", "enum", "default", "examples"];
 
 /** patternProperties tests the caller's regex for real, so a schema that has it is not taken. */
-function hasPatternProperties(schema: unknown, isNamedMap = false): boolean {
+function hasPatternProperties(schema: unknown): boolean {
+  if (Array.isArray(schema)) return schema.some(hasPatternProperties);
   if (typeof schema !== "object" || schema === null) return false;
-  return Object.entries(schema).some(
-    ([key, value]) =>
-      (!isNamedMap && key === "patternProperties") ||
-      hasPatternProperties(value, !isNamedMap && NAMED_MAPS.includes(key)),
-  );
+  return Object.entries(schema).some(([key, value]) => {
+    if (key === "patternProperties") return true;
+    if (LITERALS.includes(key)) return false;
+    if (NAMED_MAPS.includes(key) && typeof value === "object" && value !== null) {
+      return Object.values(value).some(hasPatternProperties);
+    }
+    return hasPatternProperties(value);
+  });
 }
 
 function hasInfiniteNumber(value: unknown): boolean {

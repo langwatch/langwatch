@@ -75,10 +75,21 @@ export function completionRouteTable({
   withLlm = true,
   llmKind = "openai_responses",
   llmModel = "llm-model-a",
-}: { withLlm?: boolean; llmKind?: string; llmModel?: string } = {}): InstantEvalJudgeRouteTable {
-  const entry = withLlm
-    ? { instant: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.98 } }
-    : { instant: { primary: "decision-a" } };
+  llmOnlyAsFallback = false,
+  llmFallsBack = false,
+}: {
+  withLlm?: boolean;
+  llmKind?: string;
+  llmModel?: string;
+  /** The LLM is reached only as the decision backend's fallback, never escalated to. */
+  llmOnlyAsFallback?: boolean;
+  /** The first LLM falls back to a second one. */
+  llmFallsBack?: boolean;
+} = {}): InstantEvalJudgeRouteTable {
+  const entry =
+    withLlm && !llmOnlyAsFallback
+      ? { instant: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.98 } }
+      : { instant: { primary: "decision-a" } };
   const jev = { instant: { primary: "decision-b" } };
   return instantEvalJudgeRouteTableSchema.parse({
     version: 1,
@@ -92,9 +103,18 @@ export function completionRouteTable({
       source: { search: "request", llm_judge: "request", scenario_judge: "request" },
     },
     backends: {
-      "decision-a": { kind: "decisions", model: "decision-model-a" },
+      "decision-a": {
+        kind: "decisions",
+        model: "decision-model-a",
+        ...(llmOnlyAsFallback ? { fallbacks: ["llm-a"] } : {}),
+      },
       "decision-b": { kind: "jev" },
-      "llm-a": { kind: llmKind, model: llmModel, timeoutMs: 5000 },
+      "llm-a": {
+        kind: llmKind,
+        model: llmModel,
+        timeoutMs: 5000,
+        ...(llmFallsBack ? { fallbacks: ["llm-b"] } : {}),
+      },
       "llm-b": { kind: "anthropic_messages", model: "llm-model-b", timeoutMs: 5000 },
     },
     routes: {

@@ -136,6 +136,87 @@ describe("a completion in the caller's JSON schema", () => {
     expect(llmJudge.calls[0]?.tools[0]?.parameters).toEqual(schema);
   });
 
+  /** @scenario "The LLM that writes the schema is one the model's own llm_judge route reaches" */
+  it("writes on an LLM the route reaches only as the decision backend's fallback", async () => {
+    const { service, llmJudge } = harness({
+      table: completionRouteTable({ llmOnlyAsFallback: true }),
+    });
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema: REASONING } }),
+    );
+
+    expect(answer).toMatchObject({ outcome: "completed", route: "llm" });
+    expect(llmJudge.calls).toHaveLength(1);
+  });
+
+  /** @scenario "A completion stopped after a paid LLM attempt still records what it was charged" */
+  it("records the paid first writer when the fallback is stopped", async () => {
+    const stop = new AbortController();
+    let sends = 0;
+    const { service, recorded } = harness({
+      table: completionRouteTable({ llmFallsBack: true }),
+      toolCall: () => {
+        sends += 1;
+        if (sends === 1) {
+          return {
+            outcome: "skipped",
+            reason: "classifier_failed",
+            inputTokens: 700,
+            outputTokens: 0,
+          };
+        }
+        stop.abort();
+        throw new Error("stopped");
+      },
+    });
+
+    await expect(
+      service.complete(
+        completion({ schema: { name: "verdict", schema: REASONING }, signal: stop.signal }),
+      ),
+    ).rejects.toThrow("stopped");
+    expect(sends).toBe(2);
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]?.inputTokens).toBe(700);
+  });
+
+  /** @scenario "A schema no LLM can take is refused before anything is sent" */
+  it("refuses patternProperties nested under a draft-07 dependency named properties", async () => {
+    const { service, llmJudge } = harness();
+    const schema = {
+      type: "object",
+      dependencies: { properties: { patternProperties: { "^x-": { type: "string" } } } },
+    };
+
+    const answer = await service.complete(completion({ schema: { name: "verdict", schema } }));
+
+    expect(answer).toMatchObject({ outcome: "refused", code: "schema_unusable" });
+    expect(llmJudge.calls).toHaveLength(0);
+  });
+
+  /** @scenario "A schema that does not fit is written by one LLM call with the schema as its forced tool" */
+  it.each([
+    ["an object root written as a one-type list", { ...REASONING, type: ["object"] }],
+    [
+      "a literal value that happens to hold the word patternProperties",
+      {
+        ...REASONING,
+        properties: {
+          ...(REASONING as { properties: Record<string, unknown> }).properties,
+          tag: { const: { patternProperties: "literal" } },
+        },
+      },
+    ],
+  ])("writes %s on an LLM", async (_name, schema) => {
+    const { service, llmJudge } = harness();
+
+    const answer = await service.complete(completion({ schema: { name: "verdict", schema } }));
+
+    expect(answer).toMatchObject({ outcome: "completed", route: "llm" });
+    expect(llmJudge.calls).toHaveLength(1);
+  });
+
   /** @scenario "Instant has no LLM leg" */
   it("refuses a schema that does not fit on Instant as schema_needs_llm, asking nothing", async () => {
     const { service, llmJudge, hostedDecisions, classifierRequests, recorded } = harness();

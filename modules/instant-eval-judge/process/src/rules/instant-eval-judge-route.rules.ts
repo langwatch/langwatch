@@ -514,10 +514,10 @@ export function instantEvalJudgeCompletionWritersOf({
     table.backends[name]?.enabled === true &&
     isInstantEvalJudgeLlmBackend({ backend: name, table });
   const planned = [plan.escalateTo, plan.primary, plan.pairWith].filter(
-    (name): name is string => name !== undefined && isUsable(name),
+    (name): name is string => name !== undefined,
   );
   const fallbacks = planned.flatMap((name) =>
-    instantEvalJudgeEnabledFallbacksOf({ backend: name, table }).filter(isUsable),
+    instantEvalJudgeEnabledFallbacksOf({ backend: name, table }),
   );
-  return [...new Set([...planned, ...fallbacks])];
+  return [...new Set([...planned, ...fallbacks])].filter(isUsable);
 }

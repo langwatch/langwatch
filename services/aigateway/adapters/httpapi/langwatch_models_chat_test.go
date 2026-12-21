@@ -108,8 +108,8 @@ func TestChatAndResponses_VirtualKeyLangWatchPrefix_KeepsItsProviderRoute(t *tes
 		rec := lwCall(router, http.MethodPost, c.path, c.body)
 
 		assert.Empty(t, hosted.calls, "%s %s: the LangWatch models door is not called", c.path, c.body)
-		assert.NotEqual(t, string(domain.ErrModelNotAllowed), errorCode(t, rec), "%s: %s", c.path, rec.Body.String())
-		assert.NotEqual(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), "%s: %s", c.path, rec.Body.String())
+		assert.Equal(t, http.StatusOK, rec.Code, "%s %s: %s", c.path, c.body, rec.Body.String())
+		assert.Equal(t, []domain.ProviderID{domain.ProviderLangWatch}, provider.dispatchedTo(), "%s %s", c.path, c.body)
 	}
 }
 

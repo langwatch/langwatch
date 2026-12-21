@@ -160,7 +160,11 @@ export class InstantEvalJudgeCompletionService {
     let priceUsd: number | undefined;
     try {
       const spend: InstantEvalJudgeSendSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
-      const answer = await this.writeOn({ call, writers, spend, hold });
+      const answer = await this.writeOn({ call, writers, spend, hold }).catch(async (error) => {
+        if (call.signal?.aborted)
+          priceUsd = await this.recordStop({ call, organizationId, spend, hold });
+        throw error;
+      });
       priceUsd = await this.record({ call, organizationId, spend, hold });
       if (answer.outcome === "unsent" && capped && priceUsd === 0) {
         const { hold: refusing, spentNanoUsd: spent } = capped;
@@ -227,6 +231,35 @@ export class InstantEvalJudgeCompletionService {
       }
     }
     return { outcome: isSent ? "unanswered" : "unsent", outputTokens };
+  }
+
+  /** A stopped call's paid attempts, under a fresh request id; a failed write is logged. */
+  private async recordStop({
+    call,
+    organizationId,
+    spend,
+    hold,
+  }: {
+    call: InstantEvalJudgeCompletionCall;
+    organizationId: string;
+    spend: InstantEvalJudgeSendSpend;
+    hold: InstantEvalJudgeCallHoldService | undefined;
+  }): Promise<number | undefined> {
+    try {
+      return await this.record({
+        call: { ...call, requestKey: undefined },
+        organizationId,
+        spend,
+        hold,
+      });
+    } catch (error) {
+      const logger = this.deps.logger ?? defaultLogger;
+      logger.error(
+        { error, organizationId, projectId: call.projectId, ...spend },
+        "Instant Evals completion could not record a stopped call's paid attempts",
+      );
+      return undefined;
+    }
   }
 
   /** The completion's one priced fact; nothing billed records nothing and costs nothing. */

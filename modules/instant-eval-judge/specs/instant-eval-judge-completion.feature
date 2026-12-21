@@ -53,6 +53,12 @@ Feature: A completion is answered in the caller's JSON schema
     And nothing is recorded
 
   @unit
+  Scenario: A completion stopped after a paid LLM attempt still records what it was charged
+    Given the first LLM on the route billed an attempt and gave no answer
+    When the caller stops the call while the fallback LLM is asked
+    Then the paid attempt is recorded once, and the stop is passed on
+
+  @unit
   Scenario: Instant has no LLM leg
     Given a schema that does not fit and the Instant model
     When the completion is asked

@@ -49,22 +49,31 @@ func langWatchKeyBundle() *domain.Bundle {
 
 // countingProvider stands in for every model provider and counts what reached it.
 type countingProvider struct {
-	mu   sync.Mutex
-	hits int
+	mu        sync.Mutex
+	hits      int
+	providers []domain.ProviderID
 }
 
 func (c *countingProvider) mock() *mockProvider {
 	return &mockProvider{
-		dispatchFn: func(context.Context, *domain.Request, domain.Credential) (*domain.Response, error) {
+		dispatchFn: func(_ context.Context, _ *domain.Request, cred domain.Credential) (*domain.Response, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			c.hits++
+			c.providers = append(c.providers, cred.ProviderID)
 			return successResponse(), nil
 		},
 		listFn: func(context.Context, []domain.Credential) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
 			return []domain.Model{{ID: "gpt-5-mini", ProviderID: domain.ProviderOpenAI}}, nil, nil
 		},
 	}
+}
+
+// dispatchedTo is the provider of each credential a call was dispatched on, in order.
+func (c *countingProvider) dispatchedTo() []domain.ProviderID {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]domain.ProviderID(nil), c.providers...)
 }
 
 func (c *countingProvider) count() int {
