@@ -194,6 +194,43 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
     );
   });
 
+  it("gives every reason's bar the same track, whatever its count label", () => {
+    renderBody({
+      results: resultsOf({
+        overrides: { errors: 1090, skipped: 344 },
+        failureReasons: [
+          { status: "skipped", message: NO_OUTPUT, count: 344 },
+          { status: "error", message: REFUSED, count: 1090 },
+        ],
+      }),
+    });
+
+    const rows = screen.getAllByTestId("results-failure-reason");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByTestId("results-failure-reason-count")).toHaveStyle({
+        width: "136px",
+        flexShrink: "0",
+      });
+    }
+    const [first, second] = rows;
+    if (!first || !second) throw new Error("Expected two reason rows");
+    expect(within(first).getByTestId("results-failure-reason-count")).toHaveTextContent(
+      "1,090 traces",
+    );
+    expect(within(second).getByTestId("results-failure-reason-count")).toHaveTextContent(
+      "344 traces",
+    );
+    const ratioOf = (row: HTMLElement) =>
+      Number(
+        within(row)
+          .getByTestId("results-failure-reason-bar")
+          .querySelector("[data-fill-ratio]")
+          ?.getAttribute("data-fill-ratio"),
+      );
+    expect(ratioOf(first) / ratioOf(second)).toBeCloseTo(1090 / 344, 5);
+  });
+
   /** @scenario "A long reason is cut to one line and shows in full on hover" */
   it("keeps the whole reason text for hover", () => {
     const long = `${REFUSED} `.repeat(12).trim();

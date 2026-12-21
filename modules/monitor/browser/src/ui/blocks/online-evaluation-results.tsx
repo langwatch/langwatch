@@ -178,6 +178,9 @@ function LabelShares({ results }: { results: OnlineEvaluationResults }) {
   );
 }
 
+/** The count beside each reason's bar, wide enough for "12,345 conversations". */
+const REASON_COUNT_WIDTH = "136px";
+
 /** How many reasons show before "Show N more". */
 const REASONS_SHOWN = 5;
 
@@ -256,7 +259,7 @@ function FailureReasons({
                     {row.message}
                   </Text>
                 </ListTable.Cell>
-                <ListTable.Cell width="220px">
+                <ListTable.Cell width="280px">
                   <HStack gap={3} title={row.shareText} data-testid="results-failure-reason-share">
                     <Box flex={1} minWidth="48px">
                       <MeterBar
@@ -264,14 +267,19 @@ function FailureReasons({
                         height="6px"
                         fillRatio={row.share}
                         fillColor={SHARE_FILL[row.status]}
+                        data-testid="results-failure-reason-bar"
                       />
                     </Box>
+                    {/* One width on every row, so bar tracks match and shares compare by eye. */}
                     <Text
                       textStyle="sm"
                       color="fg.muted"
+                      width={REASON_COUNT_WIDTH}
                       flexShrink={0}
+                      truncate
                       textAlign="end"
                       fontVariantNumeric="tabular-nums"
+                      data-testid="results-failure-reason-count"
                     >
                       {row.count}
                     </Text>
