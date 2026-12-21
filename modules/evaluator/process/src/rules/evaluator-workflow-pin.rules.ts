@@ -62,7 +62,10 @@ export function workflowPinChoicesOf(input: {
   return { automaticVersionIds, automaticRow: rowPin !== null && !latestChosen };
 }
 
-/** A pin message, or #10755's one written on a version whose predecessor held no pin. */
+/**
+ * A pin message, or #10755's one where its predecessor held no pin or the same one: "Use version
+ * N" always moved the pin, so the same pin means #10755's step filled the predecessor afterwards.
+ */
 function choosesPin(input: {
   version: PinnedVersion;
   previous: PinnedVersion | undefined;
@@ -72,7 +75,7 @@ function choosesPin(input: {
   return (
     message.startsWith(OLD_PIN_MESSAGE_PREFIX) &&
     input.previous !== undefined &&
-    (input.previous.workflowVersionId ?? null) === null
+    ((input.previous.workflowVersionId ?? null) === null || samePin(input.previous, input.version))
   );
 }
 

@@ -29,6 +29,13 @@ Feature: The Publish dialog says what a new workflow version changes
     When the person opens the Publish dialog
     Then it lists the online evaluation and no gateway guardrail, with no error
 
+  @integration
+  Scenario: A guardrail read refused after an earlier answer drops the guardrails it showed
+    Given the Publish dialog listed a gateway guardrail
+    And reading the gateway guardrails again is refused because the person may no longer read them
+    When the dialog shows what publishing changes
+    Then it lists no gateway guardrail, with no error
+
   @unit
   Scenario: A monitor at an evaluator label still on this workflow is listed by the version it runs
     Given an online evaluation runs the evaluator at the label "production"

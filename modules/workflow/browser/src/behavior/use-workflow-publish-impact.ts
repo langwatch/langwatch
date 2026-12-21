@@ -39,8 +39,8 @@ export function useWorkflowPublishImpact({
     if (guardrails.isError) void guardrails.refetch();
   };
   const isLoading = enabled && (monitors.isLoading || guardrails.isLoading);
-  const guardrailsFailed =
-    guardrails.isError && !guardrails.data && !isForbiddenAnswer(guardrails.error);
+  const guardrailsForbidden = guardrails.isError && isForbiddenAnswer(guardrails.error);
+  const guardrailsFailed = guardrails.isError && !guardrails.data && !guardrailsForbidden;
   const isError = enabled && ((!monitors.data && monitors.isError) || guardrailsFailed);
   if (!workflowId || !monitors.data || isLoading || isError) {
     return { data: undefined, isLoading, isError, retry };
@@ -49,7 +49,7 @@ export function useWorkflowPublishImpact({
     data: workflowPublishImpactOf({
       workflowId,
       monitors: monitors.data,
-      gatewayGuardrails: guardrails.data ?? [],
+      gatewayGuardrails: guardrailsForbidden ? [] : (guardrails.data ?? []),
       workflowVersions,
     }),
     isLoading: false,

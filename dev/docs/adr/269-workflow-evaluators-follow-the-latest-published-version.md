@@ -40,8 +40,8 @@ reach an online evaluation or guardrail.
    module gains a peer.
 4. **A pin someone chose is told apart by its version history.** Walking an evaluator's versions
    oldest first, a pin is chosen when a version wrote it with `Stays on workflow version N`, or
-   with #10755's `Runs workflow version N` on a version whose predecessor held no pin (its
-   "Pin version N"). #10755 wrote the same message for "Use version N", which moved one pin to
+   with #10755's `Runs workflow version N` on a version whose predecessor held no pin or the same
+   pin (its "Pin version N"; #10755's step may have pinned the predecessor afterwards). #10755 wrote the same message for "Use version N", which moved one pin to
    the next and was the only way to keep up with publishes, so that move is not a choice: it keeps
    the pin chosen or automatic, as it was. A chosen pin stays chosen while later versions keep the
    same workflow and pin, or move it within that workflow that way. Every other pin was

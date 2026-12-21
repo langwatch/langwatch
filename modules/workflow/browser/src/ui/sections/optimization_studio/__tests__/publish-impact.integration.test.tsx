@@ -158,6 +158,23 @@ describe("<PublishImpact />", () => {
       expect(screen.queryByText("PII gate")).not.toBeInTheDocument();
       expect(screen.queryByTestId("publish-impact-error")).not.toBeInTheDocument();
     });
+
+    /** @scenario "A guardrail read refused after an earlier answer drops the guardrails it showed" */
+    it("leaves out the guardrails an earlier read returned", () => {
+      answerMonitors([monitor({ id: "m1", executionMode: "AS_GUARDRAIL" })]);
+      reads.guardrails = {
+        ...reads.guardrails,
+        data: [{ id: "g1", name: "PII gate", evaluatorId: "eval_1", archivedAt: null }],
+        isError: true,
+        error: { data: { code: "FORBIDDEN", httpStatus: 403 } },
+      };
+
+      renderImpact();
+
+      expect(screen.getByText("Monitor m1")).toBeInTheDocument();
+      expect(screen.queryByText("PII gate")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("publish-impact-error")).not.toBeInTheDocument();
+    });
   });
 
   describe("when the gateway guardrails cannot be read for another reason", () => {

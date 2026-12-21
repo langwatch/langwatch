@@ -81,6 +81,16 @@ describe("which workflow pins a person chose", () => {
         }),
       ).toEqual({ automaticVersionIds: [], automaticRow: false });
     });
+    /** @scenario "The upgrade step keeps a Pin version whose earlier versions the previous release's step pinned later" */
+    it("keeps a pin it set when the version before was pinned to the same version afterwards", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
+          versions: [version(1, "a_1"), version(2, "a_1", "Runs workflow version 1")],
+        }),
+      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
+    });
+
     /** @scenario "The upgrade step keeps a chosen pin moved with the previous release's Use version" */
     it("keeps a chosen pin moved to the next version as chosen", () => {
       expect(
