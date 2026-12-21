@@ -29,15 +29,15 @@ A run can fail two ways, and they triage differently:
 
 ## Step 2: Isolate the Failing Rows
 
-Before you read any output, list only the failing row indices, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
+Before you read any output, list only the failing dataset rows, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
 
 ```bash
-langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].index"
+langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].datasetRow"
 ```
 
-`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. On a run with `repeat` above 1, index `i` is dataset row `i / repeat` rounded down, and the index flags below take dataset rows. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per target and repetition, so a row can appear more than once: count and pick distinct rows. `datasetRow` is the key the index flags below take; never pass the run's `index`. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
 
-Then read the other failing rows with their evaluator scores and details, passing the holdout indices comma-separated (leave the flag out when you kept no holdout):
+Then read the other failing rows with their evaluator scores and details, passing the holdout rows comma-separated (leave the flag out when you kept no holdout):
 
 ```bash
 langwatch experiment results <slug> --run-id <id> --filter failed --exclude-index <holdouts> -o json

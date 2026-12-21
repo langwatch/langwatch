@@ -111,6 +111,7 @@ Feature: CLI evaluation results command
     And the other failing rows keep their evaluations with score, verdict and details
     And rows are matched by their index whatever --evaluator narrows
     And on a run that repeated every row, every repetition of rows 3 and 7 is dropped
+    And every dataset entry and evaluation carries the dataset row those flags take as `datasetRow`
 
   @unit
   Scenario: User keeps only chosen rows by index

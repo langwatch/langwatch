@@ -167,9 +167,25 @@ const selectByIndex = <Row extends { entry: { index: number } }>({
   repeat: number;
 }): Row[] =>
   rows.filter((row) => {
-    const datasetRow = Math.floor(row.entry.index / repeat);
+    const datasetRow = datasetRowOf({ index: row.entry.index, repeat });
     return (keep === null || keep.includes(datasetRow)) && !drop?.includes(datasetRow);
   });
+
+/** The dataset row a run index belongs to: the key `--index` and `--exclude-index` take. */
+const datasetRowOf = ({ index, repeat }: { index: number; repeat: number }): number =>
+  Math.floor(index / repeat);
+
+/** Adds `datasetRow`, so a caller copies the key the index flags take, never the run index. */
+const withDatasetRow = <Item extends { index: number }>({
+  item,
+  repeat,
+}: {
+  item: Item;
+  repeat: number;
+}): Item & { datasetRow: number } => ({
+  ...item,
+  datasetRow: datasetRowOf({ index: item.index, repeat }),
+});
 
 const storedSoFar = (pending: ExperimentRunCompleteness | null): string =>
   pending ? countPhrase({ ...pending.evaluations, noun: "evaluations" }) : "nothing yet";
@@ -310,7 +326,9 @@ const printResultsTable = ({
   evaluatorNames,
   tableTruncated,
   totalMatching,
+  repeat,
 }: {
+  repeat: number;
   runStatus: RunStatus;
   shownRows: ResultRow[];
   filter: ExperimentResultsFilter;
@@ -334,9 +352,12 @@ const printResultsTable = ({
     return;
   }
 
-  const headers = ["#", "Target", ...evaluatorNames, "Status"];
+  // On a repeated run the run index is not the key the index flags take, so the row shows too.
+  const rowHeaders = repeat > 1 ? ["#", "Row"] : ["#"];
+  const headers = [...rowHeaders, "Target", ...evaluatorNames, "Status"];
   const tableData = shownRows.map((row) => ({
     "#": String(row.entry.index),
+    Row: String(datasetRowOf({ index: row.entry.index, repeat })),
     Target: summarizeEntry(row.entry.entry),
     ...Object.fromEntries(
       evaluatorNames.map((name) => [
@@ -447,7 +468,8 @@ export const experimentResultsCommand = async ({
     }
 
     // Row indices narrow last, so they name dataset rows whatever the other filters dropped.
-    rows = selectByIndex({ rows, selection, repeat: Math.max(results.repeat ?? 1, 1) });
+    const repeat = Math.max(results.repeat ?? 1, 1);
+    rows = selectByIndex({ rows, selection, repeat });
 
     const totalMatching = rows.length;
 
@@ -466,8 +488,10 @@ export const experimentResultsCommand = async ({
     return {
       data: {
         ...results,
-        dataset: rows.map((row) => row.entry),
-        evaluations: [...rows.flatMap((row) => row.evaluations), ...returnedRowIndependent],
+        dataset: rows.map((row) => withDatasetRow({ item: row.entry, repeat })),
+        evaluations: [...rows.flatMap((row) => row.evaluations), ...returnedRowIndependent].map(
+          (evaluation) => withDatasetRow({ item: evaluation, repeat }),
+        ),
         completeness,
         meta: {
           /** False while the platform is still storing the run, or the run has not ended. */
@@ -498,6 +522,7 @@ export const experimentResultsCommand = async ({
           evaluatorNames,
           tableTruncated,
           totalMatching,
+          repeat,
         }),
     };
   } catch (error) {

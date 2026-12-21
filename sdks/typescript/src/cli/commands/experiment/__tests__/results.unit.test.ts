@@ -500,8 +500,8 @@ describe("experimentResultsCommand()", () => {
 
   describe("given row indices to keep or drop", () => {
     type IndexPayload = {
-      dataset: { index: number; targetId?: string }[];
-      evaluations: { index: number; evaluator: string; details?: string }[];
+      dataset: { index: number; datasetRow: number; targetId?: string }[];
+      evaluations: { index: number; datasetRow: number; evaluator: string; details?: string }[];
       meta: Record<string, unknown>;
     };
 
@@ -590,9 +590,9 @@ describe("experimentResultsCommand()", () => {
     });
 
     describe("when an index is not a non-negative integer", () => {
-      /** @scenario "Row indices that are not non-negative integers are refused" */
       const invalidLists = ["1,x", "-1", "1.5", "1,,2", "", "9".repeat(400)];
 
+      /** @scenario "Row indices that are not non-negative integers are refused" */
       it.each(invalidLists)("refuses %j before reading the run", async (value) => {
         await expect(
           experimentResultsCommand({
@@ -621,6 +621,25 @@ describe("experimentResultsCommand()", () => {
         const payload = result?.data as IndexPayload;
         expect(payload.dataset.map((row) => row.index)).toEqual([2]);
         expect(payload.evaluations.map((e) => e.index)).toEqual([2]);
+      });
+
+      /** @scenario "User drops chosen rows by index" */
+      it("carries the dataset row beside each run index, in the answer and the table", async () => {
+        mockGetRunResults.mockResolvedValue({ ...sampleResults, repeat: 2 });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => [row.index, row.datasetRow])).toEqual([
+          [1, 0],
+          [2, 1],
+        ]);
+        expect(payload.evaluations.map((e) => [e.index, e.datasetRow])).toEqual([[2, 1]]);
+
+        result?.table?.();
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        expect(printed).toMatch(/#\s+Row\s+Target/);
       });
     });
   });
