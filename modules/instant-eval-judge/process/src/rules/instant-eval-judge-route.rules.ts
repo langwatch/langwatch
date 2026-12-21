@@ -24,10 +24,12 @@ import {
   type InstantEvalQuestion,
   type InstantEvalQuestionKind,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalPermit } from "../channels/instant-eval-classifier.channel.ts";
+import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import { instantEvalVerdictSurenessOf } from "./instant-eval-judge-sureness.rules.ts";
 
 export interface InstantEvalJudgeRoutePlan {
@@ -323,6 +325,8 @@ export type InstantEvalJudgeLeg =
       backend: string;
       answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
       isTextTruncated: boolean;
+      /** What cutting the text cost; present only when `isTextTruncated`. */
+      textFitting?: InstantEvalTextFitting;
       limiterWaitMs: number;
     }>
   | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason; error?: unknown }>;
@@ -397,6 +401,7 @@ export function instantEvalJudgeLegsJoined({
     ...first,
     answers,
     isTextTruncated: first.isTextTruncated || next.isTextTruncated,
+    ...instantEvalTextFittingFieldOf([first.textFitting, next.textFitting]),
     limiterWaitMs: first.limiterWaitMs + next.limiterWaitMs,
   };
 }

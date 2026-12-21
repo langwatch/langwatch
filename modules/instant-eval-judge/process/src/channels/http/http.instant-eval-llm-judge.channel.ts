@@ -4,7 +4,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
-import type { InstantEvalSkipReason } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalSkipReason,
+  InstantEvalTextFitting,
+} from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
@@ -158,6 +161,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
+    this.logFitting({ wire, fitting: fitted.fitting });
     const prompt = instantEvalLlmJudgePromptOf({ job, question, text: fitted.text });
     const body = instantEvalLlmJudgeBodyOf({
       wire,
@@ -179,7 +183,13 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       );
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
-    return { outcome: "answered", ...reading.value, inputTokens, outputTokens };
+    return {
+      outcome: "answered",
+      ...reading.value,
+      inputTokens,
+      outputTokens,
+      ...(fitted.fitting ? { textFitting: fitted.fitting } : {}),
+    };
   }
 
   async call(
@@ -194,6 +204,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text: user,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
+    this.logFitting({ wire, fitting: fitted.fitting });
     const prompt = { system, user: fitted.text, tools, ...(forcedTool ? { forcedTool } : {}) };
     const body = instantEvalLlmToolCallBodyOf({
       wire,
@@ -217,7 +228,28 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
     const { tool, input } = reading;
-    return { outcome: "answered", tool, input, inputTokens, outputTokens };
+    return {
+      outcome: "answered",
+      tool,
+      input,
+      inputTokens,
+      outputTokens,
+      ...(fitted.fitting ? { textFitting: fitted.fitting } : {}),
+    };
+  }
+
+  private logFitting({
+    wire,
+    fitting,
+  }: {
+    wire: InstantEvalLlmJudgeWire;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.logger.warn(
+      { wire, ...fitting },
+      "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
+    );
   }
 
   /** One send, never a retry: the parsed answer, or the platform's skip for what went wrong. */

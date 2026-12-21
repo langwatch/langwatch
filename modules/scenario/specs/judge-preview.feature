@@ -90,6 +90,13 @@ Feature: LangWatch Judge (preview) as the scenario judge
     And the next verdict request, which no longer offers the wait, is judged
 
   @unit
+  Scenario: A verdict read from a shortened call says so
+    Given a judged verdict whose call was cut to fit the judge
+    When the answer is formatted
+    Then the completion carries input_fitted with the size before and after, in estimated tokens
+    And a verdict read from the whole call carries none
+
+  @unit
   Scenario: A verdict with no explanation lists its criteria, naming no backend
     Given a judged verdict that carries no reasoning
     When the answer is formatted

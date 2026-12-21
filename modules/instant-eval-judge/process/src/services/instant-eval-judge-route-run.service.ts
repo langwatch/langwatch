@@ -25,6 +25,7 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalTextFittingFieldOf } from "../rules/instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeSendWorstCaseNanoUsd,
   instantEvalJudgeSpendAfterCall,
@@ -431,6 +432,7 @@ export class InstantEvalJudgeRouteRunService {
     return {
       verdicts,
       isTextTruncated: legs.some((leg) => leg.isTextTruncated),
+      ...instantEvalTextFittingFieldOf(legs.map((leg) => leg.textFitting)),
       limiterWaitMs: legsWaitMs,
       ...this.spent(),
       routing: this.routing({ answeredBy, escalated }),

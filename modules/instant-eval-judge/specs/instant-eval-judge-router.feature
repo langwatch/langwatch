@@ -318,6 +318,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a refused key, a rate limit and an outage map to the platform's skip reasons
 
   @unit
+  Scenario: An LLM leg tells the caller when it shortened a text too long for it
+    Given an LLM backend and a text far longer than its content budget
+    When it is asked one question
+    Then it sends the text cut to its budget, keeping both ends
+    And its answer carries the size of the text before and after the cut, in estimated tokens
+    And the cut is logged
+    And a text within the budget carries no such size
+
+  @unit
   Scenario: A reasoning effort is sent only when the backend sets one
     Given an OpenAI Responses backend whose table entry sets a reasoning effort
     When its leg is asked

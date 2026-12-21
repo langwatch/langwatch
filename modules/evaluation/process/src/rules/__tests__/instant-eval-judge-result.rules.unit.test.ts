@@ -22,6 +22,37 @@ function answered(verdict: Omit<InstantEvalVerdict, "questionId">): InstantEvalJ
 }
 
 describe("instantEvalJudgeResult", () => {
+  describe("given a judgement read from a shortened input", () => {
+    /** @scenario "A judgement read from a shortened input says so, and its verdict is unchanged" */
+    it("keeps the verdict, says the input was shortened and carries the sizes", () => {
+      const whole = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: answered({ probability: 0.82 }),
+        priceUsd: 0.0001,
+      });
+      const cut = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: {
+          ...answered({ probability: 0.82 }),
+          isTextTruncated: true,
+          textFitting: { originalTokens: 100_000, fittedTokens: 13_500 },
+        },
+        priceUsd: 0.0001,
+      });
+
+      expect(cut).toMatchObject({
+        status: "processed",
+        passed: true,
+        score: 1,
+        cost: { currency: "USD", amount: 0.0001 },
+        raw_response: { input_fitted: { original_tokens: 100_000, fitted_tokens: 13_500 } },
+      });
+      expect(cut.details).toContain("Instant Evals: true, 82% confident");
+      expect(cut.details).toContain("shortened from about 100000 to about 13500 tokens");
+      expect(whole).not.toHaveProperty("raw_response");
+    });
+  });
+
   describe("given a boolean judge", () => {
     /** @scenario "A boolean judge passes when true is the likely answer" */
     it("passes with score 1 and a confidence line when true is likely", () => {

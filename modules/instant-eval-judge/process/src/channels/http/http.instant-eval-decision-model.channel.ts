@@ -11,11 +11,15 @@ import {
   readClassifierVerdicts,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
-import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
+import {
+  instantEvalTextFittingFieldOf,
+  prepareInstantEvalText,
+} from "../../rules/instant-eval-classifier-text.rules.ts";
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
@@ -72,6 +76,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     const budgetTokens = instantEvalTextBudget({ questions, limits });
     if (budgetTokens === 0) return instantEvalSkipped("classifier_input_too_large");
     const prepared = prepareInstantEvalText({ text, budgetTokens, limits });
+    this.logFitting({ model: decisionModel.model, fitting: prepared.fitting });
     const body = JSON.stringify(
       decisionRequestBodyOf({
         wire: decisionModel.wire,
@@ -107,6 +112,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           ...billedTokensOf({ isBilledToLangWatch, response }),
           ...ownKeyUsageOf({ isBilledToLangWatch, response }),
           isTextTruncated: prepared.isTruncated,
+          ...instantEvalTextFittingFieldOf([prepared.fitting]),
         };
       }
       if (sent.kind === "failed" && sent.failure.kind === "final") {
@@ -192,6 +198,20 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (signal?.aborted) throw error;
       return { kind: "unreachable", retryAfter: null };
     }
+  }
+
+  private logFitting({
+    model,
+    fitting,
+  }: {
+    model: string;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.settings.logger.warn(
+      { model, ...fitting },
+      "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
+    );
   }
 
   private skip({

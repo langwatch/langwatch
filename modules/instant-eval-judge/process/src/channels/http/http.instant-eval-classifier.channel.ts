@@ -29,6 +29,7 @@ import {
 } from "../../rules/instant-eval-classifier-breaker.rules.ts";
 import {
   cutInstantEvalTextForRetry,
+  instantEvalTextFittingOf,
   prepareInstantEvalText,
 } from "../../rules/instant-eval-classifier-text.rules.ts";
 import type {
@@ -204,7 +205,12 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
       this.recordSend(breakerHealthOf({ outcome, request }), gate.probe);
 
       const settled = settle({ outcome, state, isLastAttempt: attempt === MAX_ATTEMPTS });
-      if (settled.kind === "settled") return { ...settled.judgement, limiterWaitMs };
+      if (settled.kind === "settled") {
+        return {
+          ...fittingAnnouncedOn({ judgement: settled.judgement, request, state }),
+          limiterWaitMs,
+        };
+      }
       if (outcome.kind === "retry") await this.sleep(outcome.waitMs, signal);
     }
     return { ...instantEvalSkipped("classifier_rate_limited"), limiterWaitMs };
@@ -389,6 +395,32 @@ function sendHealthOf(outcome: Attempt): ClassifierSendHealth {
   if (outcome.kind === "answered" || outcome.kind === "too_large") return "up";
   if (outcome.kind === "permanent" || outcome.isRateLimited) return "neutral";
   return "down";
+}
+
+/**
+ * An answered judgement with what cutting the text cost, from the caller's text to the one last
+ * sent, and the cut logged; a judgement with no verdict, or from a whole text, is returned as is.
+ */
+function fittingAnnouncedOn({
+  judgement,
+  request,
+  state,
+}: {
+  judgement: InstantEvalJudgement;
+  request: InstantEvalClassifyRequest;
+  state: AttemptState;
+}): InstantEvalJudgement {
+  if (!state.isTruncated || judgement.verdicts.length === 0) return judgement;
+  const textFitting = instantEvalTextFittingOf({
+    original: request.text,
+    fitted: state.text,
+    limits: state.limits,
+  });
+  logger.warn(
+    textFitting,
+    "Instant Evals shortened the text to fit the judge; the verdict was read from the shortened text",
+  );
+  return { ...judgement, textFitting };
 }
 
 /** What one text has become across the attempts so far. */

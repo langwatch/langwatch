@@ -147,10 +147,17 @@ export class InstantEvalJudgeBackendSendService {
       logger,
       paid: (spend) => paid({ backend, ...spend }),
     });
-    const { answers, reason } = await leg.ask({ call, questions });
+    const { answers, reason, textFitting } = await leg.ask({ call, questions });
     if (answers.size === 0) return { outcome: "failed", reason };
     if (answers.size < questions.length) this.input.flag(`${backend}_partial:${reason}`);
-    return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
+    return {
+      outcome: "answered",
+      backend,
+      answers,
+      isTextTruncated: textFitting !== undefined,
+      ...(textFitting ? { textFitting } : {}),
+      limiterWaitMs: 0,
+    };
   }
 
   /** The judgement's shared verdict call on this backend, read by this criterion's key. */
@@ -180,6 +187,14 @@ export class InstantEvalJudgeBackendSendService {
     const answers = new Map(
       questions.map(({ id }) => [id, { verdict: verdictOf(id), sureness: 1 }]),
     );
-    return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
+    const { textFitting } = reading;
+    return {
+      outcome: "answered",
+      backend,
+      answers,
+      isTextTruncated: textFitting !== undefined,
+      ...(textFitting ? { textFitting } : {}),
+      limiterWaitMs: 0,
+    };
   }
 }

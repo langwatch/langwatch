@@ -15,6 +15,7 @@ import {
   type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
+  type InstantEvalTextFitting,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -57,9 +58,26 @@ export function instantEvalJudgeResult({
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
   if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
-  const { routing } = judgement;
-  if (!routing) return result;
-  return { ...result, details: `${result.details ?? ""}. ${routedLine(routing)}` };
+  const { routing, textFitting } = judgement;
+  const routed = routing ? `. ${routedLine(routing)}` : "";
+  if (!textFitting)
+    return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
+  // A cut input is told to the caller, in words and as numbers; the verdict stands as it was.
+  return {
+    ...result,
+    details: `${result.details ?? ""}${routed}. ${fittedLine(textFitting)}`,
+    raw_response: {
+      input_fitted: {
+        original_tokens: textFitting.originalTokens,
+        fitted_tokens: textFitting.fittedTokens,
+      },
+    },
+  };
+}
+
+/** The words that tell a caller the judge read a shortened input. */
+function fittedLine({ originalTokens, fittedTokens }: InstantEvalTextFitting): string {
+  return `The input was too long and was shortened from about ${originalTokens} to about ${fittedTokens} tokens before judging, so facts in the cut part were not seen`;
 }
 
 /**

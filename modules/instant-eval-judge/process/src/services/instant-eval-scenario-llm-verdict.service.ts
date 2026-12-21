@@ -11,6 +11,7 @@ import {
   type InstantEvalJudgeRouteTable,
   type InstantEvalScenarioJudgeCall,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -36,7 +37,8 @@ export type InstantEvalScenarioLlmVerdictCall = Pick<
 >;
 
 type ScenarioLlmVerdict =
-  | (Readonly<{ outcome: "read" }> & InstantEvalScenarioVerdictReading)
+  | (Readonly<{ outcome: "read"; textFitting?: InstantEvalTextFitting }> &
+      InstantEvalScenarioVerdictReading)
   | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason }>;
 
 type ScenarioLlmVerdictInput = Readonly<{
@@ -122,7 +124,11 @@ export class InstantEvalScenarioLlmVerdictService {
       const reading = findInstantEvalScenarioVerdictReading(answer.input);
       if (!reading) return { outcome: "failed", reason: "classifier_failed" };
       if (reading.reasoning) this.reasonings.set(backend, reading.reasoning);
-      return { outcome: "read", ...reading };
+      return {
+        outcome: "read",
+        ...reading,
+        ...(answer.textFitting ? { textFitting: answer.textFitting } : {}),
+      };
     } catch (error) {
       if (signal?.aborted) throw error;
       this.input.logger.error(

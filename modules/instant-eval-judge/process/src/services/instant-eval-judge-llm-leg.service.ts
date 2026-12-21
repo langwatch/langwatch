@@ -9,6 +9,7 @@ import type {
   InstantEvalJudgeJob,
   InstantEvalQuestion,
   InstantEvalSkipReason,
+  InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -18,6 +19,7 @@ import type {
   InstantEvalLlmJudgeChannel,
   InstantEvalLlmJudgeRequest,
 } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalTextFittingFieldOf } from "../rules/instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeLegPermitOf,
   type InstantEvalJudgeRoutedAnswer,
@@ -33,6 +35,8 @@ type InstantEvalJudgeLlmCall = Pick<
 type InstantEvalJudgeLlmLegAnswers = Readonly<{
   answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
   reason: InstantEvalSkipReason;
+  /** What cutting the text cost, when any question's send had it cut. */
+  textFitting?: InstantEvalTextFitting;
 }>;
 
 type InstantEvalJudgeLlmLegInput = Readonly<{
@@ -68,18 +72,20 @@ export class InstantEvalJudgeLlmLegService {
     await Promise.allSettled(sends);
     const sent = await Promise.all(sends);
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
+    const fittings: (InstantEvalTextFitting | undefined)[] = [];
     let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
     sent.forEach((answer, at) => {
       if (answer.outcome !== "answered") {
         reason = answer.reason;
         return;
       }
+      fittings.push(answer.textFitting);
       const question = questions[at]!;
       const [verdict] = findInstantEvalLlmVerdicts({ question, value: answer });
       if (verdict) answers.set(question.id, { verdict, sureness: 1 });
       else reason = "classifier_failed";
     });
-    return { answers, reason };
+    return { answers, reason, ...instantEvalTextFittingFieldOf(fittings) };
   }
 
   /** One question; each is a send of the full text, so each one draws on the limiter. */
