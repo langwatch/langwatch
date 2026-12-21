@@ -8307,12 +8307,12 @@ Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-One route, two callers. The key decides which one answers:
+One route, two callers. The key and the model you name decide which one answers:
 
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
 A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
@@ -8436,7 +8436,9 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 ## With a virtual key
 
-A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
+
+Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
 
 ### Request
 
@@ -16987,7 +16989,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
 - **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
-- **The key's budget is a limit:** each call's price counts against it, and once a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. The spend lands just after each call, so a burst of calls can pass the limit slightly; a `warn` budget never refuses.
+- **The key's budget is a limit:** each call's price counts against it, and once a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. The spend lands just after each call and the gateway reads it from a snapshot it refreshes shortly after, so calls made in that window can pass the limit; a `warn` budget never refuses.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
 - **The key needs a trace project it reaches:** that project carries the calls. A key whose ownership no longer reaches it is offered no LangWatch models.
 - **Not included:** PII checks (`/v1/pii/*`) stay on LangWatch API keys. The key's own rate limits, guardrails, policy rules and allowed-models list do not apply to these calls.

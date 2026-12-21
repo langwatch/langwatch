@@ -92,7 +92,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
 - **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
-- **The key's budget is a limit:** each call's price counts against it, and once a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. The spend lands just after each call, so a burst of calls can pass the limit slightly; a `warn` budget never refuses.
+- **The key's budget is a limit:** each call's price counts against it, and once a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. The spend lands just after each call and the gateway reads it from a snapshot it refreshes shortly after, so calls made in that window can pass the limit; a `warn` budget never refuses.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
 - **The key needs a trace project it reaches:** that project carries the calls. A key whose ownership no longer reaches it is offered no LangWatch models.
 - **Not included:** PII checks (`/v1/pii/*`) stay on LangWatch API keys. The key's own rate limits, guardrails, policy rules and allowed-models list do not apply to these calls.
