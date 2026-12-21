@@ -215,6 +215,7 @@ async function runTestSuite(params: {
       projectSlug: params.project.projectSlug,
       planId: result.suiteId,
     }),
+    shadowedEvaluators: result.shadowedEvaluators,
   };
 }
 

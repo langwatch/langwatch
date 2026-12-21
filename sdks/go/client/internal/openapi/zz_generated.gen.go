@@ -204909,6 +204909,15 @@ type RunRunPlanResponse struct {
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
 
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
+
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
 			// Scenarios Scenarios left out because they are archived.
@@ -205135,6 +205144,15 @@ type RerunRunPlanResponse struct {
 
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
+
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
 
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
@@ -208549,6 +208567,15 @@ type RunTestSuiteResponse struct {
 
 		// SetId The result set the batch is filed under in the platform.
 		SetId string `json:"setId"`
+
+		// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+		ShadowedEvaluators *[]struct {
+			// EvaluatorId The evaluator the plan attaches.
+			EvaluatorId string `json:"evaluatorId"`
+
+			// SuiteId The test suite whose own attachment of it runs.
+			SuiteId string `json:"suiteId"`
+		} `json:"shadowedEvaluators,omitempty"`
 
 		// SkippedArchived What the run left out, and why.
 		SkippedArchived struct {
@@ -245609,6 +245636,15 @@ func ParseRunRunPlanResponse(rsp *http.Response) (*RunRunPlanResponse, error) {
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
 
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
+
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
 				// Scenarios Scenarios left out because they are archived.
@@ -245835,6 +245871,15 @@ func ParseRerunRunPlanResponse(rsp *http.Response) (*RerunRunPlanResponse, error
 
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
+
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
 
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {
@@ -249163,6 +249208,15 @@ func ParseRunTestSuiteResponse(rsp *http.Response) (*RunTestSuiteResponse, error
 
 			// SetId The result set the batch is filed under in the platform.
 			SetId string `json:"setId"`
+
+			// ShadowedEvaluators Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.
+			ShadowedEvaluators *[]struct {
+				// EvaluatorId The evaluator the plan attaches.
+				EvaluatorId string `json:"evaluatorId"`
+
+				// SuiteId The test suite whose own attachment of it runs.
+				SuiteId string `json:"suiteId"`
+			} `json:"shadowedEvaluators,omitempty"`
 
 			// SkippedArchived What the run left out, and why.
 			SkippedArchived struct {

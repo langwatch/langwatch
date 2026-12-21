@@ -20,6 +20,7 @@ import {
   MAX_REPEAT_COUNT,
   parseSuiteScope,
   runPlanScopeSchema,
+  shadowedEvaluatorSchema,
   suiteTargetSchema,
   type RunPlanWire,
   type Suite,
@@ -213,6 +214,12 @@ export const runPlanRunResultSchema = z.object({
     .boolean()
     .describe("True when this run created the plan, false when it joined a plan already there."),
   platformUrl: z.string().url().describe("Where to watch this run in the LangWatch platform."),
+  shadowedEvaluators: z
+    .array(shadowedEvaluatorSchema)
+    .optional()
+    .describe(
+      "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+    ),
 });
 
 /** One test suite, as the API publishes it. */
