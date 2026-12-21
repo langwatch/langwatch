@@ -236,7 +236,7 @@ project, person and board derive.
 
 **A run's limits keep an order.** A run waits 25 minutes for Langy's turn
 (`INSIGHT_DAILY_RUN_TURN_TIMEOUT_MS` changes it, capped five minutes inside the lease), its
-outbox lease is 35 minutes, and Langy's own turn ceiling is 45 (`LANGY_MAX_TURN_DURATION_MS`),
+outbox lease is 35 minutes, and Langy's own turn ceiling is 4 hours (`LANGY_MAX_TURN_MS`),
 so a run stops its own turn first and is never handed to a second pod while it waits. A run
 with no outcome 80 minutes after it started is lost: room for two full turns and the retries'
 waits rather than every attempt's whole lease, since a later attempt of a lost run finds

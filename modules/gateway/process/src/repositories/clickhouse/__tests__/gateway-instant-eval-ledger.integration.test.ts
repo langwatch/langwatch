@@ -109,7 +109,7 @@ function pricedSpend({
 async function ledgerRowsFor(requestId: string) {
   const result = await client.query({
     query: `
-      SELECT Status, RequestType, Model, OrganizationId, VirtualKeyId, TokensInput, CostNanoUSD, Metadata
+      SELECT Status, RequestType, Model, OrganizationId, VirtualKeyId, TokensInput, TokensOutput, CostNanoUSD, Metadata
       FROM gateway_spend FINAL
       WHERE TenantId = {tenantId:String} AND GatewayRequestId = {requestId:String}`,
     query_params: { tenantId: TENANT, requestId },
@@ -122,6 +122,7 @@ async function ledgerRowsFor(requestId: string) {
     OrganizationId: string;
     VirtualKeyId: string;
     TokensInput: number | string;
+    TokensOutput: number | string;
     CostNanoUSD: number | string;
     Metadata: string;
   }>();
@@ -175,6 +176,25 @@ describe.skipIf(!enabled)("the spend record of an Instant Eval outcome (real Cli
       expect(Number(rows[0]?.CostNanoUSD)).toBe(CUSTOMER_PRICE_NANO_USD);
       expect(Number(rows[0]?.TokensInput)).toBe(INPUT_TOKENS);
       expect(JSON.parse(rows[0]?.Metadata ?? "{}").instant_eval.run_id).toBe(`run-${run}`);
+    });
+  });
+
+  describe("given a LangWatch models call whose answer reported output tokens", () => {
+    /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+    it("stores them on the row beside the input tokens, at the same customer price", async () => {
+      const requestId = `instantevaljudge_models-${run}`;
+
+      await protocol.recordPricedSpend({
+        ...pricedSpend({ requestId }),
+        requestType: "langwatch_models",
+        outputTokens: 7,
+      });
+
+      const rows = await ledgerRowsFor(requestId);
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0]?.TokensInput)).toBe(INPUT_TOKENS);
+      expect(Number(rows[0]?.TokensOutput)).toBe(7);
+      expect(Number(rows[0]?.CostNanoUSD)).toBe(CUSTOMER_PRICE_NANO_USD);
     });
   });
 

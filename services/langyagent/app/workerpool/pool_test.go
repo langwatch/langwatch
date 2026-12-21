@@ -27,6 +27,7 @@ func newTestPool(maxWorkers int) *Pool {
 		egress:     egress.NewPassThrough(),
 		baseCtx:    context.Background(),
 		workers:    make(map[string]*Worker),
+		parked:     make(map[*Worker]struct{}),
 		spawnLocks: make(map[string]chan struct{}),
 		uidToConv:  make(map[uint32]string),
 		stopCh:     make(chan struct{}),
@@ -509,5 +510,74 @@ func TestPool_SweepSessionStashes(t *testing.T) {
 	}
 	if _, err := os.Stat(live); err != nil {
 		t.Errorf("a live worker's stash must be kept: %v", err)
+	}
+}
+
+// A watchdog that fires after its worker exited and a replacement took the
+// conversation must not tear the replacement down, even when the replacement
+// was redriven with the same turn id.
+func TestPool_KillWedgedTurn_LeavesAReplacementAlone(t *testing.T) {
+	p := newTestPool(64)
+	conv := "conv-wedged"
+	original := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-1"}
+	replacement := &Worker{conversationID: conv, inFlight: true, currentTurnID: "turn-1"}
+	withLocked(p, func() { p.workers[conv] = replacement })
+
+	p.KillWedgedTurn(conv, original)
+
+	withLocked(p, func() {
+		if p.workers[conv] != replacement {
+			t.Fatalf("the replacement worker was removed by the old turn's watchdog")
+		}
+	})
+}
+
+// A worker delivering a finished turn's final takes the next turn, but is not
+// retired until the delivery settles.
+func TestWorker_PinnedForDeliveryTakesTheNextTurnButIsNotRetired(t *testing.T) {
+	w := &Worker{conversationID: "conv-pinned", lastSeen: time.Now().Add(-time.Hour)}
+	unpin := w.PinForDelivery()
+
+	if w.retireIfStale(time.Minute, 0) {
+		t.Fatalf("a worker delivering a final was retired")
+	}
+	if got := w.ClaimTurn("turn-2"); got != app.ClaimGranted {
+		t.Fatalf("the next turn on a delivering worker = %v, want granted", got)
+	}
+	w.Release()
+
+	unpin()
+	unpin()
+	w.mu.Lock()
+	w.lastSeen = time.Now().Add(-time.Hour)
+	w.mu.Unlock()
+	if !w.retireIfStale(time.Minute, 0) {
+		t.Fatalf("an idle worker whose delivery settled must be retirable")
+	}
+}
+
+// An over-age worker delivering a final is retired for the next turn, which
+// gets a fresh worker, but it is killed only once its final has landed.
+func TestWorker_OverAgeWhilePinnedRetiresNowAndIsKilledAfterDelivery(t *testing.T) {
+	w := &Worker{conversationID: "conv-old", spawnedAt: time.Now().Add(-7 * time.Hour), lastSeen: time.Now()}
+	unpin := w.PinForDelivery()
+
+	if !w.retireIfOverAge(6*time.Hour, "turn-next") {
+		t.Fatalf("an over-age worker delivering a final must still be retired for the next turn")
+	}
+	killed := 0
+	if !w.deferUntilDelivered(func() { killed++ }) {
+		t.Fatalf("a worker delivering a final must not be killed at once")
+	}
+	if killed != 0 {
+		t.Fatalf("the worker was killed before its final landed")
+	}
+
+	unpin()
+	if killed != 1 {
+		t.Fatalf("the retired worker must be killed once its final landed, killed %d times", killed)
+	}
+	if w.deferUntilDelivered(func() {}) {
+		t.Fatalf("a worker with no delivery left must be killed at once")
 	}
 }

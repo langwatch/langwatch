@@ -30,6 +30,10 @@ export class HttpLangyChannels {
         ? HttpLangyWorkerChannel.create({ agentUrl: config.agentUrl, internalSecret, metrics })
         : UnavailableLangyWorkerChannel.create(metrics);
     });
-    return { worker, workspace: RedisLangyLocalWorkspaceChannel.create(redis) };
+    return {
+      worker,
+      turnHolder: worker,
+      workspace: RedisLangyLocalWorkspaceChannel.create(redis),
+    };
   }
 }

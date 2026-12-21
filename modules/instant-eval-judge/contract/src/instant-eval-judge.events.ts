@@ -29,6 +29,8 @@ const instantEvalJudgeSpendPricedEventDataSchemaDefinition = z.object({
    * tokens records no fact at all (`isInstantEvalSpendBillable`).
    */
   inputTokens: z.number().int().nonnegative(),
+  /** Output tokens the answer reported; recorded only, never priced here. Absent on older facts. */
+  outputTokens: z.number().int().nonnegative().optional(),
   /** The customer price in integer nano-USD: what the spend row, the ledger and the meter carry. */
   priceNanoUsd: z.number().int().nonnegative(),
   /** What the classifier charged us, in integer nano-USD, kept beside the price. */

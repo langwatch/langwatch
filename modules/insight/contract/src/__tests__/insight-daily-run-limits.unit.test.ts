@@ -18,8 +18,8 @@ import { insightConfig } from "../insight.config.ts";
 
 const MINUTE = 60_000;
 
-/** Mirrors `defaultMaxTurnDuration` in services/langyagent/transport/rpc/handlers.go. */
-const LANGY_TURN_CEILING_MS = 45 * MINUTE;
+/** Mirrors `defaultMaxTurnMS` in services/langyagent/config.go. */
+const LANGY_TURN_CEILING_MS = 4 * 60 * MINUTE;
 
 const turnWaitFrom = (environment: Record<string, string | undefined>) =>
   parseProcessConfig({ owners: [{ name: "insight", config: insightConfig }], environment }).insight

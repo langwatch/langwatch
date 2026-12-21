@@ -182,6 +182,8 @@ export interface GatewayPricedSpend {
   /** The stamp of the rating that produced the price. Never empty. */
   readonly rateVersion: string;
   readonly inputTokens: number;
+  /** Output tokens the call reported, stored beside the price. Never re-rated. */
+  readonly outputTokens?: number;
   /** Characters the price was counted on, for a call priced per character. Never re-rated. */
   readonly inputChars?: number;
   /** The CUSTOMER price, which is what every ledger consumer charges. */

@@ -58,6 +58,14 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Then exactly one priced fact is recorded for the key's project at 600 input tokens times the Instant rate times its markup
     And the gateway writes no dispatch spend row for the call
 
+  @unit @integration @regression
+  Scenario: A System One call's spend row keeps the output tokens its answer reports
+    When a System One call on Instant is answered with 600 input tokens and 7 output tokens
+    Then its priced fact carries 7 output tokens beside its 600 input tokens
+    And the gateway spend row stores 7 output tokens
+    And its price and cost are the same as before this change
+    And a fact written before this change, with no output tokens, still writes its row with 0
+
   @unit
   Scenario: A System One call's spend row names the public model the client called
     When a System One call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered

@@ -82,6 +82,18 @@ type cancelRequest struct {
 	ProjectID      string `json:"projectId,omitempty"`
 }
 
+type turnStateRequest struct {
+	ConversationID string `json:"conversationId"      validate:"required"`
+	TurnID         string `json:"turnId"              validate:"required"`
+	ProjectID      string `json:"projectId,omitempty"`
+}
+
+type turnStateResponse struct {
+	// State is "held" (a worker is running the turn or delivering its final),
+	// "undelivered" (it finished but the final never landed) or "unknown".
+	State app.TurnState `json:"state"`
+}
+
 // warmTimeout bounds a detached spawn so a wedged warm cannot leak a goroutine.
 // Consumed by RPC.HandleWarm.
 const warmTimeout = 90 * time.Second
@@ -100,38 +112,20 @@ const (
 	workerIntentContinue = "continue"
 )
 
-// defaultMaxTurnDuration bounds a detached turn so a wedged agent stream (one
-// that never sends a terminal event) cannot leak the drive goroutine forever. It
-// is a generous ceiling well above any realistic turn — the turn normally ends on
-// its terminal frame long before this fires. It stays above the insight daily
-// run's outbox lease (35 min, modules/insight/contract/src/insight-daily-run.ts),
-// so a run always stops its own turn first. LANGY_MAX_TURN_DURATION_MS overrides.
-const defaultMaxTurnDuration = 45 * time.Minute
-
-// chatHandlerOptions configures one worker-turn route.
-type chatHandlerOptions struct {
-	App          *app.App
-	MaxBodyBytes int64
-	// Intent is the route's worker-turn label (one of workerIntent*), recorded on
-	// the turn's logs + metrics.
-	Intent string
-	// MaxTurnDuration bounds the detached turn; the router resolves the default.
-	MaxTurnDuration time.Duration
-}
-
 // chatHandler is the per-request worker dispatcher. Transport-only: it reads the
-// body (capped at MaxBodyBytes), validates inputs, and runs the SYNCHRONOUS half
+// body (capped at maxBodyBytes), validates inputs, and runs the SYNCHRONOUS half
 // of the turn (StartTurn: acquire + claim) so pre-stream outcomes come back as
 // HTTP statuses. On success it returns 202 and drives the turn on a detached,
 // panic-guarded goroutine — the turn's output flows out-of-band as signed frames
-// to the relay, so the client is not held open for it.
-func chatHandler(opts chatHandlerOptions) http.HandlerFunc {
+// to the relay, so the client is not held open for it. intent is the route's
+// worker-turn label (one of workerIntent*), recorded on the turn's logs + metrics.
+func chatHandler(application *app.App, maxBodyBytes int64, intent string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 
 		// decode also struct-validates (required conversationId, prompt, and the
 		// four mandatory credential fields), returning the field-naming herr.
-		req, err := httprpc.Decode[chatRequest](w, r, opts.MaxBodyBytes)
+		req, err := httprpc.Decode[chatRequest](w, r, maxBodyBytes)
 		if err != nil {
 			herr.WriteHTTP(w, err)
 			return
@@ -151,7 +145,7 @@ func chatHandler(opts chatHandlerOptions) http.HandlerFunc {
 		// the app, pool, worker, and agent reader emit for this turn carries it —
 		// the thread to pull when reading logs for one conversation.
 		ctx = clog.With(ctx, turnLogFields(req.ConversationID, req.ProjectID, req.TurnID)...)
-		ctx = clog.With(ctx, zap.String("worker_intent", opts.Intent))
+		ctx = clog.With(ctx, zap.String("worker_intent", intent))
 
 		creds := req.Credentials
 		creds.ProjectID = req.ProjectID
@@ -164,7 +158,7 @@ func chatHandler(opts chatHandlerOptions) http.HandlerFunc {
 			creds.Model = mo
 		}
 
-		run, err := opts.App.StartTurn(ctx, app.ChatRequest{
+		run, err := application.StartTurn(ctx, app.ChatRequest{
 			ConversationID: req.ConversationID,
 			Prompt:         req.Prompt,
 			System:         req.System,
@@ -176,7 +170,7 @@ func chatHandler(opts chatHandlerOptions) http.HandlerFunc {
 			ProjectID:      req.ProjectID,
 			RunToken:       req.RunToken,
 			UserID:         req.UserID,
-			Intent:         opts.Intent,
+			Intent:         intent,
 		})
 		if err != nil {
 			// Pre-stream outcome: conversation-busy → 409, at-capacity → 503,
@@ -186,13 +180,11 @@ func chatHandler(opts chatHandlerOptions) http.HandlerFunc {
 		}
 
 		// Accepted: the worker is claimed. Detach the drive from the request (the
-		// 202 ends it) with a panic guard, bounded by MaxTurnDuration so a wedged
-		// stream cannot leak the goroutine.
+		// 202 ends it) with a panic guard; the app bounds the turn itself (its
+		// turn limit and idle watchdog), so a wedged stream cannot leak it.
 		w.WriteHeader(http.StatusAccepted)
 		clog.Go(ctx, "langy-turn", func() {
-			turnCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.MaxTurnDuration)
-			defer cancel()
-			run(turnCtx)
+			run(context.WithoutCancel(ctx))
 		})
 	}
 }
