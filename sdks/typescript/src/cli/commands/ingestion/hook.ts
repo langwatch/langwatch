@@ -374,7 +374,7 @@ async function deliverCallDeclarations({
     if (!declaration) continue;
     const line = await deliverDeclaration({
       declaration,
-      subagentId: input.agentId?.trim() || null,
+      subagentId: firstNonEmpty(input.agentId) ?? null,
       stateDir,
       post,
       now,
