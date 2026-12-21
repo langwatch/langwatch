@@ -322,10 +322,10 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
     When the Sessions list reads its pull requests
     Then both pull requests are linked to the session
 
-  # A branch name with no recorded repository (a row from before the pairs, a
-  # row an older image re-folded, a declaration naming no repository) is never
-  # given a guessed one: it keeps an unknown repository, and the Sessions list
-  # reads it as the session's repository at the time of the read, as it always did.
+  # A branch name with no recorded repository (a row from before the pairs, a row
+  # an older image re-folded, a subagent's declaration naming no repository) is
+  # never given a guessed one: it keeps an unknown repository, and the Sessions
+  # list reads it as the session's repository at the time of the read.
   @unit
   Scenario: A branch with no recorded repository is looked up in the session's current repository
     Given a session whose state was cached before branches kept their repository
@@ -367,6 +367,16 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
     When a subagent declares a branch in another repository
     Then the mapping is requested for the subagent's repository and branch
     And the job is keyed and grouped on that repository and branch
+
+  # One fold batch hands every event the batch's final state, so a declaration's
+  # target never borrows a later record's repository.
+  @unit
+  Scenario: A branch declared in a batch is mapped where it was kept, never a later record's
+    Given a session in one repository
+    When one batch folds a declaration naming a branch but no repository
+    And then the main thread declaring another repository
+    Then the bare branch is mapped in the repository the fold kept it in
+    And a branch kept with an unknown repository is mapped in the session's repository
 
   @unit
   Scenario: Connecting GitHub backfills the branches a session's subagents declared

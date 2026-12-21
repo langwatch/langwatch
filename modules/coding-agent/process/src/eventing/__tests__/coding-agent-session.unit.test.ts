@@ -828,6 +828,53 @@ describe("CodingAgentSessionFoldProjection", () => {
       ]);
     });
 
+    const branchOnly = (branch: string, extra: Record<string, string> = {}) => ({
+      "event.name": "langwatch.session_context",
+      "vcs.ref.head.name": branch,
+      ...extra,
+    });
+
+    /** @scenario A subagent's branch declared with no repository keeps an unknown repository */
+    it("keeps a subagent's branch declared with no repository with an unknown one", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: branchOnly("feat/sub", { agent_id: "agent-a" }), timeMs: 2_500 }),
+        state,
+      );
+
+      expect(state.repositoryName).toBe("widgets");
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        { repositoryHost: "", repositoryOwner: "", repositoryName: "", branch: "feat/sub" },
+      ]);
+    });
+
+    /** @scenario A main-thread branch declared with no repository is kept in the session's */
+    it("keeps a main-thread branch declared with no repository in the session's repository", () => {
+      const projection = makeProjection();
+      let state = projection.init();
+
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: contextFacts() }),
+        state,
+      );
+      state = projection.handleCodingAgentSessionLogFactsContributed(
+        logFactsEvent({ facts: branchOnly("feat/next"), timeMs: 2_500 }),
+        state,
+      );
+
+      expect(state.gitBranchRepositories).toEqual([
+        inRepository("widgets", "main"),
+        inRepository("widgets", "feat/next"),
+      ]);
+    });
+
     /** @scenario One branch name in two repositories is kept once for each */
     it("keeps one branch name once per repository it was declared in", () => {
       const projection = makeProjection();

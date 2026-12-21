@@ -228,9 +228,14 @@ describe("CodingAgentSessionListPullRequestService", () => {
       const folded = foldedSession([{ repositoryName: "widgets", branch: "feat/new" }], restored);
 
       expect(folded.gitBranches).toEqual(["feat/old", "feat/new"]);
-      expect(folded.gitBranchRepositories.map((entry) => entry.branch)).toEqual([
-        "feat/old",
-        "feat/new",
+      expect(folded.gitBranchRepositories).toEqual([
+        { repositoryHost: "", repositoryOwner: "", repositoryName: "", branch: "feat/old" },
+        {
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "widgets",
+          branch: "feat/new",
+        },
       ]);
     });
 

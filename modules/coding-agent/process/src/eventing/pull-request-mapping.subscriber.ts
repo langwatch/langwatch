@@ -61,10 +61,23 @@ const declaredFact = (facts: Record<string, unknown>, key: string): string => {
   return typeof value === "string" ? value : "";
 };
 
+type KeptPair = PullRequestMappingState["gitBranchRepositories"][number];
+
+/** A kept pair with an unknown repository reads as the session's, as the Sessions list reads it. */
+function asListReadsIt(pair: KeptPair, state: PullRequestMappingState): KeptPair {
+  if (pair.repositoryOwner !== "" && pair.repositoryName !== "") return pair;
+  return {
+    repositoryHost: state.repositoryHost ?? "",
+    repositoryOwner: state.repositoryOwner ?? "",
+    repositoryName: state.repositoryName ?? "",
+    branch: pair.branch,
+  };
+}
+
 /**
- * What one fold maps: the branch this record declared, with the repository the fold kept it in
- * (a subagent's may differ from the session's), when that pair is mappable; otherwise the
- * session's own repository and branch, as every other record asks.
+ * The branch this record declared, in the pair the fold kept. A batch hands every event its final
+ * state, so only the record's own repository facts pick the pair; naming none takes the branch's
+ * one pair, or its pair in the session's repository. Else the session's (pull-request-linkage).
  */
 export function pullRequestMappingTarget(
   input: { event: CodingAgentProcessingEvent; state: unknown },
@@ -74,16 +87,27 @@ export function pullRequestMappingTarget(
   if (input.event.type !== LOG_FACTS_CONTRIBUTED_EVENT_TYPE) return state;
   const facts = input.event.data.facts;
   const branch = declaredFact(facts, SESSION_CONTEXT_ATTR.BRANCH);
-  const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER) || state.repositoryOwner;
-  const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME) || state.repositoryName;
-  const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST) || state.repositoryHost;
-  const kept = state.gitBranchRepositories.find(
-    (pair) =>
-      pair.branch === branch &&
-      pair.repositoryOwner === owner &&
-      pair.repositoryName === name &&
-      pair.repositoryHost === (host ?? ""),
-  );
+  if (branch === "") return state;
+  const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER);
+  const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME);
+  const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST);
+  const namesRepository = owner !== "" || name !== "";
+  const candidates = state.gitBranchRepositories
+    .filter((pair) => pair.branch === branch)
+    .map((pair) => asListReadsIt(pair, state))
+    .filter(
+      (pair) =>
+        !namesRepository ||
+        (pair.repositoryOwner === owner &&
+          pair.repositoryName === name &&
+          (host === "" || pair.repositoryHost === host)),
+    );
+  const kept =
+    candidates.find(
+      (pair) =>
+        pair.repositoryOwner === state.repositoryOwner &&
+        pair.repositoryName === state.repositoryName,
+    ) ?? (candidates.length === 1 ? candidates[0] : undefined);
   if (kept === undefined) return state;
   const declared = { ...kept, gitBranch: kept.branch };
   return shouldMapPullRequests(declared, github) ? declared : state;

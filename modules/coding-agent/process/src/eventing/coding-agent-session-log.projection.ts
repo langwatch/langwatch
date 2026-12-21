@@ -310,18 +310,20 @@ export class CodingAgentSessionLogProjection {
     // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
-    const repository = this.declaredRepository({ base, attrs });
-    // A subagent's declaration names where that subagent works, not where the
-    // session is: the branch joins the set with its repository, and the row stays put.
+    // A subagent's declaration names where that subagent works, not where the session is: the
+    // branch joins the set with only the repository it named (none, unknown), and the row stays.
     if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR])) {
+      const named = this.declaredRepository({ base: null, attrs });
       return branch === null
         ? base
         : {
             ...base,
             gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch),
-            gitBranchRepositories: this.withBranchRepository({ base, branch, repository }),
+            gitBranchRepositories: this.withBranchRepository({ base, branch, repository: named }),
           };
     }
+    // The main thread's names where the session is now: a fact it leaves out stays as it was.
+    const repository = this.declaredRepository({ base, attrs });
     const placed: CodingAgentSessionData = {
       ...base,
       ...repository,
@@ -352,15 +354,19 @@ export class CodingAgentSessionLogProjection {
     });
   }
 
+  /** The record's repository facts; a missing one is the base's, or null with no base. */
   private declaredRepository({
     base,
     attrs,
-  }: Pick<LogFoldStep, "base" | "attrs">): DeclaredRepository {
+  }: {
+    base: CodingAgentSessionData | null;
+    attrs: LogFoldStep["attrs"];
+  }): DeclaredRepository {
     const declared = (key: string): string | null => this.stateProjection.coerceString(attrs[key]);
     return {
-      repositoryHost: declared(LANGWATCH.ATTR.REPOSITORY_HOST) ?? base.repositoryHost,
-      repositoryOwner: declared(LANGWATCH.ATTR.REPOSITORY_OWNER) ?? base.repositoryOwner,
-      repositoryName: declared(LANGWATCH.ATTR.REPOSITORY_NAME) ?? base.repositoryName,
+      repositoryHost: declared(LANGWATCH.ATTR.REPOSITORY_HOST) ?? base?.repositoryHost ?? null,
+      repositoryOwner: declared(LANGWATCH.ATTR.REPOSITORY_OWNER) ?? base?.repositoryOwner ?? null,
+      repositoryName: declared(LANGWATCH.ATTR.REPOSITORY_NAME) ?? base?.repositoryName ?? null,
     };
   }
 

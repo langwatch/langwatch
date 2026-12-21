@@ -230,6 +230,21 @@ Rule: A session remembers every branch it drove
     Then the subagent's branch is kept with the subagent's repository
     And the session's repository stays as it was
 
+  # A subagent works in its own checkout, so its declaration naming no repository
+  # says nothing about where the branch lives. The main thread's names where the
+  # session is now, so its branch is kept in the session's repository.
+  @unit
+  Scenario: A subagent's branch declared with no repository keeps an unknown repository
+    Given a session that declared a repository and branch
+    When a subagent declares a branch without naming a repository
+    Then the subagent's branch is kept with an unknown repository
+
+  @unit
+  Scenario: A main-thread branch declared with no repository is kept in the session's
+    Given a session that declared a repository and branch
+    When the session declares a branch without naming a repository
+    Then the branch is kept with the session's repository
+
   @unit
   Scenario: One branch name in two repositories is kept once for each
     Given a session that declared a branch in one repository
