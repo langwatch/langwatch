@@ -47,7 +47,7 @@ langwatch experiment results <slug> --run-id <id> --limit 50 -o json
 Before you read any output, list only the failing row indices, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
 
 ```bash
-langwatch experiment results <slug> --filter failed -o json --jq "[.dataset[].index]"
+langwatch experiment results <slug> --filter failed -o json --jq ".dataset[].index"
 ```
 
 Then read the other failing rows and skip the holdout indices. When only one or two rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows. For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
