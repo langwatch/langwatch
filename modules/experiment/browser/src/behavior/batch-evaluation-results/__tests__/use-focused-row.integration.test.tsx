@@ -4,8 +4,8 @@
  *
  * @vitest-environment jsdom
  */
-import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type RowFocusRequest, useFocusedRow } from "../use-focused-row.ts";
 
@@ -32,6 +32,9 @@ const setup = ({ rows }: { rows: { index: number }[] }) => {
 };
 
 describe("useFocusedRow", () => {
+  // Unmounting cancels the frames the hook waits on for a row to mount.
+  afterEach(cleanup);
+
   /** @scenario "A dot whose row the filters hide clears the filters first" */
   it("asks for the filters to be cleared, then goes to the row once it is shown", () => {
     const { rerender, result, scrollToPosition, onRowHidden, onHandled } = setup({

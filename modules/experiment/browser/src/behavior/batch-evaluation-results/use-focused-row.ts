@@ -22,6 +22,7 @@ const revealRow = ({
   let frames = 0;
   let frame = 0;
   const reveal = () => {
+    if (!container.isConnected) return;
     const row = container.querySelector(`tr[data-row-index="${rowIndex}"]`);
     if (row) {
       row.scrollIntoView?.({ block: "center", behavior: "smooth" });
