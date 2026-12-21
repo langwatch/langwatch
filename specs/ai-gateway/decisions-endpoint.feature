@@ -51,7 +51,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     And the provider's error message reaches the caller
 
   @unit
-  Scenario: A decisions call on a key without an OpenAI provider is refused
+  Scenario: A decisions call on a key without an OpenAI or Azure OpenAI provider is refused
     Given the virtual key holds only an Anthropic provider
     When the client POSTs /v1/decisions
     Then the request is refused with an error naming "openai" and "azure" as the providers the route needs
@@ -100,10 +100,12 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And the spend record still names "gpt-6-luna"
 
     @unit
-    Scenario: An Azure endpoint copied with a trailing slash or the /openai/v1 suffix still reaches the route
-      Given the Azure provider's endpoint ends in "/", "/openai" or "/openai/v1/"
+    Scenario: An Azure endpoint copied with a trailing slash still reaches the route, and a proxy keeps its own path
+      Given the Azure provider's endpoint ends in "/"
       When the client POSTs /v1/decisions
       Then the resource receives the call at /openai/v1/decisions
+      And an endpoint on a host that is not an Azure resource keeps its /openai prefix as its own route
+      And on an Azure resource host a copied "/openai" or "/openai/v1/" suffix is dropped
 
     @unit
     Scenario: An Azure error on a decisions call keeps its status

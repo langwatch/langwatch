@@ -259,7 +259,7 @@ func TestDecisions_ProviderErrorKeepsItsStatus(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "Unknown question type: ranking")
 }
 
-// @scenario "A decisions call on a key without an OpenAI provider is refused"
+// @scenario "A decisions call on a key without an OpenAI or Azure OpenAI provider is refused"
 func TestDecisions_NonOpenAIKeyIsRefused(t *testing.T) {
 	vendor := newDecisionsVendor(t, http.StatusOK, decisionsAnswer)
 	gw := newDecisionsGateway(t, decisionsSetup{

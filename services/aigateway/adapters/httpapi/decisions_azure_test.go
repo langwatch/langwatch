@@ -90,14 +90,21 @@ func TestDecisions_Azure_ExplicitDeploymentIsSent(t *testing.T) {
 	assert.Equal(t, "gpt-6-luna", confirms[0].Model, "spend is recorded under the model, not the deployment")
 }
 
-// @scenario "An Azure endpoint copied with a trailing slash or the /openai/v1 suffix still reaches the route"
+// @scenario "An Azure endpoint copied with a trailing slash still reaches the route, and a proxy keeps its own path"
+//
+// The local server is not an Azure resource host, so its /openai prefix is a
+// proxy's and stays; TestAzureResourceEndpoint covers trimming on Azure hosts.
 func TestDecisions_Azure_EndpointSuffixesAreTolerated(t *testing.T) {
-	for name, suffix := range map[string]string{"slash": "/", "openai": "/openai", "openai v1": "/openai/v1/"} {
+	cases := map[string]struct{ suffix, want string }{
+		"slash":              {suffix: "/", want: "/openai/v1/decisions"},
+		"proxy openai route": {suffix: "/openai", want: "/openai/openai/v1/decisions"},
+	}
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			resource := newDecisionsVendor(t, http.StatusOK, azureDecisionsAnswer)
 			gw := newDecisionsGateway(t, decisionsSetup{
 				vendor: newDecisionsVendor(t, http.StatusOK, decisionsAnswer),
-				creds:  []domain.Credential{azureCred(resource.server.URL+suffix, nil)},
+				creds:  []domain.Credential{azureCred(resource.server.URL+tc.suffix, nil)},
 			})
 
 			rec := gw.post(t, strings.Replace(decisionsRequest, "openai/gpt-6-luna", "azure/gpt-6-luna", 1))
@@ -105,7 +112,7 @@ func TestDecisions_Azure_EndpointSuffixesAreTolerated(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			path, _, _, hits := resource.snapshot()
 			require.Equal(t, 1, hits)
-			assert.Equal(t, "/openai/v1/decisions", path)
+			assert.Equal(t, tc.want, path)
 		})
 	}
 }
