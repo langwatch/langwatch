@@ -117,7 +117,7 @@ const renderPage = (targetCount: number, runIds: string[] = ["run-1"]) => {
   );
 };
 
-/** jsdom has no scrollIntoView; each test gets its own stub, and the prototype is put back after. */
+/** jsdom has no scrollIntoView: each test gets its own stub, put back on the prototype after. */
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
 let scrollIntoView = vi.fn();
 beforeEach(() => {
