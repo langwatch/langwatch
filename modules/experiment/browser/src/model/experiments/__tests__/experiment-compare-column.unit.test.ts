@@ -248,6 +248,19 @@ describe("compareColumnOf", () => {
     expect(columnOf({ id: "a", run: runOf() }).scoredNote).toBeUndefined();
   });
 
+  /** @scenario A run with several targets or repeats carries no scored note */
+  it("has no scored note for a run with several targets, where a cell is not an item", () => {
+    const column = columnOf({
+      id: "a",
+      run: runOf({
+        items: 20,
+        targets: 2,
+        evaluators: { c: { name: "correct", passed: 0.6, decided: 5 } },
+      }),
+    });
+    expect(column.scoredNote).toBeUndefined();
+  });
+
   it("says nothing was scored for a finished run with no scores, never that items errored", () => {
     const column = columnOf({ id: "a", run: runOf({ evaluators: {} }) });
     expect(column.nothingScored).toBe(true);

@@ -240,7 +240,7 @@ export function ExperimentListRowSection({
               </IconButton>
             )}
           </ListTable.Cell>
-          <ListTable.Cell width="25%">
+          <ListTable.Cell width="23%">
             <ExperimentNameCell
               name={displayName}
               href={experimentPathOf({ projectSlug, experiment })}
@@ -250,7 +250,7 @@ export function ExperimentListRowSection({
               }
             />
           </ListTable.Cell>
-          <ListTable.Cell width="23%">
+          <ListTable.Cell width="27%">
             <ExperimentResultCell
               headline={view.headline}
               control={<RowMetricControl view={view} onChoose={choose} />}
@@ -263,16 +263,16 @@ export function ExperimentListRowSection({
           <ListTable.Cell width="96px">
             <TrendCell view={view} hasRuns={hasRuns} />
           </ListTable.Cell>
-          <ListTable.Cell width="9%">
+          <ListTable.Cell width="8%">
             <ExperimentRunsCell runs={view.runCount} targets={view.targetCount} />
           </ListTable.Cell>
           <ListTable.Cell width="8%" numeric>
             <CostCell cost={view.cost} waiting={view.state === "loading"} />
           </ListTable.Cell>
-          <ListTable.Cell width="11%">
+          <ListTable.Cell width="10%">
             <ExperimentRunStatus status={view.status} progress={view.progress} />
           </ListTable.Cell>
-          <ListTable.Cell width="11%" nowrap>
+          <ListTable.Cell width="10%" nowrap>
             {startedMs === undefined ? (
               <CentredEmpty label="Never run" />
             ) : (

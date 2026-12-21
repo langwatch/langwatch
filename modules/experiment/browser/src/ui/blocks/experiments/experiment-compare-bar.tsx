@@ -4,6 +4,13 @@ import { forwardRef } from "react";
 import { MAX_COMPARED } from "../../../model/experiments/experiment-compare-selection.ts";
 
 /**
+ * The floating "Ask Langy" launcher sits 20px from the bottom edge and is 46px tall. The bar stays
+ * above it (and keeps that room when it rests at the end of the page) so Compare and Clear are
+ * never covered, at any width.
+ */
+const ABOVE_LAUNCHER = "80px";
+
+/**
  * The pick so far, nothing when empty: how many, a way to compare once there are two, and a way
  * to start over.
  */
@@ -25,7 +32,8 @@ export const ExperimentCompareBar = forwardRef<
       bg="bg.panel"
       boxShadow="md"
       position="sticky"
-      bottom={4}
+      bottom={ABOVE_LAUNCHER}
+      marginBottom={ABOVE_LAUNCHER}
       zIndex="sticky"
     >
       <Text textStyle="bodySm" fontWeight="medium">

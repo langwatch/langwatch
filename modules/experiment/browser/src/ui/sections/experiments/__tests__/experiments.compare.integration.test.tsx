@@ -71,6 +71,21 @@ describe("given the experiments list with experiments to compare", () => {
     expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
   });
 
+  /** @scenario The bar stays clear of the Ask Langy launcher */
+  it("rests the bar above the launcher's corner", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    const actor = user();
+    renderWithDesignSystem(<Page />);
+    await tick(actor, "e1");
+    await tick(actor, "e2");
+    const bar = screen.getByRole("region", { name: "Comparison" });
+    // The launcher is 20px from the edge and 46px tall.
+    expect(Number.parseInt(getComputedStyle(bar).bottom, 10)).toBeGreaterThanOrEqual(66);
+  });
+
   /** @scenario Picking is capped at five experiments */
   it("disables the other boxes once five are ticked and says why", async () => {
     serve(Array.from({ length: 6 }, (_, at) => ({ id: `e${at + 1}`, passed: 0.5 })));

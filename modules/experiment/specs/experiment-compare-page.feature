@@ -17,6 +17,12 @@ Feature: The experiments list compares several experiments side by side
     Then a bar says "2 selected" and offers "Compare"
     And ticking none leaves no bar
 
+  @integration
+  Scenario: The bar stays clear of the Ask Langy launcher
+    Given the Ask Langy launcher floats at the bottom-right corner
+    When I tick two experiments
+    Then the bar rests above the launcher, so "Compare" and "Clear" are never covered
+
   @unit
   Scenario: Picking is capped at five experiments
     Given five ticked experiments
@@ -180,6 +186,12 @@ Feature: The experiments list compares several experiments side by side
     Given an experiment that ran 200 items and scored 180
     When I open the comparison
     Then its heading says "180 of 200 items scored", from its own scorers
+
+  @unit
+  Scenario: A run with several targets or repeats carries no scored note
+    Given an experiment whose finished run has two targets and scored fewer cells than ran
+    When I open the comparison
+    Then its heading has no "items scored" note, since a cell is not an item there
 
   @integration
   Scenario: Picks belong to their project
