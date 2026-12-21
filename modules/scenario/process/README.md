@@ -537,7 +537,7 @@ Answers at `/api/judge-preview/v1/chat/completions`.
 
 ```typescript
 type Body = z.infer<typeof judgePreviewChatRequestSchema>; // ../contract/src/judge-preview-chat.ts:44
-type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:79
+type Response = z.infer<typeof judgePreviewChatCompletionSchema>; // ../contract/src/judge-preview-chat.ts:85
 ```
 
 ### `scenarioAgentTestRest`
