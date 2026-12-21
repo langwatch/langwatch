@@ -134,10 +134,9 @@ export const SIGN_UP_DECISION_TOOL_NAME = "answer";
 const SIGN_UP_DECISION_MAX_TOKENS = 200;
 
 /**
- * The Anthropic Messages body the screening sends through the gateway's `/v1/messages`
- * (ADR-223 v23): the prompt's words as the system text, the sign-up's text as the one user turn,
- * and a forced `answer` tool holding the label and the refuse probability from 0 to 100.
- * The eval measured exactly this body, so its words change only with a new eval run.
+ * The Messages body sent to the gateway's `/v1/messages` (ADR-223 v23): the prompt's words as the
+ * system text, the sign-up's text as the one user turn, and a forced `answer` tool. The eval
+ * measured exactly this body, so its words change only with a new eval run.
  */
 export function signUpDecisionMessagesBodyOf({
   model,
@@ -175,23 +174,25 @@ export function signUpDecisionMessagesBodyOf({
   };
 }
 
-/**
- * The refuse probability, 0 to 1, from a Messages answer: the `answer` tool call's
- * `refuse_probability`, read as a percentage (a value of 1 or less as a share). Undefined when
- * the answer holds no such call, or its value is not a number from 0 to 100.
- */
-export function signUpDecisionRefuseProbabilityOf({ body }: { body: unknown }): number | undefined {
-  if (!isRecord(body) || !Array.isArray(body.content)) return undefined;
+/** What a Messages answer says: the refuse probability from 0 to 1, or no usable answer. */
+export type SignUpDecisionToolAnswer =
+  | Readonly<{ kind: "answered"; refuseProbability: number }>
+  | Readonly<{ kind: "no_answer" }>;
+
+/** Reads the `answer` tool call's `refuse_probability`, a percentage from 0 to 100. */
+export function signUpDecisionToolAnswerOf({ body }: { body: unknown }): SignUpDecisionToolAnswer {
+  const noAnswer = { kind: "no_answer" } as const;
+  if (!isRecord(body) || !Array.isArray(body.content)) return noAnswer;
   const call = body.content.find(
     (block: unknown) =>
       isRecord(block) && block.type === "tool_use" && block.name === SIGN_UP_DECISION_TOOL_NAME,
   );
-  if (!isRecord(call) || !isRecord(call.input)) return undefined;
+  if (!isRecord(call) || !isRecord(call.input)) return noAnswer;
   const value = call.input.refuse_probability;
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
-    return undefined;
+    return noAnswer;
   }
-  return value > 1 ? value / 100 : value;
+  return { kind: "answered", refuseProbability: value / 100 };
 }
 
 /** The model's answer from its probability of refuse: allow, unsure between the bands, refuse. */

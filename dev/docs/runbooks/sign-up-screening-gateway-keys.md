@@ -1,51 +1,48 @@
 # Sign-up screening gateway keys
 
-> **Why this exists**: the sign-up screening's decision model asks OpenAI's
-> Decisions API through our own AI gateway (ADR-223 v19, v22). It
+> **Why this exists**: the sign-up screening's decision model asks Claude Haiku
+> on AWS Bedrock in the EU through our own AI gateway (ADR-223 v19, v23). It
 > needs two virtual keys that an operator mints once per deployment: one for
 > sign-ups, one for company names. Code never mints them. Until the sign-up
 > key is set, the decision model is off and the score's bands decide alone.
 
-It needs the gateway's `POST /v1/decisions` and the key setting `traceContent`
-deployed first. Order: deploy that gateway, mint both keys, set both secrets, then
-deploy the organization change.
+It needs the gateway's `POST /v1/messages` with Bedrock credentials and the key
+setting `traceContent` deployed first. Order: mint the keys, then ship the
+organization change with the new secrets in the same rollout.
 
-## Moving from TypeSafe to OpenAI
+## Moving to Bedrock EU
 
-Code before ADR-223 v22 asks `/v1/systemone`, which only TypeSafe answers; the
-current code asks `/v1/decisions`, which only OpenAI answers. A key serves one of
-them at a time.
+Code before ADR-223 v23 asks `/v1/decisions` (OpenAI) or `/v1/systemone`
+(TypeSafe); the current code asks `/v1/messages` with a forced tool call, which
+the key's Bedrock provider answers. A key serves one of them at a time.
 
-1. Set `SIGN_UP_SCREENING_MODEL=watch`. The new model has not passed the eval
-   yet (ADR-223 decision 9).
-2. Bind the eval key (`sign-up-screening-eval`) to OpenAI, run
-   `dev/dogfood/signup-screening` and re-tune the bands until the gate passes.
-   Ship the passing bands.
-3. Mint two new keys bound to OpenAI as below, keeping the TypeSafe keys, and
-   put the new secrets in the store in the same rollout as the organization
-   change. The secret is read at process start, so a running old pod keeps its
-   TypeSafe key, but an old pod that restarts after the swap starts on the
-   OpenAI key and gets no model answer (`model_failed`, reported) until the
-   rollout replaces it; the score decides for it. Keep the rollout short and
-   watch those reports. Rebinding the existing keys in place has the same
-   window for every pod that does not match. Keep the TypeSafe keys, and a copy
-   of their secret values outside the store, until the rollback window has
-   passed; then revoke them.
+1. Set `SIGN_UP_SCREENING_MODEL=watch`.
+2. Bind the eval key (`sign-up-screening-eval`) to the Bedrock provider and
+   run `dev/dogfood/signup-screening`. The bands (0.40 and 0.75) passed on this
+   model and body, so the gate should pass without a change.
+3. Mint two new keys bound to the Bedrock provider as below, keeping the old
+   keys, and put the new secrets in the store in the same rollout as the
+   organization change. The secret is read at process start, so a running old
+   pod keeps its old key, but an old pod that restarts after the swap starts on
+   the Bedrock key and gets no model answer (`model_failed`, reported) until
+   the rollout replaces it; the score decides for it. Keep the rollout short
+   and watch those reports. Keep the old keys, and a copy of their secret
+   values outside the store, until the rollback window has passed; then revoke
+   them.
 4. Set `SIGN_UP_SCREENING_MODEL=enforce` again.
 
-To roll back, keep `SIGN_UP_SCREENING_MODEL=watch`, restore the TypeSafe
-secrets and the bands Jev was evaluated with (0.40 and 0.75), deploy, and only
-then set `enforce` again. Jev never decides with the OpenAI bands.
+To roll back, keep `SIGN_UP_SCREENING_MODEL=watch`, restore the old secrets
+and the previous image, deploy, and only then set `enforce` again.
 
 ## What you set up
 
-| Piece           | Where                                                             | What it holds                                                            |
-| --------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| OpenAI provider | the screening prompt project (`SIGN_UP_SCREENING_PROMPT_PROJECT`) | the OpenAI API key, encrypted, never an app secret                       |
-| routing policy  | the same project                                                  | the alias `sign-up-screening` pointing at `openai/gpt-6-luna`            |
-| sign-up key     | a virtual key in that project                                     | its own per-minute limit, monthly budget, pinned model                   |
-| company key     | a second virtual key in that project                              | the same, apart from the sign-up key                                     |
-| two secrets     | the app's secret store                                            | `SIGN_UP_SCREENING_GATEWAY_KEY`, `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` |
+| Piece            | Where                                                             | What it holds                                                                     |
+| ---------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Bedrock provider | the screening prompt project (`SIGN_UP_SCREENING_PROMPT_PROJECT`) | AWS credentials limited to EU regions and the Haiku model, encrypted              |
+| routing policy   | the same project                                                  | the alias `sign-up-screening` pointing at `bedrock/eu.anthropic.claude-haiku-5-5` |
+| sign-up key      | a virtual key in that project                                     | its own per-minute limit, monthly budget, pinned model                            |
+| company key      | a second virtual key in that project                              | the same, apart from the sign-up key                                              |
+| two secrets      | the app's secret store                                            | `SIGN_UP_SCREENING_GATEWAY_KEY`, `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY`          |
 
 On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 (`SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT`), the same one that holds the
@@ -55,19 +52,18 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 
 ## Steps
 
-1. **Add the OpenAI provider.** In the screening project, open Settings,
-   Model providers, add OpenAI and paste the OpenAI API key. On LangWatch
-   Cloud, once the OpenAI project with EU data residency is approved, use its
-   key and set the provider's base URL to `https://eu.api.openai.com/v1`.
-   Until then the standard OpenAI key on the default endpoint (US) is accepted.
-   Moving to EU later is a change to this provider's key and base URL only; the
-   virtual keys and the code stay as they are.
+1. **Add the Bedrock provider.** In the screening project, open Settings,
+   Model providers, add AWS Bedrock with region `eu-central-1` and credentials
+   whose IAM policy allows `bedrock:InvokeModel` only on the EU inference
+   profile `eu.anthropic.claude-haiku-5-5` and its EU foundation models, with
+   an `aws:RequestedRegion` condition naming EU regions only. The EU inference
+   profile keeps every call inside EU regions.
 2. **Add the routing policy.** Open AI Gateway, Routing Policies, and create a
-   policy scoped to the screening project. Its only provider is OpenAI.
+   policy scoped to the screening project. Its only provider is Bedrock.
    Under Model name mapping add `sign-up-screening` →
-   `openai/gpt-6-luna`. To move to another model later, change this
-   target and the keys' `modelsAllowed` in the same step, after the eval
-   (`dev/dogfood/signup-screening`) has passed on it.
+   `bedrock/eu.anthropic.claude-haiku-5-5`. To move to another model later,
+   change this target and the keys' `modelsAllowed` in the same step, after the
+   eval (`dev/dogfood/signup-screening`) has passed on it.
 3. **Mint the sign-up key**, pinned to that policy, with no silent failover
    and its own budget:
 
@@ -75,7 +71,7 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    langwatch virtual-keys create --name sign-up-screening \
      --scope project:<screening project id> \
      --routing-mode policy --routing-policy <policy id> \
-     --providers-allowed <OpenAI provider id> \
+     --providers-allowed <Bedrock provider id> \
      --budget-limit <usd> --budget-window month --budget-breach block
    ```
 
@@ -89,7 +85,7 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    ```json
    {
      "config": {
-       "modelsAllowed": ["openai/gpt-6-luna"],
+       "modelsAllowed": ["bedrock/eu.anthropic.claude-haiku-5-5"],
        "rateLimits": { "rpm": 600, "tpm": null, "rpd": 20000 },
        "traceContent": "structural"
      }
@@ -97,9 +93,11 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
    ```
 
    Pick `rpm` and `rpd` from the sign-up volume; the numbers above are a
-   starting point. `traceContent: "structural"` keeps the timings, tokens, cost and status in
-   the key's traces but never the sign-up text or the answer, so no personal
-   data outlives the attempt store's 90 days. Never leave it out.
+   starting point. One sign-up costs about 0.11 USD per 1,000 (about 825 input
+   and 60 output tokens). `traceContent: "structural"` keeps the timings,
+   tokens, cost and status in the key's traces but never the sign-up text or
+   the answer, so no personal data outlives the attempt store's 90 days. Never
+   leave it out.
 
 4. **Mint the company key** the same way, in the same project
    (`--scope project:<screening project id>`), named
@@ -149,9 +147,10 @@ On LangWatch Cloud the project is `project_000000DSIVAmxwH8cIecM6wy2MRk0`
 | key over its budget (402 `budget_exceeded`) | no model answer (`model_capped`), not reported        |
 | key refused (401), the provider's own 402   | no model answer (`model_failed`), reported            |
 | route or alias the gateway lacks (404, 400) | no model answer (`model_failed`), reported            |
+| answer without the `answer` tool call       | no model answer (`model_failed`), reported            |
 
 With no answer the score's bands decide (ADR-223 v18). There is no fallback to
-LangWatch's own classifier key. A spent budget is quiet by design: watch the key's spend page,
+another key or model. A spent budget is quiet by design: watch the key's spend page,
 and raise the budget or wait for its window to reset.
 
 ## Rotate a key

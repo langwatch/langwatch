@@ -12,7 +12,7 @@
   "concurrency": 4,
   "candidates": [
     {
-      "name": "OpenAI Decisions through the AI gateway (production)",
+      "name": "Claude Haiku on Bedrock EU through the AI gateway (production)",
       "model": "sign-up-screening",
       "via": "gateway",
       "production": true

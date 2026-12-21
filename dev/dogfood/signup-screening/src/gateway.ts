@@ -1,12 +1,13 @@
 import type { Verdict } from "./decision.ts";
 /**
- * The production candidate's route (ADR-223 v22): OpenAI's Decisions API asked through our own AI
- * gateway, on the eval's own virtual key, in the body production sends. The answer's probability
- * of refuse is read at full precision, as production reads it.
+ * The production candidate's route (ADR-223 v23): Claude on AWS Bedrock in the EU, asked through
+ * our own AI gateway's `/v1/messages` on the eval's own virtual key, in the body production sends
+ * and read with production's reader.
  */
 import {
-  SIGN_UP_DECISION_QUESTION_ID,
+  signUpDecisionMessagesBodyOf,
   signUpDecisionTextOf,
+  signUpDecisionToolAnswerOf,
   type SignUpDecisionPrompt,
 } from "./question.ts";
 import type { SignUpRow } from "./rows.ts";
@@ -17,8 +18,10 @@ export type GatewayFetch = (url: string, init?: RequestInit) => Promise<Response
 
 /** How long one row waits on the gateway; production waits 2 s, the eval measures the model. */
 const GATEWAY_TIMEOUT_MS = 30_000;
+/** The Messages API version the gateway's `/v1/messages` is spoken in, as production sends it. */
+const ANTHROPIC_VERSION = "2023-06-01";
 
-/** The gateway's Decisions route and the eval key, or null when no candidate asks through it. */
+/** The gateway's Messages route and the eval key, or null when no candidate asks through it. */
 export function gatewayConfigOf({
   env,
   needed,
@@ -37,10 +40,10 @@ export function gatewayConfigOf({
     .map(([name]) => name);
   if (missing.length > 0) throw new Error(`${missing.join(", ")} must be set`);
   const origin = url.replace(/\/+$/, "").replace(/\/v1$/, "");
-  return { endpoint: `${origin}/v1/decisions`, apiKey };
+  return { endpoint: `${origin}/v1/messages`, apiKey };
 }
 
-/** The Decisions body: the model, the row's text as production builds it, one named choice. */
+/** Production's Messages body for the row: the prompt's words, the row's text, a forced tool. */
 export function gatewayRequestBodyOf({
   model,
   row,
@@ -51,99 +54,24 @@ export function gatewayRequestBodyOf({
   prompt: SignUpDecisionPrompt;
 }): Record<string, unknown> {
   const { door, email, name, companyName } = row;
-  return {
-    model,
-    input: signUpDecisionTextOf({ door, email, name, companyName }),
-    questions: [
-      {
-        type: "choice",
-        name: SIGN_UP_DECISION_QUESTION_ID,
-        instructions: prompt.instructions,
-        choices: prompt.options.map(({ name: option, description }) => ({
-          value: option,
-          description,
-        })),
-      },
-    ],
-  };
+  const text = signUpDecisionTextOf({ door, email, name, companyName });
+  return signUpDecisionMessagesBodyOf({ model, prompt, text });
 }
 
-function recordOf(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function isProbability(value: unknown): value is number {
-  return typeof value === "number" && value >= 0 && value <= 1;
-}
-
-/** The named answer to the sign-up question; as in production, one ill-typed entry spoils all. */
-function answerOf(body: unknown): Record<string, unknown> | undefined {
-  const answers = recordOf(body)?.answers;
-  if (!Array.isArray(answers)) return undefined;
-  const entries = answers.map(recordOf);
-  if (!entries.every(isWellTypedAnswer)) return undefined;
-  return entries.find(
-    (answer) => answer?.name === SIGN_UP_DECISION_QUESTION_ID && answer.type !== "refusal",
-  );
-}
-
-/** Production's answer schema: a string type, and each optional field of its declared type. */
-function isWellTypedAnswer(answer: Record<string, unknown> | undefined): boolean {
-  if (!answer || typeof answer.type !== "string") return false;
-  const optional = (value: unknown, ...types: string[]) =>
-    value === undefined || types.includes(typeof value);
-  return (
-    optional(answer.name, "string") &&
-    optional(answer.probability, "number") &&
-    optional(answer.score, "number") &&
-    optional(answer.confidence, "number") &&
-    optional(answer.choice, "string", "number", "boolean")
-  );
-}
-
-/** The list of `{ value, probability }` as a map by value; a malformed entry spoils the answer. */
-function probabilitiesOf(value: unknown): Record<string, unknown> | undefined | "invalid" {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) return "invalid";
-  const entries: [string, unknown][] = [];
-  for (const entry of value) {
-    const record = recordOf(entry);
-    if (!record || typeof record.value !== "string") return "invalid";
-    entries.push([record.value, record.probability]);
-  }
-  return Object.fromEntries(entries);
-}
-
-const NO_ANSWER: Verdict = {
-  kind: "no_answer",
-  reason: "unknown_label",
-  details: "no answer to the sign-up question",
-};
-
-/**
- * The answer's probability of refuse, read as production reads it: an answer with any probability
- * outside 0 to 1 is no answer; refuse, else one minus allow, else the choice; a refusal names
- * its status only.
- */
+/** The answer tool's refuse probability, read as production reads it; a refusal names a status. */
 export function gatewayVerdictOf({ status, body }: { status: number; body: unknown }): Verdict {
   if (status < 200 || status >= 300) {
     return { kind: "no_answer", reason: "error", details: `gateway answered ${status}` };
   }
-  const answer = answerOf(body);
-  if (!answer) return NO_ANSWER;
-  const probabilities = probabilitiesOf(answer.probabilities);
-  if (probabilities === "invalid") return NO_ANSWER;
-  if (probabilities && !Object.values(probabilities).every(isProbability)) return NO_ANSWER;
-  const { refuse, allow } = probabilities ?? {};
-  let refuseProbability: number | undefined;
-  if (isProbability(refuse)) refuseProbability = refuse;
-  else if (isProbability(allow)) refuseProbability = 1 - allow;
-  else if (answer.choice === "refuse" || answer.choice === "allow") {
-    refuseProbability = answer.choice === "refuse" ? 1 : 0;
+  const read = signUpDecisionToolAnswerOf({ body });
+  if (read.kind === "no_answer") {
+    return {
+      kind: "no_answer",
+      reason: "unknown_label",
+      details: "no answer to the sign-up question",
+    };
   }
-  if (refuseProbability === undefined) return NO_ANSWER;
+  const { refuseProbability } = read;
   const label = refuseProbability >= 0.5 ? "refuse" : "allow";
   return { kind: "answered", label, refuseProbability, exact: true };
 }
@@ -165,7 +93,11 @@ export async function askThroughGateway({
   try {
     const response = await fetch(config.endpoint, {
       method: "POST",
-      headers: { authorization: `Bearer ${config.apiKey}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${config.apiKey}`,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(gatewayRequestBodyOf({ model, row, prompt })),
       redirect: "error",
       signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),

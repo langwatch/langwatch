@@ -6,10 +6,11 @@ import {
   SIGN_UP_DECISION_GATEWAY_MODEL,
   SIGN_UP_DECISION_OPTION_NAMES,
   signUpDecisionMessagesBodyOf,
-  signUpDecisionRefuseProbabilityOf,
+  signUpDecisionToolAnswerOf,
   type SignUpDecisionPrompt,
   type SignUpScreeningGatewayKeyState,
 } from "@langwatch/organization-contract";
+import { z } from "zod";
 
 import {
   isGatewayBudgetRefusal,
@@ -107,14 +108,19 @@ export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
     const answer: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
       const isBudgetExceeded = response.status === 402 && isGatewayBudgetRefusal(answer);
-      return instantEvalSkipped(signUpGatewayFailureOf({ status: response.status, isBudgetExceeded }));
+      return instantEvalSkipped(
+        signUpGatewayFailureOf({ status: response.status, isBudgetExceeded }),
+      );
     }
-    const refuseProbability = signUpDecisionRefuseProbabilityOf({ body: answer });
-    if (refuseProbability === undefined) return instantEvalSkipped("classifier_failed");
+    const read = signUpDecisionToolAnswerOf({ body: answer });
+    if (read.kind === "no_answer") return instantEvalSkipped("classifier_failed");
+    const { usage } = usageSchema.parse(answer);
     return {
-      verdicts: [signUpVerdictOf({ questionId: question.id, refuseProbability })],
-      inputTokens: tokensOf({ answer, field: "input_tokens" }),
-      outputTokens: tokensOf({ answer, field: "output_tokens" }),
+      verdicts: [
+        signUpVerdictOf({ questionId: question.id, refuseProbability: read.refuseProbability }),
+      ],
+      inputTokens: usage.input_tokens,
+      outputTokens: usage.output_tokens,
       isTextTruncated: false,
     };
   }
@@ -151,20 +157,15 @@ export class HttpSignUpDecisionModelChannel extends SignUpDecisionModelChannel {
   }
 }
 
-/** A token count the answer's usage reports, or zero. */
-function tokensOf({
-  answer,
-  field,
-}: {
-  answer: unknown;
-  field: "input_tokens" | "output_tokens";
-}): number {
-  if (typeof answer !== "object" || answer === null || !("usage" in answer)) return 0;
-  const { usage } = answer;
-  if (typeof usage !== "object" || usage === null || !(field in usage)) return 0;
-  const count: unknown = Reflect.get(usage, field);
-  return typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : 0;
-}
+const tokenCountSchema = z.number().int().nonnegative().catch(0);
+/** The token counts a Messages answer's usage reports, each zero when missing or malformed. */
+const usageSchema = z
+  .object({
+    usage: z
+      .object({ input_tokens: tokenCountSchema, output_tokens: tokenCountSchema })
+      .catch({ input_tokens: 0, output_tokens: 0 }),
+  })
+  .catch({ usage: { input_tokens: 0, output_tokens: 0 } });
 
 function listsScreeningModel(body: unknown): boolean {
   if (typeof body !== "object" || body === null || !("data" in body)) return false;

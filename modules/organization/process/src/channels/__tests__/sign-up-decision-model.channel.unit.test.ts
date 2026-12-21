@@ -9,7 +9,7 @@ import {
   SIGN_UP_DECISION_GATEWAY_MODEL,
   signUpDecisionMessagesBodyOf,
   signUpDecisionQuestionOf,
-  signUpDecisionRefuseProbabilityOf,
+  signUpDecisionToolAnswerOf,
 } from "@langwatch/organization-contract";
 import { describe, expect, it } from "vitest";
 
@@ -93,7 +93,7 @@ type Sent = Readonly<{
   headers: Headers;
   body: Record<string, unknown>;
   signal: AbortSignal | undefined;
-  redirect: RequestRedirect | undefined;
+  redirect: RequestInit["redirect"];
 }>;
 
 function httpLane({
@@ -243,7 +243,9 @@ describe("the http sign-up decision model channel", () => {
   describe("when the gateway gives no answer", () => {
     /** @scenario "The decision model never falls back to another key or model" */
     it("asks once, on the sign-up key, and nothing else", async () => {
-      const { channel, sent } = httpLane({ answer: async () => new Response("{}", { status: 503 }) });
+      const { channel, sent } = httpLane({
+        answer: async () => new Response("{}", { status: 503 }),
+      });
 
       const judgement = await channel.ask(request());
 
@@ -256,8 +258,16 @@ describe("the http sign-up decision model channel", () => {
   describe("when the gateway refuses or cannot answer", () => {
     /** @scenario "A gateway that refuses or cannot answer gives no model answer" */
     it.each([
-      ["is unreachable", async () => Promise.reject(new TypeError("fetch failed")), "classifier_provider_unavailable"],
-      ["answers 503", async () => new Response("{}", { status: 503 }), "classifier_provider_unavailable"],
+      [
+        "is unreachable",
+        async () => Promise.reject(new TypeError("fetch failed")),
+        "classifier_provider_unavailable",
+      ],
+      [
+        "answers 503",
+        async () => new Response("{}", { status: 503 }),
+        "classifier_provider_unavailable",
+      ],
       ["answers 429", async () => new Response("{}", { status: 429 }), "classifier_rate_limited"],
       [
         "answers 402 budget_exceeded",
@@ -271,7 +281,11 @@ describe("the http sign-up decision model channel", () => {
       ],
       ["answers 401", async () => new Response("{}", { status: 401 }), "classifier_key_invalid"],
       ["answers 404", async () => new Response("{}", { status: 404 }), "classifier_failed"],
-      ["answers without the tool call", async () => Response.json({ content: [] }), "classifier_failed"],
+      [
+        "answers without the tool call",
+        async () => Response.json({ content: [] }),
+        "classifier_failed",
+      ],
       ["answers a probability out of range", async () => toolAnswer(140), "classifier_failed"],
     ] as const)("reads a gateway that %s as %s", async (_case, answer, skip) => {
       const { channel } = httpLane({ answer });
@@ -289,7 +303,9 @@ describe("the http sign-up decision model channel", () => {
         answer: async () => Promise.reject(new DOMException("aborted", "AbortError")),
       });
 
-      await expect(channel.ask({ ...request(), signal: controller.signal })).rejects.toThrow();
+      await expect(channel.ask({ ...request(), signal: controller.signal })).rejects.toThrow(
+        "aborted",
+      );
     });
   });
 });
@@ -368,7 +384,11 @@ describe("checking a screening gateway key", () => {
 describe("the sign-up question as a Messages body", () => {
   /** @scenario "The sign-up question goes to the gateway as a forced answer tool call and its refuse probability is read back" */
   it("puts the prompt's words in the system text and forces the answer tool", () => {
-    const body = signUpDecisionMessagesBodyOf({ model: "sign-up-screening", prompt: PROMPT, text: TEXT });
+    const body = signUpDecisionMessagesBodyOf({
+      model: "sign-up-screening",
+      prompt: PROMPT,
+      text: TEXT,
+    });
 
     expect(body.system).toBe(
       "Decide whether this sign-up is a real person or company.\n\nOptions:\n" +
@@ -394,13 +414,19 @@ describe("the sign-up question as a Messages body", () => {
   /** @scenario "The sign-up question goes to the gateway as a forced answer tool call and its refuse probability is read back" */
   it("reads the answer tool's refuse probability back as a share, and none without it", async () => {
     const read = async (response: Response) =>
-      signUpDecisionRefuseProbabilityOf({ body: await response.json() });
+      signUpDecisionToolAnswerOf({ body: await response.json() });
+    const answered = (refuseProbability: number) => ({ kind: "answered", refuseProbability });
+    const noAnswer = { kind: "no_answer" };
 
-    await expect(read(toolAnswer(82))).resolves.toBe(0.82);
-    await expect(read(toolAnswer(0.3))).resolves.toBe(0.3);
-    await expect(read(toolAnswer(0))).resolves.toBe(0);
-    await expect(read(toolAnswer("82"))).resolves.toBeUndefined();
-    await expect(read(toolAnswer(-1))).resolves.toBeUndefined();
-    await expect(read(Response.json({ content: [{ type: "text", text: "82" }] }))).resolves.toBeUndefined();
+    await expect(read(toolAnswer(82))).resolves.toEqual(answered(0.82));
+    await expect(read(toolAnswer(1))).resolves.toEqual(answered(0.01));
+    await expect(read(toolAnswer(0))).resolves.toEqual(answered(0));
+    await expect(read(toolAnswer(100))).resolves.toEqual(answered(1));
+    await expect(read(toolAnswer("82"))).resolves.toEqual(noAnswer);
+    await expect(read(toolAnswer(-1))).resolves.toEqual(noAnswer);
+    await expect(read(toolAnswer(101))).resolves.toEqual(noAnswer);
+    await expect(read(Response.json({ content: [{ type: "text", text: "82" }] }))).resolves.toEqual(
+      noAnswer,
+    );
   });
 });

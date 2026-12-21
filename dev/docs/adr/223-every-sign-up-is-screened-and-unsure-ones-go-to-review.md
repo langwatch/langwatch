@@ -5,7 +5,7 @@
 **Status:** Proposed
 
 > One line: **one screening step** inside the sign-up policy runs on every door, cheap **rules first**, then
-> a **decision model** (OpenAI's Decisions API, through instant-eval-judge's `classify`) answers allow,
+> a **decision model** (Claude Haiku on AWS Bedrock in the EU, through our AI gateway) answers allow,
 > unsure or refuse; every company created or renamed is checked for a **numbered series**; a refusal
 > always reads **"Sign-ups are closed for now."**, an **unsure** verdict lets the person in and posts an
 > alert that an **established agent** settles with accept or switch-off, and every outcome is a **fact
@@ -99,9 +99,9 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    event never fires on the email door and carries no join key). Process managers: a 15-minute digest when refusals flood; a daily sweep that deletes attempt
    rows older than 90 days. Rejected: plain tables written by the service (the record wants events), personal
    data in events (§9).
-6. **The decision model is OpenAI's Decisions API, through instant-eval-judge and our own AI gateway (v7, v19, v22).**
-   organization's decision-model channel is **bound** to `InstantEvalJudgeApi` (not a peer: no edge on a hub
-   module) and calls `classify` with one category question, `allow` or `refuse`, about a text holding the
+6. **The decision model is Claude Haiku on AWS Bedrock in the EU, through our own AI gateway (v7, v19, v23).**
+   organization's decision-model channel posts one Messages call to the gateway (v23) with one category
+   question, `allow` or `refuse`, asked as a forced `answer` tool, about a text holding the
    door, the address, the name and, at company creation, the company name, each capped at 200 characters
    and kept on one line. **The question's words** (its instructions and both options' descriptions) **live
    in a LangWatch versioned prompt (v13)**: `screening/account-question`, at the version tagged
@@ -116,7 +116,7 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    the version on each run. The answer is the probability of `refuse`, read through **two bands (v11)**:
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
    person in, holds them and posts to Slack for staff to decide. The call goes to the gateway's
-   `/v1/decisions` on a LangWatch-owned virtual key (v19, v22); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
+   `/v1/messages` on a LangWatch-owned virtual key (v19, v23); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
    error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
    and the missing answer is recorded on the fact. Sign-ups
    and company names each ask on their own gateway key, with its own per-minute limit and budget (v19), so
@@ -171,28 +171,28 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
 
 ## Constants
 
-| name                    | value                                                                | purpose                              |
-| ----------------------- | -------------------------------------------------------------------- | ------------------------------------ |
-| refusal copy            | "Sign-ups are closed for now."                                       | every door, every refusal            |
-| refusal code            | `auth_sign_up_closed` (403)                                          | one code, no reason given            |
-| decision model          | Decisions API, `InstantEvalJudgeApi.classify` via the gateway (v22)  | one category question, two options   |
-| model answers           | `allow` · `unsure` · `refuse`, with the probability of refuse        | nothing else is accepted             |
-| model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)      | staff decide what the model doubts   |
-| question words          | prompt `screening/account-question`, tag `production` (v13)          | changed without a deploy, versioned  |
-| question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none  | no project, no model                 |
-| prompt cache            | read at most once a minute; the last good copy is served and kept    | none good: no answer, score decides  |
-| gateway keys            | two virtual keys, sign-ups and company names, held as secrets (v19)  | a flood spends only its own key      |
-| gateway model           | alias `sign-up-screening`, each key allows one OpenAI model (v22)    | a new model never changes answers    |
-| gateway trace           | each check's outcome on its gateway trace, ids and enums only (v19)  | staff see why, never who             |
-| input cap to model      | 200 characters per field, one line each                              | limits what a crafted name can carry |
-| digest                  | 1 Slack summary per 15 min above 10 refusals                         | a flood does not bury real people    |
-| attempt store retention | 90 days                                                              | personal data is not kept longer     |
-| config                  | `SIGN_UP_SCREENING` off · watch · enforce                            | cloud `watch`, self-hosted `off`     |
-| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce                      | cloud `watch`, self-hosted `off`     |
-| decision model limit    | 2 seconds, then no answer (`model_timed_out`), the score decides     | nobody waits longer than this        |
-| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48                    | how far back look-alikes count       |
-| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2                      | look-alikes that make a series       |
-| eval pass marks         | 0% banned allowed, at most 1% real refused, no injection row allowed | before the model may decide          |
+| name                    | value                                                                  | purpose                              |
+| ----------------------- | ---------------------------------------------------------------------- | ------------------------------------ |
+| refusal copy            | "Sign-ups are closed for now."                                         | every door, every refusal            |
+| refusal code            | `auth_sign_up_closed` (403)                                            | one code, no reason given            |
+| decision model          | Claude Haiku on Bedrock EU, forced `answer` tool via the gateway (v23) | one category question, two options   |
+| model answers           | `allow` · `unsure` · `refuse`, with the probability of refuse          | nothing else is accepted             |
+| model bands             | allow below 0.40, refuse at 0.75 or above, unsure between (v11)        | staff decide what the model doubts   |
+| question words          | prompt `screening/account-question`, tag `production` (v13)            | changed without a deploy, versioned  |
+| question project        | `SIGN_UP_SCREENING_PROMPT_PROJECT`; cloud its own, self-hosted none    | no project, no model                 |
+| prompt cache            | read at most once a minute; the last good copy is served and kept      | none good: no answer, score decides  |
+| gateway keys            | two virtual keys, sign-ups and company names, held as secrets (v19)    | a flood spends only its own key      |
+| gateway model           | alias `sign-up-screening`, each key allows one EU Claude model (v23)   | a new model never changes answers    |
+| gateway trace           | each check's outcome on its gateway trace, ids and enums only (v19)    | staff see why, never who             |
+| input cap to model      | 200 characters per field, one line each                                | limits what a crafted name can carry |
+| digest                  | 1 Slack summary per 15 min above 10 refusals                           | a flood does not bury real people    |
+| attempt store retention | 90 days                                                                | personal data is not kept longer     |
+| config                  | `SIGN_UP_SCREENING` off · watch · enforce                              | cloud `watch`, self-hosted `off`     |
+| decision model switch   | `SIGN_UP_SCREENING_MODEL` off · watch · enforce                        | cloud `watch`, self-hosted `off`     |
+| decision model limit    | 2 seconds, then no answer (`model_timed_out`), the score decides       | nobody waits longer than this        |
+| company series window   | `SIGN_UP_COMPANY_SERIES_WINDOW_HOURS`, default 48                      | how far back look-alikes count       |
+| company series count    | `SIGN_UP_COMPANY_SERIES_MIN_MATCHES`, default 2                        | look-alikes that make a series       |
+| eval pass marks         | 0% banned allowed, at most 1% real refused, no injection row allowed   | before the model may decide          |
 
 ## Invariants
 
@@ -541,3 +541,18 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   and the new code `/v1/decisions`, so a key rebound in place gives no model answer to whichever
   pods do not match it during the rollout; the score decides for them (v18). Minting new OpenAI keys
   and swapping the secrets in the same rollout avoids that window. Amends decision 6 and v19.
+- v23 (2026-12-21): the decision model runs on EU providers only and never on TypeSafe's Jev or
+  OpenAI's Decisions API. organization posts to the gateway's `POST /v1/messages` itself, no longer
+  through `InstantEvalJudgeApi.classify`: the prompt's instructions and both options as the system
+  text, the sign-up text as the one user turn, and a forced `answer` tool holding `label` and
+  `refuse_probability` (a percentage, 0 to 100, read as a share). Each screening key is bound to an
+  AWS Bedrock provider limited to EU regions, its alias `sign-up-screening` pointing at the EU
+  inference profile `eu.anthropic.claude-haiku-5-5`. On the eval set the bar was Jev's own result
+  (98.1% bad sign-ups refused, 99.0% real allowed at 0.75); this body scored 100% and 100% in three
+  of three runs, with no banned row allowed and no real row refused at the 0.40/0.75 bands, 5 to 7
+  rows unsure, p95 0.6 to 0.7 s and about 0.11 USD per 1,000 sign-ups. The bands stay. OpenAI's
+  Decisions API and Claude Sonnet missed the real-allowed mark; per-option probabilities from Haiku
+  missed it in two of three runs. A forced tool call turns Haiku's thinking off, which keeps it under
+  the 2-second limit. The old code asks `/v1/decisions` and the new code `/v1/messages`, so the keys
+  are rebound in the same rollout that ships this, with `SIGN_UP_SCREENING_MODEL` at `watch` until the
+  new pods serve. Amends decision 6 and v22.

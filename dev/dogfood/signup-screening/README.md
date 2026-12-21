@@ -1,7 +1,7 @@
 # Sign-up screening evals
 
-LangWatch screens every new sign-up (ADR-223). The decision model, OpenAI's Decisions API asked through
-our own AI gateway on the alias `sign-up-screening` (ADR-223 v22), is asked one category question, `allow` or `refuse`,
+LangWatch screens every new sign-up (ADR-223). The decision model, Claude on AWS Bedrock in the EU asked through
+our own AI gateway on the alias `sign-up-screening` (ADR-223 v23), is asked one category question, `allow` or `refuse`,
 about the text production builds from the sign-up, and its probability of `refuse` is read
 through two bands: below `allowBelow` the sign-up is allowed, at `refuseAt` or above it is
 refused, and between them it is unsure (let in and held for staff). This harness asks the same
@@ -127,13 +127,13 @@ prompt from (ADR-223, decision 6), or the run scores another copy of the words.
 ## The production candidate: through the AI gateway
 
 The production candidate (`"via": "gateway"`) asks exactly what production asks: it posts the
-OpenAI Decisions body to the gateway's `POST /v1/decisions`, with the model `sign-up-screening`,
-production's text as the `input` and the prompt's question as one `choice` named
-`sign_up_identity`, on the eval's own virtual
+Messages body to the gateway's `POST /v1/messages`, with the model `sign-up-screening`, the
+prompt's words as the system text, production's text as the one user turn and a forced `answer`
+tool holding the label and the refuse probability from 0 to 100, on the eval's own virtual
 key (`SIGNUP_SCREENING_GATEWAY_KEY`, minted as the runbook
 `dev/docs/runbooks/sign-up-screening-gateway-keys.md` says), so a run never spends production's
-limits or budget. It reads the answer's probability of refuse at full precision, as production
-does, so no row is lost to rounding near a bound. A refusal from the gateway (401, 402, 429, 5xx)
+limits or budget. It reads the answer tool's refuse probability with production's reader, so a
+row reads the same here as in production. A refusal from the gateway (401, 402, 429, 5xx)
 or a timeout is no answer, named by its status only. The other candidates are comparisons, asked
 through the evaluate route below.
 

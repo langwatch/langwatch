@@ -9,8 +9,11 @@ export {
   SIGN_UP_MODEL_REFUSE_AT,
   parseSignUpDecisionPrompt,
   signUpDecisionAnswerOf,
+  signUpDecisionMessagesBodyOf,
   signUpDecisionTextOf,
+  signUpDecisionToolAnswerOf,
   type SignUpDecisionAnswer,
   type SignUpDecisionOption,
   type SignUpDecisionPrompt,
+  type SignUpDecisionToolAnswer,
 } from "@langwatch/organization-contract/sign-up-decision-question";

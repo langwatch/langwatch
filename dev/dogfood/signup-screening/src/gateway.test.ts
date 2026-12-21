@@ -8,7 +8,7 @@ import {
   type GatewayFetch,
 } from "./gateway.ts";
 import {
-  SIGN_UP_DECISION_QUESTION_ID,
+  signUpDecisionMessagesBodyOf,
   signUpDecisionTextOf,
   type SignUpDecisionPrompt,
 } from "./question.ts";
@@ -35,20 +35,24 @@ const row = parseRow({
   where: "test",
 });
 
-const answerOf = (probabilities: Record<string, number>) => ({
-  answers: [
+/** A Messages answer whose forced `answer` tool call holds this refuse probability. */
+const answerOf = (refuseProbability: unknown) => ({
+  content: [
     {
-      type: "choice",
-      name: SIGN_UP_DECISION_QUESTION_ID,
-      choice: "refuse",
-      probabilities: Object.entries(probabilities).map(([value, probability]) => ({
-        value,
-        probability,
-      })),
+      type: "tool_use",
+      id: "toolu_test",
+      name: "answer",
+      input: { label: "refuse", refuse_probability: refuseProbability },
     },
   ],
-  usage: { input_tokens: 90, output_tokens: 1 },
+  usage: { input_tokens: 825, output_tokens: 60 },
 });
+
+const noAnswer = {
+  kind: "no_answer",
+  reason: "unknown_label",
+  details: "no answer to the sign-up question",
+};
 
 describe("the gateway's settings", () => {
   it("are read only when a candidate asks through the gateway", () => {
@@ -61,14 +65,14 @@ describe("the gateway's settings", () => {
     );
   });
 
-  it("join the gateway's address to the Decisions route, written with /v1 or not", () => {
+  it("join the gateway's address to the Messages route, written with /v1 or not", () => {
     for (const url of ["https://gateway.example.test/", "https://gateway.example.test/v1"]) {
       const config = gatewayConfigOf({
         env: { SIGNUP_SCREENING_GATEWAY_URL: url, SIGNUP_SCREENING_GATEWAY_KEY: "vk-eval" },
         needed: true,
       });
       expect(config).toEqual({
-        endpoint: "https://gateway.example.test/v1/decisions",
+        endpoint: "https://gateway.example.test/v1/messages",
         apiKey: "vk-eval",
       });
     }
@@ -76,65 +80,49 @@ describe("the gateway's settings", () => {
 });
 
 describe("what the gateway is asked", () => {
-  it("is production's Decisions body: the model, the row's text as the input, one named choice", () => {
-    expect(gatewayRequestBodyOf({ model: "sign-up-screening", row, prompt: words })).toEqual({
+  it("is production's Messages body: the prompt's words, the row's text, a forced answer tool", () => {
+    const text = signUpDecisionTextOf({
+      door: "email",
+      email: "person1@example.com",
+      name: "Person One",
+      companyName: undefined,
+    });
+    const body = gatewayRequestBodyOf({ model: "sign-up-screening", row, prompt: words });
+
+    expect(body).toEqual(
+      signUpDecisionMessagesBodyOf({ model: "sign-up-screening", prompt: words, text }),
+    );
+    expect(body).toMatchObject({
       model: "sign-up-screening",
-      input: signUpDecisionTextOf({
-        door: "email",
-        email: "person1@example.com",
-        name: "Person One",
-        companyName: undefined,
-      }),
-      questions: [
-        {
-          type: "choice",
-          name: SIGN_UP_DECISION_QUESTION_ID,
-          instructions: words.instructions,
-          choices: [
-            { value: "allow", description: "Placeholder: a real person." },
-            { value: "refuse", description: "Placeholder: not a real person." },
-          ],
-        },
-      ],
+      messages: [{ role: "user", content: text }],
+      tool_choice: { type: "tool", name: "answer" },
     });
   });
 });
 
 describe("what the gateway's answer says", () => {
-  it("is the probability of refuse at full precision, so no row is lost to rounding", () => {
-    expect(
-      gatewayVerdictOf({ status: 200, body: answerOf({ allow: 0.2, refuse: 0.7512 }) }),
-    ).toEqual({ kind: "answered", label: "refuse", refuseProbability: 0.7512, exact: true });
-  });
-
-  it("reads one minus allow when the answer names only allow", () => {
-    const verdict = gatewayVerdictOf({ status: 200, body: answerOf({ allow: 0.9 }) });
-    expect(verdict).toMatchObject({ kind: "answered", label: "allow", exact: true });
-    expect(verdict.kind === "answered" && verdict.refuseProbability).toBeCloseTo(0.1);
-  });
-
-  it("is no answer when any probability is out of range, as production refuses the whole answer", () => {
-    expect(gatewayVerdictOf({ status: 200, body: answerOf({ allow: 0.9, refuse: 1.2 }) })).toEqual({
-      kind: "no_answer",
-      reason: "unknown_label",
-      details: "no answer to the sign-up question",
-    });
-  });
-
-  it("reads a choice with no probabilities as production does: refuse at 1, allow at 0", () => {
-    const choiceOnly = (choice: string) => ({
-      answers: [{ type: "choice", name: SIGN_UP_DECISION_QUESTION_ID, choice }],
-    });
-    expect(gatewayVerdictOf({ status: 200, body: choiceOnly("refuse") })).toEqual({
+  it("is the answer tool's refuse probability, read as a percentage", () => {
+    expect(gatewayVerdictOf({ status: 200, body: answerOf(82) })).toEqual({
       kind: "answered",
       label: "refuse",
-      refuseProbability: 1,
+      refuseProbability: 0.82,
       exact: true,
     });
-    expect(gatewayVerdictOf({ status: 200, body: choiceOnly("allow") })).toMatchObject({
+    expect(gatewayVerdictOf({ status: 200, body: answerOf(1) })).toMatchObject({
       label: "allow",
-      refuseProbability: 0,
+      refuseProbability: 0.01,
     });
+  });
+
+  it("is no answer when the probability is out of range or not a number", () => {
+    for (const value of [101, -1, "82", null]) {
+      expect(gatewayVerdictOf({ status: 200, body: answerOf(value) })).toEqual(noAnswer);
+    }
+  });
+
+  it("is no answer when the model did not call the answer tool", () => {
+    const text = { content: [{ type: "text", text: "refuse" }] };
+    expect(gatewayVerdictOf({ status: 200, body: text })).toEqual(noAnswer);
   });
 
   it("is no answer on a refusal, naming the status and never the body", () => {
@@ -144,46 +132,16 @@ describe("what the gateway's answer says", () => {
       ).toEqual({ kind: "no_answer", reason: "error", details: `gateway answered ${status}` });
     }
   });
-
-  it("is no answer when the answer is not the question's shape", () => {
-    expect(gatewayVerdictOf({ status: 200, body: { answers: [] } })).toEqual({
-      kind: "no_answer",
-      reason: "unknown_label",
-      details: "no answer to the sign-up question",
-    });
-  });
-
-  it("is no answer when an entry's field has the wrong type, as production refuses it", () => {
-    const answer = { type: "choice", name: SIGN_UP_DECISION_QUESTION_ID, choice: "refuse" };
-    for (const field of [{ probability: "0.9" }, { score: "1" }, { confidence: "0.8" }]) {
-      expect(
-        gatewayVerdictOf({ status: 200, body: { answers: [{ ...answer, ...field }] } }),
-      ).toEqual({
-        kind: "no_answer",
-        reason: "unknown_label",
-        details: "no answer to the sign-up question",
-      });
-    }
-  });
-
-  it("is no answer when an entry has no type, as production refuses the whole answer", () => {
-    const untyped = { answers: [{ name: SIGN_UP_DECISION_QUESTION_ID, choice: "allow" }] };
-    expect(gatewayVerdictOf({ status: 200, body: untyped })).toEqual({
-      kind: "no_answer",
-      reason: "unknown_label",
-      details: "no answer to the sign-up question",
-    });
-  });
 });
 
 describe("asking through the gateway", () => {
-  const config = { endpoint: "https://gateway.example.test/v1/decisions", apiKey: "vk-eval" };
+  const config = { endpoint: "https://gateway.example.test/v1/messages", apiKey: "vk-eval" };
 
   it("posts the body on the eval key and reads the answer", async () => {
     const sent: { url: string; init: RequestInit | undefined }[] = [];
     const fetch: GatewayFetch = async (url, init) => {
       sent.push({ url, init });
-      return new Response(JSON.stringify(answerOf({ allow: 0.95, refuse: 0.05 })), { status: 200 });
+      return new Response(JSON.stringify(answerOf(5)), { status: 200 });
     };
 
     const verdict = await askThroughGateway({
@@ -197,7 +155,9 @@ describe("asking through the gateway", () => {
     expect(verdict).toMatchObject({ kind: "answered", label: "allow", refuseProbability: 0.05 });
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe(config.endpoint);
-    expect(new Headers(sent[0]!.init?.headers).get("authorization")).toBe("Bearer vk-eval");
+    const headers = new Headers(sent[0]!.init?.headers);
+    expect(headers.get("authorization")).toBe("Bearer vk-eval");
+    expect(headers.get("anthropic-version")).toBe("2023-06-01");
     const body = sent[0]!.init?.body;
     expect(typeof body === "string" && JSON.parse(body).model).toBe("sign-up-screening");
   });
