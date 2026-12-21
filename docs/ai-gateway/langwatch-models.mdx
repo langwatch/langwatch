@@ -86,7 +86,9 @@ answer = client.chat.completions.create(
 )
 ```
 
-System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered. A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. Nothing refused is charged.
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered.
+
+A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
 
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 

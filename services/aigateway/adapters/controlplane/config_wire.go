@@ -100,7 +100,8 @@ func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
 		return nil
 	}
 	out := make([]domain.HostedModel, 0, len(ws))
-	for _, w := range ws {
+	for i := range ws {
+		w := &ws[i]
 		if w.ID == "" {
 			continue
 		}
@@ -120,7 +121,7 @@ func toHostedModels(ws []hostedModelWire) []domain.HostedModel {
 }
 
 // toHostedPriceTiers reads a tiered price's steps; nil when the price has one rate.
-func toHostedPriceTiers(w hostedModelWire) []domain.HostedModelPriceTier {
+func toHostedPriceTiers(w *hostedModelWire) []domain.HostedModelPriceTier {
 	if len(w.Pricing.Tiers) == 0 {
 		return nil
 	}

@@ -20,7 +20,8 @@ const langWatchModelPrefix = "langwatch/"
 func hostedModelList(rows []domain.HostedModel) []domain.Model {
 	models := make([]domain.Model, 0, len(rows))
 	seen := make(map[string]bool, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		pricing := row.Pricing
 		for _, name := range append([]string{row.ID}, row.Aliases...) {
 			if name == "" || seen[name] {

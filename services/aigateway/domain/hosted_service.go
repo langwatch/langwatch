@@ -71,8 +71,8 @@ type HostedModel struct {
 // HostedModel finds the LangWatch model a key may call under name, its id or
 // one of its aliases.
 func (c BundleConfig) HostedModel(name string) (HostedModel, bool) {
-	for _, m := range c.HostedModels {
-		if m.ID == name || slices.Contains(m.Aliases, name) {
+	for i := range c.HostedModels {
+		if m := c.HostedModels[i]; m.ID == name || slices.Contains(m.Aliases, name) {
 			return m, true
 		}
 	}
