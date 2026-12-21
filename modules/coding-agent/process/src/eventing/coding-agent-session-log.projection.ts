@@ -67,13 +67,13 @@ interface CodingAgentSessionLogProjectionInput {
   context?: SessionWorkingContext | null;
 }
 
-/** What one log record's fold reads: the identity-stamped state and the record itself. */
 /** The repository a declaration names, each field falling back to the session's. */
 type DeclaredRepository = Pick<
   CodingAgentSessionData,
   "repositoryHost" | "repositoryOwner" | "repositoryName"
 >;
 
+/** What one log record's fold reads: the identity-stamped state and the record itself. */
 type LogFoldStep = {
   base: CodingAgentSessionData;
   attrs: CodingAgentSessionLogProjectionInput["attributes"];
