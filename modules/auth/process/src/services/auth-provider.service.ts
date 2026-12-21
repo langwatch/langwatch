@@ -1,12 +1,13 @@
 /**
- * This deployment's sign-in mode (ADR-027): the configured provider only when
- * licensed and mounted, otherwise email mode (main's `resolveAuthProvider`).
+ * This deployment's sign-in mode (ADR-027): the configured provider only when licensed, mounted
+ * and out of any release flag (ADR-268 v4), otherwise email mode (main's `resolveAuthProvider`).
  */
 export class AuthProviderService {
   static create(deps: {
     configuredProvider: string;
     providerMounted: boolean;
     platformSsoAllowed: () => Promise<boolean>;
+    providerReleased: (provider: string) => Promise<boolean>;
   }): AuthProviderService {
     return new AuthProviderService(deps);
   }
@@ -16,6 +17,7 @@ export class AuthProviderService {
       configuredProvider: string;
       providerMounted: boolean;
       platformSsoAllowed: () => Promise<boolean>;
+      providerReleased: (provider: string) => Promise<boolean>;
     },
   ) {}
 
@@ -23,6 +25,7 @@ export class AuthProviderService {
     const provider = this.deps.configuredProvider;
     if (provider === "email") return "email";
     if (!(await this.deps.platformSsoAllowed())) return "email";
-    return this.deps.providerMounted ? provider : "email";
+    if (!this.deps.providerMounted) return "email";
+    return (await this.deps.providerReleased(provider)) ? provider : "email";
   }
 }

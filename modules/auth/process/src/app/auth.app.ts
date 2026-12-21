@@ -173,6 +173,7 @@ import {
   type LegacySsoAccessConnections,
   type LegacySsoAccessMemberships,
 } from "../services/legacy-sso-access.service.ts";
+import { OfferedSocialMethodsService } from "../services/offered-social-methods.service.ts";
 import {
   type CredentialAccounts,
   OwnPasswordService,
@@ -423,6 +424,13 @@ export class AuthModule implements AuthApiContract {
 
   findMountedSocialMethodIds(): string[] {
     return [...this.#mountedSocialMethodIds];
+  }
+
+  /** Mounted social methods less any held back by a release flag; none before boot. */
+  #offeredSocialMethods: OfferedSocialMethodsService | null = null;
+
+  findOfferedSocialMethodIds(): Promise<string[]> {
+    return this.#offeredSocialMethods?.find() ?? Promise.resolve([]);
   }
 
   getImpersonation(input: { sessionId: string }): Promise<SessionImpersonationState> {
@@ -679,7 +687,7 @@ export class AuthModule implements AuthApiContract {
         offersPasskeys: () => config.passkeysEnabled,
         issuesOwnPasswords: () => config.localPasswords,
         selfHosted: () => !config.isSaas,
-        mountedSocialMethodIds: () => app.#mountedSocialMethodIds,
+        offeredSocialMethodIds: () => app.findOfferedSocialMethodIds(),
       }).resolvePolicy();
       return policy.defaultMethods;
     };
@@ -848,10 +856,16 @@ export class AuthModule implements AuthApiContract {
       baseUrl: config.sessionUrl ?? "",
     });
     app.#mountedSocialMethodIds = mountedSocialMethodIds({ configuration: signInProviders });
+    const offeredSocialMethods = OfferedSocialMethodsService.create({
+      mounted: () => app.#mountedSocialMethodIds,
+      featureFlags: dependencies.featureFlags,
+    });
+    app.#offeredSocialMethods = offeredSocialMethods;
     app.#authProviders = AuthProviderService.create({
       configuredProvider: configuredAuthProvider(config.signInProviders).provider,
       providerMounted: isNamedProviderMounted(signInProviders),
       platformSsoAllowed: () => dependencies.sso.platformAllowed(),
+      providerReleased: (provider) => offeredSocialMethods.isReleased(provider),
     });
 
     return setup.secrets.into(AuthModule.secrets.session, (sessionSecret) => {
@@ -906,6 +920,7 @@ export class AuthModule implements AuthApiContract {
               claimAddressProof: async (input) => app.requireSignUp().claimAddressProof(input),
             },
             passkeySignUpEligibility: app.#signUpEnrollment,
+            offeredSocialMethods,
             repositories,
             sharedStorage: repositories.sessionCache !== null,
             auth: app,
@@ -1617,7 +1632,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
     passkeysEnabled: boolean;
     isSaas: boolean;
     localPasswords: boolean;
-    mountedSocialMethodIds: readonly string[];
+    offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "isReleased">;
   }): ModuleBetterAuthFederation {
     return new ModuleBetterAuthFederation(options);
   }
@@ -1630,7 +1645,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       passkeysEnabled: boolean;
       isSaas: boolean;
       localPasswords: boolean;
-      mountedSocialMethodIds: readonly string[];
+      offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "isReleased">;
     },
   ) {
     super();
@@ -1648,7 +1663,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       offersPasskeys: () => this.deployment.passkeysEnabled,
       issuesOwnPasswords: () => this.deployment.localPasswords,
       selfHosted: () => !this.deployment.isSaas,
-      mountedSocialMethodIds: () => this.deployment.mountedSocialMethodIds,
+      offeredSocialMethodIds: () => this.deployment.offeredSocialMethods.find(),
     }).resolvePolicy();
   }
 
@@ -1660,7 +1675,8 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
     const provider = this.deployment.authProvider ?? "email";
     if (provider === "email") return "email";
     if (!(await this.platformSsoAllowed())) return "email";
-    return this.deployment.providerMounted ? provider : "email";
+    if (!this.deployment.providerMounted) return "email";
+    return (await this.deployment.offeredSocialMethods.isReleased(provider)) ? provider : "email";
   }
 }
 
@@ -1842,6 +1858,8 @@ type BuildBetterAuthOptions = Readonly<{
   identityApi: IdentityApi;
   /** The consecutive-failure counter behind account lock-out (GAC-09). */
   signInLockout: SignInAttemptCounter;
+  /** The social methods offered now: the rail's set, and the gate on a held-back method's start. */
+  offeredSocialMethods: OfferedSocialMethodsService;
   /** The mailbox proofs passkey sign-up checks and spends; refused by name where sign-up is off. */
   signUpProofs: SignUpVerification & SignUpAddressConfirmation;
   /** Whether a proven address still enrols a passkey here; the proof is not read. */
@@ -1943,7 +1961,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
       passkeysEnabled: identity.passkeysEnabled,
       isSaas: options.isSaas,
       localPasswords: options.localPasswords,
-      mountedSocialMethodIds: mountedSocialMethodIds({ configuration: options.signInProviders }),
+      offeredSocialMethods: options.offeredSocialMethods,
     }),
     identity: IdentityBetterAuthCeremonies.create(options.identityApi),
     invites: options.organizations,
@@ -1983,6 +2001,7 @@ async function buildBetterAuth(options: BuildBetterAuthOptions): Promise<BetterA
     signUpVerification: options.signUpProofs,
     sendResetPassword: options.sendResetPassword,
     signInLockout: options.signInLockout,
+    offeredSocialMethodIds: () => options.offeredSocialMethods.find(),
     findGoverningConnections: async ({ email }) => {
       if (signInRouting === null) return [];
       const decision = await signInRouting({ identifier: email, breakGlass: false });

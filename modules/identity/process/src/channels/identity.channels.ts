@@ -12,13 +12,13 @@ import type { SsoIssuerDiscoveryChannel } from "./sso-issuer-discovery.channel.t
 /** Every channel identity holds, auth's bound reads and commands among them (record §5). */
 export interface IdentityChannels {
   /**
-   * Auth's reads: the provider and the social methods it mounted (A1-b; the secrets and the SSO
+   * Auth's reads: the provider and the social methods it offers (A1-b; the secrets and the SSO
    * licence stay in auth), the IdP origins it dials, and what its sessions and accounts say (A1-c).
    */
   readonly authReads: Pick<
     AuthApi,
     | "resolveAuthProvider"
-    | "findMountedSocialMethodIds"
+    | "findOfferedSocialMethodIds"
     | "findDialableIdentityProviderOrigins"
     | "findFederatedAccountProviders"
     | "countLegacySsoAccess"

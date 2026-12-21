@@ -157,6 +157,7 @@ function ConnectProviderMenu({ offered }: { offered: readonly string[] }) {
     offered,
     linked: accounts.data ?? [],
     hasSsoProvider,
+    claudeReleased: host.offersSignInWithClaude(),
   });
   if (providers.length === 0) return null;
 

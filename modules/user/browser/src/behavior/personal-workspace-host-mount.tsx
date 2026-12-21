@@ -275,6 +275,10 @@ class HostServicePersonalWorkspaceHost extends PersonalWorkspaceHostApi {
     this.askLangy(prompt);
   }
 
+  offersSignInWithClaude(): boolean {
+    return this.flags.flag(FrontendFlags.release_sign_in_with_claude) === true;
+  }
+
   succeeded(notice: PersonalSuccessNotice): void {
     this.feedback.succeeded(notice);
   }

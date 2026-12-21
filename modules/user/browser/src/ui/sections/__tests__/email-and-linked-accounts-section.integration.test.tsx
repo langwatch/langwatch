@@ -336,6 +336,32 @@ describe("given a deployment that offers Sign in with Claude", () => {
     });
   });
 
+  describe("when Sign in with Claude's release flag is off", () => {
+    const mounted = { ...deployment, federatedProviders: ["google", "github", "claude"] };
+
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("lists Google and GitHub and not Claude", async () => {
+      state.linkedAccounts = [];
+      const { scope } = renderSection({ deployment: mounted, offersSignInWithClaude: false });
+
+      const items = await openConnectMenu(scope);
+
+      expect(items.map((item) => item.textContent)).toEqual(["Google", "GitHub"]);
+    });
+
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("still shows a Claude account the reader already linked", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "claude", providerAccountId: "pairwise-sub" },
+      ];
+      const { scope } = renderSection({ deployment: mounted, offersSignInWithClaude: false });
+
+      const rows = scope.getAllByTestId("linked-account-row");
+      expect(rows.map((row) => row.textContent)).toEqual(["Google", "Claude"]);
+    });
+  });
+
   describe("when Claude is already linked", () => {
     it("names it in the list and offers nothing more to connect", () => {
       state.linkedAccounts = [

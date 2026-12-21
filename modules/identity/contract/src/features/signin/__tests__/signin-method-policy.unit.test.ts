@@ -28,7 +28,7 @@ const inputs: SignInMethodPolicyInputs = {
   offersPasskeys: () => offersPasskeys,
   issuesOwnPasswords: () => issuesOwnPasswords,
   selfHosted: () => selfHosted,
-  mountedSocialMethodIds: () => mountedSocial,
+  offeredSocialMethodIds: async () => mountedSocial,
 };
 
 /**

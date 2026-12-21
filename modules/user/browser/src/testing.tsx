@@ -108,6 +108,8 @@ export type FakePersonalHostOptions = {
   query?: PersonalQuery;
   /** Whether this reader may hand a question to the assistant. */
   canAskAssistant?: boolean;
+  /** Sign in with Claude's release flag; on unless a test turns it off. */
+  offersSignInWithClaude?: boolean;
   /** The passkeys the account holds, as the ceremonies leave them. */
   passkeys?: readonly HeldPasskey[];
   /** How the next passkey ceremony ends. Success unless a test says otherwise. */
@@ -309,6 +311,10 @@ export class FakePersonalWorkspaceHost extends PersonalWorkspaceHostApi {
 
   canAskAssistant(): boolean {
     return this.options.canAskAssistant ?? false;
+  }
+
+  offersSignInWithClaude(): boolean {
+    return this.options.offersSignInWithClaude ?? true;
   }
 
   askAssistant(prompt: string): void {

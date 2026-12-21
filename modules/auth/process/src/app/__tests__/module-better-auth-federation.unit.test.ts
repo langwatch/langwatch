@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { ModuleBetterAuthFederation } from "../auth.app.ts";
 
+/** No social method mounted, so none is offered and none is held back. */
+const NOTHING_OFFERED = { find: async () => [], isReleased: async () => true };
+
 function federationFor({
   licensed,
   providerMounted = true,
@@ -18,7 +21,7 @@ function federationFor({
     passkeysEnabled: false,
     isSaas: false,
     localPasswords: false,
-    mountedSocialMethodIds: [],
+    offeredSocialMethods: NOTHING_OFFERED,
   });
 }
 
@@ -77,7 +80,7 @@ describe("given a self-hosted install that names auth0 and mounted it", () => {
         passkeysEnabled: false,
         isSaas: false,
         localPasswords: false,
-        mountedSocialMethodIds: [],
+        offeredSocialMethods: NOTHING_OFFERED,
       });
 
       await expect(federation.platformSsoAllowed()).resolves.toBe(true);
@@ -103,7 +106,7 @@ describe("given a self-hosted install that names auth0 and mounted it", () => {
         passkeysEnabled: false,
         isSaas: false,
         localPasswords: false,
-        mountedSocialMethodIds: [],
+        offeredSocialMethods: NOTHING_OFFERED,
       });
 
       const policy = await federation.resolveSignInMethodPolicy();

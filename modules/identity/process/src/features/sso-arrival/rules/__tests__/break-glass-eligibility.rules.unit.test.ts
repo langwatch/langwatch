@@ -18,7 +18,7 @@ const policyOf = ({
     offersPasskeys: () => false,
     issuesOwnPasswords: () => issuesOwnPasswords,
     selfHosted: () => false,
-    mountedSocialMethodIds: () => [],
+    offeredSocialMethodIds: async () => [],
   });
 
 describe("passwordDoorMounted", () => {

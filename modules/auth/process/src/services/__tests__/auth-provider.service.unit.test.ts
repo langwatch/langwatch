@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 
 import { AuthProviderService } from "../auth-provider.service.ts";
 
-const provider = (input: { configured: string; mounted: boolean; licensed: boolean }) =>
+const provider = (input: {
+  configured: string;
+  mounted: boolean;
+  licensed: boolean;
+  released?: boolean;
+}) =>
   AuthProviderService.create({
     configuredProvider: input.configured,
     providerMounted: input.mounted,
     platformSsoAllowed: async () => input.licensed,
+    providerReleased: async () => input.released ?? true,
   }).resolve();
 
 describe("AuthProviderService", () => {
@@ -37,7 +43,18 @@ describe("AuthProviderService", () => {
         platformSsoAllowed: async () => {
           throw new Error("asked the licence");
         },
+        providerReleased: async () => true,
       }).resolve(),
     ).resolves.toBe("email");
+  });
+
+  /** @scenario "With the flag off, neither the sign-in nor the sign-up rail offers Claude" */
+  it("falls back to email mode when the named provider is held back by its release flag", async () => {
+    await expect(
+      provider({ configured: "claude", mounted: true, licensed: true, released: false }),
+    ).resolves.toBe("email");
+    await expect(
+      provider({ configured: "claude", mounted: true, licensed: true, released: true }),
+    ).resolves.toBe("claude");
   });
 });

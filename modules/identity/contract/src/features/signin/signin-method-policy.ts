@@ -28,8 +28,8 @@ export interface SignInMethodPolicyInputs {
   issuesOwnPasswords(): boolean;
   /** Whether this is a self-hosted deployment, which auto-redirects on its sole connection. */
   selfHosted(): boolean;
-  /** The social providers better-auth mounted, by the id the rail dials, in rail order. */
-  mountedSocialMethodIds(): readonly string[];
+  /** The social providers offered now (mounted, out of any release flag), by rail id, in order. */
+  offeredSocialMethodIds(): Promise<readonly string[]>;
 }
 
 /** The credential form. Local by definition: this deployment authenticates. */
@@ -119,7 +119,9 @@ export class SignInMethodPolicyService implements SignInMethodPolicyResolver {
     // Every mounted social provider follows the named one, but only once the named one resolved:
     // a provider typo lands in email mode and must not lock credential users out (ADR-027).
     const social =
-      federated.length === 0 ? [] : this.inputs.mountedSocialMethodIds().map(federatedMethod);
+      federated.length === 0
+        ? []
+        : (await this.inputs.offeredSocialMethodIds()).map(federatedMethod);
     // Cloud's Auth0 is reached only by a legacy SSO organization's domain, never from the rail.
     const brokerOnly = namedProviderServesOnlyLegacySso({
       authProvider: federated[0]?.id,

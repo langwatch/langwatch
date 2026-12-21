@@ -229,6 +229,9 @@ export abstract class PersonalWorkspaceHostApi {
   /** Opens the assistant with a question already in it. */
   abstract askAssistant(prompt: string): void;
 
+  /** Whether Sign in with Claude's release flag answered on; not answered yet is off. */
+  abstract offersSignInWithClaude(): boolean;
+
   abstract succeeded(notice: PersonalSuccessNotice): void;
 
   /** A caution that is not a failure, drawn as a warning. */
