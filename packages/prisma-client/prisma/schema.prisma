@@ -2359,10 +2359,34 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])
   @@index([evaluatorId])
+}
+
+/// One window of a batch-level online evaluation: what it matched and sent, and how it ended
+/// (ADR-261). The window's end identifies it; a row is claimed before the window runs.
+model OnlineEvaluationBatchWindow {
+  id          String    @id
+  projectId   String
+  monitorId   String
+  periodStart DateTime
+  periodEnd   DateTime
+  /// running, judged, capped, limited or failed
+  status      String
+  matched     Int       @default(0)
+  sent        Int       @default(0)
+  error       String?
+  startedAt   DateTime
+  finishedAt  DateTime?
+  /// When the batch clock recorded that the window's results settled (ADR-263)
+  reportedAt  DateTime?
+
+  @@unique([projectId, monitorId, periodEnd])
+  @@index([monitorId, periodEnd])
 }
 
 enum CostType {
@@ -2432,6 +2456,40 @@ model Topic {
 
   @@index([parentId])
   @@index([projectId])
+}
+
+/// A topic an online evaluation's topic clustering found (ADR-262): its name, and the centroid and
+/// p95 distance later windows assign by. Kept apart from `Topic`, which the daily clustering owns.
+model EvaluationTopic {
+  id              String   @id
+  projectId       String
+  monitorId       String
+  name            String
+  centroid        Json
+  p95Distance     Float
+  embeddingsModel String
+  createdAt       DateTime @default(now())
+
+  @@index([projectId, monitorId])
+}
+
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
+  monitorId      String?
+  /// Whether the move created its online evaluation; it creates it only while this is false.
+  monitorCreated Boolean   @default(false)
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 }
 
 model Dataset {
@@ -2935,9 +2993,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String
@@ -3956,6 +4014,9 @@ model TriggerSent {
   // An alert on a query's value: the group this incident is for (GROUP BY values as JSON, '' for
   // none). Kept on resolve, so the group's cooldown can read when it last resolved.
   groupKey        String?
+  // Set while a value or batch alert's claim waits for its notification; NULL once sent, and on
+  // every row written before it existed. A stale one is retried (ADR-263).
+  sendPendingAt   DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @default(now()) @updatedAt
 
@@ -4842,9 +4903,14 @@ model Evaluator {
   engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
+  /// The workflow version a workflow evaluator runs; null runs the published one.
+  workflowVersionId     String?
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
+  /// The shipped template this evaluator was made from and its version (ADR-265); never re-synced.
+  templateId            String?
+  templateVersion       Int?
   monitors              Monitor[] // Monitors using this evaluator
   gatewayGuardrails     GatewayGuardrail[] @relation("EvaluatorGatewayGuardrails")
   archivedAt            DateTime?
@@ -4873,6 +4939,8 @@ model EvaluatorVersion {
   /// The engine this version snapshots (ADR-234); null for versions written before it.
   engine        Json?
   workflowId    String?
+  /// The workflow version this version runs; null runs the published one.
+  workflowVersionId String?
   commitMessage String?
   authorId      String?
   /// "user", "api_key" or "system": who wrote the version when authorId is null.
@@ -8335,6 +8403,118 @@ model BlockedSeatChange {
   createdAt      DateTime  @default(now())
   /// When the admin was emailed; null while the change still waits.
   notifiedAt     DateTime?
+
+  @@index([organizationId])
+}
+
+/// One prepaid credits purchase (ADR-250): a one-off Stripe Checkout payment, spent first on
+/// billable Strict PII checks for 12 months. Billing owns it. Amounts are whole US cents.
+model CreditPurchase {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// The credit bought, in US cents, whatever currency the card was charged in.
+  amountUsdCents          Int
+  /// What the card was charged before VAT, in the minor unit of `chargedCurrency` (the same number in EUR as in USD).
+  chargedAmountMinor      Int
+  /// "USD" or "EUR".
+  chargedCurrency         String
+  /// One purchase per paid checkout: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  stripePaymentIntentId   String?
+  stripeInvoiceId         String?
+  purchasedByUserId       String?
+  /// When our webhook recorded the paid checkout, never Stripe's event time.
+  purchasedAt             DateTime
+  /// purchasedAt plus 12 calendar months.
+  expiresAt               DateTime
+  /// "paid", "disputed", "kept" (a dispute we won) or "refunded_by_stripe".
+  state                   String    @default("paid")
+  disputedAt              DateTime?
+  keptAt                  DateTime?
+  refundedAt              DateTime?
+  /// When "Your credits ran out" went out for this, the newest purchase.
+  depletionNoticeSentAt   DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
+/// An organisation's agreement to auto top-up of prepaid credits (ADR-253), kept for good: a new
+/// agreement ends the one before as replaced, and no row is deleted (Visa stored credentials).
+model CreditAutoTopUpAgreement {
+  id                      String    @id @default(nanoid())
+  organizationId          String
+  /// "on", "paused" (a top-up waits for the cardholder) or "ended".
+  status                  String    @default("on")
+  /// The credit each top-up adds, in US cents: the purchase's amount.
+  amountUsdCents          Int
+  /// What each top-up charges before tax, in the minor unit of `chargedCurrency`.
+  chargedAmountMinor      Int
+  chargedCurrency         String
+  thresholdUsdCents       Int
+  monthlyLimitUsdCents    Int
+  stripeCustomerId        String
+  /// The card saved at the checkout that turned it on.
+  stripePaymentMethodId   String
+  cardBrand               String
+  cardLast4               String
+  termsVersion            String
+  /// The exact wording shown beside the box and above Pay.
+  termsText               String
+  agreedByUserId          String?
+  agreedAt                DateTime
+  /// The paid checkout that turned it on: a replayed webhook finds this row.
+  stripeCheckoutSessionId String    @unique
+  /// The one top-up charging now, claimed by a conditional write.
+  inFlightAttemptId       String?
+  pausedAt                DateTime?
+  /// The pause's "confirm this payment" email is still to be sent; the sweep sends it again.
+  confirmMailPending      Boolean   @default(false)
+  /// The UTC month ("2026-12") the "monthly limit reached" email went out for.
+  limitNoticeMonth        String?
+  endedAt                 DateTime?
+  /// "turned_off", "declined", "not_confirmed", "not_chargeable", "disputed", "refunded" or "replaced".
+  endReason               String?
+  endedByUserId           String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@index([organizationId])
+}
+
+/// One auto top-up charge (ADR-253); its id is the Stripe idempotency key of every call it makes.
+model CreditAutoTopUpAttempt {
+  id                 String    @id
+  agreementId        String
+  organizationId     String
+  amountUsdCents     Int
+  chargedAmountMinor Int
+  chargedCurrency    String
+  /// "claimed" (not yet sent), "charging", "paid", "needs_confirmation", "declined" or "voided".
+  status             String    @default("charging")
+  stripeInvoiceId    String?   @unique
+  /// The invoice's page, where the cardholder confirms a payment the bank asked about.
+  confirmUrl         String?
+  failureCode        String?
+  startedAt          DateTime
+  settledAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([organizationId, startedAt])
+}
+
+/// One "your credits payment did not go through" email per failed credits checkout (ADR-250
+/// decision 14): claimed before sending, so a redelivered webhook sends nothing.
+model CreditPaymentFailureNotice {
+  id                      String   @id @default(nanoid())
+  organizationId          String
+  stripeCheckoutSessionId String   @unique
+  /// When the email was claimed, just before it was sent.
+  claimedAt               DateTime
+  createdAt               DateTime @default(now())
 
   @@index([organizationId])
 }

@@ -10,6 +10,7 @@ import {
   NURTURING_AUTH_MEMBERS_PROJECTION_NAME,
   NURTURING_EVALUATION_DAYS_PROJECTION_NAME,
   NURTURING_EVALUATION_DAYS_REPLAY_SINCE,
+  NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
   NURTURING_IDENTITY_ERASURE_MARKS_PROJECTION_NAME,
   NURTURING_LAST_TRACES_PROJECTION_NAME,
   NURTURING_ORGANIZATION_ADMINS_PROJECTION_NAME,
@@ -87,6 +88,17 @@ export const nurturingProcessModule: PublishedProcessModule<
         id: "nurturing:replay-evaluation-days",
         description: "Fills nurturing's evaluation days from evaluation's log since 2026-10-19.",
         lane: `${NURTURING_PROJECT_USAGE_PIPELINE_NAME}.${NURTURING_EVALUATION_DAYS_PROJECTION_NAME}`,
+        since: NURTURING_EVALUATION_DAYS_REPLAY_SINCE,
+        needsOldWritersGone: true,
+        trailingPass: true,
+        replayer,
+      }),
+      // The same days off evaluation's reported fact, for evaluations that never had a settled one.
+      defineProjectionReplayStep({
+        id: "nurturing:replay-evaluation-reported-days",
+        description:
+          "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
+        lane: `${NURTURING_PROJECT_USAGE_PIPELINE_NAME}.${NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME}`,
         since: NURTURING_EVALUATION_DAYS_REPLAY_SINCE,
         needsOldWritersGone: true,
         trailingPass: true,

@@ -278,12 +278,15 @@ export function buildGraphAlertTemplateContext({
     name: string;
     alertType: "INFO" | "WARNING" | "CRITICAL" | null;
   };
-  graph: { id: string; name: string };
+  /** `url` links an alert with no graph to the page it watches; a graph links to the graph. */
+  graph: { id: string; name: string; url?: string };
   metric: { label: string; seriesName: string };
   condition: {
     operator: string;
     threshold: number;
     timePeriodMinutes: number;
+    /** Names the period when it is not a rolling one, e.g. a batch's own window. */
+    periodLabel?: string;
   };
   currentValue: number;
   occurredAt: Instant;
@@ -299,11 +302,13 @@ export function buildGraphAlertTemplateContext({
   baseHost: string;
 }): GraphAlertTemplateContext {
   const projectUrl = `${baseHost}/${project.slug}`;
-  const baseGraphUrl = matchUrl({
-    baseHost,
-    projectSlug: project.slug,
-    graphId: graph.id,
-  });
+  const baseGraphUrl =
+    graph.url ??
+    matchUrl({
+      baseHost,
+      projectSlug: project.slug,
+      graphId: graph.id,
+    });
   const graphUrl = window
     ? `${baseGraphUrl}?startDate=${encodeURIComponent(toDate(window.start).toISOString())}&endDate=${encodeURIComponent(toDate(window.end).toISOString())}`
     : baseGraphUrl;
@@ -338,7 +343,7 @@ export function buildGraphAlertTemplateContext({
       operatorLabel: operatorLabel(condition.operator),
       threshold: condition.threshold,
       timePeriodMinutes: condition.timePeriodMinutes,
-      timePeriodLabel: timePeriodLabel(condition.timePeriodMinutes),
+      timePeriodLabel: condition.periodLabel ?? timePeriodLabel(condition.timePeriodMinutes),
     },
     currentValue,
     occurredAt: toDate(occurredAt).toISOString(),

@@ -9,3 +9,4 @@ export * from "./monitor-query.ts";
 export * from "./monitor-query-vocabulary.ts";
 export * from "./monitor-dependency.ts";
 export * from "./monitor-lifecycle.events.ts";
+export * from "./monitor-template.ts";

@@ -1,3 +1,8 @@
+import {
+  isBackfillEvaluationReport,
+  isDailyCapSkippedEvaluationReport,
+  isSystemCreatedEvaluationReport,
+} from "@langwatch/evaluation-contract";
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
@@ -16,6 +21,12 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * The store resolves the organization and writes through its organization-keyed ClickHouse
  * client, so a private-instance customer's rows stay on their own cluster.
  */
+const UNBILLED_REPORTS = [
+  isBackfillEvaluationReport,
+  isSystemCreatedEvaluationReport,
+  isDailyCapSkippedEvaluationReport,
+] as const;
+
 export class BillableEventsMeterProjection {
   static create(store: AppendStore<BillableEventRecord>): BillableEventsMeterProjection {
     return new BillableEventsMeterProjection(store);
@@ -59,14 +70,19 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      map: (event: Event): BillableEventRecord => ({
-        organizationId: "", // resolved by the store
-        tenantId: String(event.tenantId),
-        eventId: event.id,
-        eventType: event.type,
-        deduplicationKey: BillableEventsMeterProjection.deduplicationKey(event),
-        eventTimestamp: event.createdAt,
-      }),
+      // A result written for history, from an evaluation the system created, or skipped by the
+      // daily cap with nothing judged, is not billed.
+      map: (event: Event): BillableEventRecord | null =>
+        UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
+          ? null
+          : {
+              organizationId: "", // resolved by the store
+              tenantId: String(event.tenantId),
+              eventId: event.id,
+              eventType: event.type,
+              deduplicationKey: BillableEventsMeterProjection.deduplicationKey(event),
+              eventTimestamp: event.createdAt,
+            },
 
       store: this.store,
     };

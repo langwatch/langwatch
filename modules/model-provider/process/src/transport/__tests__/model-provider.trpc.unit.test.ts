@@ -238,6 +238,7 @@ describe("the modelProvider tRPC namespace", () => {
         embeddingsModels: null,
         customModels: [{ modelId: "my-model", displayName: "My Model", mode: "chat" }],
         customEmbeddingsModels: [],
+        extraHeaders: [],
         langySkipPermissionsModels: null,
         rateLimitRpm: null,
         rateLimitTpm: null,
@@ -245,6 +246,24 @@ describe("the modelProvider tRPC namespace", () => {
         fallbackPriorityGlobal: null,
         providerConfig: null,
       });
+    });
+
+    /** @scenario The drawer shows a stored header so a save can keep it */
+    it("carries each stored header's name with its masked value", async () => {
+      const { caller } = mount({
+        modelProviders: {
+          getForProject: (async () => ({
+            openai: {
+              ...storedProvider({}),
+              extraHeaders: [{ key: "x-acme", value: "**masked**" }],
+            },
+          })) as never,
+        },
+      });
+
+      const result = await caller.getAllForProject({ projectId: PROJECT_A });
+
+      expect(result.openai?.extraHeaders).toEqual([{ key: "x-acme", value: "**masked**" }]);
     });
   });
 

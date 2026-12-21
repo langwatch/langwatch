@@ -22,6 +22,7 @@ None.
 
 ## Calls
 
+- Client packages (package.json): `@langwatch/enterprise-billing-client`.
 - Host APIs it requires: `DataPrivacyHostApi`.
 
 <!-- readme:generated:end -->

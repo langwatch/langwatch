@@ -31,6 +31,9 @@ const RUN_MODES = [
 /** What a result can set off, drawn disabled while no module lends the row. */
 const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label"];
 
+/** At batch level only the alert applies. */
+const BATCH_FOLLOW_UPS = ["Send alert"];
+
 function percentText(sample: number): string {
   return Number.isNaN(sample) ? "" : String(Number((sample * 100).toFixed(2)));
 }
@@ -96,14 +99,14 @@ function SampleControl({
   );
 }
 
-function FollowUpActions() {
+function FollowUpActions({ isBatch }: { isBatch: boolean }) {
   return (
     <EditorRow
       label="Follow-up actions"
       testId="follow-up-actions"
       helper="Follow-up actions cannot be set up here yet."
     >
-      {FOLLOW_UPS.map((action) => (
+      {(isBatch ? BATCH_FOLLOW_UPS : FOLLOW_UPS).map((action) => (
         <HStack
           key={action}
           gap={2}
@@ -133,6 +136,8 @@ export function WhenItRunsSection({
   sampleError,
   uses,
   followUps,
+  batchItems,
+  batchLimitNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
@@ -141,6 +146,10 @@ export function WhenItRunsSection({
   uses?: UsesVersion | undefined;
   /** The follow-up actions row a peer lends; absent, the row says it cannot be set up yet. */
   followUps?: ReactNode;
+  /** At batch level, what a batch judges ("traces"): every match, never a sample. */
+  batchItems?: string | undefined;
+  /** At batch level, said when a window matches more than one batch judges. */
+  batchLimitNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
@@ -166,29 +175,44 @@ export function WhenItRunsSection({
           </RowField>
         )}
 
-        <EditorRow label="Runs on">
-          <SegmentedControl
-            size="xs"
-            aria-label="Runs on"
-            items={RUN_MODES}
-            value={mode}
-            onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
-          />
-          <SampleControl
-            key={mode}
-            sample={sample}
-            isSample={mode === "sample"}
-            onChange={onSampleChange}
-            error={sampleError}
-          />
-        </EditorRow>
+        {batchItems ? (
+          <EditorRow label="Runs on" testId="batch-runs-on">
+            <VStack align="start" gap={1}>
+              <Text textStyle="sm" color="fg.muted">
+                {`Every match in the batch, up to 10,000 ${batchItems}.`}
+              </Text>
+              {batchLimitNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
+                  {batchLimitNote}
+                </Text>
+              )}
+            </VStack>
+          </EditorRow>
+        ) : (
+          <EditorRow label="Runs on">
+            <SegmentedControl
+              size="xs"
+              aria-label="Runs on"
+              items={RUN_MODES}
+              value={mode}
+              onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
+            />
+            <SampleControl
+              key={mode}
+              sample={sample}
+              isSample={mode === "sample"}
+              onChange={onSampleChange}
+              error={sampleError}
+            />
+          </EditorRow>
+        )}
 
         {followUps ? (
           <EditorRow label="Follow-up actions" testId="follow-up-actions">
             {followUps}
           </EditorRow>
         ) : (
-          <FollowUpActions />
+          <FollowUpActions isBatch={batchItems !== undefined} />
         )}
       </VStack>
     </EditorSection>

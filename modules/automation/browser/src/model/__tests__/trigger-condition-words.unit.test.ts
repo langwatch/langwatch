@@ -1,7 +1,12 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
-import { buildRateRule, printFailStatement, printRateStatement } from "../follow-up-statement.ts";
+import {
+  buildRateRule,
+  printDatasetStatement,
+  printFailStatement,
+  printRateStatement,
+} from "../follow-up-statement.ts";
 import {
   classifyTriggerSubject,
   describeTriggerCondition,
@@ -47,6 +52,29 @@ describe("describeTriggerCondition", () => {
     expect(describeTriggerCondition(trigger)).toBe("every fail, grouped every 15 min");
   });
 
+  /** @scenario "A dataset follow-up action reads as every fail" */
+  it("reads the block's dataset statement as every fail", () => {
+    const trigger = triggerOf({
+      query: printDatasetStatement("monitor_1"),
+      monitorId: "monitor_1",
+      matchPlan: planOf({
+        subject: "evaluations",
+        conditions: ["EvaluatorId = 'monitor_1'", "Passed = 0"].map((text) => ({
+          kind: "comparison" as const,
+          runsOn: "settled_trace" as const,
+          filter: null,
+          evaluationRow: null,
+          text,
+          added: false,
+        })),
+      }),
+    });
+    expect(describeTriggerCondition(trigger)).toBe("every fail");
+    expect(describeTriggerCondition({ ...trigger, notificationCadence: "hourly_digest" })).toBe(
+      "every fail, grouped every hour",
+    );
+  });
+
   /** @scenario "A pass rate alert reads as the rate under its line over its window" */
   it("reads the block's pass rate statement with its rule", () => {
     const trigger = triggerOf({
@@ -56,6 +84,17 @@ describe("describeTriggerCondition", () => {
       actionParams: { ...buildRateRule({ thresholdPercent: 90, windowMinutes: 60 }) },
     });
     expect(describeTriggerCondition(trigger)).toBe("pass rate under 90% over 1 hour");
+  });
+
+  /** @scenario "A pass rate alert reads as the rate under its line over its window" */
+  it("reads a pass rate alert over a window the picker does not offer", () => {
+    const trigger = triggerOf({
+      query: printRateStatement("monitor_1"),
+      monitorId: "monitor_1",
+      matchPlan: planOf({ subject: "evaluations", shape: "value" }),
+      actionParams: { ...buildRateRule({ thresholdPercent: 90, windowMinutes: 5 }) },
+    });
+    expect(describeTriggerCondition(trigger)).toBe("pass rate under 90% over 5 min");
   });
 
   /** @scenario "A rows statement names the conditions its author wrote" */

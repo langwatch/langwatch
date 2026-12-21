@@ -41,6 +41,7 @@ export class EvaluationMonitorLookupService {
       name: monitor.name,
       ...(await this.asResolved(monitor)),
       enabled: monitor.enabled,
+      evaluatorId: monitor.evaluator?.id ?? null,
       evaluatorVersion: monitor.evaluator?.version ?? null,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };

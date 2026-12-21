@@ -23,7 +23,22 @@ Feature: Each evaluation's outcome is kept beside its trace's columns
     Given an evaluation whose trace is not stored, appended at most an hour ago
     When the trace subscriber handles it
     Then no outcome is recorded
-    And the delivery fails so the queue retries it
+    And the delivery throws a planned wait, so the queue retries it without spending an attempt or counting a failure
+
+  @unit
+  Scenario: A completed evaluation whose run is not readable yet waits for it
+    Given a completed evaluation whose run evaluation has not written yet, appended at most a quarter hour ago
+    When the trace subscriber handles the completion
+    Then no outcome is recorded
+    And the delivery throws a planned wait of five seconds while the completion is under a minute old
+    And of a minute after that
+
+  @unit
+  Scenario: A completed evaluation whose run is still not readable after the wait fails its delivery
+    Given a completed evaluation whose run is still not readable a quarter hour after it was appended
+    When the trace subscriber handles the completion
+    Then the delivery fails as an ordinary retry, naming no wait
+    And so the job dead-letters once its attempts are spent, rather than being dropped
 
   @unit
   Scenario: An evaluation of a trace not stored yet looks again a minute later, then every quarter hour
@@ -32,6 +47,37 @@ Feature: Each evaluation's outcome is kept beside its trace's columns
     Then the delivery names a minute's wait while the evaluation is under a minute old
     And a quarter hour's wait after that
     And the trace is looked for five times within the hour
+
+  @unit
+  Scenario: A trace's backed-up evaluation outcomes are recorded in one send
+    Given several reported evaluations of a stored trace delivered as one batch
+    When the trace subscriber handles the batch
+    Then the trace's OccurredAt is read once
+    And every outcome is recorded in one batched send, each under its own evaluation event's key
+    And a batch where no outcome names a trace sends nothing and logs each skip
+
+  @unit
+  Scenario: A trace not stored yet does not hold back the outcomes of a stored one in its batch
+    Given a batch holding an evaluation of a stored trace and one of a trace not stored yet
+    When the trace subscriber handles the batch within the wait
+    Then the stored trace's outcome is recorded first
+    And the delivery then fails with the shortest wait of the outcomes still waiting
+    And the retried batch records that outcome again under the same key, which the event store drops
+
+  @unit
+  Scenario: An outcome in a batch takes its trace's OccurredAt only within its own lookup range
+    Given a batch of two reported evaluations of one stored trace, one evaluated days before the trace
+    When the trace subscriber handles the batch
+    Then the outcome whose own lookup range holds the trace's OccurredAt is recorded
+    And the other waits or is skipped exactly as if its trace had been looked up alone
+    And the time its wait counts to is read after the trace lookup returns
+
+  @unit
+  Scenario: Reported outcomes queue per tenant and trace
+    Given reported evaluations of two traces of a tenant, and of the same trace in another tenant
+    Then each tenant and trace is its own queue group, so a trace still waiting holds back no other trace
+    And an evaluation naming no trace queues by its own evaluation
+    And the reported lane and the recordEvaluationOutcome command coalesce up to the trace correlation batch size
 
   @unit
   Scenario: An evaluation naming no trace is not retried

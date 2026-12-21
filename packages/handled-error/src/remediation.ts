@@ -47,6 +47,32 @@ const registry = {
       "Raise the price page cap in billing's ops facts service when the catalogue has really grown",
     ],
   },
+  credit_amount_below_minimum: {
+    tips: ["Send an `amountUsd` of at least `meta.minimumUsd` (10)"],
+  },
+  credit_amount_above_maximum: {
+    tips: ["Send an `amountUsd` of at most `meta.maximumUsd` (5000); buy again for more"],
+  },
+  auto_top_up_threshold_out_of_range: {
+    tips: ["Send an `autoTopUp.thresholdUsd` from `meta.minimumUsd` (5) up to the purchase amount"],
+  },
+  auto_top_up_limit_out_of_range: {
+    tips: [
+      "Send an `autoTopUp.monthlyLimitUsd` from the purchase amount up to `meta.maximumUsd` (50000)",
+    ],
+  },
+  auto_top_up_unavailable: {
+    tips: [
+      "Auto top-up is offered on LangWatch Cloud with the release_credits_auto_topup flag on for the organization",
+      "Buy without `autoTopUp`, or turn the flag on through an operator rule in /ops/feature-flags",
+    ],
+  },
+  credits_unavailable: {
+    tips: [
+      "Credits are sold on LangWatch Cloud with the release_strict_credits or release_model_credits flag on for the organization",
+      "On Cloud, turn either flag on for the organization through an operator rule in /ops/feature-flags",
+    ],
+  },
   billing_only_keeps_billing: {
     tips: [
       "To stop a Billing-only member paying, remove them from the organization",
@@ -283,6 +309,12 @@ const registry = {
       "Send a value for each under `parameters`, keyed by the name inside the braces: `{since:DateTime}` reads `parameters.since`",
       "`dashboard_context_period_start` and `dashboard_context_period_end` are the exception; send them as `timeWindow: { start, end }`, never under `parameters`",
       "`dashboard_context_granularity_seconds` is also an exception; send it as the request's own `granularitySeconds` field, never under `parameters`",
+    ],
+  },
+  lwql_pass_column_missing: {
+    tips: [
+      "Read `meta.column`; it names the column the read restricts and the query does not output",
+      "Select it by name, for example `SELECT TraceId, ConversationId, ... FROM conversations`",
     ],
   },
   lwql_reserved_parameter_supplied: {
@@ -1016,6 +1048,25 @@ const registry = {
     tips: ["Check the evaluator type against the list of available evaluators"],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_workflow_not_published: {
+    tips: [
+      "Publish the evaluator's workflow in the workflow editor, then update the evaluator to the published version",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_workflow_version_not_published: {
+    tips: [
+      "Reopen the evaluator to see the version its workflow publishes now, then update to that version",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_evaluator_inputs_unmapped: {
+    tips: [
+      'meta.fields lists the evaluator inputs with no mapping; add one under mappings.mapping for each, for example { "user_question": { "source": "input" } }',
+      "Or rename the evaluator's inputs to input, output or contexts and map those",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
   monitor_evaluator_required: {
     tips: [
       "Create an evaluator first: langwatch evaluator create <name> --type <type>, then pass its id via evaluatorId",
@@ -1049,6 +1100,21 @@ const registry = {
       "meta.fields names each setting the evaluator rejected; correct those and send the request again",
       "Read the evaluator's own settings schema for what each field expects",
     ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_template_not_found: {
+    tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_template_needs_span: {
+    tips: [
+      "The template named in meta.templateId reads one span: send its name in templates[].span",
+      "List the tool span names the project sent lately and pick one",
+    ],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  monitor_templates_not_enabled: {
+    tips: ["Templates come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_source_project_forbidden: {
@@ -1111,10 +1177,50 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  model_provider_key_required_for_new_endpoint: {
+    tips: [
+      "Send the API key again in customKeys with the new endpoint, for example AZURE_OPENAI_API_KEY with AZURE_OPENAI_ENDPOINT",
+      "Send each extra header with its value again; a stored header value is not carried to a new endpoint",
+      "Name a stored key in clearedSecrets, or leave a header out of extraHeaders, to remove it instead",
+      "Leave the endpoint as it was to keep the stored key without retyping it",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
+  model_provider_header_value_required: {
+    tips: [
+      "Send the header with its value, for example { key: 'api-key', value: '...' }",
+      "To keep a stored value under a new name, send { key: 'new-name', storedKey: 'old-name' }",
+    ],
+    docsPath: "/platform/model-providers",
+  },
+
   model_call_incomplete: {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  credits_required: {
+    tips: [
+      "An organization admin or billing member buys credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are bought",
+    ],
+  },
+
+  credits_exhausted: {
+    tips: [
+      "An organization admin or billing member buys more credits in Settings, then Plan & billing",
+      "If Auto top-up is on, check it in Plan & billing: it stops at its monthly limit and turns off when the card is declined",
+      "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
+  pii_credits_required: {
+    tips: [
+      "An organization admin or billing member adds credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are added",
     ],
   },
 
@@ -1478,6 +1584,12 @@ const registry = {
       "Lower the requested limit, or split the selection across more than one run with a keyset predicate on (TraceId, SpanId) where the statement projects SpanId, and on TraceId alone where it does not",
     ],
   },
+  instant_eval_spend_not_recorded: {
+    tips: [
+      "The judgement was made but its charge could not be recorded, so no verdict was returned",
+      "Retry shortly; a queued online evaluation retries on its own under the same charge, so it is billed once",
+    ],
+  },
   lwql_app_function_key_cap: {
     tips: [
       "Read `meta.cap` and `meta.distinct`; the query needs more distinct keys than one run may read",
@@ -1828,6 +1940,7 @@ const registry = {
     tips: [
       "Read meta.reason: missing means send valueAlert { operator, threshold, timePeriod }",
       "not_a_value_query means drop valueAlert or select a value AS value",
+      "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
   },
   trigger_query_conflict: {

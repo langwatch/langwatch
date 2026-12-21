@@ -33,14 +33,14 @@ function mount(create: (command: Created) => Promise<void> = async () => undefin
 }
 
 describe("the /api/trigger/slack declaration", () => {
-  it("answers at the literal path its callers hold, behind the manage permission", () => {
+  it("answers at the literal path its callers hold, behind the create permission", () => {
     const declaration = slackAutomationRest.router();
 
     expect(declaration.addressing).toBe("literal");
     expect(
       declaration.routes.map((route) => `${route.method.toUpperCase()} ${route.path}`),
     ).toEqual(["POST /api/trigger/slack"]);
-    expect(declaration.routes[0]?.permission).toBe("triggers:manage");
+    expect(declaration.routes[0]?.permission).toBe("triggers:create");
     expect(declaration.routes[0]?.operation).toBe("postApiTriggerSlack");
   });
 });

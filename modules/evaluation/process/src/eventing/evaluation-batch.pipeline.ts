@@ -1,0 +1,110 @@
+/**
+ * evaluation_batch: the one-minute clock and the per-evaluation run of batch-level online
+ * evaluations (ADR-261), and the stuck-run sweep's clock. It records no events.
+ * @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ */
+import {
+  defineAggregate,
+  defineEventingModule,
+  definePipeline,
+  type EventingSetup,
+  type Projection,
+  type StaticPipelineDefinition,
+} from "@langwatch/eventing";
+
+import type { EvaluationModule } from "../app/evaluation.app.ts";
+import { BATCH_TICK_MS } from "../rules/evaluation-batch.rules.ts";
+import { STUCK_RUN_SWEEP_EVERY_MS } from "../rules/evaluation-stuck-run.rules.ts";
+import { RunOnlineEvaluationBatchCommand } from "./evaluation-batch.commands.ts";
+import { runBatchPrune, runBatchTick, type BatchTickDeps } from "./evaluation-batch.intent.ts";
+import {
+  BATCH_CLOCK_EVERY_MS,
+  BATCH_CLOCK_INITIAL_STATE,
+  EVALUATION_BATCH_PIPELINE_NAME,
+  EVALUATION_BATCH_PROCESS_NAME,
+  batchClockStateSchema,
+  batchClockWake,
+  batchTickSchema,
+  type RunOnlineEvaluationBatchCommandData,
+} from "./evaluation-batch.process.ts";
+import {
+  EVALUATION_STUCK_RUN_PROCESS_NAME,
+  STUCK_RUN_SWEEP_INITIAL_STATE,
+  stuckRunSweepSchema,
+  stuckRunSweepStateSchema,
+  stuckRunSweepWake,
+} from "./evaluation-stuck-run.process.ts";
+
+export type EvaluationBatchPipeline = StaticPipelineDefinition<
+  never,
+  Record<string, Projection>,
+  { name: "runOnlineEvaluationBatch"; payload: RunOnlineEvaluationBatchCommandData }
+>;
+
+type EvaluationBatchPipelineDeps = Readonly<{
+  runCommand: RunOnlineEvaluationBatchCommand;
+  tick: BatchTickDeps;
+  deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  /** Ends the runs that stopped making progress (evaluation-stuck-run-sweep.feature). */
+  sweepStuckRuns: (input: { nowMs: number }) => Promise<unknown>;
+}>;
+
+export function buildEvaluationBatchPipeline(
+  deps: EvaluationBatchPipelineDeps,
+): EvaluationBatchPipeline {
+  return definePipeline({
+    name: EVALUATION_BATCH_PIPELINE_NAME,
+    // `global`, like the other clock pipelines: it appends no events.
+    aggregate: defineAggregate({ type: "global" }),
+  })
+    .withEvents([])
+    .withCommandInstance({
+      name: "runOnlineEvaluationBatch",
+      handlerClass: RunOnlineEvaluationBatchCommand,
+      instance: deps.runCommand,
+      options: {
+        serializeByAggregate: true,
+        deduplication: {
+          makeId: RunOnlineEvaluationBatchCommand.makeJobId.bind(RunOnlineEvaluationBatchCommand),
+          ttlMs: 2 * BATCH_TICK_MS,
+          shouldSurviveDispatch: true,
+        },
+      },
+    })
+    .withProcessManager(EVALUATION_BATCH_PROCESS_NAME, (pm) =>
+      pm
+        .state(batchClockStateSchema, BATCH_CLOCK_INITIAL_STATE)
+        // Both intents come before `onWake`, which emits both.
+        .intent("tick", batchTickSchema, runBatchTick(deps.tick))
+        .intent(
+          "prune",
+          batchTickSchema,
+          runBatchPrune({ deleteDispatchedBefore: deps.deleteDispatchedBefore }),
+        )
+        .schedule({ everyMs: BATCH_CLOCK_EVERY_MS })
+        .onWake(batchClockWake)
+        // The tick only sends commands; a rerun resends them and their dedup absorbs it.
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 60 * 1000 }),
+    )
+    .withProcessManager(EVALUATION_STUCK_RUN_PROCESS_NAME, (pm) =>
+      pm
+        .state(stuckRunSweepStateSchema, STUCK_RUN_SWEEP_INITIAL_STATE)
+        .intent("sweep", stuckRunSweepSchema, async ({ scheduledFor }) => {
+          await deps.sweepStuckRuns({ nowMs: scheduledFor });
+        })
+        .schedule({ everyMs: STUCK_RUN_SWEEP_EVERY_MS })
+        .onWake(stuckRunSweepWake)
+        // One sweep at a time; a rerun resends completions their keys absorb.
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 15 * 60 * 1000 }),
+    )
+    .build();
+}
+
+export const evaluationBatchEventing = defineEventingModule({
+  pipeline: EVALUATION_BATCH_PIPELINE_NAME,
+  build: ({ app, processStore }: EventingSetup<never, EvaluationModule>) =>
+    app.batchPipeline({
+      deleteDispatchedBefore: (params) => processStore.deleteDispatchedBefore(params),
+    }),
+  connect: ({ app, commands }) => app.connectBatchCommands(commands),
+});

@@ -1,30 +1,12 @@
 /**
- * The closed set of codes a stored evaluator error message reads as. A run stores only free
- * text, which may hold trace text or a provider echo, so outside readers get the code alone.
- * Patterns are RE2 and JavaScript alike and match the lowercased message.
+ * The closed set of codes a stored evaluator error message reads as: the causes of the one
+ * evaluator failure taxonomy (`@langwatch/evaluation-contract`). A run stores only free text,
+ * which may hold trace text or a provider echo, so outside readers get the code alone.
  */
+import { EVALUATOR_FAILURE_CAUSE_PATTERNS } from "@langwatch/evaluation-contract";
+
 export const EVALUATOR_ERROR_CODE_PATTERNS: readonly (readonly [code: string, pattern: string])[] =
-  [
-    [
-      "evaluator_input_too_large",
-      "input is too large|payload too large|entity too large|\\b413\\b",
-    ],
-    ["evaluator_missing_field", " is required for .* evaluator"],
-    ["evaluator_not_found", "evaluator[^.]* not found"],
-    ["trace_not_evaluatable", "is not evaluatable"],
-    ["timeout", "timed out|timeout|deadline exceeded"],
-    ["rate_limited", "rate limit|too many requests|\\b429\\b"],
-    ["context_length_exceeded", "context length|context window|maximum context|too many tokens"],
-    ["content_filtered", "content filter|content_filter|content management policy"],
-    [
-      "provider_auth",
-      "unauthori[sz]ed|invalid api key|incorrect api key|authentication|\\b401\\b|\\b403\\b",
-    ],
-    [
-      "evaluator_unavailable",
-      "\\b50[234]\\b|service unavailable|bad gateway|connection refused|econnrefused|econnreset|socket hang up",
-    ],
-  ];
+  EVALUATOR_FAILURE_CAUSE_PATTERNS;
 
 /** A message that is already one plain lowercase word or snake_case code, kept as it is. */
 export const EVALUATOR_ERROR_PLAIN_CODE_PATTERN = "^[a-z][a-z0-9]*(_[a-z0-9]+)*$";

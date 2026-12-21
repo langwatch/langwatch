@@ -61,6 +61,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And a label outside the categories records an error, not a verdict
     And the model provider's own suite proves such a schema and deadline reach the model call
 
+  # A rerun of the same trace drifted at the provider's default temperature (a score moved by 0.13
+  # across five reruns, a wrong answer passed one time in three); at temperature 0 it did not.
+  @unit
+  Scenario: The judge asks for a deterministic verdict
+    When a pass/fail, a score and a category judge each run
+    Then each judgeStructured request asks for a deterministic verdict
+    And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
@@ -73,6 +81,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a trace whose mapped input, output and contexts are all empty
     When the LLM judge runs
     Then the run is skipped with "No content to evaluate" and no model is called
+
+  @unit
+  Scenario: A judge whose prompt names a filled variable reads it as its content
+    Given a trace whose input, output and contexts are empty
+    And the prompt names {{conversation}}, which the query fills with the conversation transcript
+    When the LLM judge runs
+    Then the model is called with the transcript in the task
 
   @unit
   Scenario: A category judge with no categories is skipped without a call
@@ -155,6 +170,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run records the score 0.7 and no pass or fail
 
   @unit
+  Scenario: A score judge that answers its number as text still records the score
+    Given a score judge whose model sends the score as the text "7", as gpt-6-luna on Bedrock does
+    When it answers
+    Then the run records the score 7 rather than an error
+    And the schema the model is sent still names the score as a number
+
+  @unit
   Scenario: The judge's justification and cost are recorded on the run
     Given a judge call that answered with a justification and cost 0.0004 USD
     Then the run's details carry the justification
@@ -182,6 +204,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When the LLM judge runs
     Then the run records an error with a reference to the logged provider message
     And the provider's own text, which can echo a key, is not stored on the run
+
+  @unit
+  Scenario: A queued run hands a passing provider failure back to its queue
+    Given a queued online run whose judge provider cannot be reached
+    When the LLM judge runs
+    Then it makes one model call and asks the model provider for no retries of its own
+    And it throws a retryable evaluator_execution_error, so the queue runs it again later without holding a slot while it waits
+    And a provider refusal that answers the same every time still records an error result
 
   @unit
   Scenario: A refusal the customer can fix is thrown to be reported as a skip

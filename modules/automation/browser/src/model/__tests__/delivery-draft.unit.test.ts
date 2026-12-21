@@ -1,3 +1,8 @@
+import {
+  automationBrowserConfig,
+  publicAllowsInsecureLocalUrls,
+  type AutomationServerConfig,
+} from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -62,7 +67,49 @@ describe("delivery draft", () => {
         draft: { action: "SEND_WEBHOOK", url: "http://x" },
         slackConnections: [],
       }),
+    ).toBe("The webhook URL must use https.");
+    expect(
+      deriveDeliveryIssue({ draft: { action: "SEND_WEBHOOK", url: " " }, slackConnections: [] }),
     ).toBe("Add an https webhook URL.");
+  });
+
+  /** @scenario "The webhook URL check follows the server's local URL switch" */
+  it("lets a local http URL through only when the page's config carries the switch", async () => {
+    const pageConfig = async (allowInsecureLocalUrls: boolean) => ({
+      automation: await automationBrowserConfig.project(
+        { allowInsecureLocalUrls } as AutomationServerConfig,
+        undefined,
+      ),
+    });
+    const issueWith = (allowsInsecureLocalUrls: boolean) =>
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "http://localhost:9557/hook" },
+        slackConnections: [],
+        allowsInsecureLocalUrls,
+      });
+
+    const on = publicAllowsInsecureLocalUrls(await pageConfig(true));
+    const off = publicAllowsInsecureLocalUrls(await pageConfig(false));
+    expect(on).toBe(true);
+    expect(issueWith(on)).toBeUndefined();
+    expect(issueWith(off)).toBe("The webhook URL must use https.");
+    expect(publicAllowsInsecureLocalUrls({})).toBe(false);
+  });
+
+  /** @scenario "A webhook URL the save would refuse is marked before Save" */
+  it("refuses a webhook URL the save would refuse, as the save words it", () => {
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com:8443/in" },
+        slackConnections: [],
+      }),
+    ).toBe("Only the default https port (443) is allowed.");
+    expect(
+      deriveDeliveryIssue({
+        draft: { action: "SEND_WEBHOOK", url: "https://hooks.example.com/in" },
+        slackConnections: [],
+      }),
+    ).toBeUndefined();
   });
 
   it("summarises where it goes", () => {

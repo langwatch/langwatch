@@ -26,6 +26,9 @@ import { ModelProviderJudgeStructuredService } from "../model-provider-judge-str
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
 const UNPRICED_MODEL = "acme/in-house-judge";
+/** Catalogued with and without temperature among its supported parameters. */
+const TEMPERATURE_MODEL = "anthropic/claude-haiku-4-5";
+const NO_TEMPERATURE_MODEL = "anthropic/claude-haiku-5-5";
 
 const verdictSchema = z.object({ reasoning: z.string(), verdict: z.boolean() });
 
@@ -207,6 +210,48 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(provider.doGenerateCalls).toHaveLength(0);
   });
 
+  /** @scenario "Media sent to an Azure deployment is left to the provider" */
+  it("sends an image to an Azure deployment even when its name is a text-only catalogue model", async () => {
+    const { judge, provider } = harness({ model: "azure/gpt-4" });
+
+    await judge({
+      ...request,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Is this screenshot an error page?" },
+            { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+          ],
+        },
+      ],
+    });
+
+    expect(provider.doGenerateCalls).toHaveLength(1);
+  });
+
+  /** @scenario "Media sent to a Bedrock profile of a text-only model is refused before the call" */
+  it("refuses an image for a Bedrock profile of a text-only model without calling the provider", async () => {
+    const model = "bedrock/eu.amazon.nova-micro-v1:0";
+    const { judge, provider } = harness({ model });
+
+    await expect(
+      judge({
+        ...request,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Is this screenshot an error page?" },
+              { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "model_input_unsupported", meta: { model, kinds: ["image"] } });
+    expect(provider.doGenerateCalls).toHaveLength(0);
+  });
+
   /** @scenario "Audio the model call cannot carry is refused before the call" */
   it("refuses an ogg clip even for a model that reads audio, without calling the provider", async () => {
     const { judge, provider } = harness();
@@ -257,10 +302,16 @@ describe("ModelProviderJudgeStructuredService", () => {
     const invalid = harness({
       provider: answering(JSON.stringify({ reasoning: "Fine.", verdict: "yes" })),
     });
-    await expect(invalid.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(invalid.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
 
     const prose = harness({ provider: chatting() });
-    await expect(prose.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(prose.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
   });
 
   /** @scenario "The verdict schema reaches the model as a forced tool call" */
@@ -301,6 +352,80 @@ describe("ModelProviderJudgeStructuredService", () => {
       provider: answering(JSON.stringify({ reasoning: "Unsure.", label: "maybe" })),
     });
     await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
+  });
+
+  describe("when a caller asks for a deterministic verdict", () => {
+    /** @scenario "A deterministic judge call runs at temperature 0 on a model that accepts one" */
+    it("runs at temperature 0 on a model the catalogue lists with temperature", async () => {
+      const { judge, provider } = harness({ model: TEMPERATURE_MODEL });
+
+      await judge({ ...request, deterministic: true });
+
+      expect(provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
+
+    /** @scenario "A deterministic judge call on a model that refuses or may refuse a temperature sends none" */
+    it("sends no temperature to a model that refuses one or that the catalogue does not know", async () => {
+      for (const model of [NO_TEMPERATURE_MODEL, UNPRICED_MODEL]) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect(provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      }
+    });
+  });
+
+  describe("when a deterministic judge runs on a Bedrock or Azure id", () => {
+    /** @scenario "A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves" */
+    it("runs at temperature 0 where the served model accepts one and sends none where it refuses", async () => {
+      const cases = [
+        ["bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0", 0],
+        ["bedrock/global.openai.gpt-6-luna", undefined],
+        ["bedrock/eu.amazon.nova-micro-v1:0", 0],
+        ["azure/gpt-6-luna", undefined],
+      ] as const;
+      for (const [model, temperature] of cases) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect({ model, temperature: provider.doGenerateCalls[0]?.temperature }).toEqual({
+          model,
+          temperature,
+        });
+      }
+    });
+  });
+
+  /** @scenario "A Nova judge on Bedrock is priced from the catalogue" */
+  it("prices a Nova judge on a Bedrock inference profile at the catalogue's Nova rate", async () => {
+    const { judge } = harness({ model: "bedrock/eu.amazon.nova-micro-v1:0" });
+
+    const answer = await judge(request);
+
+    const [rate] = findMatchingModelCost("amazon/nova-micro-v1", getStaticModelCostRates());
+    expect(rate).toBeDefined();
+    const expected =
+      1_000 * (rate?.inputCostPerToken ?? 0) +
+      200 * (rate?.cacheReadCostPerToken ?? rate?.inputCostPerToken ?? 0) +
+      80 * (rate?.outputCostPerToken ?? 0);
+    expect(answer.costUsd).not.toBeNull();
+    expect(answer.costUsd).toBeCloseTo(expected, 10);
+  });
+
+  describe("when a caller names a temperature", () => {
+    /** @scenario "A temperature the catalogue says the model refuses is left out of the call" */
+    it("leaves it out for a model that refuses one and keeps it for one the catalogue does not know", async () => {
+      const refusing = harness({ model: NO_TEMPERATURE_MODEL });
+      const unknown = harness({ model: UNPRICED_MODEL });
+
+      await refusing.judge({ ...request, temperature: 0 });
+      await unknown.judge({ ...request, temperature: 0 });
+
+      expect(refusing.provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      expect(unknown.provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
   });
 
   /** @scenario "A caller's signal stops the judge call" */
@@ -537,6 +662,28 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(sent[0]?.body.prompt_cache_key).toBe("p_1:m_1");
     expect(sent[1]?.body.prompt_cache_key).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(sent[0]?.body.messages)).not.toContain("cache_control");
+  });
+
+  /** @scenario "An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool" */
+  it("sends reasoning effort none only on OpenAI and Azure models whose entry can turn it off", async () => {
+    const cases = [
+      ["openai/gpt-6-luna", "none"],
+      ["azure/gpt-6-luna", "none"],
+      ["openai/gpt-4.1-mini", undefined],
+      ["bedrock/global.openai.gpt-6-luna", undefined],
+    ] as const;
+    for (const [model, effort] of cases) {
+      const { judge, sent } = wired({ model });
+
+      await judge({ ...request, projectId: "project-1", model });
+
+      expect({ model, effort: sent[0]?.body.reasoning_effort }).toEqual({ model, effort });
+      vi.unstubAllGlobals();
+    }
+
+    const { judge, sent } = wired({ model: "openai/gpt-6-luna" });
+    await judge({ ...cached, model: "openai/gpt-6-luna" });
+    expect(sent[0]?.body).toMatchObject({ reasoning_effort: "none", prompt_cache_key: "p_1:m_1" });
   });
 
   /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */

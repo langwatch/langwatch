@@ -4,6 +4,8 @@
  * description. ADR-235.
  */
 import type {
+  LangWatchQLCondition,
+  LangWatchQLExpression,
   LangWatchQLSelection,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
@@ -38,8 +40,16 @@ export const MONITOR_QUERY_FIELDS = [
   "matchPlan",
 ] as const satisfies readonly (keyof Monitor)[];
 
-/** The view an online evaluation's statement reads. */
+/** The view a trace- or batch-level statement reads, and the one an end condition reads. */
 export const MONITOR_QUERY_VIEW = "traces";
+
+/** The view a conversation-level statement reads: one row per conversation (ADR-260). */
+export const MONITOR_CONVERSATION_QUERY_VIEW = "conversations";
+
+/** The view a statement at this level reads. */
+export function monitorQueryViewOf(level: MonitorQueryLevel): string {
+  return level === "conversation" ? MONITOR_CONVERSATION_QUERY_VIEW : MONITOR_QUERY_VIEW;
+}
 
 /** Which level each setting belongs to, and what each level needs. */
 export function monitorQuerySettingIssues(state: MonitorQueryState): MonitorQueryIssue[] {
@@ -114,14 +124,7 @@ export function monitorStatementIssues(input: {
       ...(issue.at ? { at: issue.at } : {}),
     }));
   }
-  const issues: MonitorQueryIssue[] = [];
-  if (description.view !== MONITOR_QUERY_VIEW) {
-    issues.push({
-      field,
-      code: "query_view_unsupported",
-      message: `An online evaluation reads FROM ${MONITOR_QUERY_VIEW}.`,
-    });
-  }
+  const issues = viewIssues({ field, level, view: description.view });
   if (description.hasLimit) {
     issues.push({
       field,
@@ -129,21 +132,197 @@ export function monitorStatementIssues(input: {
       message: "Leave LIMIT out: each run pages the rows it judges itself.",
     });
   }
-  for (const parameter of description.parameters) {
+  return [...issues, ...unboundParameterIssues({ field, level, description })];
+}
+
+/** A statement reading a view its level does not run over. */
+function viewIssues({
+  field,
+  level,
+  view: read,
+}: {
+  field: "query" | "endRule";
+  level: MonitorQueryLevel;
+  view: string;
+}): MonitorQueryIssue[] {
+  const view = field === "query" ? monitorQueryViewOf(level) : MONITOR_QUERY_VIEW;
+  const atQuery = field === "query";
+  // A batch item is a trace or a conversation: the view a batch reads says which (ADR-261).
+  const isBatchView = atQuery && level === "batch" && read === MONITOR_CONVERSATION_QUERY_VIEW;
+  if (read === view || isBatchView) return [];
+  let message = `An online evaluation at this level reads FROM ${view}.`;
+  if (atQuery && level === "conversation") {
+    message = `A conversation-level online evaluation reads FROM ${view}.`;
+  } else if (atQuery && level === "batch") {
+    message = `A batch-level online evaluation reads FROM ${view} or FROM ${MONITOR_CONVERSATION_QUERY_VIEW}.`;
+  }
+  return [{ field, code: "query_view_unsupported", message }];
+}
+
+/** The statement's parameters nothing binds when it runs: the period binds only a batch query. */
+function unboundParameterIssues(input: {
+  field: "query" | "endRule";
+  level: MonitorQueryLevel;
+  description: Extract<LangWatchQLStatementDescription, { valid: true }>;
+}): MonitorQueryIssue[] {
+  const { field, level, description } = input;
+  return description.parameters.flatMap((parameter) => {
     const isPeriod = MONITOR_PERIOD_PARAMETERS.includes(parameter.name);
-    if (isPeriod && level === "batch" && field === "query") continue;
+    if (isPeriod && level === "batch" && field === "query") return [];
+    return [
+      {
+        field,
+        code: "query_parameter_unbound",
+        message: isPeriod
+          ? `{${parameter.name}} binds only at batch level, to the scheduled window.`
+          : `Nothing binds {${parameter.name}} when the evaluation runs. Write the value in the query.`,
+      },
+    ];
+  });
+}
+
+const TRACE_ID_COLUMN = "TraceId";
+const CONVERSATION_ID_COLUMN = "ConversationId";
+
+const QUOTED_IDENTIFIER = /^([`"])([^`"]*)\1$/;
+
+/**
+ * The name a selection without an alias outputs: a quoted identifier as a whole, else the last
+ * dotted part, so `conversations.ConversationId` outputs ConversationId.
+ */
+function outputNameOf(text: string): string {
+  const trimmed = text.trim();
+  if (QUOTED_IDENTIFIER.test(trimmed)) return trimmed.replace(QUOTED_IDENTIFIER, "$2");
+  return (trimmed.split(".").at(-1) ?? "").replace(QUOTED_IDENTIFIER, "$2");
+}
+
+/** Whether the statement outputs `column` as its own column, or every column with `*`. */
+function outputsColumn(selections: readonly LangWatchQLSelection[], column: string): boolean {
+  return selections.some(({ text, alias }) => {
+    // An alias is the whole output name, dots included.
+    if (alias !== null) return alias.replace(QUOTED_IDENTIFIER, "$2") === column;
+    const name = outputNameOf(text);
+    return name === column || name === "*";
+  });
+}
+
+/**
+ * A conversation end is checked by a page pass keyed by the end trace and its conversation, so a
+ * conversation-level statement must output both. ADR-260.
+ */
+export function conversationStatementIssues(input: {
+  level: MonitorQueryLevel;
+  selections: readonly LangWatchQLSelection[];
+}): MonitorQueryIssue[] {
+  if (input.level !== "conversation") return [];
+  const missing = [
+    { column: TRACE_ID_COLUMN, code: "query_trace_id_missing", finds: "the conversation's end" },
+    { column: CONVERSATION_ID_COLUMN, code: "query_conversation_id_missing", finds: "it" },
+  ].filter(({ column }) => !outputsColumn(input.selections, column));
+  return missing.map(({ column, code, finds }) => ({
+    field: "query" as const,
+    code,
+    message: `Select ${column} as its own column: each run finds ${finds} by it.`,
+  }));
+}
+
+const PERIOD_START = "dashboard_context_period_start";
+const PERIOD_END = "dashboard_context_period_end";
+
+/** Comparisons whose first argument is above the second, and those where it is below. */
+const ABOVE = new Set(["greater", "greaterOrEquals"]);
+const BELOW = new Set(["less", "lessOrEquals"]);
+
+/** The conditions ANDed together, a parenthesised AND split as well; an OR stays one. */
+function conjunctsOf(expression: LangWatchQLExpression): LangWatchQLExpression[] {
+  return expression.kind === "call" && expression.name === "and"
+    ? expression.arguments.flatMap(conjunctsOf)
+    : [expression];
+}
+
+function readsColumn(expression: LangWatchQLExpression): boolean {
+  if (expression.kind === "column") return true;
+  return expression.kind === "call" && expression.arguments.some(readsColumn);
+}
+
+function readsParameter({
+  expression,
+  name,
+}: {
+  expression: LangWatchQLExpression;
+  name: string;
+}): boolean {
+  if (expression.kind === "parameter") return expression.name === name;
+  return (
+    expression.kind === "call" &&
+    expression.arguments.some((argument) => readsParameter({ expression: argument, name }))
+  );
+}
+
+/** The column sides a conjunct puts above (`lower`) or below the bound parameter `name`. */
+function boundSidesOf({
+  conjunct,
+  name,
+  lower,
+}: {
+  conjunct: LangWatchQLExpression;
+  name: string;
+  lower: boolean;
+}): string[] {
+  if (conjunct.kind !== "call" || conjunct.arguments.length !== 2) return [];
+  const [left, right] = conjunct.arguments as [LangWatchQLExpression, LangWatchQLExpression];
+  const isBound = (side: LangWatchQLExpression) =>
+    readsParameter({ expression: side, name }) && !readsColumn(side);
+  const columnFirst = (lower ? ABOVE : BELOW).has(conjunct.name);
+  const boundFirst = (lower ? BELOW : ABOVE).has(conjunct.name);
+  const [column, bound] = columnFirst ? [left, right] : [right, left];
+  if (!columnFirst && !boundFirst) return [];
+  return readsColumn(column) && isBound(bound) ? [JSON.stringify(column)] : [];
+}
+
+/**
+ * Whether the WHERE's own AND chain bounds one column from below by the period start and from
+ * above by its end; a bound inside an OR, only in the SELECT or on two columns leaves it open.
+ */
+function isBoundedByWindow(conditions: readonly LangWatchQLCondition[]): boolean {
+  const conjuncts = conditions.flatMap((condition) => conjunctsOf(condition.expression));
+  const sidesOf = (name: string, lower: boolean) =>
+    new Set(conjuncts.flatMap((conjunct) => boundSidesOf({ conjunct, name, lower })));
+  const above = sidesOf(PERIOD_START, true);
+  return [...sidesOf(PERIOD_END, false)].some((side) => above.has(side));
+}
+
+/**
+ * A batch window pages its items by the `TraceId` the statement outputs (and a conversation's by
+ * its `ConversationId`), and is bounded by the period parameters the runtime binds. ADR-261.
+ */
+export function batchStatementIssues(input: {
+  level: MonitorQueryLevel;
+  description: LangWatchQLStatementDescription;
+}): MonitorQueryIssue[] {
+  const { level, description } = input;
+  if (level !== "batch" || !description.valid) return [];
+  const columns = [
+    TRACE_ID_COLUMN,
+    ...(description.view === MONITOR_CONVERSATION_QUERY_VIEW ? [CONVERSATION_ID_COLUMN] : []),
+  ];
+  const issues: MonitorQueryIssue[] = columns
+    .filter((column) => !outputsColumn(description.selections, column))
+    .map((column) => ({
+      field: "query",
+      code: column === TRACE_ID_COLUMN ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each batch finds its items by it.`,
+    }));
+  if (!isBoundedByWindow(description.conditions)) {
     issues.push({
-      field,
-      code: "query_parameter_unbound",
-      message: isPeriod
-        ? `{${parameter.name}} binds only at batch level, to the scheduled window.`
-        : `Nothing binds {${parameter.name}} when the evaluation runs. Write the value in the query.`,
+      field: "query",
+      code: "batch_query_needs_period",
+      message:
+        "Bound the batch by its window: AND into the WHERE a column >= {dashboard_context_period_start:DateTime64(3)} and the same column < {dashboard_context_period_end:DateTime64(3)}.",
     });
   }
   return issues;
 }
-
-const TRACE_ID_COLUMN = "TraceId";
 
 /**
  * A micro-batch run reads its matches back by the `TraceId` the statement outputs, so a plan in
@@ -155,11 +334,7 @@ export function microbatchStatementIssues(input: {
   isDeterministic?: boolean;
 }): MonitorQueryIssue[] {
   if (input.mode !== "microbatch" && !input.isDeterministic) return [];
-  const outputsTraceId = input.selections.some(
-    ({ text, alias }) =>
-      alias === TRACE_ID_COLUMN || (alias === null && (text === TRACE_ID_COLUMN || text === "*")),
-  );
-  if (outputsTraceId) return [];
+  if (outputsColumn(input.selections, TRACE_ID_COLUMN)) return [];
   return [
     {
       field: "query",

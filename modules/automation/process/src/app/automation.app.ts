@@ -8,6 +8,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
  * @see adrs/001-automation-service-boundary.md
  */
 import {
+  automationBrowserConfig,
   automationServerConfig,
   AutomationApi as AutomationApiToken,
   InvalidUnsubscribeTokenError,
@@ -106,6 +107,7 @@ import {
 import type { AutomationScheduledIntent } from "../eventing/graph-alert-sweep.intent.ts";
 import type { ReportDispatcher } from "../eventing/report-schedule.intent.ts";
 import type { AutomationSettlementExecutor } from "../eventing/trigger-settlement.intent.ts";
+import { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
 import { TriggerQueryRowsService } from "../features/dataset-rows/services/trigger-query-rows.service.ts";
 import type { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphAlertNotifierService } from "../features/graph-alert/services/automation-graph-alert-notifier.service.ts";
@@ -147,6 +149,7 @@ import { AutomationSlackConnectionService } from "../features/slack/services/aut
 import { AutomationSlackDirectoryUnavailableService } from "../features/slack/services/automation-slack-directory-unavailable.service.ts";
 import { SlackConnectionMigrationService } from "../features/slack/services/slack-connection-migration.service.ts";
 import { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
+import { ValueAlertDeliveryService } from "../features/value-alert/services/value-alert-delivery.service.ts";
 import { ValueAlertEvaluatorService } from "../features/value-alert/services/value-alert-evaluator.service.ts";
 import { ValueAlertSweepService } from "../features/value-alert/services/value-alert-sweep.service.ts";
 import { SlackConnectionMigration } from "../migrations/legacy-import.slack-connection.migration.ts";
@@ -351,6 +354,7 @@ type AutomationComposedInfrastructure = AutomationInfrastructure &
 type AutomationSettlement = Readonly<{
   settlement: AutomationSettlementExecutor;
   scheduledIntents: AutomationScheduledIntent;
+  batchAlerts: BatchAlertService;
 }>;
 
 /** How often the unauthenticated unsubscribe pair may be asked, per caller. */
@@ -478,6 +482,7 @@ export class AutomationModule implements AutomationApi {
     flags: FeatureFlagApi,
   };
   static readonly config = automationServerConfig;
+  static readonly publicConfig = automationBrowserConfig.project;
   /** Unsubscribe links are signed with auth's session key, as main signed them (§6). */
   static readonly secrets = { unsubscribe: sessionSecret } as const;
 
@@ -699,6 +704,10 @@ export class AutomationModule implements AutomationApi {
       slackConnections: infrastructure.slackConnections,
     });
 
+    const { batchAlerts, ...valueAlerts } = AutomationModule.#composeValueAlerts(
+      setup,
+      infrastructure,
+    );
     return {
       settlement: AutomationSettlementDispatchService.create({
         automation: ledger,
@@ -760,48 +769,71 @@ export class AutomationModule implements AutomationApi {
           logger,
         }),
         graphActivity: automation.#automation,
-        valueAlerts: AutomationModule.#composeValueAlerts(setup, infrastructure),
+        valueAlerts,
       }),
+      batchAlerts,
     };
   }
 
-  /** The alerts on a query's value the graph alert sweep checks (value alerts feature). */
+  /**
+   * The alerts on a query's value the graph alert sweep checks, and the alerts on a batch-level
+   * evaluation's settled windows, which share their delivery and incidents (ADR-263).
+   */
   static #composeValueAlerts(
     setup: AutomationSetup,
     infrastructure: AutomationComposedInfrastructure,
-  ): { sweep: ValueAlertSweepService; evaluator: ValueAlertEvaluatorService } {
+  ): {
+    sweep: ValueAlertSweepService;
+    evaluator: ValueAlertEvaluatorService;
+    batchAlerts: BatchAlertService;
+  } {
     const { dependencies, repositories } = setup;
     const latestEvaluations = TriggerLatestEvaluationService.create({
       repository: repositories.latestEvaluations,
       logger,
     });
+    const flag = TriggerQueryFlagService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
+    const monitorGate = TriggerMonitorGateService.create({
+      monitors: dependencies.monitors,
+      now: () => infrastructure.clock.now(),
+    });
+    const delivery = {
+      incidents: repositories.valueAlertIncidents,
+      projects: dependencies.projects,
+      notifier: infrastructure.notifier,
+      slackDestinations: infrastructure.slackDestinations,
+      dispatchErrors: infrastructure.dispatchErrors,
+      logger,
+      baseHost: infrastructure.publicBaseUrl ?? "",
+    };
     return {
       sweep: ValueAlertSweepService.create({
         incidents: repositories.valueAlertIncidents,
         triggers: repositories.triggers,
         latestEvaluations,
-        flag: TriggerQueryFlagService.create({
-          flags: dependencies.flags,
-          projects: dependencies.projects,
-        }),
+        flag,
         logger,
       }),
       evaluator: ValueAlertEvaluatorService.create({
+        ...delivery,
         triggers: repositories.triggers,
-        monitorGate: TriggerMonitorGateService.create({
-          monitors: dependencies.monitors,
-          now: () => infrastructure.clock.now(),
-        }),
-        incidents: repositories.valueAlertIncidents,
+        monitorGate,
         analytics: dependencies.analytics,
-        projects: dependencies.projects,
-        notifier: infrastructure.notifier,
-        slackDestinations: infrastructure.slackDestinations,
-        dispatchErrors: infrastructure.dispatchErrors,
+        latestEvaluations,
+        clock: infrastructure.clock,
+      }),
+      batchAlerts: BatchAlertService.create({
+        flag,
+        triggers: repositories.triggers,
+        monitorGate,
+        incidents: repositories.valueAlertIncidents,
+        delivery: ValueAlertDeliveryService.create(delivery),
         latestEvaluations,
         clock: infrastructure.clock,
         logger,
-        baseHost: infrastructure.publicBaseUrl ?? "",
       }),
     };
   }

@@ -13,6 +13,10 @@ export abstract class AutomationPersistActionRepository {
     projectId: string;
     triggerId: string;
     datasetRecords: DatasetRecordEntry[];
+    /** A statement's selected columns may land in a column written another way; a mapping never. */
+    matchesLooseNames?: boolean;
+    /** A redelivery: rows the dataset already holds under these ids are kept, not added twice. */
+    redelivered?: boolean;
   }): Promise<void>;
 
   abstract setTraceLabels(input: {
