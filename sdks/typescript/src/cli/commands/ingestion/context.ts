@@ -4,7 +4,8 @@
  * report its launch directory. Never exits non-zero or throws.
  */
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 import {
   defaultClaudeSessionRegistryDir,
@@ -95,7 +96,12 @@ export async function contextCommand({
   ancestorProbe,
   readCliConfig = loadConfig,
   writeLine = (line) => process.stdout.write(`${line}\n`),
-  startSettle = spawnSettle,
+  startSettle = ({ ref, sessionId }) =>
+    spawnSettle({
+      ref,
+      sessionId,
+      callPid: bashCallPidOf({ pid: process.pid }),
+    }),
 }: ContextCommandOptions = {}): Promise<void> {
   try {
     await declare({
@@ -208,6 +214,7 @@ async function declare({
     trace: parseTraceparent(env.TRACEPARENT),
     title,
     name,
+    target,
   };
   const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
 
@@ -231,13 +238,69 @@ async function declare({
   writeLine(await deliverDeclaration({ declaration, subagentId: null, stateDir, post, now }));
 }
 
-/** How long a held declaration waits for its call's hook before it is recorded anyway. */
+/** How long a held declaration waits, once its call has ended, for that call's hook. */
 const SETTLE_AFTER_MS = 30_000;
 
+/** How often, and for how long at most, the fallback checks whether the call still runs. */
+const CALL_POLL_MS = 1_000;
+const CALL_WAIT_MAX_MS = 12 * 60 * 60 * 1_000;
+
+/** Claude Code's longest Bash call: the wait when the call's process cannot be found. */
+const LONGEST_BASH_CALL_MS = 10 * 60 * 1_000;
+
+/** The process group in a `/proc/<pid>/stat` line, read after the command name. */
+export function processGroupFromStat(stat: string): number | null {
+  const group = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
+  return Number.isInteger(group) && group > 1 ? group : null;
+}
+
+function readProcessGroup(pid: number): number | null {
+  try {
+    return processGroupFromStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+  } catch {
+    // No /proc (macOS): ask ps, which every such system has.
+  }
+  try {
+    const group = Number(
+      execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8", timeout: 1_000 }),
+    );
+    return Number.isInteger(group) && group > 1 ? group : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The fallback for a held declaration no hook took (its output was hidden, or
- * the hook is not installed): recorded for the main thread, as before
- * subagents were told apart. A no-op once the hook has taken it.
+ * The process that is the Bash call: Claude Code starts each call's shell as a process group of
+ * its own, so the declaring process's group ends with the call, past any wrapper (npx). When the
+ * shell exec'd this process, the group is this process. Undefined when it cannot be read.
+ */
+export function bashCallPidOf({
+  pid,
+  readGroup = readProcessGroup,
+}: {
+  pid: number;
+  readGroup?: (pid: number) => number | null;
+}): number | undefined {
+  return readGroup(pid) ?? undefined;
+}
+
+/** Whether the process running the Bash call is still there. */
+function isProcessRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The fallback for a held declaration no hook took (its output was hidden, or the hook is not
+ * installed). It waits for the Bash call to end and then for that call's hook, and sends to the
+ * target the declaration resolved: the main thread's, unless a hook claimed it and was cut off.
  */
 export async function settleContextDeclaration({
   ref,
@@ -246,8 +309,11 @@ export async function settleContextDeclaration({
   fetchImpl = langwatchFetch,
   now = Date.now,
   stateDir = defaultStateDir(),
-  readCliConfig = loadConfig,
-  wait = () => new Promise((resolve) => setTimeout(resolve, SETTLE_AFTER_MS)),
+  callPid,
+  isCallRunning = isProcessRunning,
+  pause = () => sleep(CALL_POLL_MS),
+  waitForUnknownCall = () => sleep(LONGEST_BASH_CALL_MS),
+  wait = () => sleep(SETTLE_AFTER_MS),
   writeLine = () => undefined,
 }: {
   ref: string;
@@ -257,39 +323,59 @@ export async function settleContextDeclaration({
   now?: () => number;
   stateDir?: string;
   readCliConfig?: () => CliTelemetryConfig;
+  callPid?: number;
+  isCallRunning?: (pid: number) => boolean;
+  pause?: () => Promise<unknown>;
+  waitForUnknownCall?: () => Promise<unknown>;
   wait?: () => Promise<unknown>;
   writeLine?: (line: string) => void;
 }): Promise<void> {
+  if (callPid === undefined) {
+    await waitForUnknownCall();
+  } else {
+    const giveUpAt = Date.now() + CALL_WAIT_MAX_MS;
+    while (isCallRunning(callPid) && Date.now() < giveUpAt) await pause();
+  }
   await wait();
   const declaration = takePendingDeclaration({ stateDir, sessionId, ref });
   if (!declaration) return;
-  const target = resolveTarget({
-    env,
-    sourceType: sessionContextAgentFor(declaration.agent)?.keySourceType(env) ?? declaration.agent,
-    readCliConfig,
-  });
-  if (!target) return;
-  const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
-  writeLine(await deliverDeclaration({ declaration, subagentId: null, stateDir, post, now }));
+  const post = (payload: unknown) =>
+    postSessionContext({ target: declaration.target, env, payload, fetchImpl });
+  const subagentId = declaration.subagentId ?? null;
+  writeLine(await deliverDeclaration({ declaration, subagentId, stateDir, post, now }));
 }
 
 /** Starts the fallback as a process of its own, so this command can end now. */
-function spawnSettle({ ref, sessionId }: { ref: string; sessionId: string }): void {
-  const script = process.argv[1];
-  if (!script) return;
+export function spawnSettle({
+  ref,
+  sessionId,
+  callPid,
+  execPath = process.execPath,
+  script = process.argv[1],
+  spawnImpl = spawn,
+}: {
+  ref: string;
+  sessionId: string;
+  callPid: number | undefined;
+  execPath?: string;
+  script?: string;
+  spawnImpl?: typeof spawn;
+}): ChildProcess | undefined {
+  if (!script) return undefined;
+  const args = [script, "ingest", "context", "--settle", ref, "--session-id", sessionId];
   try {
-    spawn(
-      process.execPath,
-      [script, "ingest", "context", "--settle", ref, "--session-id", sessionId],
-      {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-      },
-    ).unref();
+    const callArgs = callPid === undefined ? [] : ["--call-pid", String(callPid)];
+    const child = spawnImpl(execPath, [...args, ...callArgs], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    // A fallback that cannot start leaves the declaration to the call's hook alone.
+    child.on("error", () => undefined);
+    child.unref();
+    return child;
   } catch {
-    // Without the fallback, a declaration no hook takes is simply not recorded.
-    void 0;
+    return undefined;
   }
 }
 

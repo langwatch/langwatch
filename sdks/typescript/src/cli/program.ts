@@ -6828,13 +6828,19 @@ async function runIngestContext(options: {
   sessionId?: string;
   agent?: string;
   settle?: string;
+  callPid?: string;
 }): Promise<void> {
   try {
     const { runContextProcess, settleContextDeclaration } =
       await import("./commands/ingestion/context.js");
-    const { settle, sessionId } = options;
+    const { settle, sessionId, callPid } = options;
     if (settle && sessionId) {
-      await settleContextDeclaration({ ref: settle, sessionId });
+      const pid = Number(callPid);
+      await settleContextDeclaration({
+        ref: settle,
+        sessionId,
+        callPid: Number.isInteger(pid) && pid > 1 ? pid : undefined,
+      });
       return;
     }
     await runContextProcess(options);
@@ -6949,7 +6955,8 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
       )
-      .addOption(new Option("--settle <ref>").hideHelp()),
+      .addOption(new Option("--settle <ref>").hideHelp())
+      .addOption(new Option("--call-pid <pid>").hideHelp()),
   ).action(runIngestContext);
 
   // `langwatch ingest attributes`: a tool declares the custom attributes of the

@@ -13,6 +13,9 @@ import { z } from "zod";
 /** How a declaration's ref appears in the Bash call's output. */
 const REF_IN_OUTPUT = /\[langwatch-ref ([0-9a-f]{16})\]/g;
 
+/** A Bash call that runs the declaration; only such a call's hook takes refs. */
+export const DECLARATION_COMMAND = /\b(?:langwatch|lw)\s+ingest\s+context\b/;
+
 const repositorySchema = z.object({ host: z.string(), owner: z.string(), name: z.string() });
 
 const pendingDeclarationSchema = z.object({
@@ -30,6 +33,14 @@ const pendingDeclarationSchema = z.object({
   trace: z.object({ traceId: z.string(), spanId: z.string() }).nullable(),
   title: z.string().nullable(),
   name: z.string().nullable(),
+  /** Where the declaring command would have posted, so a later seam posts there too. */
+  target: z.object({
+    endpoint: z.string(),
+    headers: z.record(z.string(), z.string()),
+    source: z.enum(["environment", "pin", "personal"]),
+  }),
+  /** Set once the call's hook has named the thread; kept until the send is settled. */
+  subagentId: z.string().nullable().optional(),
 });
 
 export type PendingDeclaration = z.infer<typeof pendingDeclarationSchema>;
@@ -77,6 +88,45 @@ export function writePendingDeclaration({
   fs.writeFileSync(file, JSON.stringify(declaration), { mode: 0o600 });
 }
 
+function readPending(file: string): PendingDeclaration | null {
+  try {
+    const parsed = pendingDeclarationSchema.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Record which thread a held declaration belongs to before it is sent, so a hook cut off
+ * mid-send leaves it for the fallback with its thread. Null when there is none to claim
+ * (taken, claimed already, or unreadable). Never throws.
+ */
+export function claimPendingDeclaration({
+  stateDir,
+  sessionId,
+  ref,
+  subagentId,
+}: {
+  stateDir: string;
+  sessionId: string;
+  ref: string;
+  subagentId: string | null;
+}): PendingDeclaration | null {
+  const file = pendingPath({ stateDir, sessionId, ref });
+  const declaration = readPending(file);
+  if (!declaration || declaration.subagentId !== undefined) return null;
+  const claimed = { ...declaration, subagentId };
+  try {
+    const temporary = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(claimed), { mode: 0o600 });
+    fs.renameSync(temporary, file);
+  } catch {
+    return null;
+  }
+  return claimed;
+}
+
 /**
  * Take the declaration a ref names, or null when there is none (already taken,
  * never written, or unreadable). The unlink is the take, so the hook and the
@@ -92,21 +142,15 @@ export function takePendingDeclaration({
   ref: string;
 }): PendingDeclaration | null {
   const file = pendingPath({ stateDir, sessionId, ref });
-  let raw: string;
+  const declaration = readPending(file);
   try {
-    raw = fs.readFileSync(file, "utf8");
     fs.unlinkSync(file);
   } catch {
     return null;
   }
   removeIfEmpty(path.dirname(file));
   removeIfEmpty(path.dirname(path.dirname(file)));
-  try {
-    const parsed = pendingDeclarationSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
+  return declaration;
 }
 
 /** Leaves no empty folder behind once a session's last declaration is taken. */

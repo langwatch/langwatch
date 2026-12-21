@@ -17,7 +17,14 @@ import {
   writeSpooledDeclaration,
 } from "@/cli/utils/governance/session-context-spool";
 
-import { contextCommand, runContextProcess, settleContextDeclaration } from "../context";
+import {
+  contextCommand,
+  runContextProcess,
+  bashCallPidOf,
+  processGroupFromStat,
+  settleContextDeclaration,
+  spawnSettle,
+} from "../context";
 import { hookCommand } from "../hook";
 import {
   attributesOf,
@@ -482,6 +489,20 @@ describe("the declare command's refusals", () => {
     expect(queued[0]!.sessionId).toBe(SESSION_ID);
   });
 
+  /** @scenario "A declaration that cannot be delivered is queued, not lost" */
+  it("says the declaration is queued when it delivers at once, outside a Bash call's hook", async () => {
+    const printed: string[] = [];
+    await runContextOnly({
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      sessionId: SESSION_ID,
+      agent: "claude-code",
+      fetchImpl: unreachableCollector,
+      writeLine: (line) => printed.push(line),
+    });
+
+    expect(printed).toEqual([expect.stringMatching(/^Queued .*next reports\.$/)]);
+  });
+
   /** @scenario "A declaration that cannot be delivered does not hold the agent's shell" */
   it("ends the process with exit code zero after its one line", async () => {
     const exits: number[] = [];
@@ -563,6 +584,22 @@ describe("the declaration and the hooks share one fingerprint", () => {
     await runContext();
 
     expect(posted).toHaveLength(0);
+  });
+
+  /** @scenario "A declaration and a hook for the same context post once between them" */
+  it("says the context was already declared when it delivers at once", async () => {
+    const named = {
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      sessionId: SESSION_ID,
+      agent: "claude-code",
+    };
+    await runContextOnly(named);
+    const printed: string[] = [];
+
+    await runContextOnly({ ...named, writeLine: (line) => printed.push(line) });
+
+    expect(posted).toHaveLength(1);
+    expect(printed).toEqual([expect.stringMatching(/^Context already declared: /)]);
   });
 
   it("re-declares when the branch changed since the hook posted", async () => {
@@ -718,10 +755,12 @@ describe("a declaration attributed by the Bash call that ran it", () => {
     agentId,
     command = "langwatch ingest context",
     stdout,
+    fetchImpl = collector(),
   }: {
     agentId?: string;
     command?: string;
     stdout: string;
+    fetchImpl?: typeof fetch;
   }) =>
     hookCommand({
       tool: "claude-code",
@@ -740,7 +779,7 @@ describe("a declaration attributed by the Bash call that ran it", () => {
           }),
         ),
       runGit: gitRunner(WORKTREE_GIT),
-      fetchImpl: collector(),
+      fetchImpl,
       now: () => NOW,
       stateDir,
       claudeRegistryDir: path.join(stateDir, "claude-sessions"),
@@ -773,9 +812,14 @@ describe("a declaration attributed by the Bash call that ran it", () => {
     });
 
   /** One declaration run from a Bash call on `branch`; returns what it printed. */
-  const declareOn = async (branch: string, settled: string[] = []): Promise<string> => {
+  const declareOn = async (
+    branch: string,
+    settled: string[] = [],
+    env: NodeJS.ProcessEnv = { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT, ...CLAUDE_ENV },
+  ): Promise<string> => {
     const printed: string[] = [];
     await runContextOnly({
+      env,
       runGit: gitRunner({ ...WORKTREE_GIT, "branch --show-current": branch }),
       writeLine: (line) => printed.push(line),
       startSettle: ({ ref }) => settled.push(ref),
@@ -841,12 +885,50 @@ describe("a declaration attributed by the Bash call that ran it", () => {
   /** @scenario "A rejected declaration leaves nothing for the next one" */
   it("lets a call the person rejected leave nothing behind", async () => {
     await preToolUse({ agentId: "agent-a" });
-    const output = await declareOn("feat/session-context");
+    const output = await declareOn("feat/main-thread");
 
     await postToolUse({ stdout: output });
 
-    expect(posted).toHaveLength(1);
+    expect(posted.map((request) => attributesOf(request)["vcs.ref.head.name"])).toEqual([
+      "feat/main-thread",
+    ]);
     expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  /** @scenario "A plugin that still sends PreToolUse posts nothing before the call" */
+  it("posts nothing on a PreToolUse an older plugin still sends", async () => {
+    await preToolUse({ agentId: "agent-a" });
+
+    expect(posted).toHaveLength(0);
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("waits Claude Code's longest Bash call when the call cannot be found", async () => {
+    const settled: string[] = [];
+    const output = await declareOn("feat/session-context", settled);
+
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      waitForUnknownCall: () => postToolUse({ agentId: "agent-a", stdout: output }),
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("finds the Bash call as the declaring process's group", () => {
+    expect(processGroupFromStat("321 (node (cli)) S 300 4242 4242 0 -1")).toBe(4242);
+    expect(processGroupFromStat("4242 (node) S 1 4242 4242 0 -1")).toBe(4242);
+    expect(bashCallPidOf({ pid: 4242, readGroup: () => 4242 })).toBe(4242);
+    expect(bashCallPidOf({ pid: 321, readGroup: () => null })).toBeUndefined();
   });
 
   /** @scenario "A declaration no hook attributes is recorded for the main thread" */
@@ -863,6 +945,7 @@ describe("a declaration attributed by the Bash call that ran it", () => {
       now: () => NOW,
       stateDir,
       readCliConfig: () => ({}),
+      waitForUnknownCall: async () => undefined,
       wait: async () => undefined,
     });
 
@@ -884,11 +967,120 @@ describe("a declaration attributed by the Bash call that ran it", () => {
       now: () => NOW,
       stateDir,
       readCliConfig: () => ({}),
+      waitForUnknownCall: async () => undefined,
       wait: async () => undefined,
     });
 
     expect(posted).toHaveLength(1);
     expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  /** @scenario "A held declaration is sent where the declaring command would have sent it" */
+  it("posts to the endpoint the declaring command resolved, not the hook's", async () => {
+    const commandLocal = "http://command-local.test:4318";
+    const output = await declareOn("feat/session-context", [], {
+      OTEL_EXPORTER_OTLP_ENDPOINT: commandLocal,
+      ...CLAUDE_ENV,
+    });
+
+    await postToolUse({ agentId: "agent-a", stdout: output });
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.url.startsWith(commandLocal)).toBe(true);
+  });
+
+  /** @scenario "A held declaration is sent even when the fallback finds no telemetry configured" */
+  it("records a held declaration from the fallback without resolving a target again", async () => {
+    const settled: string[] = [];
+    await declareOn("feat/session-context", settled);
+
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: {},
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      waitForUnknownCall: async () => undefined,
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("leaves a declaration to its call's hook while the call still runs", async () => {
+    const settled: string[] = [];
+    const output = await declareOn("feat/session-context", settled);
+    let callRunning = true;
+
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      callPid: 4242,
+      isCallRunning: () => callRunning,
+      pause: async () => {
+        await postToolUse({ agentId: "agent-a", stdout: output });
+        callRunning = false;
+      },
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  /** @scenario "Only the call that ran the declaration records it" */
+  it("takes nothing from a later call that only prints the declaration's output", async () => {
+    const output = await declareOn("feat/session-context");
+
+    await postToolUse({ agentId: "agent-b", command: "cat /tmp/declaration.log", stdout: output });
+
+    expect(posted).toHaveLength(0);
+  });
+
+  /** @scenario "A declaration the hook was sending when it was cut off keeps its subagent" */
+  it("keeps the subagent on a declaration whose hook never finished sending it", async () => {
+    const settled: string[] = [];
+    const output = await declareOn("feat/session-context", settled);
+    const silentCollector = (() => new Promise(() => undefined)) as unknown as typeof fetch;
+
+    void postToolUse({ agentId: "agent-a", stdout: output, fetchImpl: silentCollector });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      waitForUnknownCall: async () => undefined,
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
+  /** @scenario "A fallback that cannot start does not break the declaration" */
+  it("listens for a fallback that fails to start", async () => {
+    const child = spawnSettle({
+      ref: "0123456789abcdef",
+      sessionId: SESSION_ID,
+      callPid: 1,
+      execPath: path.join(stateDir, "no-such-node"),
+      script: "cli.js",
+    });
+
+    expect(child?.listenerCount("error")).toBeGreaterThan(0);
+    await new Promise((resolve) => child?.once("close", resolve).once("error", resolve));
   });
 
   it("queues each subagent's undelivered declaration apart from the main thread's", async () => {

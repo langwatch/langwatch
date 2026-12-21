@@ -37,6 +37,8 @@ import {
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
 import {
+  DECLARATION_COMMAND,
+  claimPendingDeclaration,
   declarationRefsIn,
   takePendingDeclaration,
 } from "@/cli/utils/governance/pending-declarations";
@@ -265,14 +267,13 @@ async function runHook({
     env,
   });
 
-  if (input.hookEventName === "PostToolUse") {
+  if (BASH_CALL_EVENTS.has(input.hookEventName ?? "")) {
     await deliverCallDeclarations({
       agent,
       input,
       stateDir,
       sessionId,
       now,
-      target,
       env,
       fetchImpl,
     });
@@ -343,10 +344,12 @@ async function runHook({
   });
 }
 
+/** A Bash call's hooks. PreToolUse, which older plugins still send, has nothing left to do. */
+const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
+
 /**
- * A finished Bash call records the declarations it printed, for the thread
- * that ran it: Claude Code names a subagent's calls with `agent_id`. Only the
- * refs in this call's own output are taken, so no other call's can be.
+ * A finished Bash call that ran the declaration records the declarations it printed, for the
+ * thread that ran it: Claude Code names a subagent's calls with `agent_id`.
  */
 async function deliverCallDeclarations({
   agent,
@@ -354,7 +357,6 @@ async function deliverCallDeclarations({
   stateDir,
   sessionId,
   now,
-  target,
   env,
   fetchImpl,
 }: {
@@ -363,22 +365,23 @@ async function deliverCallDeclarations({
   stateDir: string;
   sessionId: string;
   now: () => number;
-  target: TelemetryTarget;
   env: NodeJS.ProcessEnv;
   fetchImpl: typeof fetch;
 }): Promise<void> {
-  if (agent !== "claude_code") return;
-  const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
-  for (const ref of declarationRefsIn(input.toolOutput)) {
-    const declaration = takePendingDeclaration({ stateDir, sessionId, ref });
-    if (!declaration) continue;
-    const line = await deliverDeclaration({
-      declaration,
-      subagentId: firstNonEmpty(input.agentId) ?? null,
-      stateDir,
-      post,
-      now,
-    });
+  if (input.hookEventName !== "PostToolUse" || agent !== "claude_code") return;
+  if (!DECLARATION_COMMAND.test(input.toolCommand ?? "")) return;
+  const subagentId = firstNonEmpty(input.agentId) ?? null;
+  // Every ref is claimed for this thread before any send, so a hook its deadline cuts off
+  // leaves each declaration for the fallback still naming the thread that ran it.
+  const claimed = declarationRefsIn(input.toolOutput).flatMap((ref) => {
+    const declaration = claimPendingDeclaration({ stateDir, sessionId, ref, subagentId });
+    return declaration ? [{ ref, declaration }] : [];
+  });
+  for (const { ref, declaration } of claimed) {
+    const post = (payload: unknown) =>
+      postSessionContext({ target: declaration.target, env, payload, fetchImpl });
+    const line = await deliverDeclaration({ declaration, subagentId, stateDir, post, now });
+    takePendingDeclaration({ stateDir, sessionId, ref });
     debug({ message: line, env });
   }
 }
