@@ -20,7 +20,10 @@ import { useDataPrivacySnapshot } from "../../../../behavior/reads/use-project-r
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useSearchSubmitRequestStore } from "../../../../features/explorer/behavior/search-submit-request.store.ts";
 import { useExplorerCounts } from "../../../../features/explorer/behavior/use-explorer-counts.ts";
-import { useInstantEvalRunStore } from "../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
+import {
+  bannerInstantEvalChip,
+  useInstantEvalRunStore,
+} from "../../../../features/instant-eval/behavior/instant-eval-run.store.ts";
 import { useHasUnjudgeableEval } from "../../../../features/instant-eval/behavior/use-has-unjudgeable-eval.ts";
 import { useInstantEvalRuns } from "../../../../features/instant-eval/behavior/use-instant-eval-runs.ts";
 import { useRetryInstantEval } from "../../../../features/instant-eval/behavior/use-retry-instant-eval.ts";
@@ -129,6 +132,11 @@ export interface EmptyContent {
 export const AGGREGATE_HISTORY_NOTE =
   "An aggregate built from a department lists each member's traces from the day that member joined it. Older traces stay in the member project.";
 
+const FAILURE_SHOWN_ABOVE_COPY: EmptyContent = {
+  title: "No judged results to show",
+  description: "These results were not judged. Retry the Instant Eval above to judge them.",
+};
+
 /**
  * What an empty table says about the eval chip in the query, or null when no
  * chip explains it. A chip with no run for this scope matches no rows here, and
@@ -139,6 +147,7 @@ function instantEvalEmptyContent({
   hasUnjudgedEval,
   hasUnjudgeableEval,
   failedEvalMessage,
+  failureShownAbove,
   finishedEmptyRun,
   skippedEmptyRun,
 }: {
@@ -146,9 +155,12 @@ function instantEvalEmptyContent({
   hasUnjudgedEval: boolean;
   hasUnjudgeableEval: boolean;
   failedEvalMessage: string | null;
+  failureShownAbove: boolean;
   finishedEmptyRun: FinishedEmptyRun | null;
   skippedEmptyRun: { priceUsd: number } | null;
 }): EmptyContent | null {
+  // The bar over the table already says why and offers Retry, so the table does not repeat it.
+  if (failureShownAbove) return { ...FAILURE_SHOWN_ABOVE_COPY };
   if (failedEvalMessage) {
     return { title: "The Instant Eval did not finish", description: failedEvalMessage };
   }
@@ -212,6 +224,7 @@ export function emptyContent({
   hasUnjudgedEval = false,
   hasUnjudgeableEval = false,
   failedEvalMessage = null,
+  failureShownAbove = false,
   finishedEmptyRun = null,
   skippedEmptyRun = null,
   isAggregate = false,
@@ -227,6 +240,8 @@ export function emptyContent({
   hasUnjudgeableEval?: boolean;
   /** Why an eval chip's run failed, when one did. */
   failedEvalMessage?: string | null;
+  /** The bar over the table shows a failed run with its reason and Retry. */
+  failureShownAbove?: boolean;
   /** An eval chip's run finished and matched nothing: what it judged and what it cost. */
   finishedEmptyRun?: FinishedEmptyRun | null;
   /** An eval chip's run finished with every row skipped: what it cost. */
@@ -239,6 +254,7 @@ export function emptyContent({
     hasUnjudgedEval,
     hasUnjudgeableEval,
     failedEvalMessage,
+    failureShownAbove,
     finishedEmptyRun,
     skippedEmptyRun,
   });
@@ -422,11 +438,17 @@ export const EmptyFilterState: React.FC = () => {
     : evalChips.find((chip) => chip.runId === null);
   const requestSubmit = useSearchSubmitRequestStore((s) => s.requestSubmit);
   const runs = useInstantEvalRunStore((s) => s.runs);
+  const stoppedByUser = useInstantEvalRunStore((s) => s.stoppedByUser);
+  const settled = useInstantEvalRunStore((s) => s.settled);
   const retry = useRetryInstantEval();
   const failed = failedInstantEvalChip({ chips: evalChips, runs });
   const skipped = skippedEmptyRunOf({ chips: evalChips, runs });
-  // A failed run, or one that skipped every row, is started again the same way.
-  const retryChipKey = failed?.chip.key ?? skipped?.chip.key ?? null;
+  const failureShownAbove =
+    bannerInstantEvalChip({ chips: evalChips, state: { runs, stoppedByUser, settled } })?.phase ===
+    "failed";
+  // A failed run, or one that skipped every row, is started again the same way; the
+  // bar's own Retry covers a failure it shows.
+  const retryChipKey = failureShownAbove ? null : (failed?.chip.key ?? skipped?.chip.key ?? null);
 
   const hasFilters = queryText.trim().length > 0;
   const rangeHours = (timeRange.to - timeRange.from) / MS_PER_HOUR;
@@ -438,6 +460,7 @@ export const EmptyFilterState: React.FC = () => {
     hasUnjudgedEval: Boolean(unjudgedChip),
     hasUnjudgeableEval,
     failedEvalMessage: failed ? instantEvalFailureMessage({ run: failed.run }) : null,
+    failureShownAbove,
     finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
     skippedEmptyRun: skipped,
     isAggregate: isAggregateProjectKind(project?.kind),

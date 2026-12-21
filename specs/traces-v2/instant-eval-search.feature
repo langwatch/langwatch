@@ -422,6 +422,14 @@ Feature: Instant Evals inside the Trace Explorer
       And neither the bar nor the empty table says the run is still judging
 
     @integration
+    Scenario: A failed run over an empty table says why once
+      Given a run behind the query's eval chip that stopped before it finished
+      And the table has no rows
+      Then the bar over the table says why, with Retry
+      And the empty table reads "No judged results to show" without repeating the reason
+      And Retry is offered once
+
+    @integration
     Scenario: A failed chip keeps its bar when a later chip has settled
       Given two eval chips, where the earlier run failed and the later run settled
       When the table shows its results
