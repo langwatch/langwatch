@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { workflowPinChoicesOf, workflowPinCommitMessage } from "../evaluator-workflow-pin.rules.ts";
 
-/** Each pin's number is its suffix: a_2 is version 2 of workflow_a. */
-const pinNumbers = new Map(
-  ["a_1", "a_2", "a_3", "b_1"].map((id) => [id, Number(id.split("_")[1])] as const),
-);
-
 const version = (
   number: number,
   workflowVersionId: string | null,
@@ -19,7 +14,6 @@ describe("which workflow pins a person chose", () => {
     it("calls every pin and the row automatic", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [version(1, "a_1"), version(2, "a_1")],
         }),
@@ -31,7 +25,6 @@ describe("which workflow pins a person chose", () => {
     it("keeps that pin, and later versions holding it, as chosen", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
           versions: [
             version(3, "a_2", "Renamed"),
@@ -45,7 +38,6 @@ describe("which workflow pins a person chose", () => {
     it("calls a later pin on another workflow automatic", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_b", workflowVersionId: "b_1" },
           versions: [
             version(1, "a_1", workflowPinCommitMessage("1")),
@@ -58,7 +50,6 @@ describe("which workflow pins a person chose", () => {
     it("forgets the choice once a version unpins", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [
             version(1, "a_1", workflowPinCommitMessage("1")),
@@ -71,22 +62,30 @@ describe("which workflow pins a person chose", () => {
   });
 
   describe("when the previous release wrote its version message", () => {
-    /** @scenario "The upgrade step unpins an evaluator kept up to date with the previous release's Use version" */
-    it("calls a move from one pin to the next automatic", () => {
+    /** @scenario "The upgrade step keeps an evaluator moved with the previous release's Use version" */
+    it("keeps a move from a pin without a message, which a later fill may have written", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
           versions: [version(1, "a_1"), version(2, "a_2", "Runs workflow version 2")],
         }),
-      ).toEqual({ automaticVersionIds: ["v1", "v2"], automaticRow: true });
+      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
+    });
+
+    /** @scenario "The upgrade step keeps a pin set while the previous release's step filled an older one" */
+    it("keeps a pin set after the step read an older published version, then filled it", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
+          versions: [version(1, "a_1"), version(2, "a_2", "Runs workflow version 2")],
+        }),
+      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
     });
 
     /** @scenario "The upgrade step keeps a pin set with the previous release's Pin version" */
     it("keeps a pin it set on a version that held none", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [version(1, null), version(2, "a_1", "Runs workflow version 1")],
         }),
@@ -96,7 +95,6 @@ describe("which workflow pins a person chose", () => {
     it("keeps a pin it set when the version before was pinned to the same version afterwards", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [version(1, "a_1"), version(2, "a_1", "Runs workflow version 1")],
         }),
@@ -107,7 +105,6 @@ describe("which workflow pins a person chose", () => {
     it("keeps a chosen pin moved to the next version as chosen", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
           versions: [
             version(1, null),
@@ -122,7 +119,6 @@ describe("which workflow pins a person chose", () => {
     it("keeps a pin this release chose, moved with the previous release's message", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
           versions: [
             version(1, "a_1"),
@@ -137,18 +133,8 @@ describe("which workflow pins a person chose", () => {
     it("keeps a pin whose earlier version was pinned later to a newer version", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [version(1, "a_2"), version(2, "a_1", "Runs workflow version 1")],
-        }),
-      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
-    });
-
-    it("keeps a pin when the earlier pin's number is not known", () => {
-      expect(
-        workflowPinChoicesOf({
-          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
-          versions: [version(1, "a_1"), version(2, "a_2", "Runs workflow version 2")],
         }),
       ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
     });
@@ -156,7 +142,6 @@ describe("which workflow pins a person chose", () => {
     it("keeps the previous release's message on another workflow as chosen", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_b", workflowVersionId: "b_1" },
           versions: [
             version(1, "a_1", workflowPinCommitMessage("1")),
@@ -171,7 +156,6 @@ describe("which workflow pins a person chose", () => {
     it("calls the row automatic", () => {
       expect(
         workflowPinChoicesOf({
-          pinNumbers,
           row: { workflowId: "workflow_a", workflowVersionId: "a_1" },
           versions: [],
         }),

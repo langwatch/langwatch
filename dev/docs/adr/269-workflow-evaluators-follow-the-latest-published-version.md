@@ -39,17 +39,15 @@ reach an online evaluation or guardrail.
    that monitor's version. The dialog lists what follows the latest apart from what is pinned. No
    module gains a peer.
 4. **A pin someone chose is told apart by its version history.** Walking an evaluator's versions
-   oldest first, a pin is chosen when a version wrote it with `Stays on workflow version N`, or
-   with #10755's `Runs workflow version N`, unless the history proves that version was #10755's
-   "Use version N": the version before it held a pin on the same workflow whose number is below
-   N. "Use version N" moved one pin to a newer publish and was the only way to keep up with
-   publishes, so a proven move keeps the pin chosen or automatic, as it was. Any history that does
-   not prove the move (an unknown or deleted predecessor pin, or one #10755's step pinned later to
-   the same or a newer version) keeps the pin: keeping a pin never changes what an evaluator runs
-   compared with the previous release, unpinning does. A chosen pin stays chosen while later versions keep the
-   same workflow and pin, or move it within that workflow that way. Every other pin was
-   written for someone:
-   at create, on a workflow change, or in place by #10755's step
+   oldest first, a pin is chosen when a version wrote it from the editor, with
+   `Stays on workflow version N` or #10755's `Runs workflow version N`. #10755 wrote that message
+   for "Pin version N" and for "Use version N", and its step filled empty pins in place at any
+   time, also after a person pinned, so the history cannot prove a "Use version N" was a move
+   from a pin written for someone. Both count as chosen: keeping a pin never changes what an
+   evaluator runs compared with the previous release, unpinning does. An evaluator kept up to
+   date with "Use version N" stays pinned and its editor offers the unpin. A chosen pin stays
+   chosen while later versions keep the same workflow and pin. Every other pin was written for
+   someone: at create, on a workflow change, or in place by #10755's step
    (`evaluator-workflow-pin.rules.ts`). No new column is needed, so the previous release reads
    every row this release writes.
 5. **`evaluator:unpin-automatic-workflow-versions`** is a background, checkpointed, idempotent
