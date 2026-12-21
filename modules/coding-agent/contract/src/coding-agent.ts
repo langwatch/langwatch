@@ -97,7 +97,7 @@ const codingAgentSessionSchemaDefinition = z
     repositoryName: z.string(),
     gitBranch: z.string(),
     gitBranches: z.array(z.string()),
-    /** Each branch with the repository it was declared in; empty on a row folded before 00148. */
+    /** Each branch with the repository it was declared in; empty on a row folded before 00149. */
     gitBranchRepositories: z.array(codingAgentSessionBranchRepositorySchema).default([]),
     /** Where the session's usage went; empty on a row folded before 00099. */
     usageByContext: z.array(codingAgentSessionContextUsageSchema).default([]),

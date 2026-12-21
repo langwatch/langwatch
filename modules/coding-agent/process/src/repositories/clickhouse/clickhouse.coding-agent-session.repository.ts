@@ -190,7 +190,7 @@ interface ClickHouseWriteRecord {
   RepositoryName: string;
   GitBranch: string;
   GitBranches: string[];
-  // Array(Tuple(RepositoryHost, RepositoryOwner, RepositoryName, Branch)), migration 00148.
+  // Array(Tuple(RepositoryHost, RepositoryOwner, RepositoryName, Branch)), migration 00149.
   GitBranchRepositories: [string, string, string, string][];
   GitWorktree: string;
   Title: string;
@@ -1528,7 +1528,7 @@ const asContextUsageRows = (value: unknown): CodingAgentSessionContextUsage[] =>
       })
     : [];
 
-/** Parse `GitBranchRepositories`; a row from before 00148 carries the DEFAULT []. */
+/** Parse `GitBranchRepositories`; a row from before 00149 carries the DEFAULT []. */
 const asBranchRepositories = (value: unknown): CodingAgentSessionBranchRepository[] =>
   Array.isArray(value)
     ? value.map((entry) => {

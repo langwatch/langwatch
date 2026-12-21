@@ -387,7 +387,7 @@ export class CodingAgentSessionLogProjection {
   }
 
   /**
-   * The pairs a fold extends. State folded before 00148 holds names only, absent from a cached
+   * The pairs a fold extends. State folded before 00149 holds names only, absent from a cached
    * entry; those names were driven in the session's repository, so they take it before a new pair.
    */
   private pairsSeededFromNames(base: CodingAgentSessionData): CodingAgentSessionBranchRepository[] {

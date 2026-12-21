@@ -76,7 +76,7 @@ export class CodingAgentSessionListPullRequestService {
 
   /**
    * Each branch with the repository it was declared in. A branch with none on record (a row
-   * folded before 00148, or a declaration that named no repository) takes the session's.
+   * folded before 00149, or a declaration that named no repository) takes the session's.
    */
   private branchRepositoriesOf(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
     const declared = new Set(session.gitBranchRepositories.map((entry) => entry.branch));

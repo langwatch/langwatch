@@ -46,7 +46,7 @@ function createProjection(): CodingAgentSessionFoldProjection {
   });
 }
 
-/** Fold state cached before 00148: the session's repository and branch names, no pairs. */
+/** Fold state cached before 00149: the session's repository and branch names, no pairs. */
 function stateCachedBeforePairs(branches: string[]): CodingAgentSessionState {
   const { gitBranchRepositories: _absent, ...cached } = {
     ...createProjection().init(),

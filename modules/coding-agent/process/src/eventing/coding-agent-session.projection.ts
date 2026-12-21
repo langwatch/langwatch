@@ -296,7 +296,7 @@ export interface CodingAgentSessionRow {
   gitBranch: string;
   /** Every branch the session reported, bounded and first-seen (00077). */
   gitBranches: string[];
-  /** Each branch with the repository it was declared in (00148); empty on an older row. */
+  /** Each branch with the repository it was declared in (00149); empty on an older row. */
   gitBranchRepositories: CodingAgentSessionBranchRepository[];
   gitWorktree: string;
   title: string;

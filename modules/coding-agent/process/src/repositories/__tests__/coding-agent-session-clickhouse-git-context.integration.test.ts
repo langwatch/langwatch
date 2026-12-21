@@ -491,7 +491,7 @@ describe.skipIf(clickHouseUrl === null)("coding_agent_sessions git context round
   /** @scenario "A session row from before branches kept their repository decodes with none" */
   it("decodes a row written before the branch repository column with its names only", async () => {
     const sessionId = `${tag}-pre-branch-repositories`;
-    // A writer from before migration 00148 emits no GitBranchRepositories field, so ClickHouse
+    // A writer from before migration 00149 emits no GitBranchRepositories field, so ClickHouse
     // supplies the column's DEFAULT [].
     await ch.insert({
       table: "coding_agent_sessions",
