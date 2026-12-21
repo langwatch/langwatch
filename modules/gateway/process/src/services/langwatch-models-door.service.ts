@@ -58,6 +58,8 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   payer: Pick<LangwatchModelsPayerService, "paymentOf">;
   /** The routed Instant flag for the project within its organization. */
   isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
+  isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
 }>;
 
 /** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
@@ -228,6 +230,15 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
+    const organizationId = envelope.organization_id;
+    if (!(await this.collaborators.isModelsApiReleased({ organizationId }))) {
+      const answer = refusal(
+        400,
+        "model_not_allowed",
+        "LangWatch models are not on for this organisation",
+      );
+      return { outcome: "refused", answer };
+    }
     const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
     try {
       return await this.judgeBy({

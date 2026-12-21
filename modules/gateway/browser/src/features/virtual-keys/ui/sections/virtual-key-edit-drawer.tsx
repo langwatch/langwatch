@@ -1,3 +1,4 @@
+import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { Drawer } from "@langwatch/design-system/drawer";
 import { FieldInfoTooltip } from "@langwatch/design-system/field-info-tooltip";
 import {
@@ -10,6 +11,7 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import {
   defaultVirtualKeyConfig,
   type VirtualKeyApplicableBudgets,
@@ -436,6 +438,8 @@ export function VirtualKeyEditDrawer({
   const [rpd, setRpd] = useState<string>("");
   const [maxOpenSessions, setMaxOpenSessions] = useState<string>("");
   const [langwatchModels, setLangwatchModels] = useState(false);
+  const langwatchModelsReleased =
+    useUiFlags().flag(FrontendFlags.release_langwatch_models_api) === true;
   const [expiration, setExpiration] = useState<VirtualKeyExpirationValue>(NEVER_EXPIRES);
   const [expiryFieldError, setExpiryFieldError] = useState<string | null>(null);
 
@@ -718,8 +722,8 @@ export function VirtualKeyEditDrawer({
               isLoading={orgProvidersQuery.isLoading}
             />
 
-            <Separator />
             <VirtualKeyLangwatchModelsSection
+              offered={langwatchModelsReleased}
               value={langwatchModels}
               onChange={setLangwatchModels}
             />

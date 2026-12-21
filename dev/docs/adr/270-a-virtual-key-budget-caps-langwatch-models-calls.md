@@ -32,6 +32,7 @@
 4. **Opt-in per key, off by default.** `VirtualKey.config.langwatchModels` (boolean, default false, in the existing JSON column: no migration). Set by one checkbox on the key's edit drawer, or `config.langwatchModels` on the API. Off, the key is refused exactly as today. On, the key's served list gains the LangWatch models beside its own providers. It is a separate switch, not an entry in `modelsAllowed`, because `modelsAllowed: null` means "every model" and must not silently start spending on LangWatch models for every existing key.
 5. **System One and Decisions only.** The gateway admits a virtual key on those two operations by name; `/v1/pii/*` keeps its Strict payer and stays LangWatch API key only, and the list served to a virtual key leaves the PII model out. Chat completions and Responses, when they land, add their operation to that list deliberately.
 6. **A project the key reaches carries the call.** The judge's spend and rate share are per project, so the switch acts only while the key has a trace project its scopes reach (the reach check agent targets use). Every key saved today names a trace project, so no save is refused for it; a key whose scopes no longer reach it, or an older key with none, is offered no LangWatch models and is refused as today, with a message naming the fix. The gateway sends the project from the same config snapshot that admitted the key, never the one its sign-in token was made with, so a key moved between projects is never let in for one and charged to the other.
+7. **Only where the organisation has LangWatch models.** The `release_langwatch_models_api` release gates a virtual key's call as it gates a LangWatch API key's sign-in: the door refuses System One and Decisions with 400 `model_not_allowed` before the payer or the judge, and the drawer shows no checkbox. A key switched on keeps its setting, and calls again once the release is on.
 
 ## Consequences
 
@@ -44,3 +45,4 @@
 
 - v1, 2026-12-21: draft with both options and the recommendation; decision 1 open for the owner.
 - v2, 2026-12-21, captain Sergio: option A accepted, and LangWatch models are one checkbox on the key's edit drawer, off by default (decision 4).
+- v3, 2026-12-21: review found the release was asked only of LangWatch API keys; decision 7 gates virtual keys too.

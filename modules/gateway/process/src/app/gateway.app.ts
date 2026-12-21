@@ -324,7 +324,10 @@ import { GatewaySpendErasureService } from "../services/gateway-spend-erasure.se
 import { GatewayTraceErasureService } from "../services/gateway-trace-erasure.service.ts";
 import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-key.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
-import { LangwatchModelsKeyService } from "../services/langwatch-models-door-key.service.ts";
+import {
+  LANGWATCH_MODELS_RELEASE_FLAG,
+  LangwatchModelsKeyService,
+} from "../services/langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
 import { LangwatchModelsPayerService } from "../services/langwatch-models-payer.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
@@ -1448,6 +1451,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         setup.dependencies.featureFlags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, {
           kind: "project",
           projectId,
+          organizationId,
+        }),
+      isModelsApiReleased: ({ organizationId }) =>
+        setup.dependencies.featureFlags.isEnabled(LANGWATCH_MODELS_RELEASE_FLAG, {
+          kind: "organization",
           organizationId,
         }),
     });

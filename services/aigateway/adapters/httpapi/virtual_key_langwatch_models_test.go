@@ -68,6 +68,7 @@ func TestModelsList_OptedInVirtualKey_ShowsLangWatchAndProviderModels(t *testing
 	assert.Contains(t, listed, "langwatch/instant-preview")
 	assert.Contains(t, listed, "langwatch/evals-preview")
 	assert.Contains(t, listed, "gpt-5-mini", "the key's own provider models stay listed")
+	assert.NotContains(t, listed, "langwatch/pii-redaction-1", "PII stays on LangWatch API keys")
 }
 
 // @scenario "A virtual key at its budget is refused before any model runs"

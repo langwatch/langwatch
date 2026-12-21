@@ -93,6 +93,20 @@ Feature: A virtual key with its own budget calls LangWatch models
     And the call is billed as a model call
 
   @unit
+  Scenario: A virtual key's call is refused while its organisation has no LangWatch models
+    Given an organisation without the LangWatch models release
+    And a System One or Decisions call from a virtual key with LangWatch models switched on
+    When the door answers the call
+    Then the call is refused with code "model_not_allowed"
+    And the judge is not asked and nothing is charged
+
+  @integration
+  Scenario: The drawer offers LangWatch models only where the organisation has them
+    Given an organisation without the LangWatch models release
+    When an admin edits a virtual key
+    Then the drawer shows no "LangWatch models" switch
+
+  @unit
   Scenario: The spend row of a virtual key's call names the key
     Given a judged call from a virtual key priced at 0.10 USD
     When the judge's priced call is recorded as spend
