@@ -579,6 +579,38 @@ describe("experimentResultsCommand()", () => {
       });
 
       /** @scenario "User keeps only chosen rows by index" */
+      it("lists a row one target of the run has no entry for", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          dataset: comparisonResults.dataset.filter(
+            (row) => !(row.index === 1 && row.targetId === "target_b"),
+          ),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,1" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.meta).toMatchObject({ missingIndex: [1] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("lists a row one repetition has no entry for", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...sampleResults,
+          repeat: 2,
+          dataset: [{ index: 0, entry: { input: "q" } }],
+          evaluations: [],
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.meta).toMatchObject({ missingIndex: [0] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
       it("never lists a row the run holds that --exclude-index dropped", async () => {
         mockGetRunResults.mockResolvedValue(sampleResults);
         const result = await experimentResultsCommand({

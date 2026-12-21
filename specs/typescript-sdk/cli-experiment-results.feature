@@ -119,7 +119,7 @@ Feature: CLI evaluation results command
     When I run `langwatch experiment results <experiment> --index 0,2`
     Then the answer carries only rows 0 and 2 with their evaluations
     And the table says no rows matched when none of the indices exist
-    And `meta.missingIndex` lists every named row the run holds no entry for, with a warning on stderr
+    And `meta.missingIndex` lists every named row that some target or repetition holds no entry for, with a warning on stderr
 
   @unit
   Scenario: User keeps only one target of a run that compares several

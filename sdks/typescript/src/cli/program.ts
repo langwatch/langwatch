@@ -1857,7 +1857,7 @@ function registerExperimentCommands(program: Command): void {
       .option("--evaluator <name>", "Show only this evaluator's column")
       .option(
         "--index <list>",
-        "Keep only these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition; the answer gives each row as datasetRow, and meta.missingIndex lists named rows the run holds no entry for",
+        "Keep only these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition; the answer gives each row as datasetRow, and meta.missingIndex lists named rows that some target or repetition holds no entry for",
       )
       .option(
         "--exclude-index <list>",

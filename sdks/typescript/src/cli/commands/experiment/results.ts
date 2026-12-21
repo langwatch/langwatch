@@ -216,22 +216,32 @@ const selectByIndex = <Row extends { entry: { index: number } }>({
     return (keep === null || keep.includes(datasetRow)) && !drop?.includes(datasetRow);
   });
 
-/** Rows `--index` named that no entry carries, warned on stderr so a gap never reads as a pass. */
+/**
+ * Rows `--index` named that lack an entry for some target in scope (every target the run's
+ * entries name, or the `--target` one) or some repetition. Warned on stderr so a gap never
+ * reads as a pass.
+ */
 const missingRowsOf = ({
   rows,
   keep,
   repeat,
 }: {
-  rows: { entry: { index: number } }[];
+  rows: { entry: { index: number; targetId?: string | null } }[];
   keep: number[] | null;
   repeat: number;
 }): number[] | null => {
   if (keep === null) return null;
-  const present = new Set(rows.map((row) => datasetRowOf({ index: row.entry.index, repeat })));
-  const missing = keep.filter((datasetRow) => !present.has(datasetRow));
+  const present = new Set(rows.map(({ entry }) => rowKey(entry.index, entry.targetId)));
+  const targets = [...new Set(rows.map(({ entry }) => entry.targetId ?? ""))];
+  const repetitions = Array.from({ length: repeat }, (_, k) => k);
+  const missing = keep.filter((datasetRow) =>
+    targets.some((targetId) =>
+      repetitions.some((k) => !present.has(rowKey(datasetRow * repeat + k, targetId))),
+    ),
+  );
   if (missing.length > 0) {
     console.error(
-      chalk.yellow(`No result for dataset rows ${missing.join(", ")} named by --index.`),
+      chalk.yellow(`No full result for dataset rows ${missing.join(", ")} named by --index.`),
     );
   }
   return missing;
@@ -625,7 +635,7 @@ export const experimentResultsCommand = async ({
           evaluator: evaluatorFilter ?? null,
           index: selection.keep,
           excludeIndex: selection.drop,
-          /** Rows `--index` named that the run holds no entry for at all. */
+          /** Rows `--index` named that some target or repetition holds no entry for. */
           missingIndex,
           target,
         },
