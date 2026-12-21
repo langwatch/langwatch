@@ -291,7 +291,7 @@ export function startSettleForThisCall({
   spawnImpl?: typeof spawn;
 }): void {
   const callPid = readProcessGroup({ pid: process.pid }) ?? undefined;
-  spawnSettle({ ref, sessionId, callPid, ...(spawnImpl ? { spawnImpl } : {}) });
+  spawnSettle({ ref, sessionId, callPid, spawnImpl });
 }
 
 /** Whether anything in the Bash call's process group still runs, not only its leader. */
