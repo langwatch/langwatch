@@ -700,9 +700,25 @@ function mapNarrowProjection({
   keys: readonly string[];
   as?: string;
 }): string {
-  const entries = keys.map((key) => `'${key}', ${column}['${key}']`).join(", ");
+  return mapOfKeyTokens({ column, keyTokens: keys.map((key) => `'${key}'`), as });
+}
+
+/** The narrow map of {@link mapNarrowProjection} over SQL key tokens: `'key'` or `{param:String}`. */
+function mapOfKeyTokens({
+  column,
+  keyTokens,
+  as = column,
+}: {
+  column: string;
+  keyTokens: readonly string[];
+  as?: string;
+}): string {
+  const entries = keyTokens.map((token) => `${token}, ${column}[${token}]`).join(", ");
   return `map(${entries}) AS ${as}`;
 }
+
+/** A map key a narrow projection can carry: a quoted literal or a String query parameter. */
+const MAP_KEY_TOKEN = String.raw`'[^'\]\\]+'|\{[A-Za-z_][A-Za-z0-9_]*:String\}`;
 
 /** {@link mapNarrowProjection} for stored_spans `SpanAttributes`, under the join's own name. */
 export function spanAttributesNarrowProjection(keys: readonly string[]): string {
@@ -711,8 +727,8 @@ export function spanAttributesNarrowProjection(keys: readonly string[]): string 
 
 /**
  * Projection of a `Map` column: a map of the keys a query reads when every mention is a plain
- * `Column['key']` access, otherwise the bare column. A generic use (`mapKeys(Column)`, a
- * parameterised key) keeps the whole map.
+ * `Column['key']` or `Column[{param:String}]` access, otherwise the bare column. A generic use
+ * (`mapKeys(Column)`, `mapContains(Column, k)`, a computed key) keeps the whole map.
  */
 export function narrowMapColumnProjection({
   column,
@@ -727,13 +743,13 @@ export function narrowMapColumnProjection({
   const escaped = column.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const allRefs = joined.match(new RegExp(`(?<!\\w)${escaped}\\b`, "g")) ?? [];
   const keyMatches = [
-    ...joined.matchAll(new RegExp(`(?<!\\w)${escaped}\\['([^'\\]\\\\]+)'\\]`, "g")),
+    ...joined.matchAll(new RegExp(`(?<!\\w)${escaped}\\[(${MAP_KEY_TOKEN})\\]`, "g")),
   ];
   if (keyMatches.length === 0 || keyMatches.length !== allRefs.length) {
     return column;
   }
-  const keys = [...new Set(keyMatches.map((match) => match[1]!))];
-  return mapNarrowProjection({ column, keys, as });
+  const keyTokens = [...new Set(keyMatches.map((match) => match[1]!))];
+  return mapOfKeyTokens({ column, keyTokens, as });
 }
 
 /**

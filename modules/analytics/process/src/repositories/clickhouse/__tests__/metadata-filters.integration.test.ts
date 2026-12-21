@@ -169,3 +169,87 @@ describe("analytics metadata filters", () => {
     });
   });
 });
+
+/** Two versions of one trace: the older one held the metadata value, the latest does not. */
+describe("analytics metadata value filter over a re-written trace", () => {
+  const tenantId = "test-analytics-metadata-latest-version";
+  const traceRow = ({
+    id,
+    attributes,
+    updatedAt,
+  }: {
+    id: string;
+    attributes: Record<string, string>;
+    updatedAt: number;
+  }) => ({
+    ...traceSummaryRow({ id: "sdk", attributes: { "metadata.outcome": "ok" } }),
+    ProjectionId: `proj-${tenantId}-${id}`,
+    TenantId: tenantId,
+    TraceId: `${tenantId}-${id}`,
+    Attributes: attributes,
+    UpdatedAt: new Date(updatedAt),
+  });
+  let ch: ClickHouseClient;
+
+  const deleteTenantRows = () =>
+    deleteMigratedTenantRows({ client: ch, tenantId, tables: ["trace_summaries"] });
+
+  beforeAll(async () => {
+    ch = (await startMigratedClickHouse()).client;
+    await deleteTenantRows();
+    await ch.insert({
+      table: "trace_summaries",
+      values: [
+        traceRow({ id: "rewritten", attributes: { "metadata.outcome": "ok" }, updatedAt: T0 }),
+        traceRow({
+          id: "rewritten",
+          attributes: { "metadata.outcome": "fail" },
+          updatedAt: T0 + 1000,
+        }),
+        traceRow({ id: "steady", attributes: { outcome: "ok" }, updatedAt: T0 }),
+      ],
+      format: "JSONEachRow",
+      clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await deleteTenantRows();
+  });
+
+  const countWith = async (filters: Filters): Promise<number> => {
+    resetParamCounter();
+    const { sql, params } = buildTimeseriesQuery({
+      ...WINDOW,
+      projectId: tenantId,
+      series: [SERIES],
+      filters,
+    });
+    const result = await ownProjectReaderOver({ client: ch, projectId: tenantId }).query({
+      query: sql,
+      query_params: params,
+      format: "JSONEachRow",
+    });
+    const rows = (await result.json()) as Record<string, number | string>[];
+    return rows
+      .filter((row) => row.period === "current")
+      .reduce((sum, row) => sum + Number(row[SERIES.alias] ?? 0), 0);
+  };
+
+  it("matches each trace on its latest version only", async () => {
+    expect(await countWith({ "metadata.value": { outcome: ["ok"] } })).toBe(1);
+    expect(await countWith({ "metadata.value": { outcome: ["fail"] } })).toBe(1);
+  });
+
+  it("counts a re-written trace once", async () => {
+    expect(await countWith({ "metadata.value": { outcome: ["ok", "fail"] } })).toBe(2);
+  });
+
+  it("reads a key the narrow map carries twice", async () => {
+    const filters = { "traces.origin": ["application"] } as Filters;
+    expect(
+      await countWith({ ...filters, "metadata.value": { "langwatch.origin": ["application"] } }),
+    ).toBe(0);
+    expect(await countWith({ ...filters, "metadata.value": { outcome: ["ok"] } })).toBe(1);
+  });
+});

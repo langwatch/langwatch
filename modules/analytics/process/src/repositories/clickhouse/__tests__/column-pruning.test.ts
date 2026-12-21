@@ -215,6 +215,46 @@ describe("column-pruning", () => {
       });
     });
 
+    describe("when an evaluation score chart is filtered by a metadata value", () => {
+      const scoreChart = () =>
+        buildTimeseriesQuery({
+          ...baseInput,
+          series: [
+            {
+              metric: "evaluations.evaluation_score" as AnalyticsSeries["metric"],
+              aggregation: "avg" as const,
+              key: "evaluator-1",
+            },
+          ],
+          filters: {
+            "traces.origin": ["application"],
+            "metadata.value": { env: ["prod"] },
+          },
+        });
+
+      /** @scenario A metadata value filter reads only the Attributes keys it names */
+      it("carries a narrow map of the literal and parameterised keys", () => {
+        const { sql } = scoreChart();
+        expect(sql).toContain("map('langwatch.origin', Attributes['langwatch.origin'], ");
+        for (const suffix of ["canonical", "lw", "bare"]) {
+          const param = `{customMeta_0_${suffix}:String}`;
+          expect(sql).toContain(`${param}, Attributes[${param}]`);
+        }
+      });
+
+      it("does not select the whole Attributes map", () => {
+        const { sql } = scoreChart();
+        expect(sql).not.toMatch(/,\s*Attributes\s+FROM\s+trace_summaries/);
+      });
+
+      it("keeps the latest version with argMax, reading trace_summaries once", () => {
+        const { sql } = scoreChart();
+        expect(sql).toContain("argMax(__latest_row, __version)");
+        expect(sql).not.toContain("sipHash128");
+        expect(sql.match(/FROM trace_summaries/g)).toHaveLength(1);
+      });
+    });
+
     describe("when a query needs no metadata grouping or filtering", () => {
       /** @scenario A pure numeric metric does not read the wide Attributes map */
       it("does not read the Attributes map", () => {
