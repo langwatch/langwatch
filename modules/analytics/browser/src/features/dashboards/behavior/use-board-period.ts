@@ -32,12 +32,33 @@ import { periodChanged } from "../model/dashboard-usage-events.ts";
 /** Kept for the signed-in reader only; a custom window is never kept, as it goes stale. */
 const REMEMBERED_RANGE_KEY = "langwatch.dashboard.range";
 
+// Read once per reader and kept while a board is mounted, so another tab's save waits for a reload.
+let remembered: { value: string | null } | undefined;
+const rememberedListeners = new Set<() => void>();
+
 function rememberedRange(): string | null {
-  return readerUiStorage.getItem(REMEMBERED_RANGE_KEY);
+  remembered ??= { value: readerUiStorage.getItem(REMEMBERED_RANGE_KEY) };
+  return remembered.value;
+}
+
+function subscribeRemembered(listener: () => void): () => void {
+  rememberedListeners.add(listener);
+  const stopReader = onUiStorageReaderChange(() => {
+    remembered = void 0;
+    listener();
+  });
+  return () => {
+    stopReader();
+    rememberedListeners.delete(listener);
+    if (rememberedListeners.size === 0) remembered = void 0;
+  };
 }
 
 function rememberRange(next: BoardRangeReading): void {
-  if (!next.custom) readerUiStorage.setItem(REMEMBERED_RANGE_KEY, next.range);
+  if (next.custom) return;
+  readerUiStorage.setItem(REMEMBERED_RANGE_KEY, next.range);
+  remembered = { value: next.range };
+  for (const listener of rememberedListeners) listener();
 }
 
 /** The address is written either way; only a new period is an event. */
@@ -59,7 +80,7 @@ export function useBoardRange() {
   const analytics = useUiAnalytics();
   const query = host.route().query;
   // A hook rather than a plain read, so a change of signed-in member is read without a remount.
-  const remembered = useSyncExternalStore(onUiStorageReaderChange, rememberedRange);
+  const remembered = useSyncExternalStore(subscribeRemembered, rememberedRange);
   const reading = parseBoardRange({
     range: query.range,
     from: query.from,

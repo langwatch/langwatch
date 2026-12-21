@@ -168,7 +168,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # Decision: a custom range whose end is still ahead keeps the member's refresh
 
   @unit
-  Scenario: AC19g An address without a usable custom window reads the default range
+  Scenario: AC19g An address without a usable custom window reads the remembered range, else the default
     Given an address with range=custom and a from or to that is missing, unreadable or reversed
     Then the board reads the remembered range, else 30 days
 

@@ -3,7 +3,11 @@
  * A custom range lives in the address beside the presets; with no range, the remembered preset.
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
-import { clearReaderUiStorage, setUiStorageReader } from "@langwatch/browser-host/storage";
+import {
+  clearReaderUiStorage,
+  readerUiStorage,
+  setUiStorageReader,
+} from "@langwatch/browser-host/storage";
 import { cleanup } from "@testing-library/react";
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,13 +28,16 @@ const TO = Date.UTC(2026, 9, 3, 18);
 
 function mount(route: AnalyticsRouteReading) {
   const latest: { current?: ReturnType<typeof useBoardPeriod> } = {};
+  let bump: () => void = () => void 0;
   function Probe() {
+    const [, setTick] = useState(0);
+    bump = () => setTick((tick) => tick + 1);
     latest.current = useBoardPeriod();
     return null;
   }
   const host = new StubAnalyticsHost({ flags: { release_dashboards: true }, route });
   renderDashboards({ element: <Probe />, host, answer: NO_PROCEDURES });
-  return { latest: () => latest.current!, host };
+  return { latest: () => latest.current!, host, rerender: () => act(() => bump()) };
 }
 
 describe("given a member picking a custom range", () => {
@@ -129,7 +136,7 @@ describe("given a signed-in member who picked a range before", () => {
 
   /** @scenario "AC19h The board remembers the last preset range the member picked" */
   it.each(["custom", "bogus"])("reads 30 days over a stored %s", (stored) => {
-    window.localStorage.setItem("langwatch:user:reader-1:langwatch.dashboard.range", stored);
+    readerUiStorage.setItem("langwatch.dashboard.range", stored);
 
     const { latest } = mount({ params: {}, query: {} });
 
@@ -148,6 +155,33 @@ describe("given a signed-in member who picked a range before", () => {
     const board = revisit({ pick: (first) => first.setRange("7d"), query: { range: "24h" } });
 
     expect(board.range).toBe("24h");
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("follows the signed-in member without a remount", () => {
+    readerUiStorage.setItem("langwatch.dashboard.range", "7d");
+    setUiStorageReader("reader-2");
+    readerUiStorage.setItem("langwatch.dashboard.range", "24h");
+    setUiStorageReader("reader-1");
+    const { latest } = mount({ params: {}, query: {} });
+    expect(latest().range).toBe("7d");
+
+    act(() => setUiStorageReader("reader-2"));
+    expect(latest().range).toBe("24h");
+
+    act(() => setUiStorageReader(undefined));
+    expect(latest().range).toBe("30d");
+  });
+
+  /** @scenario "AC19h The board remembers the last preset range the member picked" */
+  it("keeps its range when another tab saves one, until a reload", () => {
+    readerUiStorage.setItem("langwatch.dashboard.range", "7d");
+    const { latest, rerender } = mount({ params: {}, query: {} });
+
+    readerUiStorage.setItem("langwatch.dashboard.range", "24h");
+    rerender();
+
+    expect(latest().range).toBe("7d");
   });
 
   /** @scenario "AC19h The board remembers the last preset range the member picked" */

@@ -153,7 +153,7 @@ describe("given a custom range", () => {
     expect(boardRefreshApplies({ now: TO + 1 })).toBe(true);
   });
 
-  /** @scenario "AC19g An address without a usable custom window reads the default range" */
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
   it.each([
     [{}],
     [{ from: "2026-11-04T09:00:00Z" }],
@@ -163,7 +163,7 @@ describe("given a custom range", () => {
     expect(parseBoardRange({ range: "custom", ...window })).toEqual({ range: "30d" });
   });
 
-  /** @scenario "AC19g An address without a usable custom window reads the default range" */
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
   it("keeps reading a preset address as before", () => {
     expect(parseBoardRange({ range: "7d", from: "2026-11-04T09:00:00Z" })).toEqual({
       range: "7d",
@@ -177,6 +177,10 @@ describe("given a remembered range", () => {
   it("reads it where the address names no usable range", () => {
     expect(parseBoardRange({ fallback: "7d" })).toEqual({ range: "7d" });
     expect(parseBoardRange({ range: "nonsense", fallback: "live" })).toEqual({ range: "live" });
+  });
+
+  /** @scenario "AC19g An address without a usable custom window reads the remembered range, else the default" */
+  it("reads the remembered range over an unusable custom window", () => {
     expect(parseBoardRange({ range: "custom", fallback: "7d" })).toEqual({ range: "7d" });
   });
 
