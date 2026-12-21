@@ -24,6 +24,15 @@ import { Download } from "react-feather";
 
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { cellText, readKey } from "../../../model/experiments/BatchEvaluationV2/utils.ts";
+import {
+  legacyBatchAverageOf,
+  legacyBatchCsvResultCells,
+  legacyBatchMetricOf,
+  legacyBatchResultColor,
+  legacyBatchResultLabel,
+  legacyBatchValueColor,
+  type LegacyBatchMetric,
+} from "../../../model/experiments/legacy-batch-evaluation-results.ts";
 import type { BatchEvaluation } from "../../../model/prisma-types.ts";
 
 type EvaluationGroup = {
@@ -33,7 +42,6 @@ type EvaluationGroup = {
   skipped: BatchEvaluation[];
   unknown: BatchEvaluation[];
 };
-type Metric = "passed" | "score";
 
 const CSV_FIELDS = [
   "Dataset",
@@ -60,10 +68,10 @@ const csvRowOf = (evaluation: BatchEvaluation) => [
   dataTextOf(evaluation, "input"),
   dataTextOf(evaluation, "output"),
   dataTextOf(evaluation, "expected_output"),
-  evaluation.passed ? "True" : "False",
+  legacyBatchCsvResultCells(evaluation).passed,
   evaluation.status,
   evaluation.details,
-  evaluation.score,
+  legacyBatchCsvResultCells(evaluation).score,
   evaluation.label ?? "",
   evaluation.cost,
   readableDate(evaluation.createdAt).toLocaleString(),
@@ -90,17 +98,6 @@ const groupByEvaluation = (evaluations: BatchEvaluation[]): Record<string, Evalu
   return groups;
 };
 
-const metricOf = (group: EvaluationGroup): Metric =>
-  group.processed.some((evaluation) => evaluation.score) ? "score" : "passed";
-
-const averageOf = (group: EvaluationGroup, metric: Metric) => {
-  const { processed } = group;
-  if (metric === "score") {
-    return processed.reduce((acc, curr) => acc + curr.score, 0) / processed.length;
-  }
-  return processed.filter((evaluation) => evaluation.passed).length / processed.length;
-};
-
 const StatusDot = ({ color }: { color: string }) => (
   <Box
     display="inline-block"
@@ -119,31 +116,31 @@ const EvaluationSummaryCard = ({
 }: {
   name: string;
   group: EvaluationGroup;
-  metric: Metric;
+  metric: LegacyBatchMetric;
 }) => {
-  const score = averageOf(group, metric);
+  const score = legacyBatchAverageOf({ processed: group.processed, metric });
   return (
     <Card padding="lg">
       <VStack align="start" justify="center" height="full" gap={2}>
         <Text color="fg" textStyle="body" fontWeight="medium">
           {name}
         </Text>
-        <HStack align="end" color={score < 0.5 ? "red.fg" : "green.fg"}>
+        <HStack align="end" color={legacyBatchValueColor({ value: score })}>
           <Text textStyle="metric">
-            {numeral(score).format(metric === "score" ? "0.00" : "0%")}
+            {score === null ? "-" : numeral(score).format(metric === "score" ? "0.00" : "0%")}
           </Text>
           <Text textStyle="label" marginBottom="1" opacity={0.8}>
             {metric === "score" ? "avg score" : "pass rate"}
           </Text>
         </HStack>
         <HStack textStyle="eyebrow" color="fg.muted">
-          {group.skipped.length && (
+          {group.skipped.length > 0 && (
             <Text>
               <StatusDot color="yellow.fg" />
               {group.skipped.length} skipped
             </Text>
           )}
-          {group.error.length && (
+          {group.error.length > 0 && (
             <Text>
               <StatusDot color="red.fg" />
               {group.error.length} error
@@ -196,12 +193,12 @@ const ClampedTextCell = ({ text }: { text: string }) => (
 
 const EvaluationRow = ({
   evaluation,
-  isScore,
+  metric,
   hasExpectedOutput,
   hasDetails,
 }: {
   evaluation: BatchEvaluation;
-  isScore: boolean;
+  metric: LegacyBatchMetric;
   hasExpectedOutput: boolean;
   hasDetails: boolean;
 }) => (
@@ -211,8 +208,12 @@ const EvaluationRow = ({
     {hasExpectedOutput && <ClampedTextCell text={dataTextOf(evaluation, "expected_output")} />}
     <Table.Cell color={STATUS_COLORS.get(evaluation.status)}>{evaluation.status}</Table.Cell>
     {evaluation.status === "processed" ? (
-      <Table.Cell textAlign="center" fontWeight="500" color={resultColor({ isScore, evaluation })}>
-        {resultLabel({ isScore, evaluation })}
+      <Table.Cell
+        textAlign="center"
+        fontWeight="500"
+        color={legacyBatchResultColor({ metric, evaluation })}
+      >
+        {legacyBatchResultLabel({ metric, evaluation })}
       </Table.Cell>
     ) : (
       <Table.Cell textAlign="center">-</Table.Cell>
@@ -240,7 +241,7 @@ const EvaluationTable = ({
 }: {
   name: string;
   group: EvaluationGroup;
-  metric: Metric;
+  metric: LegacyBatchMetric;
 }) => {
   const hasExpectedOutput = group.all.some((evaluation) =>
     readKey(evaluation.data, "expected_output"),
@@ -272,7 +273,7 @@ const EvaluationTable = ({
               <EvaluationRow
                 key={i}
                 evaluation={evaluation}
-                isScore={metric === "score"}
+                metric={metric}
                 hasExpectedOutput={hasExpectedOutput}
                 hasDetails={hasDetails}
               />
@@ -338,7 +339,12 @@ export default function BatchEvaluation({
         gap={6}
       >
         {groups.map(([name, group]) => (
-          <EvaluationSummaryCard key={name} name={name} group={group} metric={metricOf(group)} />
+          <EvaluationSummaryCard
+            key={name}
+            name={name}
+            group={group}
+            metric={legacyBatchMetricOf(group)}
+          />
         ))}
         <StatCard
           title="Evaluations Cost"
@@ -377,7 +383,12 @@ export default function BatchEvaluation({
           )}
           {showGroups &&
             groups.map(([name, group]) => (
-              <EvaluationTable key={name} name={name} group={group} metric={metricOf(group)} />
+              <EvaluationTable
+                key={name}
+                name={name}
+                group={group}
+                metric={legacyBatchMetricOf(group)}
+              />
             ))}
         </VStack>
       </Box>
@@ -395,26 +406,4 @@ function statusBucket(status: string): "processed" | "error" | "skipped" | "unkn
   if (status === "error") return "error";
   if (status === "skipped") return "skipped";
   return "unknown";
-}
-
-function resultColor({
-  isScore,
-  evaluation,
-}: {
-  isScore: boolean;
-  evaluation: BatchEvaluation;
-}): string {
-  if (isScore) return evaluation.score < 0.5 ? "red.fg" : "green.fg";
-  return evaluation.passed ? "green.fg" : "red.fg";
-}
-
-function resultLabel({
-  isScore,
-  evaluation,
-}: {
-  isScore: boolean;
-  evaluation: BatchEvaluation;
-}): string {
-  if (isScore) return numeral(evaluation.score).format("0.00");
-  return evaluation.passed ? "True" : "False";
 }

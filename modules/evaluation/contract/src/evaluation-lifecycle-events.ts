@@ -102,3 +102,46 @@ export const evaluationOnlineEvaluationCappedEventDataSchema: EvaluationOnlineEv
 export type EvaluationOnlineEvaluationCappedEventData = z.infer<
   typeof evaluationOnlineEvaluationCappedEventDataSchema
 >;
+
+export const EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE =
+  "lw.evaluation.batch_window_settled" as const;
+
+/** How a batch window ended (ADR-261): all matches judged, or stopped by cap, limit or error. */
+export const BATCH_WINDOW_SETTLED_STATUSES = ["judged", "capped", "limited", "failed"] as const;
+
+/**
+ * A batch-level online evaluation's window finished and its results settled: every sent item has
+ * a result, or 15 minutes passed since it finished. Recorded once per evaluation and window end,
+ * with the counts its results read, so a peer never reads them back (ADR-263).
+ */
+const evaluationBatchWindowSettledEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  periodStartMs: z.number().int().nonnegative(),
+  periodEndMs: z.number().int().nonnegative(),
+  status: z.enum(BATCH_WINDOW_SETTLED_STATUSES),
+  /** Why a failed window stopped, as the Results tab shows it; null otherwise. */
+  error: z.string().nullable(),
+  matched: z.number().int().nonnegative(),
+  sent: z.number().int().nonnegative(),
+  judged: z.number().int().nonnegative(),
+  capped: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** Judged items that passed, and judged items with a pass or fail at all. */
+  passed: z.number().int().nonnegative(),
+  withVerdict: z.number().int().nonnegative(),
+  /** Judged items with a score, and their average; null when none scored. */
+  scored: z.number().int().nonnegative(),
+  averageScore: z.number().nullable(),
+});
+export interface EvaluationBatchWindowSettledEventDataSchema extends Named<
+  typeof evaluationBatchWindowSettledEventDataSchemaDefinition
+> {}
+export const evaluationBatchWindowSettledEventDataSchema: EvaluationBatchWindowSettledEventDataSchema =
+  evaluationBatchWindowSettledEventDataSchemaDefinition;
+export type EvaluationBatchWindowSettledEventData = z.infer<
+  typeof evaluationBatchWindowSettledEventDataSchema
+>;

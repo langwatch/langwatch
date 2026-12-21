@@ -21,6 +21,8 @@ export type OnlineEvaluationFollowUpActionsProps = {
   showIssues: boolean;
   /** Tells the editor a ticked action misses something, which blocks the evaluation's save. */
   onBlockedChange: (blocked: boolean) => void;
+  /** At batch level only the alert is offered; a dataset or label already ticked stays shown. */
+  isBatch?: boolean;
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
@@ -33,3 +35,10 @@ export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: st
 export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
+
+/** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
+export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };
+
+export const OnlineEvaluationReplicateNoteToken = uiTokens(
+  "monitor",
+).extension<OnlineEvaluationReplicateNoteProps>("onlineEvaluationReplicateNote");

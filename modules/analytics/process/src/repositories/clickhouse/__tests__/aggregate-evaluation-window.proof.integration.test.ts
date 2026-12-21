@@ -48,7 +48,7 @@ const TRACES = [
   { traceId: `trace-${RUN}-after-share`, time: "10:30:00" },
 ] as const;
 
-/** The Evaluations page's "Total evaluation runs", its empty key dropped as the service does. */
+/** The Evaluations page's "Total evaluations", its empty key dropped as the service does. */
 const RUNS_SERIES: AnalyticsSeries = {
   metric: "evaluations.evaluation_runs",
   aggregation: "cardinality",

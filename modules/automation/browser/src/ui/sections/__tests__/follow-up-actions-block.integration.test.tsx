@@ -4,12 +4,14 @@
  * with defaults, saved actions fold to a summary, and the registered save writes the whole set.
  */
 import type { OnlineEvaluationSavedHandler } from "@langwatch/monitor-client";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reads = vi.hoisted(() => ({
   followUps: [] as Record<string, unknown>[] | undefined,
+  refetchFails: false,
+  refetchGate: undefined as Promise<void> | undefined,
   slack: [] as { id: string; name: string; kind: string }[],
   datasets: [] as { id: string; name: string }[],
   save: vi.fn(),
@@ -23,7 +25,16 @@ vi.mock("../../../behavior/automation-api.ts", () => {
   const settled = (data: unknown) => ({ data, isLoading: false, isError: false, refetch: vi.fn() });
   const api = {
     automation: {
-      findFollowUpActions: { useQuery: () => settled(reads.followUps) },
+      findFollowUpActions: {
+        useQuery: () => ({
+          ...settled(reads.followUps),
+          refetch: async () => {
+            await reads.refetchGate;
+            if (reads.refetchFails) throw new Error("offline");
+            return { data: reads.followUps };
+          },
+        }),
+      },
       countFollowUpActions: { useQuery: () => settled({ count: reads.count }) },
       saveFollowUpActions: { useMutation: () => ({ mutateAsync: reads.save, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
@@ -51,6 +62,7 @@ vi.unmock("@langwatch/dataset-client");
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import { FollowUpActionsBlock } from "../follow-up-actions-block.tsx";
 import { FollowUpDeleteNote } from "../follow-up-delete-note.tsx";
+import { FollowUpReplicateNote, followUpReplicateWords } from "../follow-up-replicate-note.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
 
 const EDITOR = ["triggers:update", "triggers:delete"];
@@ -82,7 +94,13 @@ function renderBlock(
     monitorId,
     showIssues = false,
     permissions = EDITOR,
-  }: { monitorId?: string; showIssues?: boolean; permissions?: readonly string[] } = {
+    isBatch = false,
+  }: {
+    monitorId?: string;
+    showIssues?: boolean;
+    permissions?: readonly string[];
+    isBatch?: boolean;
+  } = {
     monitorId: MONITOR,
   },
 ) {
@@ -102,6 +120,7 @@ function renderBlock(
             registered.save = save;
           }}
           showIssues={showIssues}
+          isBatch={isBatch}
           onBlockedChange={(blocked: boolean) => {
             registered.blocked = blocked;
           }}
@@ -116,6 +135,8 @@ function renderBlock(
 describe("FollowUpActionsBlock", () => {
   beforeEach(() => {
     reads.followUps = [];
+    reads.refetchFails = false;
+    reads.refetchGate = undefined;
     reads.slack = [{ id: "slack-1", name: "#refunds", kind: "INCOMING_WEBHOOK" }];
     reads.datasets = [{ id: "ds-1", name: "Refund fails" }];
     reads.save.mockReset();
@@ -255,6 +276,7 @@ describe("FollowUpActionsBlock", () => {
             notificationCadence: "15min_digest",
           }),
         ],
+        seen: [],
       });
     });
 
@@ -281,6 +303,137 @@ describe("FollowUpActionsBlock", () => {
       );
     });
 
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("writes the restored alert anew once the failed switch removed the stored one", async () => {
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "rate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "every_fail");
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      const actions = reads.save.mock.calls[1]?.[0].actions;
+      expect(actions).toEqual([
+        expect.objectContaining({ kind: "save", action: "SEND_SLACK_MESSAGE" }),
+      ]);
+      expect(actions[0]).not.toHaveProperty("triggerId");
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("takes the alert the failed save wrote, and reads the live set first after a failed read", async () => {
+      const written = { ...slackOnFail, id: "trigger-9" };
+      reads.followUps = [slackOnFail];
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("refused");
+      });
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("button", { name: "Change Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Grouped" }), "immediate");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = true;
+      reads.save.mockRejectedValueOnce(new Error("refused again"));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused again",
+      );
+      await act(async () => {});
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      expect(reads.save).toHaveBeenCalledTimes(2);
+
+      reads.refetchFails = false;
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
+      expect(reads.save.mock.calls[2]?.[0].actions).toEqual([
+        expect.objectContaining({ kind: "save", triggerId: "trigger-9" }),
+      ]);
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("does not skip clearing every tick after a failed save left an alert live", async () => {
+      reads.slack = [];
+      const written = {
+        ...slackOnFail,
+        id: "trigger-new",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["ops@acme.com"] },
+      };
+      reads.save.mockImplementationOnce(async () => {
+        reads.followUps = [written];
+        throw new Error("label refused");
+      });
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "label refused",
+      );
+      await act(async () => {});
+
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "offline",
+      );
+      reads.refetchFails = false;
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save).toHaveBeenCalledTimes(2);
+      expect(reads.save.mock.calls[1]?.[0].actions).toEqual([]);
+    });
+
+    /** @scenario "A switch that failed after removing the old alert saves the alert again" */
+    it("keeps an edit typed while the save waits for the live read", async () => {
+      reads.save.mockRejectedValueOnce(new Error("refused"));
+      reads.refetchFails = true;
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Add a label" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "needs-review");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await expect(registered.save?.({ monitorId: MONITOR, name: "Refunds" })).rejects.toThrow(
+        "refused",
+      );
+      await act(async () => {});
+
+      reads.refetchFails = false;
+      let release = () => {};
+      reads.refetchGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const saving = registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      await userEvent.type(screen.getByRole("textbox", { name: "Label name" }), "-later");
+      release();
+      await saving;
+      await act(async () => {});
+
+      expect(screen.getByRole("textbox", { name: "Label name" })).toHaveValue("needs-review-later");
+    });
+
     /** @scenario "The pass rate line takes a fractional value typed one key at a time" */
     it("keeps 99.5 as typed and saves the rule under 99.5%", async () => {
       const { registered } = renderBlock();
@@ -295,6 +448,26 @@ describe("FollowUpActionsBlock", () => {
       await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
       expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
         expect.objectContaining({ valueAlert: expect.objectContaining({ threshold: 0.995 }) }),
+      ]);
+    });
+
+    /** @scenario "The alert offers the average score beside the pass rate" */
+    it("saves an average score alert under its line over its window", async () => {
+      const { registered } = renderBlock();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "When" }), "score");
+      const line = screen.getByRole("textbox", { name: "Average score line" });
+      await userEvent.clear(line);
+      await userEvent.type(line, "0.7");
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "over" }), "1440");
+
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          query: expect.stringContaining("avg(Score) AS value"),
+          valueAlert: expect.objectContaining({ operator: "lt", threshold: 0.7, timePeriod: 1440 }),
+        }),
       ]);
     });
 
@@ -397,6 +570,16 @@ describe("FollowUpActionsBlock", () => {
       expect(registered.save).toBeUndefined();
     });
 
+    /** @scenario "A member who cannot edit automations sees the follow-up actions read-only" */
+    it("shows the stored alert, not a batch replacement, when the draft moves to batch level", async () => {
+      reads.followUps = [slackOnFail];
+      renderBlock({ monitorId: MONITOR, permissions: ["triggers:view"], isBatch: true });
+
+      expect(await screen.findByTestId("follow-up-Send alert")).toHaveTextContent(
+        "#refunds · every fail, grouped every 15 min",
+      );
+    });
+
     /** @scenario "Saving the evaluation keeps an action's stored name" */
     it("re-saves a changed action under the name it was stored with", async () => {
       reads.followUps = [{ ...slackOnFail, name: "Page the refunds team" }];
@@ -488,6 +671,69 @@ describe("FollowUpActionsBlock", () => {
       });
     });
   });
+
+  describe("given a batch-level evaluation", () => {
+    /** @scenario "At batch level the alert offers the batch conditions and saves a batch alert" */
+    it("offers only the alert on the batch results and saves its batch rule", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
+      expect(screen.queryByRole("checkbox", { name: "Add to dataset" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("checkbox", { name: "Add a label" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Email addresses" }),
+        "ops@acme.com",
+      );
+
+      const when = screen.getByRole("combobox", { name: "When a batch settles and" });
+      expect(when).toHaveValue("pass_rate");
+      expect(
+        within(when)
+          .getAllByRole("option")
+          .map((option) => option.textContent),
+      ).toEqual([
+        "the pass rate is under",
+        "the average score is under",
+        "fewer are judged than",
+        "the batch stops early",
+      ]);
+      expect(screen.getByRole("textbox", { name: "Pass rate line, percent" })).toHaveValue("90");
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          name: "Refunds: batch alert",
+          action: "SEND_EMAIL",
+          valueAlert: expect.objectContaining({
+            operator: "lt",
+            threshold: 0.9,
+            batch: { metric: "pass_rate" },
+          }),
+        }),
+      ]);
+    });
+
+    /** @scenario "An alert saved at another level becomes a batch alert when the evaluation moves to batch level" */
+    it("saves a stored every-fail alert as a batch alert that replaces it", async () => {
+      reads.followUps = [slackOnFail];
+      const { registered } = renderBlock({ monitorId: MONITOR, isBatch: true });
+
+      expect(screen.getByRole("button", { name: "Change Send alert" })).toHaveTextContent(
+        "a batch's pass rate under 90%",
+      );
+      await waitFor(() => expect(registered.save).toBeDefined());
+      await registered.save?.({ monitorId: MONITOR, name: "Refunds" });
+
+      expect(reads.save.mock.calls[0]?.[0].actions).toEqual([
+        expect.objectContaining({
+          replaces: "trigger-1",
+          name: "Refunds: batch alert",
+          valueAlert: expect.objectContaining({ batch: { metric: "pass_rate" } }),
+        }),
+      ]);
+    });
+  });
 });
 
 describe("FollowUpDeleteNote", () => {
@@ -510,5 +756,34 @@ describe("FollowUpDeleteNote", () => {
       host: fakeAutomationHost(),
     });
     expect(screen.queryByTestId("follow-up-delete-note")).not.toBeInTheDocument();
+  });
+});
+
+describe("FollowUpReplicateNote", () => {
+  afterEach(cleanup);
+
+  function renderNote() {
+    renderWithAutomationHost(<FollowUpReplicateNote projectId="proj-1" monitorId={MONITOR} />, {
+      host: fakeAutomationHost(),
+    });
+  }
+
+  /** @scenario "The replicate prompt says which follow-up actions stay in this project" */
+  it("names the actions that use this project's destinations", () => {
+    const words = followUpReplicateWords([
+      { action: "SEND_WEBHOOK" },
+      { action: "ADD_LABEL" },
+      { action: "ADD_TO_DATASET" },
+    ]);
+    expect(words).toBe(
+      "1 follow-up action uses this project's Slack, dataset or queue, so it stays here.",
+    );
+    expect(words).not.toMatch(/of its/);
+  });
+
+  it("says nothing when every action is copied", () => {
+    reads.followUps = [{ id: "t-1", action: "SEND_EMAIL" }];
+    renderNote();
+    expect(screen.queryByTestId("follow-up-replicate-note")).not.toBeInTheDocument();
   });
 });

@@ -8,7 +8,7 @@ import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
@@ -29,11 +29,14 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFollowUpLevel,
   buildFollowUpActions,
   deriveFollowUpIssues,
+  seenFollowUpIds,
   hasFollowUpIssues,
   parseFollowUpBlock,
   tickedAlertDelivery,
+  withLiveFollowUps,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
@@ -186,7 +189,8 @@ function DatasetSettings({
         }
       />
       <Text textStyle="xs" color="fg.muted">
-        Each failing result adds its trace, score, label, reason and the evaluation's variables.
+        Each failing result fills the dataset's trace_id, passed, score, label and reason columns,
+        and a column per variable of the evaluation, where the dataset has them.
       </Text>
     </FollowUpSettings>
   );
@@ -237,31 +241,37 @@ function FollowUpChips({
   setState,
   slackConnections,
   datasets,
+  datasetsLoaded,
   issues,
   showIssues,
   automationsHref,
   canEmail,
   canEdit,
+  isBatch,
 }: {
   projectId: string;
   state: FollowUpBlockState;
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  datasetsLoaded: boolean;
   issues: FollowUpIssues;
   showIssues: boolean;
   automationsHref: (triggerId: string) => string;
   canEmail: boolean;
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
+  isBatch: boolean;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
+  const kinds = isBatch ? KINDS.filter((kind) => kind === "alert" || state[kind].on) : KINDS;
   const test = useTestSend({ projectId });
   const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
   const datasetSummary = deliverySummary({
     draft: { action: "ADD_TO_DATASET", datasetId: state.dataset.datasetId },
     slackConnections,
     datasets,
+    datasetsLoaded,
   });
   const summaries: Readonly<Record<Kind, string>> = {
     alert: alertSummary,
@@ -282,7 +292,7 @@ function FollowUpChips({
   };
   return (
     <>
-      {KINDS.map((kind) => (
+      {kinds.map((kind) => (
         <FollowUpActionChip
           key={kind}
           label={LABELS[kind]}
@@ -343,6 +353,81 @@ function FollowUpChips({
   );
 }
 
+type RefetchFollowUps = (options: {
+  throwOnError: boolean;
+}) => Promise<{ data?: readonly StoredFollowUp[] | undefined }>;
+
+/** The evaluation's live actions read again; throws when the read fails. */
+async function readLiveFollowUps(refetch: RefetchFollowUps): Promise<readonly StoredFollowUp[]> {
+  return (await refetch({ throwOnError: true })).data ?? [];
+}
+
+/**
+ * Saves the block's set. A failed save may have removed actions already, so the draft is matched
+ * to the live set read again; while that read has not succeeded, the next save reads it first.
+ */
+async function saveFollowUpBlock({
+  draft,
+  stored,
+  monitorId,
+  savedId,
+  name,
+  isBlocked,
+  unread,
+  refetch,
+  setState,
+  saveSet,
+}: {
+  draft: FollowUpBlockState;
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string | undefined;
+  savedId: string;
+  name: string;
+  isBlocked: boolean;
+  unread: { current: boolean };
+  refetch: RefetchFollowUps;
+  setState: Dispatch<SetStateAction<FollowUpBlockState | undefined>>;
+  saveSet: (input: {
+    monitorId: string;
+    actions: FollowUpActionDraft[];
+    seen: string[] | undefined;
+  }) => Promise<void>;
+}): Promise<void> {
+  let state = draft;
+  let baseline = stored;
+  if (monitorId && unread.current) {
+    const live = await readLiveFollowUps(refetch);
+    baseline = live;
+    unread.current = false;
+    state = withLiveFollowUps({ state, live, monitorId });
+    // Edits made while the read waited stay: the shown draft is matched to the same live set.
+    setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
+  }
+  const actions = buildFollowUpActions({ state, monitorId: savedId, evaluationName: name });
+  if (isUnchanged({ actions, stored: baseline, monitorId: savedId, name })) {
+    releaseFollowUpDraft(savedId);
+    return;
+  }
+  if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
+  try {
+    // A held draft never read the actions its failed save may have left, so it replaces them all.
+    const seen = heldFollowUpDraft(savedId) ? undefined : seenFollowUpIds(state);
+    await saveSet({ monitorId: savedId, actions, seen });
+  } catch (error) {
+    if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state });
+    else unread.current = true;
+    if (monitorId) {
+      const live = await readLiveFollowUps(refetch).catch(() => undefined);
+      if (live) {
+        unread.current = false;
+        setState((current) => current && withLiveFollowUps({ state: current, live, monitorId }));
+      }
+    }
+    throw error;
+  }
+  releaseFollowUpDraft(savedId);
+}
+
 /** Whether the set is what the stored actions already hold, so there is nothing to save. */
 function isUnchanged({
   actions,
@@ -370,23 +455,37 @@ export function FollowUpActionsBlock({
   registerSave,
   showIssues,
   onBlockedChange,
+  isBatch = false,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
-  const { slackConnections, datasets } = useFollowUpDestinations({ projectId });
+  const { slackConnections, datasets, datasetsLoaded } = useFollowUpDestinations({ projectId });
   const saveSet = useSaveFollowUpActions({ projectId });
+  // Set after a failed save whose live set could not be read again; the next save reads it first.
+  const unread = useRef(false);
   // A new evaluation whose actions failed to save opens as saved with what the member ticked.
-  const [state, setState] = useState<FollowUpBlockState | undefined>(
+  const [stateAsSet, setState] = useState<FollowUpBlockState | undefined>(
     heldFollowUpDraft(monitorId) ??
       (monitorId ? undefined : parseFollowUpBlock({ triggers: [], monitorId, email: undefined })),
   );
-  if (!state && stored.data) {
+  if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
   const canEmail = host.hasEmailProvider();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  // Without edit rights the row shows what is stored, never a level-fitted replacement.
+  const state =
+    stateAsSet && (canEdit ? fitFollowUpLevel({ state: stateAsSet, isBatch }) : stateAsSet);
   const issues: FollowUpIssues =
-    state && canEdit ? deriveFollowUpIssues({ state, slackConnections, canEmail }) : {};
+    state && canEdit
+      ? deriveFollowUpIssues({
+          state,
+          slackConnections,
+          canEmail,
+          allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
+          datasets: datasetsLoaded ? datasets : undefined,
+        })
+      : {};
   const isBlocked = hasFollowUpIssues(issues);
 
   useEffect(() => {
@@ -398,25 +497,19 @@ export function FollowUpActionsBlock({
   useEffect(() => {
     registerSave(
       editable &&
-        (async ({ monitorId: savedId, name }) => {
-          const actions = buildFollowUpActions({
-            state: editable,
-            monitorId: savedId,
-            evaluationName: name,
-          });
-          if (isUnchanged({ actions, stored: stored.data, monitorId: savedId, name })) {
-            releaseFollowUpDraft(savedId);
-            return;
-          }
-          if (isBlocked) throw new FollowUpIssue("A follow-up action misses its destination.");
-          try {
-            await saveSet({ monitorId: savedId, actions });
-          } catch (error) {
-            if (!monitorId) holdFollowUpDraft({ monitorId: savedId, state: editable });
-            throw error;
-          }
-          releaseFollowUpDraft(savedId);
-        }),
+        (({ monitorId: savedId, name }) =>
+          saveFollowUpBlock({
+            draft: editable,
+            stored: stored.data,
+            monitorId,
+            savedId,
+            name,
+            isBlocked,
+            unread,
+            refetch: stored.refetch,
+            setState,
+            saveSet,
+          })),
     );
     return () => registerSave(undefined);
   });
@@ -445,10 +538,12 @@ export function FollowUpActionsBlock({
       setState={setState}
       slackConnections={slackConnections}
       datasets={datasets}
+      datasetsLoaded={datasetsLoaded}
       issues={issues}
       showIssues={showIssues}
       canEmail={canEmail}
       canEdit={canEdit}
+      isBatch={isBatch}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

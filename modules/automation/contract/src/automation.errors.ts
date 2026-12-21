@@ -291,6 +291,34 @@ export class TriggerFilterKeyRequiredError extends HandledError {
   }
 }
 
+/** A condition value no result can hold: a state evaluations never report, or a score range
+ *  whose bounds are not two numbers with the lower first. Saved, it would never fire. */
+export class TriggerFilterValueUnmatchableError extends HandledError {
+  declare readonly code: "trigger_filter_value_unmatchable";
+
+  constructor({
+    field,
+    value,
+    reason,
+  }: {
+    field: string;
+    value: string;
+    reason: "unknown_state" | "invalid_score_range";
+  }) {
+    const fix =
+      reason === "unknown_state"
+        ? "Use one of: scheduled, in_progress, processed, error, skipped."
+        : 'Write it as two numbers, the lower one first, for example ["0.2", "0.8"].';
+    super(
+      "trigger_filter_value_unmatchable",
+      `The "${field}" condition holds "${value}", which no evaluation result can match, so ` +
+        `the automation would never fire. ${fix}`,
+      { meta: { field: "filters", filterField: field, value, reason }, httpStatus: 422 },
+    );
+    this.name = "TriggerFilterValueUnmatchableError";
+  }
+}
+
 /** An evaluation condition keyed by an Evaluator's id. Results carry the id of
  *  the monitor that ran, so it would never match; the monitors using that
  *  evaluator are named so the caller can key by one of them. */
@@ -887,22 +915,28 @@ export class TriggerValueAlertActionError extends HandledError {
   }
 }
 
+const VALUE_ALERT_RULE_MESSAGES = {
+  missing:
+    "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window.",
+  not_a_value_query: "valueAlert is only for a query that selects a value AS value.",
+  batch_without_evaluation:
+    "A batch alert follows one online evaluation: send monitorId, and no graph.",
+} as const;
+
 /** `valueAlert` travels with a value query, and a value query needs one. */
 export class TriggerValueAlertRuleError extends HandledError {
   declare readonly code: "trigger_value_alert_rule_invalid";
 
-  constructor({ reason }: { reason: "missing" | "not_a_value_query" }) {
-    super(
-      "trigger_value_alert_rule_invalid",
-      reason === "missing"
-        ? "A query that selects AS value fires by valueAlert: state the operator, the threshold and the window."
-        : "valueAlert is only for a query that selects a value AS value.",
-      {
-        meta: { field: "valueAlert", reason },
-        httpStatus: 422,
-        ...remediation("trigger_value_alert_rule_invalid"),
-      },
-    );
+  constructor({
+    reason,
+  }: {
+    reason: "missing" | "not_a_value_query" | "batch_without_evaluation";
+  }) {
+    super("trigger_value_alert_rule_invalid", VALUE_ALERT_RULE_MESSAGES[reason], {
+      meta: { field: "valueAlert", reason },
+      httpStatus: 422,
+      ...remediation("trigger_value_alert_rule_invalid"),
+    });
     this.name = "TriggerValueAlertRuleError";
   }
 }
@@ -950,5 +984,21 @@ export class TriggerMonitorMismatchError extends HandledError {
       { meta: { field: "monitorId" }, httpStatus: 422, ...remediation("trigger_monitor_mismatch") },
     );
     this.name = "TriggerMonitorMismatchError";
+  }
+}
+
+/** Thrown so a settled batch window is delivered again: a retryable notification failed. */
+export class BatchAlertNotDeliveredError extends Error {
+  constructor(readonly triggerId: string) {
+    super("A batch alert's notification failed; the settled window is delivered again");
+    this.name = "BatchAlertNotDeliveredError";
+  }
+}
+
+/** Thrown so a settled batch window is delivered again: its project's flag could not be read. */
+export class BatchAlertFlagUnreadableError extends Error {
+  constructor(readonly projectId: string) {
+    super("A batch alert's flag could not be read; the settled window is delivered again");
+    this.name = "BatchAlertFlagUnreadableError";
   }
 }

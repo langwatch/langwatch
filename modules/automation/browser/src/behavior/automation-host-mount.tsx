@@ -4,6 +4,7 @@
  * application's own address read honestly empty: no capability yet. §10.1.
  */
 
+import { publicAllowsInsecureLocalUrls } from "@langwatch/automation-contract";
 import {
   useUiHostServices,
   useUiDeployment,
@@ -17,6 +18,7 @@ import { useDrawer } from "@langwatch/browser-host/drawer";
 import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { resolveUiFailureCopy } from "@langwatch/browser-host/feedback";
 import type { UiScopeHost } from "@langwatch/browser-host/use-organization-team-project";
+import { readPublicAppConfig } from "@langwatch/browser/public-config";
 import { AddOrEditDatasetRoutedDrawerToken } from "@langwatch/dataset-client";
 import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
@@ -189,6 +191,10 @@ class HostServiceAutomationHost extends AutomationHost {
 
   hasEmailProvider(): boolean {
     return this.members.hasEmailProvider;
+  }
+
+  allowsInsecureLocalUrls(): boolean {
+    return publicAllowsInsecureLocalUrls(readPublicAppConfig());
   }
 
   succeeded(notice: AutomationSuccessNotice): void {

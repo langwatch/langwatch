@@ -4,7 +4,7 @@
  * URL or a dataset. Pure: params to save, the test fire's input, a summary and what is missing.
  */
 import type { AutomationApiActionParams } from "@langwatch/automation-contract";
-import { webhookMethodSchema } from "@langwatch/webhook-contract";
+import { findWebhookUrlProblem, webhookMethodSchema } from "@langwatch/webhook-contract";
 import { z } from "zod";
 
 /** Stored settings the controls do not draw (a webhook's method, headers, body), saved as read. */
@@ -125,11 +125,14 @@ export function deriveDeliveryIssue({
   draft,
   slackConnections,
   canEmail = true,
+  allowsInsecureLocalUrls = false,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
   /** Whether the installation has a mail provider; without one email cannot be picked. */
   canEmail?: boolean;
+  /** The server's dev switch: a webhook URL may then use http or a port. */
+  allowsInsecureLocalUrls?: boolean;
 }): string | undefined {
   switch (draft.action) {
     case "SEND_EMAIL":
@@ -142,8 +145,14 @@ export function deriveDeliveryIssue({
         ? "Add the Slack channel ID."
         : undefined;
     }
-    case "SEND_WEBHOOK":
-      return draft.url.startsWith("https://") ? undefined : "Add an https webhook URL.";
+    case "SEND_WEBHOOK": {
+      const url = draft.url.trim();
+      if (url === "") return "Add an https webhook URL.";
+      return (
+        findWebhookUrlProblem(url, { allowInsecureOrigin: allowsInsecureLocalUrls })?.message ??
+        undefined
+      );
+    }
     case "ADD_TO_DATASET":
       return draft.datasetId ? undefined : "Pick a dataset.";
   }
@@ -154,10 +163,13 @@ export function deliverySummary({
   draft,
   slackConnections,
   datasets,
+  datasetsLoaded = false,
 }: {
   draft: DeliveryDraft;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
+  /** Once the project's datasets have loaded, a named dataset missing from them was deleted. */
+  datasetsLoaded?: boolean;
 }): string {
   switch (draft.action) {
     case "SEND_EMAIL":
@@ -168,8 +180,11 @@ export function deliverySummary({
     }
     case "SEND_WEBHOOK":
       return draft.url || "webhook";
-    case "ADD_TO_DATASET":
-      return datasets.find((d) => d.id === draft.datasetId)?.name ?? "a dataset";
+    case "ADD_TO_DATASET": {
+      const name = datasets.find((d) => d.id === draft.datasetId)?.name;
+      if (name) return name;
+      return datasetsLoaded && draft.datasetId ? "a deleted dataset" : "a dataset";
+    }
   }
 }
 

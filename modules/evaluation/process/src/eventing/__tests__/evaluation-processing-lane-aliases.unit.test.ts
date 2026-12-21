@@ -84,9 +84,11 @@ describe("evaluation_processing's aliases of main's trace reactor lanes", () => 
   });
 
   describe("when no trace pipeline runs in the process", () => {
-    /** @scenario "A process with no trace reactions declares no alias" */
-    it("declares no alias", () => {
-      expect(build({}).laneAliases).toBeUndefined();
+    /** @scenario "A process with no trace reactions declares no alias of trace's lanes" */
+    it("declares no alias of a trace lane", () => {
+      const aliases = build({}).laneAliases ?? [];
+
+      expect(aliases.filter(({ from }) => from.startsWith("trace_processing:"))).toEqual([]);
     });
   });
 });

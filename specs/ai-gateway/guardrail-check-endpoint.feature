@@ -85,6 +85,25 @@ Feature: The control plane evaluates guardrails for the gateway
       When the gateway posts a request-direction check
       Then the decision is "block"
       And the reason explains that the guardrail could not be evaluated
+      And the reason holds none of the evaluator's own message
+
+    # A judge whose provider key expired blocked live traffic with the provider's
+    # exception as the reason, which can quote part of the key.
+    @unit
+    Scenario: a fail-closed guardrail whose judge key is rejected blocks with a named reason and no key text
+      Given the guardrail's failure mode is FAIL_CLOSED
+      And the bound evaluator returns an error saying its provider rejected the API key
+      When the gateway posts a request-direction check
+      Then the decision is "block"
+      And the reason names the guardrail, the kind evaluator_credential_invalid and the model provider settings
+      And the reason holds no part of the key or the provider's message
+
+    @unit
+    Scenario: a fail-open guardrail whose judge key is rejected lets the request through
+      Given the guardrail's failure mode is FAIL_OPEN
+      And the bound evaluator returns an error saying its provider rejected the API key
+      When the gateway posts a request-direction check
+      Then the decision is "allow"
 
     @integration
     Scenario: a fail-open guardrail allows when its evaluator errors

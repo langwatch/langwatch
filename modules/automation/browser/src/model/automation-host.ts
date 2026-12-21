@@ -130,6 +130,9 @@ export abstract class AutomationHost {
   /** Whether the installation can send email; without it the email channel is disabled (§6). */
   abstract hasEmailProvider(): boolean;
 
+  /** Whether a webhook URL may use http or a port, as the server's dev switch allows. */
+  abstract allowsInsecureLocalUrls(): boolean;
+
   /** release_online_evaluations_editor: triggers as one statement; undefined until answered. */
   abstract isQueryEditorEnabled(): boolean | undefined;
 

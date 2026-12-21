@@ -39,7 +39,7 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
-        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:create" },
         "evaluations.testOnlineEvaluation": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
@@ -66,6 +66,22 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission",
           permission: "evaluations:view",
         },
+        "evaluations.listOnlineEvaluationBatches": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationTopics": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+      });
+    });
+
+    /** @scenario "Reading the batches needs the editor flag and evaluations:view" */
+    it("asks the batches read for evaluations:view", () => {
+      expect(declaredAccess()["evaluations.listOnlineEvaluationBatches"]).toEqual({
+        kind: "permission",
+        permission: "evaluations:view",
       });
     });
 

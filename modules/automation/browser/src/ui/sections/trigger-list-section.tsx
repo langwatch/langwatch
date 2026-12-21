@@ -18,6 +18,7 @@ import {
   MetricHeader,
   SectionHeader,
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
+import { neverMatchingValuesOf } from "../../model/filter-chips.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import {
   classifyTriggerSubject,
@@ -30,6 +31,17 @@ type ListTrigger = RouterOutputs["automation"]["getTriggers"][number];
 type TriggerStats = RouterOutputs["automation"]["getTriggerStats"][number];
 
 const ALL = "all";
+
+/** A stored condition no result can satisfy, named so the owner can fix it. */
+function NeverMatchesChip({ filters }: { filters: unknown }) {
+  const values = neverMatchingValuesOf(filters);
+  if (values.length === 0) return null;
+  return (
+    <Text textStyle="xs" color="orange.fg" overflowWrap="anywhere">
+      never matches: {values.join(", ")}
+    </Text>
+  );
+}
 
 /** A row's status: the evaluation's pause wins over the trigger's own state. */
 function triggerStatusOf({
@@ -170,20 +182,20 @@ function TriggerListSection({
             scroll="x"
             scrollLabel="Automations"
             tableLayout="fixed"
-            minWidth="1040px"
+            minWidth="880px"
             headerLayout="content"
           >
             <ListTable.Header>
               <ListTable.Row>
                 <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="14%">Subject</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="20%">Condition</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="13%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="17%">Status</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="12%">
+                <ListTable.ColumnHeader width="13%">Subject</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="19%">Condition</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="14%">Action</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="18%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="11%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="6%">Active</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="3%" label="Actions" />
               </ListTable.Row>
             </ListTable.Header>
@@ -210,16 +222,19 @@ function TriggerListSection({
                       />
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <Text textStyle="sm" data-testid="automation-condition">
-                        {condition}
-                      </Text>
+                      <VStack align="start" gap={1} minWidth={0}>
+                        <Text textStyle="sm" data-testid="automation-condition">
+                          {condition}
+                        </Text>
+                        <NeverMatchesChip filters={trigger.filters} />
+                      </VStack>
                     </ListTable.Cell>
                     <ListTable.Cell>
-                      <VStack align="start" gap={0} minWidth={0}>
+                      <VStack align="start" gap={0} minWidth={0} maxWidth="full">
                         <Text textStyle="sm" fontWeight="medium">
                           {actionName(trigger.action)}
                         </Text>
-                        <Text textStyle="xs" color="fg.muted" lineClamp={1}>
+                        <Text textStyle="xs" color="fg.muted" truncate maxWidth="full">
                           {destinationOf(trigger)}
                         </Text>
                       </VStack>

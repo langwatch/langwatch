@@ -10,7 +10,7 @@ import { createPublicApiRig, type RigQuery } from "./automation-rest-redaction.f
 
 const VALUE =
   "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
-  "WHERE EvaluatorId = 'monitor_1' AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
+  "WHERE EvaluatorId = 'monitor_1' AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}";
 const ROWS = "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
@@ -23,12 +23,12 @@ const isMonitor: LangWatchQLCondition = {
   },
 };
 const inPeriod: LangWatchQLCondition = {
-  text: "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}",
+  text: "ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}",
   expression: {
     kind: "call",
     name: "greaterOrEquals",
     arguments: [
-      column("EvaluatedAt"),
+      column("ScheduledAt"),
       { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64(3)" },
     ],
   },

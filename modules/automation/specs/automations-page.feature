@@ -28,6 +28,13 @@ Feature: The Automations page lists every trigger as one statement
       Then it reads "pass rate under 90% over 1 hour"
 
     @unit
+    Scenario: A dataset follow-up action reads as every fail
+      Given an Add to dataset trigger of "monitor_1" with the statement the follow-up actions row writes
+      When its condition is put in plain words
+      Then it reads "every fail", not the statement's conditions with the evaluation's id
+      And with a grouped cadence it reads "every fail, grouped every hour"
+
+    @unit
     Scenario: A rows statement names the conditions its author wrote
       Given a trigger with the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 AND has(Models, 'gpt-5')" and a 15 minute digest
       When its condition is put in plain words
@@ -44,6 +51,16 @@ Feature: The Automations page lists every trigger as one statement
       Given a trigger over traces, a trigger following up "Refund check" and a trigger over every evaluation
       When their subjects are named
       Then the chips read "Traces", "Refund check" and "Custom"
+
+    @unit
+    Scenario: A batch alert reads as its batch condition under the evaluation's batches
+      Given a batch alert of "Refund check" on a batch's pass rate under 90%
+      When its condition is put in plain words and its subject named
+      Then it reads "a batch's pass rate under 90%" and the chip reads "Refund check batches"
+      And an average score alert reads "a batch's average score under 0.5"
+      And a judged count alert reads "a batch judges fewer than 100"
+      And an early stop alert reads "a batch stops early (capped, limited or failed)"
+      And the subject filter keeps "Refund check batches" apart from "Refund check"
 
     @integration
     Scenario: The list shows name, subject, condition, action, status and last fired
@@ -79,6 +96,12 @@ Feature: The Automations page lists every trigger as one statement
       When the member creates a trigger from the Automations tab
       Then the editor shows the tabs Plain words and Query
       And editing the Query tab changes what Plain words draws after the parse
+
+    @integration
+    Scenario: A follow-up action opened in the editor names its evaluation in Plain words
+      Given a webhook follow-up action of the evaluation "Bad output check" on every fail
+      When the member opens it in the editor
+      Then Plain words reads "Watches the results of Bad output check, and fires on every fail."
 
     @integration
     Scenario: A value statement adds a When row

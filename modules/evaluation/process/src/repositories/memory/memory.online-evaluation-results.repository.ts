@@ -1,13 +1,29 @@
-import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
-import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  type BatchWindowRunCounts,
+  batchCountsOfRuns,
+} from "../../rules/evaluation-batch.rules.ts";
+import {
+  bucketStartOf,
+  shownFailureReasons,
+  sumCounts,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
+  type OnlineEvaluationTopicCountsQuery,
+  type OnlineEvaluationTopicOutcomeQuery,
+  type OnlineEvaluationTopicOverlap,
+  type OnlineEvaluationTopicWindow,
+  type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 
@@ -33,7 +49,9 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     input: OnlineEvaluationResultBucketQuery,
   ): Promise<OnlineEvaluationResultBucket[]> {
     const buckets = new Map<string, OnlineEvaluationResultBucket>();
-    for (const run of this.windowRuns(input)) {
+    const runs = this.windowRuns(input);
+    const counted = countedRuns({ runs, conversationMonitorIds: input.conversationMonitorIds });
+    for (const run of runs) {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
       const start = bucketStartOf({
         ms: scheduledAt,
@@ -43,7 +61,10 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       const version = input.byVersion ? (run.evaluatorVersion ?? null) : null;
       const key = `${run.evaluatorId}\u0000${start}\u0000${version}`;
       const known = buckets.get(key);
-      const counts = sumCounts([...(known ? [known] : []), countsOf(run, scheduledAt)]);
+      const counts = sumCounts([
+        ...(known ? [known] : []),
+        countsOf({ run, scheduledAt, isCounted: counted.has(run) }),
+      ]);
       buckets.set(key, { monitorId: run.evaluatorId, start, version, ...counts });
     }
     return [...buckets.values()].toSorted(
@@ -57,8 +78,13 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
   async findScoreSpread(
     input: OnlineEvaluationScoreQuery,
   ): Promise<OnlineEvaluationScoreSpread | null> {
-    const scores = this.windowRuns({ ...input, monitorIds: [input.monitorId] }).flatMap((run) =>
-      run.status === "processed" && run.score !== null ? [run.score] : [],
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const scores = runs.flatMap((run) =>
+      counted.has(run) && run.status === "processed" && run.score !== null ? [run.score] : [],
     );
     if (scores.length === 0 || input.bins < 1) return null;
     const min = Math.min(...scores);
@@ -72,6 +98,122 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       counts[index] = (counts[index] ?? 0) + 1;
     }
     return { min, max, counts };
+  }
+
+  async findBatchCounts(
+    input: OnlineEvaluationBatchCountsQuery,
+  ): Promise<(BatchWindowRunCounts | null)[]> {
+    const runs = this.runs
+      .findTenantRuns({ tenantId: input.tenantId })
+      .filter((run) => run.evaluatorId === input.monitorId && run.batchPeriodEnd != null);
+    return input.periodEndsMs.map((periodEndMs) => {
+      const windowRuns = runs.flatMap((run) =>
+        run.batchPeriodEnd === periodEndMs
+          ? [
+              {
+                traceId: run.traceId ?? run.evaluationId,
+                status: run.status,
+                reason: run.reason ?? null,
+                updatedAt: run.updatedAt,
+                passed: run.passed ?? null,
+                score: run.score ?? null,
+              },
+            ]
+          : [],
+      );
+      return windowRuns.length === 0 ? null : batchCountsOfRuns(windowRuns);
+    });
+  }
+
+  async findTopicOutcomeOverlap(
+    input: OnlineEvaluationTopicOutcomeQuery,
+  ): Promise<OnlineEvaluationTopicOverlap[]> {
+    const topics = this.topicItems(input);
+    return input.candidateMonitorIds.flatMap((monitorId) => {
+      if (monitorId === input.monitorId) return [];
+      const verdicts = this.verdictItems({ ...input, outcomeMonitorId: monitorId });
+      const sharedItems = [...verdicts.keys()].filter((key) => topics.has(key)).length;
+      return sharedItems > 0 ? [{ monitorId, sharedItems }] : [];
+    });
+  }
+
+  async findTopicCounts(input: OnlineEvaluationTopicCountsQuery): Promise<TopicItemCounts[]> {
+    const verdicts =
+      input.outcomeMonitorId && input.outcomeMonitorId !== input.monitorId
+        ? this.verdictItems({ ...input, outcomeMonitorId: input.outcomeMonitorId })
+        : new Map<string, boolean>();
+    const counts = new Map<string, TopicItemCounts>();
+    for (const [key, topic] of this.topicItems(input)) {
+      const known = counts.get(topic) ?? {
+        topic,
+        items: 0,
+        conversations: 0,
+        judged: 0,
+        passed: 0,
+      };
+      const verdict = verdicts.get(key);
+      counts.set(topic, {
+        topic,
+        items: known.items + 1,
+        conversations: known.conversations + (key.startsWith("conversation:") ? 1 : 0),
+        judged: known.judged + (verdict === undefined ? 0 : 1),
+        passed: known.passed + (verdict === true ? 1 : 0),
+      });
+    }
+    return [...counts.values()];
+  }
+
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+    });
+    const counts = new Map<string, FailureReason>();
+    for (const run of counted) {
+      if (run.status !== "error" && run.status !== "skipped") continue;
+      const text = ((run.status === "error" ? run.error : run.details) ?? "").trim();
+      if (text === "") continue;
+      const key = `${run.status}\u0000${text}`;
+      const count = (counts.get(key)?.count ?? 0) + 1;
+      counts.set(key, { status: run.status, message: text, count });
+    }
+    return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
+  }
+
+  /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
+  private latestPerItem(
+    input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
+  ): Map<string, EvaluationRunData> {
+    const latest = new Map<string, EvaluationRunData>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const key = itemKeyOf(run);
+      if (run.status !== "processed" || key === "") continue;
+      if (input.withVerdict && run.passed == null) continue;
+      const known = latest.get(key);
+      if (!known || compareLatest(run, known) > 0) latest.set(key, run);
+    }
+    return latest;
+  }
+
+  private topicItems(input: OnlineEvaluationTopicWindow): Map<string, string> {
+    return new Map(
+      [...this.latestPerItem(input)].map(([key, run]) => [key, run.label ?? OTHER_TOPIC_LABEL]),
+    );
+  }
+
+  private verdictItems(
+    input: OnlineEvaluationTopicWindow & { outcomeMonitorId: string },
+  ): Map<string, boolean> {
+    const runs = this.latestPerItem({
+      ...input,
+      monitorId: input.outcomeMonitorId,
+      withVerdict: true,
+    });
+    return new Map(
+      [...runs].flatMap(([key, run]) => (run.passed == null ? [] : [[key, run.passed] as const])),
+    );
   }
 
   private windowRuns(input: {
@@ -93,10 +235,74 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
   }
 }
 
-function countsOf(
-  run: EvaluationRunData,
-  scheduledAt: number,
-): Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version"> {
+/** The runs whose result counts: a conversation-level evaluation's latest per conversation. */
+function countedRuns({
+  runs,
+  conversationMonitorIds = [],
+}: {
+  runs: readonly EvaluationRunData[];
+  conversationMonitorIds?: readonly string[];
+}): ReadonlySet<EvaluationRunData> {
+  const byConversation = new Set(conversationMonitorIds);
+  const latest = new Map<string, EvaluationRunData>();
+  const counted = new Set<EvaluationRunData>();
+  for (const run of runs) {
+    if (!run.conversationId || !byConversation.has(run.evaluatorId)) {
+      counted.add(run);
+      continue;
+    }
+    const key = `${run.evaluatorId}\u0000${run.conversationId}`;
+    const known = latest.get(key);
+    if (!known || compareLatest(run, known) > 0) latest.set(key, run);
+  }
+  for (const run of latest.values()) counted.add(run);
+  return counted;
+}
+
+/** An item is its conversation, or its trace when it has none, the kind kept apart. */
+function itemKeyOf(run: EvaluationRunData): string {
+  if (run.conversationId) return `conversation:${run.conversationId}`;
+  return run.traceId ? `trace:${run.traceId}` : "";
+}
+
+/** Positive when `left` is the later run: by time, then by id in byte order, as ClickHouse. */
+function compareLatest(left: EvaluationRunData, right: EvaluationRunData): number {
+  const leftAt = left.scheduledAt ?? left.createdAt;
+  const rightAt = right.scheduledAt ?? right.createdAt;
+  if (leftAt !== rightAt) return leftAt - rightAt;
+  if (left.evaluationId === right.evaluationId) return 0;
+  return left.evaluationId < right.evaluationId ? -1 : 1;
+}
+
+type RunCounts = Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version">;
+
+/** A run's counts, or only its cost and tokens when its result does not count. */
+function countsOf({
+  run,
+  scheduledAt,
+  isCounted,
+}: {
+  run: EvaluationRunData;
+  scheduledAt: number;
+  isCounted: boolean;
+}): RunCounts {
+  const counts = runCountsOf(run, scheduledAt);
+  if (isCounted) return counts;
+  return {
+    ...counts,
+    runs: 0,
+    errors: 0,
+    skipped: 0,
+    passed: 0,
+    passCount: 0,
+    matched: 0,
+    scoreSum: 0,
+    scoreCount: 0,
+    labelCounts: {},
+  };
+}
+
+function runCountsOf(run: EvaluationRunData, scheduledAt: number): RunCounts {
   const processed = run.status === "processed";
   return {
     runs: processed ? 1 : 0,
