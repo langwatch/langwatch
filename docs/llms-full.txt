@@ -81766,6 +81766,12 @@ offered wherever those are.
 4. Until Anthropic approves the app, only its test users (at most 10) can sign
    in; everyone else is told the Claude sign-in didn't complete.
 
+The release flag `release_sign_in_with_claude` is on by default on a self-hosted
+installation. To hold Claude back while it is mounted, set
+`RELEASE_SIGN_IN_WITH_CLAUDE=0` and restart: the button and the "Connect" menu
+item go, and a Claude sign-in or link is refused. Accounts already linked keep
+their Claude row.
+
 Keep one Claude OAuth app for the life of the installation. Claude gives each
 app a different user id for the same person, so after a switch to a new app
 each person is linked again only by a verified email address.

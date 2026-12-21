@@ -6568,6 +6568,7 @@
     "user.dismissTraceExplorerTour",
     "user.getAccountInfo",
     "user.getAvatarUrl",
+    "user.getHeldBackSignInMethods",
     "user.getLinkedAccounts",
     "user.getNotificationPreference",
     "user.getSsoStatus",
