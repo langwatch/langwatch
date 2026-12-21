@@ -282,6 +282,8 @@ app:
   internalRoutesPrivateNetworkOnly: true
   ## @param app.internalRoutesExtraNetworks [string] Comma-separated CIDR ranges added to the private set /api/internal/* answers (INTERNAL_ROUTES_EXTRA_NETWORKS). Set it to the pod range when pods use IPv6 global or non-RFC 1918 addresses (EKS IPv6, GKE dual-stack, privately used public IPv4).
   internalRoutesExtraNetworks: ""
+  ## @param app.internalRoutesNetworks [string] Comma-separated CIDR ranges that replace the private set /api/internal/* answers, loopback always included (INTERNAL_ROUTES_NETWORKS). Set it to narrow internal routes to the ranges your gateway and Langy agent run in.
+  internalRoutesNetworks: ""
 
   # Encryption key for securing sensitive credentials
   # This key is used to encrypt/decrypt stored API keys and secrets
