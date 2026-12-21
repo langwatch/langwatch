@@ -3,6 +3,8 @@
  * fingerprint state. Feature: session-context-declare.feature.
  */
 
+import { execFileSync, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -20,8 +22,10 @@ import {
 import {
   contextCommand,
   runContextProcess,
-  bashCallPidOf,
+  isProcessRunning,
   processGroupFromStat,
+  readProcessGroup,
+  startSettleForThisCall,
   settleContextDeclaration,
   spawnSettle,
 } from "../context";
@@ -841,6 +845,39 @@ describe("a declaration attributed by the Bash call that ran it", () => {
     });
   });
 
+  /** @scenario "A declaration in a Bash call that fails afterwards still names the subagent" */
+  it("records the declaration from the call's PostToolUseFailure", async () => {
+    const output = await declareOn("feat/session-context");
+
+    await hookCommand({
+      tool: "claude-code",
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      readInput: () =>
+        Promise.resolve(
+          JSON.stringify({
+            session_id: SESSION_ID,
+            cwd: "/repo",
+            hook_event_name: "PostToolUseFailure",
+            tool_name: "Bash",
+            tool_use_id: "toolu_02",
+            tool_input: { command: "langwatch ingest context && false" },
+            error: `Exit code 1\n${output}`,
+            is_interrupt: false,
+            agent_id: "agent-a",
+          }),
+        ),
+      runGit: gitRunner(WORKTREE_GIT),
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      claudeRegistryDir: path.join(stateDir, "claude-sessions"),
+      readCliConfig: () => ({}),
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
+  });
+
   /** @scenario "A main-thread declaration names no subagent" */
   it("names no subagent when the main thread's call ends", async () => {
     const output = await declareOn("feat/session-context");
@@ -925,10 +962,57 @@ describe("a declaration attributed by the Bash call that ran it", () => {
 
   /** @scenario "The fallback waits for a Bash call that is still running" */
   it("finds the Bash call as the declaring process's group", () => {
+    const fromPs = Number(
+      execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }),
+    );
+
+    expect(readProcessGroup({ pid: process.pid })).toBe(fromPs);
     expect(processGroupFromStat("321 (node (cli)) S 300 4242 4242 0 -1")).toBe(4242);
-    expect(processGroupFromStat("4242 (node) S 1 4242 4242 0 -1")).toBe(4242);
-    expect(bashCallPidOf({ pid: 4242, readGroup: () => 4242 })).toBe(4242);
-    expect(bashCallPidOf({ pid: 321, readGroup: () => null })).toBeUndefined();
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("asks ps for the group where there is no /proc", () => {
+    const noProc = () => {
+      throw new Error("ENOENT");
+    };
+
+    expect(readProcessGroup({ pid: 321, readFile: noProc, runPs: () => " 4242\n" })).toBe(4242);
+    expect(readProcessGroup({ pid: 321, readFile: noProc, runPs: noProc })).toBeNull();
+  });
+
+  /** @scenario "The fallback waits for a Bash call that is still running" */
+  it("tells a running call from one that has ended", async () => {
+    const child = spawn(process.execPath, ["-e", ""]);
+    await new Promise((resolve) => child.once("exit", resolve));
+
+    expect(isProcessRunning(process.pid)).toBe(true);
+    expect(isProcessRunning(child.pid!)).toBe(false);
+  });
+
+  /** @scenario "The fallback is this CLI run again on the settle path" */
+  it("starts the fallback with this process's Bash call by default", () => {
+    const spawned: string[][] = [];
+    const fakeSpawn = ((_file: string, args: string[]) => {
+      spawned.push(args);
+      return Object.assign(new EventEmitter(), { unref: () => undefined });
+    }) as unknown as typeof spawn;
+
+    startSettleForThisCall({
+      ref: "0123456789abcdef",
+      sessionId: SESSION_ID,
+      spawnImpl: fakeSpawn,
+    });
+
+    expect(spawned[0]!.slice(1)).toEqual([
+      "ingest",
+      "context",
+      "--settle",
+      "0123456789abcdef",
+      "--session-id",
+      SESSION_ID,
+      "--call-pid",
+      String(readProcessGroup({ pid: process.pid })),
+    ]);
   });
 
   /** @scenario "A declaration no hook attributes is recorded for the main thread" */

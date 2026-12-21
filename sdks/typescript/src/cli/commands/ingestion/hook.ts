@@ -345,7 +345,10 @@ async function runHook({
 }
 
 /** A Bash call's hooks. PreToolUse, which older plugins still send, has nothing left to do. */
-const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
+const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure"]);
+
+/** The end of a Bash call, whether it succeeded or a later step in it failed. */
+const BASH_CALL_ENDS = new Set(["PostToolUse", "PostToolUseFailure"]);
 
 /**
  * A finished Bash call that ran the declaration records the declarations it printed, for the
@@ -368,7 +371,7 @@ async function deliverCallDeclarations({
   env: NodeJS.ProcessEnv;
   fetchImpl: typeof fetch;
 }): Promise<void> {
-  if (input.hookEventName !== "PostToolUse" || agent !== "claude_code") return;
+  if (!BASH_CALL_ENDS.has(input.hookEventName ?? "") || agent !== "claude_code") return;
   if (!DECLARATION_COMMAND.test(input.toolCommand ?? "")) return;
   const subagentId = firstNonEmpty(input.agentId) ?? null;
   // Every ref is claimed for this thread before any send, so a hook its deadline cuts off

@@ -53,7 +53,7 @@ const hookInputSchema = z
     transcript_path: reportedText,
     // Claude Code's subagent id, on a hook fired from inside a subagent.
     agent_id: reportedText,
-    // The tool call a PostToolUse hook fires for; only a Bash command is read.
+    // The tool call a PostToolUse(Failure) hook fires for; only a Bash command is read.
     tool_input: z
       .object({ command: z.string().optional().catch(undefined) })
       .optional()
@@ -63,6 +63,8 @@ const hookInputSchema = z
       .object({ stdout: z.string().optional().catch(undefined) })
       .optional()
       .catch(undefined),
+    // PostToolUseFailure's account of a call that failed: its exit code, then what it printed.
+    error: reportedText,
   })
   .transform(
     (
@@ -86,7 +88,7 @@ const hookInputSchema = z
       transcriptPath: payload.transcript_path,
       agentId: payload.agent_id,
       toolCommand: payload.tool_input?.command,
-      toolOutput: payload.tool_response?.stdout,
+      toolOutput: payload.tool_response?.stdout ?? payload.error,
     }),
   );
 

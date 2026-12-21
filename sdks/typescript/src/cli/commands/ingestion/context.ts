@@ -96,12 +96,7 @@ export async function contextCommand({
   ancestorProbe,
   readCliConfig = loadConfig,
   writeLine = (line) => process.stdout.write(`${line}\n`),
-  startSettle = ({ ref, sessionId }) =>
-    spawnSettle({
-      ref,
-      sessionId,
-      callPid: bashCallPidOf({ pid: process.pid }),
-    }),
+  startSettle = startSettleForThisCall,
 }: ContextCommandOptions = {}): Promise<void> {
   try {
     await declare({
@@ -254,39 +249,53 @@ export function processGroupFromStat(stat: string): number | null {
   return Number.isInteger(group) && group > 1 ? group : null;
 }
 
-function readProcessGroup(pid: number): number | null {
+const readText = (file: string) => readFileSync(file, "utf8");
+const runPsForGroup = (pid: number) =>
+  execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8", timeout: 1_000 });
+
+/**
+ * The process group a pid leads or sits in, which for this CLI is its Bash call: Claude Code
+ * starts each call's shell as a group of its own, so the group ends with the call, past any
+ * wrapper (npx). Read from /proc, else from ps (macOS); null when neither answers.
+ */
+export function readProcessGroup({
+  pid,
+  readFile = readText,
+  runPs = runPsForGroup,
+}: {
+  pid: number;
+  readFile?: (file: string) => string;
+  runPs?: (pid: number) => string;
+}): number | null {
   try {
-    return processGroupFromStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return processGroupFromStat(readFile(`/proc/${pid}/stat`));
   } catch {
-    // No /proc (macOS): ask ps, which every such system has.
+    // No /proc: ask ps, which every such system has.
   }
   try {
-    const group = Number(
-      execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8", timeout: 1_000 }),
-    );
+    const group = Number(runPs(pid));
     return Number.isInteger(group) && group > 1 ? group : null;
   } catch {
     return null;
   }
 }
 
-/**
- * The process that is the Bash call: Claude Code starts each call's shell as a process group of
- * its own, so the declaring process's group ends with the call, past any wrapper (npx). When the
- * shell exec'd this process, the group is this process. Undefined when it cannot be read.
- */
-export function bashCallPidOf({
-  pid,
-  readGroup = readProcessGroup,
+/** Starts the fallback for a declaration this process holds, waiting on this process's call. */
+export function startSettleForThisCall({
+  ref,
+  sessionId,
+  spawnImpl,
 }: {
-  pid: number;
-  readGroup?: (pid: number) => number | null;
-}): number | undefined {
-  return readGroup(pid) ?? undefined;
+  ref: string;
+  sessionId: string;
+  spawnImpl?: typeof spawn;
+}): void {
+  const callPid = readProcessGroup({ pid: process.pid }) ?? undefined;
+  spawnSettle({ ref, sessionId, callPid, ...(spawnImpl ? { spawnImpl } : {}) });
 }
 
 /** Whether the process running the Bash call is still there. */
-function isProcessRunning(pid: number): boolean {
+export function isProcessRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

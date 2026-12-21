@@ -297,8 +297,10 @@ Rule: A Claude Code subagent declares for itself
   # that names the subagent. Inside Claude Code the declaration prints a
   # reference and waits; the PostToolUse hook of the Bash call that ran it,
   # which carries that call's agent_id and output, records exactly the
-  # references in its own output. A fallback records a declaration no hook
-  # took, only once the Bash call has ended. Design: langwatch/tasks#1452.
+  # references in its own output (PostToolUseFailure when a later step
+  # failed). A fallback records a declaration no hook took, for the main
+  # thread, once the Bash call has ended (an interrupted call fires no hook).
+  # Design: langwatch/tasks#1452.
 
   @unit
   Scenario: A subagent's declaration is recorded by the call that ran it
@@ -392,6 +394,12 @@ Rule: A Claude Code subagent declares for itself
     When the declaration starts its fallback
     Then the fallback runs the hidden settle command with the ref, the session and the Bash call
     And that command reaches the settle path with the same values
+
+  @unit
+  Scenario: A declaration in a Bash call that fails afterwards still names the subagent
+    Given a subagent's Bash call that declares and then fails
+    When Claude Code fires PostToolUseFailure with the call's output
+    Then the declaration is posted with that subagent's agent_id
 
   @unit
   Scenario: A subagent's declaration does not silence the main thread's

@@ -128,7 +128,14 @@ describe("the plugin hook configuration", () => {
       >;
 
       expect(new Set(Object.keys(events))).toEqual(
-        new Set(["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]),
+        new Set([
+          "SessionStart",
+          "UserPromptSubmit",
+          "PostToolUse",
+          "PostToolUseFailure",
+          "Stop",
+          "SessionEnd",
+        ]),
       );
 
       const commandsOf = (event: string): string[] =>
@@ -172,6 +179,8 @@ describe("the plugin hook configuration", () => {
         "Bash(lw ingest context*)",
       ]);
       expect(events.PostToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
+      // A call that fails after declaring ends in PostToolUseFailure, which carries its output.
+      expect(events.PostToolUseFailure).toEqual(events.PostToolUse);
     });
   });
 });
