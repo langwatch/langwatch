@@ -244,14 +244,15 @@ describe("a completion in the caller's JSON schema", () => {
   });
 
   /** @scenario "A schema that does not fit is written by one LLM call with the schema as its forced tool" */
-  it("sends a one-type-list object root to the LLM as the plain object type", async () => {
+  it.each([
+    ["a one-type-list root", { ...REASONING, type: ["object"] }],
+    ["a root with no type", { properties: (REASONING as { properties: unknown }).properties }],
+  ])("sends %s to the LLM with the plain object type", async (_name, schema) => {
     const { service, llmJudge } = harness();
 
-    await service.complete(
-      completion({ schema: { name: "verdict", schema: { ...REASONING, type: ["object"] } } }),
-    );
+    await service.complete(completion({ schema: { name: "verdict", schema } }));
 
-    expect(llmJudge.calls[0]?.tools[0]?.parameters).toEqual({ ...REASONING, type: "object" });
+    expect(llmJudge.calls[0]?.tools[0]?.parameters).toEqual({ ...schema, type: "object" });
   });
 
   /** @scenario "A paid completion writes one spend row at the answer's price" */

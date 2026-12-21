@@ -316,10 +316,9 @@ function refused(
   return { outcome: "refused", code, message };
 }
 
-/** The schema as tool parameters: providers take only the string "object" as the root type. */
+/** The schema as tool parameters: providers need the root type, and only as the string "object". */
 function toolParametersOf(schema: unknown): Record<string, unknown> {
-  const parameters = schema as Record<string, unknown>;
-  return Array.isArray(parameters.type) ? { ...parameters, type: "object" } : parameters;
+  return { ...(schema as Record<string, unknown>), type: "object" };
 }
 
 /** The caller's schema name when every provider takes it as a tool name, else a plain one. */
