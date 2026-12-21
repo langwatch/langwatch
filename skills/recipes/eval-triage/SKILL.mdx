@@ -56,7 +56,7 @@ langwatch experiment results <slug> --run-id <id> --limit 50 -o json
 
 For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. If none of the rows you read fails consistently, take a holdout row back into diagnosis and say so in your report. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. If none of the rows you read fails consistently and you kept a holdout, take a holdout row back into diagnosis and say so in your report. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 
