@@ -17,6 +17,13 @@ Feature: Sending only chosen fields to the PII redaction model
     Then the model receives every string value of the span whole
 
   @unit
+  Scenario: Trace metadata reaches the model with no field rule
+    Given a scope whose resolved Strict policy names no fields and skips no category
+    When a process redacts a span whose metadata holds an email and a name, as one JSON value and as one attribute per key
+    Then the model receives the metadata values
+    And the stored metadata holds no email
+
+  @unit
   Scenario: Only the values of the listed fields reach the model
     Given a scope whose resolved Strict policy lists the fields "counterparty" and "user_name"
     When a process redacts a span whose user turn holds a JSON object with those keys and others

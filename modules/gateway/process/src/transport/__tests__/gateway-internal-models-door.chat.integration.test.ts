@@ -50,6 +50,7 @@ function doorWithCredits() {
       }),
     }),
     isInstantRouted: async () => false,
+    isModelsApiReleased: async () => true,
   });
   return { complete, app: mountGatewayInternalRest({}, { modelsDoor }) };
 }

@@ -102,7 +102,10 @@ function doorOver({
   answer = DECIDED,
   payers,
   isInstantRouted = false,
+  released = true,
 }: {
+  /** release_langwatch_models_api for the organisation; a rejection is an unread release. */
+  released?: boolean | "unread";
   answer?: InstantEvalJudgeCompletionAnswer;
   /** The project's routed Instant flag. */
   isInstantRouted?: boolean;
@@ -121,6 +124,10 @@ function doorOver({
     pii: createApiFixture<DataPrivacyApi>({}, "PII, never asked on chat"),
     payer,
     isInstantRouted: async () => isInstantRouted,
+    isModelsApiReleased: async () => {
+      if (released === "unread") throw new Error("flag store down");
+      return released;
+    },
   });
   const call = (operation: LangwatchModelsOperation, payload: unknown) =>
     door.answer({
@@ -144,6 +151,23 @@ const errorCodeOf = (body: unknown) =>
   (body as { error?: { code?: string } } | undefined)?.error?.code;
 
 describe("the models door on chat completions", () => {
+  /** @scenario "Chat and Responses are refused where the organisation does not have LangWatch models" */
+  it.each([
+    ["off", false, 400, "model_not_allowed"],
+    ["unread", "unread", 503, "hosted_service_unavailable"],
+  ] as const)(
+    "refuses a chat call with the release %s, asking nothing",
+    async (_n, released, status, code) => {
+      const { call, complete } = doorOver({ released });
+
+      const answered = await call("chat", chatBody());
+
+      expect(answered.status).toBe(status);
+      expect(errorCodeOf(answered.body)).toBe(code);
+      expect(complete).not.toHaveBeenCalled();
+    },
+  );
+
   /** @scenario "A completion stopped after a paid leg answers what it was charged" */
   it("answers 422 with the paid leg's input and output tokens and its price", async () => {
     const { call, complete } = doorOver();

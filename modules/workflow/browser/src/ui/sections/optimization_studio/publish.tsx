@@ -52,6 +52,7 @@ import {
 } from "../../../model/studio-dataset.utils.ts";
 import { exportedDatasetCutNotice } from "../../../model/workflow-export-dataset.ts";
 import { AddModelProviderKey } from "../../elements/optimization_studio/add-model-provider-key.tsx";
+import { PublishImpact } from "./publish-impact.tsx";
 import { useVersionState } from "./use-version-state.ts";
 import { VersionToBeUsed } from "./version-to-be-used.tsx";
 
@@ -594,6 +595,11 @@ function PublishModalContent({
               or as a custom evaluator.
             </Text>
             <VersionToBeUsed />
+            <PublishImpact
+              workflowId={workflowId}
+              projectId={project?.id}
+              workflowVersions={versions.data}
+            />
           </VStack>
         </Dialog.Body>
         <Dialog.Footer borderTop="1px solid" borderColor="border" marginTop={4}>

@@ -31,6 +31,11 @@ describe("instantEvalFailureMessage", () => {
       0,
       "Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged.",
     ],
+    [
+      "instant_eval_decision_model_not_found",
+      0,
+      "Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers. Nothing was charged.",
+    ],
   ])("words %s with %s charged", (error, priceUsd, message) => {
     expect(instantEvalFailureMessage({ run: { error, priceUsd } })).toBe(message);
   });

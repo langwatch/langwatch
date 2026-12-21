@@ -49,7 +49,7 @@ Feature: The gateway lists LangWatch's own models with their prices
 
   @unit
   Scenario: The model list hides LangWatch models from a virtual key
-    Given a virtual key with an OpenAI provider
+    Given a virtual key with an OpenAI provider and LangWatch models switched off
     When the client GETs /v1/models
     Then no model from the hosted list is in the list
 

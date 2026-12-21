@@ -6004,7 +6004,7 @@ Authorization: Bearer vk-lw-<ULID>
 Content-Type: application/json
 ```
 
-The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as OpenAI wrote it.
+The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI or Azure OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as the provider wrote it.
 
 ## Request
 
@@ -6053,7 +6053,12 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 ## Which providers serve it
 
-Only an OpenAI provider. A key with no OpenAI provider answers `400 model_provider_not_bound`. The request goes to the provider's base URL: with none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+An OpenAI or an Azure OpenAI provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **OpenAI:** the request goes to the provider's base URL. With none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+- **Azure OpenAI:** the request goes to `<endpoint>/openai/v1/decisions` on the resource, with the deployment name in `model` and the key in the `api-key` header. Azure serves this route for `gpt-6-luna`. See [Azure OpenAI](/ai-gateway/providers/azure-openai#decisions-api).
+
+A bare model such as `gpt-6-luna` goes to whichever of the key's providers serves it first in the key's routing order, so a key that holds both may send it to either. Prefix the model to pin one: `openai/gpt-6-luna` or `azure/gpt-6-luna`.
 
 ## Metering and tracing
 
@@ -6061,7 +6066,7 @@ Budgets are checked before the call; a key over its budget answers `402 budget_e
 
 The trace span records the model, provider, status, latency, token usage and cost. It never records the `input`, the `questions` or the `answers`.
 
-Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
+Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. A virtual key calling a LangWatch model skips its own guardrails: do not rely on them for those calls. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
 
 ## End-user attribution
 
@@ -6168,7 +6173,7 @@ How it differs from an OpenAI model:
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
 - **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
-- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
+- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
 
 ---
 
@@ -6570,7 +6575,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |
 | `policy_violation` | 403 | The request content matched a deny rule in the key's policy rules. | Change the request, or change the policy rule. |
-| `model_not_allowed` | 400 | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a LangWatch model on `/v1/systemone` or `/v1/decisions`, or calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own. | Send a model the key allows, or widen the key. For LangWatch models and `/v1/pii/*`, use a project-bound LangWatch API key. |
+| `model_not_allowed` | 400 | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key without LangWatch models switched on names a LangWatch model on `/v1/systemone` or `/v1/decisions`, or any virtual key calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own. | Send a model the key allows, or widen the key. For LangWatch models and `/v1/pii/*`, use a project-bound LangWatch API key. |
 | `operation_unsupported` | 400 | With a LangWatch API key: a LangWatch model named on `/v1/messages`, a System One, Decisions, chat completions or Responses call that asked to stream, a call that sent an `Idempotency-Key` header, or a score question on Decisions. | Call the route your model answers on, listed on [Models](/ai-gateway/api/models#langwatch-models), without `stream` or `Idempotency-Key`. On Decisions, ask `predicate` or `choice` questions. |
 | `json_schema_required` | 400 | A chat completions or Responses call to a LangWatch model asked for no JSON schema. | Send `response_format` (chat) or `text.format` (Responses) of type `json_schema`. |
 | `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
@@ -7576,7 +7581,7 @@ A model from a provider that has an [instance handle](/ai-gateway/model-naming#i
   for your organization, and the prices and shapes may still change.
 </Note>
 
-LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key never lists them, since it cannot call them.
+LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key lists them beside its own models once [LangWatch models are switched on](/ai-gateway/virtual-keys#langwatch-models) for it and its scopes reach its trace project, PII models aside. A listed model can still be refused when your organisation does not have LangWatch models.
 
 ```bash
 curl https://gateway.langwatch.ai/v1/models \
@@ -8331,14 +8336,14 @@ Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-One route, two callers. The key decides which one answers:
+One route, two callers. The key and the model you name decide which one answers:
 
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
-A virtual key cannot call a LangWatch model: a body naming a `langwatch/*` model with a virtual key answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
+A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
 ## With a LangWatch API key
 
@@ -8448,9 +8453,9 @@ A charged refusal:
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
-| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                                                                      |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key without LangWatch models switched on named a `langwatch/*` model.                                                                                      |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
@@ -8460,7 +8465,9 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 ## With a virtual key
 
-A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
+
+Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
 
 ### Request
 
@@ -8501,7 +8508,7 @@ Only a TypeSafe provider. The call goes to the provider's base URL, written with
 
 ### Metering and tracing
 
-Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+Budgets and rate limits on the key are checked before the call; a virtual key's own rate limits do not apply to LangWatch models calls. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
 
 ### Errors
 
@@ -12144,7 +12151,7 @@ tag: "Preview"
 
 ## What they are
 
-LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them.
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them. A [virtual key](/ai-gateway/virtual-keys#langwatch-models) can call System One and Decisions models too once you switch LangWatch models on for it, with its budget as the limit; PII Redaction stays on LangWatch API keys.
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -12242,7 +12249,7 @@ Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a 
 | `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
 | `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
 | `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
-| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key calls them only with LangWatch models switched on and a trace project it reaches. |
 | `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
 
 ## Next steps
@@ -13227,7 +13234,24 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
-The gateway sends the request to `<endpoint>/openai/deployments/<deployment>/chat/completions?api-version=<version>` with the key in the `api-key` header.
+The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root. An API Management or proxy endpoint is used as written.
+
+## Decisions API
+
+`POST /v1/decisions` relays an OpenAI Decisions call to the resource's `<endpoint>/openai/v1/decisions`, the route Azure serves for `gpt-6-luna`. The v1 API takes no `api-version`. Deploy `gpt-6-luna` on the resource, add the deployment name under **Custom Models**, and call it with the OpenAI client pointed at the gateway:
+
+```bash
+curl https://gateway.langwatch.ai/v1/decisions \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "azure/gpt-6-luna",
+    "input": "Refund requested 40 days after delivery.",
+    "questions": [{"type": "predicate", "name": "in_policy", "instructions": "Is the refund within a 30-day policy?"}]
+  }'
+```
+
+When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the call to Azure.
 
 ## Endpoints
 
@@ -13237,6 +13261,7 @@ The gateway sends the request to `<endpoint>/openai/deployments/<deployment>/cha
 | `POST /v1/responses`                                   | Yes                                                                                                               |
 | `POST /v1/messages`                                    | Yes, translated                                                                                                   |
 | `POST /v1/embeddings`                                  | Yes                                                                                                               |
+| `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -17020,11 +17045,22 @@ Open the key from the list and click **Edit**. Ownership is read-only after crea
 
 The drawer also shows a **Cache control** section. The gateway does not read it: caching is set by [cache rules](/ai-gateway/cache-control), which match on model, key or tag.
 
-The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime`, `guardrailAttachments` and `traceContent`. Model aliases are set on the routing policy, not on the key.
+The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime`, `guardrailAttachments`, `traceContent` and `langwatchModels`. Model aliases are set on the routing policy, not on the key.
 
 `traceContent` decides whether the key's traces keep message bodies. `content`, the default, keeps the prompt and the answer. `structural` keeps timings, token usage, cost, status and model, but never a prompt or an answer: use it for a key whose calls carry personal data. It does not remove the end-user id, the session id (read from a session header or a Responses request's `prompt_cache_key`) or the `X-LangWatch-Metadata` values a client sends, so keep personal data out of those.
 
 System One calls (`POST /v1/systemone`) never carry their state or answers in a message body in a trace, whatever the setting. The `X-LangWatch-Metadata` header is still recorded, so never send state or answers in it. Set it in the `config` object on the API or with `vk update <id> --config-json`; the drawer does not show it. See [Model aliases](/ai-gateway/model-aliases).
+
+## LangWatch models
+
+A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
+
+- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
+- **The key's budget is a limit:** each call's price counts against the key's budgets that are not limited to one provider, and once such a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. A budget limited to one provider does not count these calls. A `warn` budget never refuses.
+- **The limit is not instant:** the spend is recorded after each call and reaches the gateway's cached copy later, both in the background, so calls can pass the limit until the new spend reaches the gateway.
+- **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
+- **The key needs a trace project it reaches:** that project carries the calls. A key whose ownership no longer reaches it is offered no LangWatch models.
+- **Not included:** PII checks (`/v1/pii/*`) stay on LangWatch API keys. The key's own rate limits, guardrails, policy rules and allowed-models list do not apply to these calls.
 
 Guardrails and cache rules attach to keys from their own pages. See [Guardrails](/ai-gateway/guardrails) and [Cache control](/ai-gateway/cache-control).
 
@@ -32477,10 +32513,21 @@ Run a session, do some work, then open [/coding-agents/sessions](https://app.lan
 
 ```bash
 langwatch ingest context
-# Declared github.com/acme/shop@feat/checkout for claude_code session 6f2e...
+# Declared github.com/acme/shop@feat/checkout for codex session 6f2e...
 ```
 
 The command prints one line saying what it declared, or why it declared no attribution. It never interrupts the session.
+
+Inside Claude Code the declaration is recorded when the Bash call that ran it ends, so it can name the subagent that ran it:
+
+```bash
+langwatch ingest context
+# Declaring github.com/acme/shop@feat/checkout for claude_code session 6f2e...; it is recorded when this command ends. [langwatch-ref 3f9c...]
+```
+
+The LangWatch plugin's hook records it for the thread that ran the call, the main thread or one subagent. Telling subagents apart needs an up-to-date plugin.
+
+Without the plugin hook, or when you interrupt the Bash call, the declaration is recorded for the main thread about 30 seconds after the Bash call ends. If the CLI cannot see the Bash call's process (it reads it from `/proc`, or from `ps` on macOS), it waits 10 minutes, Claude Code's longest Bash call, before those 30 seconds.
 
 **Also check:** [Pull request cost](/coding-agents/pull-requests) for what the join buys you, and each agent's setup page for agent-specific mechanics, for example [Codex in a sandbox](/coding-agents/openai-codex).
 
@@ -71664,7 +71711,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
-- A command stops after 5 minutes unless Langy asks for a longer limit, up to 15 minutes.
+- A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
 - Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.
@@ -71990,6 +72037,8 @@ The table lists each limit's current value; the **Kind** column marks which ones
 | Max concurrent workers                 | 20 (default)                   | Configurable    | `LANGY_MAX_WORKERS`                                              |
 | Idle worker reap                       | 10 minutes (600000 ms default) | Configurable    | `LANGY_WORKER_IDLE_MS`                                           |
 | Max worker age                         | 5 hours (18000000 ms default)  | Configurable    | `LANGY_WORKER_MAX_AGE_MS`                                        |
+| Max turn duration                      | 4 hours (14400000 ms default)  | Configurable    | `LANGY_MAX_TURN_MS`                                              |
+| Turn idle limit                        | 20 minutes (1200000 ms default) | Configurable   | `LANGY_TURN_IDLE_MS`                                             |
 | Per-session LangWatch API key lifetime | Short-lived, auto-expiring     | Fixed by design | Minted per chat, owned by the requesting user                    |
 | GitHub installation token lifetime     | 1 hour                         | Fixed by GitHub | Minted per turn, cached in Redis just under 1 hour, self-expires |
 
@@ -72006,6 +72055,12 @@ Langy runs one isolated worker per conversation. `LANGY_MAX_WORKERS` caps how ma
 ### Idle worker reap
 
 A worker with no activity for longer than `LANGY_WORKER_IDLE_MS` (default 600000 ms, 10 minutes) is reaped. Its clone and per-worker home are deleted, so no sensitive data stays at rest worker-side. A later turn in the same conversation spawns a fresh worker. A worker older than `LANGY_WORKER_MAX_AGE_MS` (default 5 hours) is replaced between turns, never during one, so its session key never expires mid-conversation; the next turn gets a fresh worker and key and resumes the session. See [Sandbox](/langy/security/sandbox).
+
+### Turn duration
+
+One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped. An open tool call pauses that idle check, but the turn limit still applies. A turn stopped by either limit ends with a timeout error.
+
+`LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, counting the time before the worker is ready, so with the defaults a worker is replaced between turns after about 1 hour 55 minutes.
 
 ### Per-session LangWatch API key
 
@@ -73360,6 +73415,10 @@ PII redaction masks personal data in stored content and replaces each value with
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
 When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+
+Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
+
+To follow one person across a trace, replace the name with your own stable pseudonym before you send the span. Use one with letters, not only digits, since a run of digits can be redacted as a phone number. Check on a test trace that your PII level keeps it.
 
 ### Strict with the LangWatch PII Redaction Model
 
@@ -80673,6 +80732,7 @@ Single sign-on, CLI sign-in, the second sign-in step, password reset and adding 
 | `TRUST_CLOUDFLARE_CLIENT_IP` | `true` reads the caller from `CF-Connecting-IP`, only from a peer inside `TRUSTED_PROXY_ADDRESSES` (set it to Cloudflare's published ranges). The header must hold a single valid IP; otherwise the caller comes from `X-Forwarded-For`. The app refuses to start with this on and no trusted proxy addresses | `false` |
 | `INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY` | `true` answers `/api/internal/*` (the AI gateway's and the Langy agent's calls to the app) only from a socket address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1` or `fc00::/7`. It answers 403 with reason `internal_route_via_proxy` to a call carrying a proxy header (`CF-Ray`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`), `internal_route_public_peer` to a call from any other address, and `internal_route_unknown_peer` when the socket address is unknown. The Helm chart's ingress already blocks `/api/internal`; if you publish the app another way, block `/api/internal` and every path beneath it at your own edge too. Set `false` when your gateway or Langy agent reaches the app through a proxy or load balancer, or runs outside your install. `false` turns off every one of these checks for all callers; the shared secrets still apply. It does not lift the chart ingress block: a caller that goes through the chart's ingress also needs `/api/internal` removed from `ingress.blockedPaths` | `true` |
 | `INTERNAL_ROUTES_EXTRA_NETWORKS` | Comma-separated IPv4/IPv6 addresses or CIDR ranges added to the set `/api/internal/*` answers. Set it to your pod range when pods use addresses outside it, such as EKS IPv6 or GKE dual-stack (global IPv6) or a privately used public IPv4 range; otherwise the gateway and Langy agent get a 403 with reason `internal_route_public_peer`. An entry that is not an address or range stops the app from starting | - |
+| `INTERNAL_ROUTES_NETWORKS` | Comma-separated IPv4/IPv6 addresses or CIDR ranges that replace the built-in private set `/api/internal/*` answers; loopback always stays, and `INTERNAL_ROUTES_EXTRA_NETWORKS` still adds to it. Set it to narrow internal routes to the ranges your gateway and Langy agent run in; a call from any other address gets a 403 with reason `internal_route_public_peer`. An entry that is not an address or range stops the app from starting | - |
 | `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` | Base64 of the AI gateway's raw 32-byte X25519 public key. The app seals the gateway's config and Codex refresh answers to it whenever the gateway offers that key, so they never cross the network in plain. Empty answers in plain; `LW_GATEWAY_INTERNAL_STRICT` needs it set. Steps on [Helm chart](/ai-gateway/self-hosting/helm#seal-control-plane-answers) | |
 | `LW_GATEWAY_INTERNAL_STRICT` | `true` refuses an AI gateway internal call that carries no v2 signature, and a config or Codex refresh ask that offers no matching sealing key. The query binding and the one-time nonce of the v2 signature only protect calls once it is on, since a v1-only call carries neither. Even then GET and HEAD calls skip the one-time check, and a call is admitted with a `nonce_store_unavailable` warning when the nonce claim in Redis fails, does not answer within 250 ms, or finds the connection not ready. Needs `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`. Set it only once every gateway runs a release that signs v2 and holds the sealing key, and turn it off before rolling a gateway back | `false` |
 | `SSO_TRUSTED_IDP_ORIGINS` | Comma or whitespace separated origins of identity providers inside a private network. Without an entry here, sign-in refuses a provider whose address is not publicly routable                                                   | -       |
@@ -84502,6 +84562,8 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 | `LANGY_MAX_WORKERS` | Max concurrent worker subprocesses before the pod returns 503. | No | `20` |
 | `LANGY_WORKER_IDLE_MS` | Idle-worker reap timeout. | No | `600000` (10 min) |
 | `LANGY_WORKER_MAX_AGE_MS` | Max worker age. A worker older than this is replaced between turns, so its session key (6 hours) never expires mid-conversation. | No | `18000000` (5 hours) |
+| `LANGY_MAX_TURN_MS` | Longest one turn may run end to end, at most 4 hours. Workers are retired between turns early enough that a full turn ends inside the 6 hour session key. | No | `14400000` (4 hours) |
+| `LANGY_TURN_IDLE_MS` | A turn that produces only heartbeats this long, with no tool call open, is stopped. | No | `1200000` (20 min) |
 | `LANGY_READINESS_TIMEOUT_MS` | How long to wait for a freshly spawned worker to report ready. The Go default is 15000; the chart raises it to 60000 for gVisor cold boot. | No | `60000` (chart) |
 | `LANGY_WORKSPACE_ROOT` | Writable workspace root (an `emptyDir` mount). | No | `/workspace` |
 
@@ -89240,11 +89302,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -89730,11 +89793,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -93124,11 +93188,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -94513,11 +94578,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -95346,7 +95412,7 @@ Before blaming the agent, rule out the scorer:
 
 1. Compare the failing run against the last passing one: what changed (prompt version, model, dataset, code)? `git log` on prompts and agent code usually answers this directly.
 2. If rows fail on retrieval or context: inspect a production trace of the same path (`langwatch trace search` / `langwatch trace get`; see the `debug-with-langwatch` recipe).
-3. If the dataset itself looks wrong (stale expected outputs, bad rows), fix the dataset. Use `langwatch dataset get <slugOrId>` to inspect it.
+3. If the dataset itself looks wrong (stale expected outputs, bad rows), inspect it with `langwatch dataset get <slugOrId>`. Report a wrong row in the diagnosis below, and edit the dataset only after the user has seen it.
 4. Apply the fix as a measured change, never as a single re-run that happens to come back green:
 
 ```bash
@@ -95359,11 +95425,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -97429,11 +97496,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 

@@ -63,4 +63,6 @@ to go. The gateway module may import only this contract, so the whole answer is 
 - ADR-003 decision 13 ("nothing calls it yet") no longer holds: `complete` calls the rule.
 - The corpus of #10591 runs through `complete` on every backend kind with fake upstreams.
 - Streaming and idempotent replay stay out (refused by name at the gateway). A virtual key keeps
-  its existing provider route and never reaches the completion; only a LangWatch key does.
+  its existing provider route and never reaches the completion; only a LangWatch key does. A
+  virtual key with LangWatch models switched on (ADR-270) still gets System One and Decisions only:
+  adding chat and Responses for it is its own decision (ADR-270 decision 5), not this one's.

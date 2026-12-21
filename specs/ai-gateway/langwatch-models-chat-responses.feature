@@ -40,6 +40,13 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     And its usage names that leg's input tokens, output tokens and price
 
   @unit
+  Scenario: Chat and Responses are refused where the organisation does not have LangWatch models
+    Given the organisation's "release_langwatch_models_api" release is off, or could not be read
+    When a chat completion or Responses call reaches the models door
+    Then it is refused with 400 "model_not_allowed", or 503 "hosted_service_unavailable" when unread
+    And neither the payer nor the judge is asked
+
+  @unit
   Scenario: A streamed chat completion or Responses call on a LangWatch model is refused by name
     When the client POSTs /v1/chat/completions or /v1/responses with model "langwatch/evals-preview" and "stream" true
     Then the call is refused with code "operation_unsupported"

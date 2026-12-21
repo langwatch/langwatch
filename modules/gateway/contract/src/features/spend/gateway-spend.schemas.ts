@@ -176,6 +176,8 @@ export interface GatewayPricedSpend {
   readonly teamId: string;
   /** The key the spend is billed to, so its budgets are debited. Absent for a project's own. */
   readonly virtualKeyId?: string;
+  /** The key's owner, so their personal and group budgets are debited too. */
+  readonly principalUserId?: string;
   /** How the ledger, the budgets and the meters group this spend. */
   readonly requestType: string;
   readonly model: string;
