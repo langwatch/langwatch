@@ -33,6 +33,7 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
 
   afterAll(async () => {
     try {
+      await prisma.creditPurchaseDispute.deleteMany({ where: { organizationId } });
       await prisma.creditPurchase.deleteMany({ where: { organizationId } });
     } finally {
       await connection.closeOnce();
@@ -67,13 +68,15 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       purchasedAt: at("2026-01-01T00:00:00Z"),
     });
 
-    const disputed = await purchases.markDisputed({
+    const disputed = await purchases.markDisputeOpened({
+      stripeDisputeId: "dp_1",
       stripePaymentIntentId: `pi_${suffix}`,
       at: at("2026-03-05T00:00:00Z"),
     });
     expect(disputed).toMatchObject([{ id: first.purchase.id, state: "disputed" }]);
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: `pi_${suffix}`,
         at: at("2026-03-06T00:00:00Z"),
       }),
@@ -112,6 +115,7 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
         disputedAt: null,
         keptAt: null,
         refundedAt: recordedAt,
+        disputes: [],
       },
     });
 
@@ -138,14 +142,21 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       purchasedByUserId: null,
       purchasedAt: recordedAt,
       expiresAt: at("2027-07-01T00:00:00Z"),
-      standing: { state: "kept", disputedAt: recordedAt, keptAt: recordedAt, refundedAt: null },
+      standing: {
+        state: "kept",
+        disputedAt: recordedAt,
+        keptAt: recordedAt,
+        refundedAt: null,
+        disputes: [{ stripeDisputeId: "dp_1", disputedAt: recordedAt, keptAt: recordedAt }],
+      },
     });
 
     expect(purchase).toMatchObject({ state: "kept", refundedAt: null });
     expect(purchase.disputedAt?.toString()).toBe(recordedAt.toString());
     expect(purchase.keptAt?.toString()).toBe(recordedAt.toString());
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: intent,
         at: at("2026-07-02T00:00:00Z"),
       }),
@@ -168,7 +179,8 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       expiresAt: at("2027-04-01T00:00:00Z"),
     });
 
-    const kept = await purchases.markKept({
+    const kept = await purchases.markDisputeWon({
+      stripeDisputeId: "dp_1",
       stripePaymentIntentId: intent,
       at: at("2026-04-02T00:00:00Z"),
     });
@@ -177,7 +189,8 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       { state: "kept", disputedAt: at("2026-04-02T00:00:00Z"), keptAt: at("2026-04-02T00:00:00Z") },
     ]);
     expect(
-      await purchases.markDisputed({
+      await purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: intent,
         at: at("2026-04-03T00:00:00Z"),
       }),
@@ -209,8 +222,13 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
     for (let index = 0; index < intents.length; index += 5) {
       await Promise.all(
         intents.slice(index, index + 5).flatMap((intent) => [
-          purchases.markKept({ stripePaymentIntentId: intent, at: at("2026-05-03T00:00:00Z") }),
-          purchases.markDisputed({
+          purchases.markDisputeWon({
+            stripeDisputeId: "dp_1",
+            stripePaymentIntentId: intent,
+            at: at("2026-05-03T00:00:00Z"),
+          }),
+          purchases.markDisputeOpened({
+            stripeDisputeId: "dp_1",
             stripePaymentIntentId: intent,
             at: at("2026-05-02T00:00:00Z"),
           }),
@@ -222,5 +240,107 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       intents.map((intent) => purchases.findByPaymentIntent({ stripePaymentIntentId: intent })),
     );
     expect(rows.flat().filter((row) => row.keptAt === null)).toEqual([]);
+  });
+
+  async function purchaseFor(intent: string) {
+    await purchases.recordPaid({
+      organizationId,
+      amountUsdCents: 1000,
+      chargedAmountMinor: 1000,
+      chargedCurrency: "USD",
+      stripeCheckoutSessionId: `cs_${intent}`,
+      stripePaymentIntentId: intent,
+      stripeInvoiceId: null,
+      purchasedByUserId: null,
+      purchasedAt: at("2026-08-01T00:00:00Z"),
+      expiresAt: at("2027-08-01T00:00:00Z"),
+    });
+  }
+
+  /** @scenario "Two disputes won at the same time leave the purchase paying" */
+  it("ends paying when two open disputes are won at the same time", async () => {
+    const intents = Array.from({ length: 20 }, (_, index) => `pi_${suffix}_two_wins_${index}`);
+    for (const intent of intents) {
+      await purchaseFor(intent);
+      const open = { stripePaymentIntentId: intent, at: at("2026-08-02T00:00:00Z") };
+      await purchases.markDisputeOpened({ ...open, stripeDisputeId: "dp_1" });
+      await purchases.markDisputeOpened({ ...open, stripeDisputeId: "dp_2" });
+    }
+
+    for (let index = 0; index < intents.length; index += 5) {
+      await Promise.all(
+        intents.slice(index, index + 5).flatMap((intent) =>
+          ["dp_1", "dp_2"].map((stripeDisputeId) =>
+            purchases.markDisputeWon({
+              stripePaymentIntentId: intent,
+              stripeDisputeId,
+              at: at("2026-08-03T00:00:00Z"),
+            }),
+          ),
+        ),
+      );
+    }
+
+    const rows = (
+      await Promise.all(
+        intents.map((intent) => purchases.findByPaymentIntent({ stripePaymentIntentId: intent })),
+      )
+    ).flat();
+    expect(rows.map(({ state }) => state)).toEqual(intents.map(() => "kept"));
+    expect(rows.filter(({ keptAt }) => keptAt === null)).toEqual([]);
+    for (const row of rows) {
+      expect(row.disputes.map(({ stripeDisputeId, keptAt }) => [stripeDisputeId, keptAt])).toEqual([
+        ["dp_1", at("2026-08-03T00:00:00Z")],
+        ["dp_2", at("2026-08-03T00:00:00Z")],
+      ]);
+    }
+  });
+
+  /** @scenario "A replayed win written while a second dispute opens leaves the second open" */
+  it("keeps the second dispute open when the first win is replayed at the same moment", async () => {
+    const intents = Array.from({ length: 20 }, (_, index) => `pi_${suffix}_replay_${index}`);
+    for (const intent of intents) {
+      await purchaseFor(intent);
+      await purchases.markDisputeOpened({
+        stripePaymentIntentId: intent,
+        stripeDisputeId: "dp_1",
+        at: at("2026-08-02T00:00:00Z"),
+      });
+      await purchases.markDisputeWon({
+        stripePaymentIntentId: intent,
+        stripeDisputeId: "dp_1",
+        at: at("2026-08-03T00:00:00Z"),
+      });
+    }
+
+    for (let index = 0; index < intents.length; index += 5) {
+      await Promise.all(
+        intents.slice(index, index + 5).flatMap((intent) => [
+          purchases.markDisputeWon({
+            stripePaymentIntentId: intent,
+            stripeDisputeId: "dp_1",
+            at: at("2026-08-05T00:00:00Z"),
+          }),
+          purchases.markDisputeOpened({
+            stripePaymentIntentId: intent,
+            stripeDisputeId: "dp_2",
+            at: at("2026-08-05T00:00:00Z"),
+          }),
+        ]),
+      );
+    }
+
+    const rows = (
+      await Promise.all(
+        intents.map((intent) => purchases.findByPaymentIntent({ stripePaymentIntentId: intent })),
+      )
+    ).flat();
+    expect(rows.map(({ state }) => state)).toEqual(intents.map(() => "disputed"));
+    for (const row of rows) {
+      expect(row.disputes.map(({ stripeDisputeId, keptAt }) => [stripeDisputeId, keptAt])).toEqual([
+        ["dp_1", at("2026-08-03T00:00:00Z")],
+        ["dp_2", null],
+      ]);
+    }
   });
 });

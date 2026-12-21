@@ -38,7 +38,7 @@ export type CreditWebhookRouting =
 type CreditPurchaseWebhookOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    "recordPaid" | "markDisputed" | "markKept" | "markRefunded" | "findByPaymentIntent"
+    "recordPaid" | "markDisputeOpened" | "markDisputeWon" | "markRefunded" | "findByPaymentIntent"
   >;
   /** Stripe's word on the payment when it is recorded: a refund or chargeback may come first. */
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
@@ -119,7 +119,7 @@ export class CreditPurchaseWebhookService {
         const dispute = event.data.object;
         // An inquiry stops nothing until it turns into a chargeback (decision 11).
         if (!disputeStopsCredit(dispute.status)) return HANDLED;
-        const stamped = await this.stamp({ event, mark: "markDisputed", paymentIntent: dispute });
+        const stamped = await this.stamp({ event, mark: "markDisputeOpened", dispute });
         await this.alertEach({
           purchases: stamped,
           event: "dispute_opened",
@@ -377,13 +377,13 @@ export class CreditPurchaseWebhookService {
     dispute: Stripe.Dispute;
   }): Promise<CreditWebhookRouting> {
     if (dispute.status === "won") {
-      const kept = await this.stamp({ event, mark: "markKept", paymentIntent: dispute });
+      const kept = await this.stamp({ event, mark: "markDisputeWon", dispute });
       await this.alertEach({ purchases: kept, event: "dispute_won" });
       return HANDLED;
     }
     // warning_closed was an inquiry and never stopped the credit.
     if (!disputeStopsCredit(dispute.status)) return HANDLED;
-    await this.stamp({ event, mark: "markDisputed", paymentIntent: dispute });
+    await this.stamp({ event, mark: "markDisputeOpened", dispute });
     const intentId =
       typeof dispute.payment_intent === "string"
         ? dispute.payment_intent
@@ -460,21 +460,36 @@ export class CreditPurchaseWebhookService {
     }
   }
 
-  private async stamp({
-    event,
-    mark,
-    paymentIntent,
-  }: {
-    event: Stripe.Event;
-    mark: "markDisputed" | "markKept" | "markRefunded";
-    paymentIntent: Pick<Stripe.Dispute | Stripe.Charge, "payment_intent">;
-  }): Promise<CreditPurchaseRecord[]> {
-    const stripePaymentIntentId =
-      typeof paymentIntent.payment_intent === "string"
-        ? paymentIntent.payment_intent
-        : (paymentIntent.payment_intent?.id ?? null);
+  /**
+   * Stamps a refund, or one dispute by its Stripe id at our clock. A purchase disputed before each
+   * dispute was kept apart is reconciled from Stripe first (ADR-250 decision 18).
+   */
+  private async stamp(
+    input: { event: Stripe.Event } & (
+      | { mark: "markRefunded"; paymentIntent: Pick<Stripe.Charge, "payment_intent"> }
+      | {
+          mark: "markDisputeOpened" | "markDisputeWon";
+          dispute: Pick<Stripe.Dispute, "id" | "payment_intent">;
+        }
+    ),
+  ): Promise<CreditPurchaseRecord[]> {
+    const { event } = input;
+    const { payment_intent: intent } =
+      input.mark === "markRefunded" ? input.paymentIntent : input.dispute;
+    const stripePaymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
     if (!stripePaymentIntentId) return [];
-    const stamped = await this.options.purchases[mark]({ stripePaymentIntentId, at: this.now() });
+    const at = this.now();
+    let stamped: CreditPurchaseRecord[];
+    if (input.mark === "markRefunded") {
+      stamped = await this.options.purchases.markRefunded({ stripePaymentIntentId, at });
+    } else {
+      await this.recorder.reconcileDisputes({ eventId: event.id, stripePaymentIntentId });
+      stamped = await this.options.purchases[input.mark]({
+        stripePaymentIntentId,
+        stripeDisputeId: input.dispute.id,
+        at,
+      });
+    }
     for (const purchase of stamped) {
       logger.warn(
         { eventId: event.id, eventType: event.type, organizationId: purchase.organizationId },

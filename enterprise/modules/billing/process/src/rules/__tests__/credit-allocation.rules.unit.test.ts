@@ -10,6 +10,7 @@ import {
   allocateCredits,
   allocateCreditsByStretch,
   type CreditAllocationPurchase,
+  creditAllocationEdgesMs,
   creditBalanceNanoUsdAt,
   creditPurchaseStatusAt,
   creditRowsReadStart,
@@ -32,8 +33,7 @@ function purchase(
       .toZonedDateTimeISO("UTC")
       .add({ months: 12 }).epochMilliseconds,
     amountNanoUsd: 10 * DOLLAR,
-    disputedAtMs: null,
-    keptAtMs: null,
+    disputes: [],
     refundedAtMs: null,
     ...overrides,
   };
@@ -262,7 +262,7 @@ describe("allocateCredits", () => {
 
     /** @scenario "A dispute removes a purchase's remaining credit" */
     it("pays nothing from the dispute on, and the balance drops by $6", () => {
-      const disputed = [purchase({ id: "a", disputedAtMs: day(5) })];
+      const disputed = [purchase({ id: "a", disputes: [{ fromMs: day(5), untilMs: null }] })];
 
       const result = allocateCredits({ purchases: disputed, rows });
 
@@ -281,7 +281,7 @@ describe("allocateCredits", () => {
   });
 
   describe("given a purchase disputed on the 5th and won on the 9th", () => {
-    const purchases = [purchase({ id: "a", disputedAtMs: day(5), keptAtMs: day(9) })];
+    const purchases = [purchase({ id: "a", disputes: [{ fromMs: day(5), untilMs: day(9) }] })];
 
     /** @scenario "A dispute we win restores the credit from then on" */
     it("pays spend from the 9th and none between the 5th and the 9th", () => {
@@ -293,6 +293,70 @@ describe("allocateCredits", () => {
       expect(paid(result.perRow)).toEqual({ r4: DOLLAR, r7: 0, r9: DOLLAR });
       expect(creditBalanceNanoUsdAt({ purchases, ...result, atMs: day(7) })).toBe(0);
       expect(creditBalanceNanoUsdAt({ purchases, ...result, atMs: day(9) })).toBe(8 * DOLLAR);
+    });
+  });
+
+  describe("given a purchase disputed on the 5th, won on the 9th, and charged back again on the 20th", () => {
+    const won = purchase({ id: "a", disputes: [{ fromMs: day(5), untilMs: day(9) }] });
+    const again = purchase({
+      id: "a",
+      disputes: [
+        { fromMs: day(5), untilMs: day(9) },
+        { fromMs: day(20), untilMs: null },
+      ],
+    });
+    const rows = [
+      row("r4", day(4), DOLLAR),
+      row("r7", day(7), DOLLAR),
+      row("r12", day(12), DOLLAR),
+      row("r21", day(21), DOLLAR),
+    ];
+
+    /** @scenario "A second chargeback after a won dispute stops the purchase again" */
+    it("pays nothing from the 20th, and what it paid before the 20th is unchanged", () => {
+      const before = allocateCredits({ purchases: [won], rows: rows.slice(0, 3) });
+
+      const result = allocateCredits({ purchases: [again], rows });
+
+      expect(paid(result.perRow)).toEqual({ r4: DOLLAR, r7: 0, r12: DOLLAR, r21: 0 });
+      expect(paid(result.perRow)).toMatchObject(paid(before.perRow));
+      expect(creditBalanceNanoUsdAt({ purchases: [again], ...result, atMs: day(21) })).toBe(0);
+      expect(creditPurchaseStatusAt({ purchase: again, remainingNanoUsd: 8, atMs: day(21) })).toBe(
+        "disputed",
+      );
+    });
+
+    /** @scenario "A second chargeback after a won dispute stops the purchase again" */
+    it("splits the spend read at the second dispute, so one sum never spans it", () => {
+      const edges = creditAllocationEdgesMs({ purchases: [again], fromMs: day(1), toMs: day(31) });
+
+      expect(edges).toEqual(expect.arrayContaining([day(5), day(9), day(20)]));
+      const stretched = allocateCreditsByStretch({
+        purchases: [again],
+        rows: [row("r19", day(19) + 1, DOLLAR), row("r20", day(20) + 1, DOLLAR)],
+      });
+      expect(paid(stretched.perRow)).toEqual({ r19: DOLLAR, r20: 0 });
+    });
+
+    /** @scenario "A second dispute we win restores the credit from its win" */
+    it("pays again from the second win, and nothing between the 20th and the 25th", () => {
+      const restored = purchase({
+        id: "a",
+        disputes: [
+          { fromMs: day(5), untilMs: day(9) },
+          { fromMs: day(20), untilMs: day(25) },
+        ],
+      });
+
+      const result = allocateCredits({
+        purchases: [restored],
+        rows: [...rows, row("r25", day(25), DOLLAR)],
+      });
+
+      expect(paid(result.perRow)).toEqual({ r4: DOLLAR, r7: 0, r12: DOLLAR, r21: 0, r25: DOLLAR });
+      expect(
+        creditAllocationEdgesMs({ purchases: [restored], fromMs: day(1), toMs: day(31) }),
+      ).toEqual(expect.arrayContaining([day(20), day(25)]));
     });
   });
 });
@@ -370,7 +434,7 @@ describe("creditPurchaseStatusAt", () => {
     },
     {
       state: "disputed",
-      purchase: purchase({ id: "a", disputedAtMs: day(20) }),
+      purchase: purchase({ id: "a", disputes: [{ fromMs: day(20), untilMs: null }] }),
       remainingNanoUsd: DOLLAR,
       status: "disputed",
     },
@@ -382,7 +446,7 @@ describe("creditPurchaseStatusAt", () => {
     },
     {
       state: "disputed and won",
-      purchase: purchase({ id: "a", disputedAtMs: day(20), keptAtMs: day(25) }),
+      purchase: purchase({ id: "a", disputes: [{ fromMs: day(20), untilMs: day(25) }] }),
       remainingNanoUsd: DOLLAR,
       status: "active",
     },

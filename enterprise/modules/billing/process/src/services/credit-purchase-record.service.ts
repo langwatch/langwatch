@@ -2,18 +2,17 @@
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 
-import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
+import type {
+  BillingPaymentStanding,
+  StripePaymentsChannel,
+} from "../channels/stripe-payments.channel.ts";
 import type {
   CreditPurchaseRecord,
   CreditPurchaseRepository,
 } from "../repositories/credit-purchase.repository.ts";
 import { firstReversalOf } from "../rules/credit-auto-top-up.rules.ts";
 import { creditAlertAmountOf, creditExpiryOf } from "../rules/credit-checkout.rules.ts";
-import {
-  creditStandingOf,
-  disputeStopsCredit,
-  disputeWasWon,
-} from "../rules/credit-dispute.rules.ts";
+import { creditStandingOf, disputeOutcomeOf } from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
 import type { AutoTopUpRecorded } from "./credit-auto-top-up.service.ts";
@@ -37,7 +36,7 @@ export type PaidPurchase = Readonly<{
 type CreditPurchaseRecordOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    "recordPaid" | "markDisputed" | "markKept" | "markRefunded" | "findByPaymentIntent"
+    "recordPaid" | "markDisputeOpened" | "markDisputeWon" | "markRefunded" | "findByPaymentIntent"
   >;
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
   alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
@@ -46,9 +45,9 @@ type CreditPurchaseRecordOptions = Readonly<{
 }>;
 
 const STAMP_ALERTS = {
-  markDisputed: "dispute_opened",
-  markKept: "dispute_won",
-  markRefunded: "refunded",
+  stops: "dispute_opened",
+  won: "dispute_won",
+  refunded: "refunded",
 } as const satisfies Record<string, CreditsPaymentAlert["event"]>;
 
 /**
@@ -139,6 +138,32 @@ export class CreditPurchaseRecordService {
     return { reversal: await this.#reversalOf({ purchase }), purchasedAt: purchase.purchasedAt };
   }
 
+  /**
+   * A purchase disputed before each dispute was kept apart has stamps and no dispute rows: reads
+   * every dispute on the payment at Stripe and stamps each at our clock now (ADR-250 decision 18).
+   * A failed read throws, so the webhook answers an error and Stripe delivers again.
+   */
+  async reconcileDisputes({
+    eventId,
+    stripePaymentIntentId,
+  }: {
+    eventId: string;
+    stripePaymentIntentId: string;
+  }): Promise<void> {
+    const stored = await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId });
+    const untracked = stored.some(
+      ({ disputedAt, disputes }) => disputedAt && disputes.length === 0,
+    );
+    if (!untracked) return;
+    await this.#stampStanding({
+      eventId,
+      stripePaymentIntentId,
+      standing: await this.options.payments.getPaymentStanding({
+        paymentIntentId: stripePaymentIntentId,
+      }),
+    });
+  }
+
   /** Where the stored purchase stands now, after every stamp: refunded and charged back reverse it. */
   async #reversalOf({
     purchase,
@@ -188,23 +213,29 @@ export class CreditPurchaseRecordService {
   }: {
     eventId: string;
     stripePaymentIntentId: string;
-    standing: { refunded: boolean; disputeStatuses: readonly string[] };
+    standing: BillingPaymentStanding;
   }): Promise<void> {
     const at = this.now();
+    const { purchases } = this.options;
     const marks = [
-      ...(standing.disputeStatuses.some(disputeStopsCredit) ? ["markDisputed" as const] : []),
-      ...(disputeWasWon(standing.disputeStatuses) ? ["markKept" as const] : []),
-      ...(standing.refunded ? ["markRefunded" as const] : []),
+      ...standing.disputes.map(({ id, status }) => ({ id, outcome: disputeOutcomeOf(status) })),
+      ...(standing.refunded ? [{ id: "", outcome: "refunded" as const }] : []),
     ];
-    for (const mark of marks) {
-      const stamped = await this.options.purchases[mark]({ stripePaymentIntentId, at });
+    for (const { id, outcome } of marks) {
+      if (outcome === "none") continue;
+      const dispute = { stripePaymentIntentId, stripeDisputeId: id, at };
+      const stamped = await {
+        stops: () => purchases.markDisputeOpened(dispute),
+        won: () => purchases.markDisputeWon(dispute),
+        refunded: () => purchases.markRefunded({ stripePaymentIntentId, at }),
+      }[outcome]();
       for (const purchase of stamped) {
         logger.warn(
           { eventId, organizationId: purchase.organizationId },
           `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
         );
       }
-      await this.#alertEach({ purchases: stamped, event: STAMP_ALERTS[mark] });
+      await this.#alertEach({ purchases: stamped, event: STAMP_ALERTS[outcome] });
     }
   }
 

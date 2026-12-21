@@ -7,6 +7,14 @@ import { z } from "zod";
 export const creditPurchaseStateSchema = z.enum(["paid", "disputed", "kept", "refunded_by_stripe"]);
 export type CreditPurchaseState = z.infer<typeof creditPurchaseStateSchema>;
 
+/** One Stripe dispute on a purchase's payment (ADR-250 decision 18), stamped at our clock. */
+export type CreditPurchaseDispute = Readonly<{
+  stripeDisputeId: string;
+  disputedAt: Instant;
+  /** Null while the dispute stops the credit. */
+  keptAt: Instant | null;
+}>;
+
 /** One prepaid credits purchase (ADR-250). Money in whole US cents; times are our own clock. */
 export type CreditPurchaseRecord = Readonly<{
   id: string;
@@ -21,11 +29,15 @@ export type CreditPurchaseRecord = Readonly<{
   purchasedByUserId: string | null;
   purchasedAt: Instant;
   expiresAt: Instant;
+  /** Worked out from the stamps and disputes on every read, never the stored column. */
   state: CreditPurchaseState;
+  /** The first dispute's stamps, as the previous release reads them; one more dispute here. */
   disputedAt: Instant | null;
   keptAt: Instant | null;
   refundedAt: Instant | null;
   depletionNoticeSentAt: Instant | null;
+  /** Each dispute by Stripe id, oldest opening first. */
+  disputes: readonly CreditPurchaseDispute[];
 }>;
 
 /** Where Stripe said the payment stood when it was recorded: a refund, chargeback or win came first. */
@@ -34,6 +46,7 @@ export type CreditPurchaseStanding = Readonly<{
   disputedAt: Instant | null;
   keptAt: Instant | null;
   refundedAt: Instant | null;
+  disputes: readonly CreditPurchaseDispute[];
 }>;
 
 /** A paid checkout as the webhook records it, with its standing written in the same row. */
@@ -49,6 +62,13 @@ export type CreditPurchasePaid = Readonly<{
   purchasedByUserId: string | null;
   purchasedAt: Instant;
   expiresAt: Instant;
+}>;
+
+/** One dispute event on a payment, by Stripe's dispute id, stamped at `at`. */
+export type CreditDisputeMark = Readonly<{
+  stripePaymentIntentId: string;
+  stripeDisputeId: string;
+  at: Instant;
 }>;
 
 /**
@@ -69,17 +89,11 @@ export abstract class CreditPurchaseRepository {
     stripePaymentIntentId: string;
   }): Promise<CreditPurchaseRecord[]>;
 
-  /** A dispute was opened on the payment: the purchase stops paying from `at`. */
-  abstract markDisputed(input: {
-    stripePaymentIntentId: string;
-    at: Instant;
-  }): Promise<CreditPurchaseRecord[]>;
+  /** A chargeback opened (or was lost): that dispute stops the purchase from `at`, once. */
+  abstract markDisputeOpened(input: CreditDisputeMark): Promise<CreditPurchaseRecord[]>;
 
-  /** A disputed payment's dispute was won: the purchase pays again from `at`, never before. */
-  abstract markKept(input: {
-    stripePaymentIntentId: string;
-    at: Instant;
-  }): Promise<CreditPurchaseRecord[]>;
+  /** That dispute was won: the purchase pays again from `at`, never before; unseen = no length. */
+  abstract markDisputeWon(input: CreditDisputeMark): Promise<CreditPurchaseRecord[]>;
 
   /** Stripe refunded the payment: the purchase stops paying from `at`, for good. */
   abstract markRefunded(input: {

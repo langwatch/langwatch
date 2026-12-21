@@ -103,7 +103,7 @@ describe.skipIf(!DB_URL)("credits webhook events out of order on Postgres", () =
     await twice(event("charge.dispute.closed", won));
     payments.standing({
       paymentIntentId: intent,
-      standing: { refunded: false, disputeStatuses: ["won"] },
+      standing: { refunded: false, disputes: [{ id: won.id, status: "won" }] },
     });
     await twice(checkout(intent));
     clock = RECORDED_AT.add({ hours: 24 });
@@ -120,13 +120,13 @@ describe.skipIf(!DB_URL)("credits webhook events out of order on Postgres", () =
   it.each([
     {
       type: "charge.refunded",
-      standing: { refunded: true, disputeStatuses: [] },
+      standing: { refunded: true, disputes: [] },
       state: "refunded_by_stripe",
       stamp: "refundedAt" as const,
     },
     {
       type: "charge.dispute.created",
-      standing: { refunded: false, disputeStatuses: ["needs_response"] },
+      standing: { refunded: false, disputes: [{ id: "dp_1", status: "needs_response" }] },
       state: "disputed",
       stamp: "disputedAt" as const,
     },
