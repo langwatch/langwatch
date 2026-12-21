@@ -89,9 +89,9 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
 11. **A release flag holds Claude back (v4).** The SYSTEM flag `release_sign_in_with_claude`
     decides whether a mounted Claude is offered. Off, the rail and the sign-up rail leave it out
     (auth's offered and held-back social methods feed identity's method policy), a deployment
-    naming Claude as its own provider keeps federating with Claude left off its rail (its other
-    providers and password setting unchanged), the settings Connect menu leaves it out (it asks
-    `user.getHeldBackSignInMethods`), and a start or link at `/sign-in/social` or `/link-social`
+    naming Claude as its own provider keeps federating with Claude left off its rail and never
+    dialled as the sole connection (its other providers and password setting unchanged), the
+    settings Connect menu leaves it out (it asks `user.getHeldBackSignInMethods`), and a start or link at `/sign-in/social` or `/link-social`
     is refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. Every surface asks the server, which resolves it
     per request for the whole deployment with no person in view, so a rule naming people or
     organizations never matches (one matching everyone turns it on everywhere), and

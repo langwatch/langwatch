@@ -96,13 +96,23 @@ export class SignInMethodPolicyService implements SignInMethodPolicyResolver {
     return authProvider !== "email";
   }
 
-  /** The federated methods a deployment offers: none in email mode, else its one provider. */
-  static async findFederatedMethods(
-    resolveAuthProvider: () => Promise<string>,
-  ): Promise<SignInMethod[]> {
-    const provider = await resolveAuthProvider();
+  /**
+   * The named provider a sign-in may be sent on to: none in email mode, and none while a
+   * release flag holds it back, so no lookup dials a method the server refuses.
+   */
+  async findDialableMethods(): Promise<SignInMethod[]> {
+    const federated = await this.findFederatedMethods();
+    if (federated.length === 0) return [];
+    const heldBack = await this.inputs.heldBackSocialMethodIds();
 
-    return provider === "email" ? [] : [{ id: provider, kind: "federated", connectionId: null }];
+    return federated.filter(({ id }) => !heldBack.includes(id));
+  }
+
+  /** The federated methods this deployment names: none in email mode, else its one provider. */
+  private async findFederatedMethods(): Promise<SignInMethod[]> {
+    const provider = await this.inputs.resolveAuthProvider();
+
+    return provider === "email" ? [] : [federatedMethod(provider)];
   }
 
   async resolvePolicy(): Promise<SignInMethodPolicy> {
@@ -115,9 +125,7 @@ export class SignInMethodPolicyService implements SignInMethodPolicyResolver {
     // `resolveAuthProvider` would conclude — skipping it here spends no second
     // gate read to reach the same answer. When the gate allows, the memo is
     // warm and the call costs nothing.
-    const federated = federationLicensed
-      ? await SignInMethodPolicyService.findFederatedMethods(this.inputs.resolveAuthProvider)
-      : [];
+    const federated = federationLicensed ? await this.findFederatedMethods() : [];
     // Every mounted social provider follows the named one, but only once the named one resolved:
     // a provider typo lands in email mode and must not lock credential users out (ADR-027).
     const [offered, heldBack] =

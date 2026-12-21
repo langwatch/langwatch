@@ -125,12 +125,14 @@ Feature: Sign in with Claude
       Then Google is offered and Claude is not
       And once the flag is on, Claude is offered after Google again
       And a deployment that names Claude as its own provider leaves Claude off its rail and keeps its other providers and its password setting
+      And that deployment shows its sign-in page rather than sending everyone on to Claude
 
     @integration
     Scenario: With the flag off, a Claude sign-in or link started directly is refused
       Given Claude is mounted and the release flag is off
       When a request starts a Claude sign-in at /sign-in/social or a Claude link at /link-social
       Then it is refused with CLAUDE_SIGN_IN_UNAVAILABLE before anything is sent to Claude
+      And a person refused is told Claude is not available here, not to try again
       And once the flag is on, the same start is sent on to Claude
       And the generic OAuth spellings /sign-in/oauth2 and /oauth2/link send nothing to Claude either
 
