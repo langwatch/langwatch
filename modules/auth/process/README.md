@@ -88,6 +88,14 @@ The mounted ones offered now: out of any release flag, read per call (ADR-268 v4
 findOfferedSocialMethodIds(): Promise<string[]>;
 ```
 
+#### `findHeldBackSocialMethodIds`
+
+The mounted ones a release flag still holds back, read per call (ADR-268 v4).
+
+```typescript
+findHeldBackSocialMethodIds(): Promise<string[]>;
+```
+
 #### `getImpersonation`
 
 The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose actor is not the session's user, or a session that is gone, reads as none.
