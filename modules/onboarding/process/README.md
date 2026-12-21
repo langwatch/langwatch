@@ -6,7 +6,7 @@ The server half of [onboarding](../README.md). Onboarding: the guided paths a ne
 
 ## Installation
 
-`defineProcessModule("onboarding").withApi(OnboardingModule).withTransports(onboardingTrpcTransport, integrationsChecksTrpcTransport, onboardingRest).withEventing(guidedOnboardingLifecycleEventing).provideMiddlewareContext(…)`, `src/onboarding.module.ts:12`.
+`defineProcessModule("onboarding").withApi(OnboardingModule).withTransports(onboardingTrpcTransport, integrationsChecksTrpcTransport, onboardingRest).withEventing(guidedOnboardingLifecycleEventing).provideMiddlewareContext(…)`, `src/onboarding.module.ts:15`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -316,6 +316,8 @@ Declared at `src/eventing/guided-onboarding-lifecycle.pipeline.ts:39`. Events: `
 
 ## Configuration
 
-None: no `static secrets` or `static config` leaf.
+| Kind   | Leaf     | Environment variable | Declared at                              |
+| ------ | -------- | -------------------- | ---------------------------------------- |
+| config | `isSaas` | `IS_SAAS`            | `../contract/src/onboarding.config.ts:4` |
 
 <!-- readme:generated:end -->

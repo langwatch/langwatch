@@ -17,7 +17,9 @@ Onboarding: the guided paths a new project follows and the steps it has recorded
 
 ## What onboarding owns
 
-No table, store, secret or config: onboarding declares none.
+| Kind   | Name               | Declared at                           |
+| ------ | ------------------ | ------------------------------------- |
+| Config | `isSaas` (IS_SAAS) | `contract/src/onboarding.config.ts:4` |
 
 Anything else onboarding needs belongs to another module and is reached through its `*Api`.
 
