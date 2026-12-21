@@ -93,8 +93,9 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
     providers and password setting unchanged), the settings Connect menu leaves it out (it asks
     `user.getHeldBackSignInMethods`), and a start or link at `/sign-in/social` or `/link-social`
     is refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. Every surface asks the server, which resolves it
-    per request for the whole deployment with no person in view, so targeting rules do nothing
-    and Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
+    per request for the whole deployment with no person in view, so a rule naming people or
+    organizations never matches (one matching everyone turns it on everywhere), and
+    Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
     self-hosted installs (`selfHostedDefaultValue`), which register their own app;
     `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either. Turning it off where Claude is the only way
     in leaves break-glass alone: the operator limit every social provider shares.

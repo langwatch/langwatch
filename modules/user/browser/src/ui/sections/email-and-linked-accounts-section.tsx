@@ -152,13 +152,14 @@ function ConnectProviderMenu({ offered }: { offered: readonly string[] }) {
   const heldBack = api.user.getHeldBackSignInMethods.useQuery({});
   const hasSsoProvider = !!host.organization()?.ssoProvider;
 
-  if (accounts.isLoading || heldBack.isLoading) return null;
+  // Unknown is not "none held back": offer nothing until the server has answered.
+  if (accounts.isLoading || !heldBack.data) return null;
 
   const providers = connectableProviders({
     offered,
     linked: accounts.data ?? [],
     hasSsoProvider,
-    heldBack: heldBack.data?.heldBack ?? [],
+    heldBack: heldBack.data.heldBack,
   });
   if (providers.length === 0) return null;
 

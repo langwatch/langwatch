@@ -140,7 +140,8 @@ Feature: Sign in with Claude
       When the reader opens the "Connect" menu in settings
       Then Google and GitHub are listed and Claude is not
       And a Claude account the reader already linked still shows in the list
-      And the menu takes what is held back from the server, which reads no targeting rule
+      And the menu takes what is held back from the server, as the rail and the start routes do
+      And while the server cannot say what is held back, the menu offers nothing to connect
 
   Rule: Claude's refusals say what Anthropic allows, and its buttons match the other providers'
 

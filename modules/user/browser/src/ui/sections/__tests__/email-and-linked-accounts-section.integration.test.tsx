@@ -25,7 +25,8 @@ const { state } = vi.hoisted(() => ({
     authProvider: "auth0" as string | undefined,
     linkedAccounts: [] as { id: string; provider: string; providerAccountId: string }[],
     accountsLoading: false,
-    heldBack: [] as string[],
+    /** What the server holds back; null is a read that failed. */
+    heldBack: [] as string[] | null,
     identifiers: [] as Record<string, unknown>[],
   },
 }));
@@ -78,7 +79,10 @@ vi.mock("../../../behavior/personal-workspace-api.ts", () => {
         useQuery: () => ({ data: state.linkedAccounts, isLoading: state.accountsLoading }),
       },
       getHeldBackSignInMethods: {
-        useQuery: () => ({ data: { heldBack: state.heldBack }, isLoading: false }),
+        useQuery: () =>
+          state.heldBack === null
+            ? { data: undefined, isLoading: false, isError: true }
+            : { data: { heldBack: state.heldBack }, isLoading: false, isError: false },
       },
     },
   };
@@ -366,6 +370,14 @@ describe("given a deployment that offers Sign in with Claude", () => {
 
       const rows = scope.getAllByTestId("linked-account-row");
       expect(rows.map((row) => row.textContent)).toEqual(["Google", "Claude"]);
+    });
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("offers nothing to connect while the server cannot say what is held back", () => {
+      state.linkedAccounts = [];
+      state.heldBack = null;
+      const { scope } = renderSection({ deployment: mounted });
+
+      expect(scope.queryByTestId("connect-provider-menu")).toBeNull();
     });
   });
 
