@@ -64,6 +64,9 @@ function doorOver({
     usage: { characters: input.text.length, costUsd: 0 },
   }));
   const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(async () => released);
+  const isModelsApiReleased = vi.fn(
+    async (_input: { organizationId: string }) => modelsApiReleased,
+  );
   let asked = 0;
   const getModelCallPayer = vi.fn<BillingApi["getModelCallPayer"]>(async () => {
     const answer = payers[Math.min(asked, payers.length - 1)];
@@ -80,7 +83,7 @@ function doorOver({
       now: () => nowMs,
     }),
     isInstantRouted: async () => false,
-    isModelsApiReleased: async () => modelsApiReleased,
+    isModelsApiReleased,
   });
   const call = (
     operation: LangwatchModelsOperation,
@@ -101,6 +104,7 @@ function doorOver({
     judge,
     redactPii,
     isEnabled,
+    isModelsApiReleased,
     getModelCallPayer,
     advance: (ms: number) => {
       nowMs += ms;
@@ -267,6 +271,25 @@ describe("the LangWatch models door with release_model_credits on", () => {
     });
   });
 
+  describe("given a release read that has not answered when the door's deadline passes", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** @scenario "A release read that outlasts the call's deadline refuses with a retry" */
+    it("answers 503 hosted_service_unavailable and never asks the payer or the judge", async () => {
+      vi.useFakeTimers();
+      const { call, judge, getModelCallPayer, isModelsApiReleased } = doorOver();
+      isModelsApiReleased.mockImplementationOnce(() => new Promise(() => {}));
+
+      const answering = call("systemone", SYSTEM_ONE, "vk-customer");
+      await vi.advanceTimersByTimeAsync(75_000);
+      const answered = await answering;
+
+      expect([answered.status, codeOf(answered)]).toEqual([503, "hosted_service_unavailable"]);
+      expect(getModelCallPayer).not.toHaveBeenCalled();
+      expect(judge).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given billing that takes 20 seconds to answer", () => {
     afterEach(() => vi.useRealTimers());
 
@@ -339,6 +362,18 @@ describe("the LangWatch models door with release_model_credits off", () => {
     });
     expect(getModelCallPayer).not.toHaveBeenCalled();
     expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("billedAs");
+  });
+});
+
+describe("the LangWatch models door on a call from a LangWatch API key", () => {
+  /** @scenario "A LangWatch API key's call charges its budgets as before" */
+  it("names no virtual key on the judge call, so the project's managed key is not charged", async () => {
+    const door = doorOver({ payers: [WITH_CREDITS] });
+
+    await door.call("systemone", SYSTEM_ONE, "lwm_project-1");
+
+    expect(door.judge).toHaveBeenCalledTimes(1);
+    expect(door.judge.mock.calls[0]?.[0]).not.toHaveProperty("virtualKeyId");
   });
 });
 

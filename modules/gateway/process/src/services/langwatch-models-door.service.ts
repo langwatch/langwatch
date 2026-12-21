@@ -13,6 +13,7 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { z } from "zod";
 
+import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
 import {
   checkDecisionsWire,
   decisionsAnswersOf,
@@ -230,15 +231,6 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
-    const organizationId = envelope.organization_id;
-    if (!(await this.collaborators.isModelsApiReleased({ organizationId }))) {
-      const answer = refusal(
-        400,
-        "model_not_allowed",
-        "LangWatch models are not on for this organisation",
-      );
-      return { outcome: "refused", answer };
-    }
     const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
     try {
       return await this.judgeBy({
@@ -270,6 +262,11 @@ export class LangwatchModelsDoorService {
     questions: InstantEvalQuestion[];
     signal: AbortSignal;
   }): Promise<JudgedOnce> {
+    const released = await beforeDeadline({
+      promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch(() => undefined);
+    if (released !== true) return { outcome: "refused", answer: unreleasedAnswer(released) };
     // A failed or late payer read is an unreadable balance: never free (ADR-252 decision 3).
     const payment = await beforeDeadline({
       promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
@@ -291,7 +288,9 @@ export class LangwatchModelsDoorService {
         requestKey: getRequestKey({ operation, envelope }),
         signal,
         spendModel: model.id,
-        virtualKeyId: envelope.virtual_key_id,
+        ...(isLangwatchModelsKeyId(envelope.virtual_key_id)
+          ? {}
+          : { virtualKeyId: envelope.virtual_key_id }),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({
@@ -398,6 +397,14 @@ async function beforeDeadline<T>({
   } finally {
     signal.removeEventListener("abort", onAbort);
   }
+}
+
+/** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
+function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
+  if (released === false) {
+    return refusal(400, "model_not_allowed", "LangWatch models are not on for this organisation");
+  }
+  return refusal(503, "hosted_service_unavailable", "LangWatch models could not be checked; retry");
 }
 
 function usageWireOf(usage: { characters: number; costUsd: number }) {

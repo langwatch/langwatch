@@ -1709,6 +1709,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       spend: GatewayInstantEvalJudgeSpendService.create({
         projects: this.#dependencies.projects,
         recordPricedSpend: (input) => this.#internalProtocol.recordPricedSpend(input),
+        principalOfKey: async ({ virtualKeyId, organizationId }) =>
+          (await this.findVirtualKeyById(virtualKeyId, organizationId))?.principalUserId ?? null,
       }),
     });
   }

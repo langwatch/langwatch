@@ -15,17 +15,21 @@ const NANO_USD_PER_USD = 1_000_000_000;
 export function gatewayPricedSpendOfJudge({
   fact,
   teamId,
+  principalUserId,
 }: {
   fact: InstantEvalJudgeSpendPricedEventData;
   teamId: string;
+  /** The key's owner, when the key is personal. */
+  principalUserId?: string | null;
 }): GatewayPricedSpend {
   return {
     requestId: fact.requestId,
     projectId: fact.projectId,
     organizationId: fact.organizationId,
     teamId,
-    // The key that made the call, so its budgets are charged (ADR-270).
+    // The key that made the call and its owner, so their budgets are charged (ADR-270).
     ...(fact.virtualKeyId ? { virtualKeyId: fact.virtualKeyId } : {}),
+    ...(principalUserId ? { principalUserId } : {}),
     // A paid API call is billed apart from the free allowance (ADR-252 decision 5).
     requestType:
       fact.billedAs === "model_call" ? LANGWATCH_MODELS_REQUEST_TYPE : INSTANT_EVAL_REQUEST_TYPE,

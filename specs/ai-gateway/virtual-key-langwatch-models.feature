@@ -85,6 +85,12 @@ Feature: A virtual key with its own budget calls LangWatch models
     Then the judge call names the key's id
 
   @unit
+  Scenario: A LangWatch API key's call charges its budgets as before
+    Given a System One call from a LangWatch API key through the LangWatch models door
+    When the door asks the judge
+    Then the judge call names no virtual key
+
+  @unit
   Scenario: The organisation's payer pays a virtual key's call
     Given an organisation with prepaid credits
     And a System One call from a virtual key with a budget
@@ -100,6 +106,13 @@ Feature: A virtual key with its own budget calls LangWatch models
     Then the call is refused with code "model_not_allowed"
     And the judge is not asked and nothing is charged
 
+  @unit
+  Scenario: A release read that outlasts the call's deadline refuses with a retry
+    Given the LangWatch models release read has not answered when the door's deadline passes
+    When a virtual key's System One call is at the door
+    Then the call is refused with 503 "hosted_service_unavailable"
+    And neither the payer nor the judge is asked
+
   @integration
   Scenario: The drawer offers LangWatch models only where the organisation has them
     Given an organisation without the LangWatch models release
@@ -112,6 +125,13 @@ Feature: A virtual key with its own budget calls LangWatch models
     When the judge's priced call is recorded as spend
     Then the row names the key's id
     And the row's cost is the customer price of 0.10 USD
+
+  @unit
+  Scenario: A virtual key's call charges its owner's budgets too
+    Given a personal virtual key with LangWatch models switched on
+    When the judge's priced call is recorded as spend
+    Then the row names the key's owner
+    So their personal and group budgets, checked before the call, are charged by it
 
   @integration
   Scenario: The key's budget rises by the call's price

@@ -138,7 +138,7 @@ A charged refusal:
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
 | `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key without LangWatch models switched on named a `langwatch/*` model.                                                                                      |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
@@ -189,7 +189,7 @@ Only a TypeSafe provider. The call goes to the provider's base URL, written with
 
 ### Metering and tracing
 
-Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+Budgets and rate limits on the key are checked before the call; a virtual key's own rate limits do not apply to LangWatch models calls. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
 
 ### Errors
 

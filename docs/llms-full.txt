@@ -6062,7 +6062,7 @@ Budgets are checked before the call; a key over its budget answers `402 budget_e
 
 The trace span records the model, provider, status, latency, token usage and cost. It never records the `input`, the `questions` or the `answers`.
 
-Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
+Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. A virtual key calling a LangWatch model skips its own guardrails: do not rely on them for those calls. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
 
 ## End-user attribution
 
@@ -7573,7 +7573,7 @@ A model from a provider that has an [instance handle](/ai-gateway/model-naming#i
   for your organization, and the prices and shapes may still change.
 </Note>
 
-LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key lists them beside its own models once [LangWatch models are switched on](/ai-gateway/virtual-keys#langwatch-models) for it, PII models aside.
+LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key lists them beside its own models once [LangWatch models are switched on](/ai-gateway/virtual-keys#langwatch-models) for it and its scopes reach its trace project, PII models aside. A listed model can still be refused when your organisation does not have LangWatch models.
 
 ```bash
 curl https://gateway.langwatch.ai/v1/models \
@@ -8426,7 +8426,7 @@ A charged refusal:
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
 | `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key without LangWatch models switched on named a `langwatch/*` model.                                                                                      |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
@@ -8477,7 +8477,7 @@ Only a TypeSafe provider. The call goes to the provider's base URL, written with
 
 ### Metering and tracing
 
-Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+Budgets and rate limits on the key are checked before the call; a virtual key's own rate limits do not apply to LangWatch models calls. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
 
 ### Errors
 
@@ -12120,7 +12120,7 @@ tag: "Preview"
 
 ## What they are
 
-LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them. A [virtual key](/ai-gateway/virtual-keys#langwatch-models) can call them too once you switch LangWatch models on for it, with its budget as the limit.
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them. A [virtual key](/ai-gateway/virtual-keys#langwatch-models) can call System One and Decisions models too once you switch LangWatch models on for it, with its budget as the limit; PII Redaction stays on LangWatch API keys.
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -16987,7 +16987,7 @@ System One calls (`POST /v1/systemone`) never carry their state or answers in a 
 A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
 
 - **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
-- **The key's budget is a limit:** each call's price counts against it, and once it is spent the next call answers `402 budget_exceeded` before any model runs.
+- **The key's budget is a limit:** each call's price counts against it, and once a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. The spend lands just after each call, so a burst of calls can pass the limit slightly; a `warn` budget never refuses.
 - **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
 - **The key needs a trace project it reaches:** that project carries the calls. A key whose ownership no longer reaches it is offered no LangWatch models.
 - **Not included:** PII checks (`/v1/pii/*`) stay on LangWatch API keys. The key's own rate limits, guardrails, policy rules and allowed-models list do not apply to these calls.
