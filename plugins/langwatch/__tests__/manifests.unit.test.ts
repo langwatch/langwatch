@@ -128,7 +128,7 @@ describe("the plugin hook configuration", () => {
       >;
 
       expect(new Set(Object.keys(events))).toEqual(
-        new Set(["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "SessionEnd"]),
+        new Set(["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]),
       );
 
       const commandsOf = (event: string): string[] =>
@@ -163,15 +163,15 @@ describe("the plugin hook configuration", () => {
       // Every prompt runs it, so it never holds the prompt back.
       expect(commandsOf("UserPromptSubmit").map(hookOf)).toEqual(["session-attributes"]);
       expect(events.UserPromptSubmit![0]!.hooks[0]!.async).toBe(true);
-      // Only a Bash call that declares the context runs it, and it runs
-      // before the command, so the declaration finds the claim it leaves.
-      expect(events.PreToolUse![0]!.matcher).toBe("Bash");
-      expect(commandsOf("PreToolUse").map(hookOf)).toEqual(["tool-context", "tool-context"]);
-      expect(events.PreToolUse![0]!.hooks.map((hook) => hook.if)).toEqual([
+      // Only a Bash call that declares the context runs it, after the call,
+      // so it reads the refs that call's own output printed.
+      expect(events.PostToolUse![0]!.matcher).toBe("Bash");
+      expect(commandsOf("PostToolUse").map(hookOf)).toEqual(["tool-context", "tool-context"]);
+      expect(events.PostToolUse![0]!.hooks.map((hook) => hook.if)).toEqual([
         "Bash(langwatch ingest context*)",
         "Bash(lw ingest context*)",
       ]);
-      expect(events.PreToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
+      expect(events.PostToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
     });
   });
 });

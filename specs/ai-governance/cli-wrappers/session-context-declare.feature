@@ -294,24 +294,54 @@ Rule: The agent can declare its working context itself
 Rule: A Claude Code subagent declares for itself
 
   # A subagent shares its parent's session id and its shell carries nothing
-  # that names the subagent. Claude Code puts the subagent's agent_id on the
-  # PreToolUse hook it fires before each Bash call, so the plugin's hook, run
-  # only for a call to `langwatch ingest context`, leaves a claim that the
-  # command then takes. The declaration carries the agent_id, and the platform
-  # stamps that subagent's calls with it while the main thread keeps its own.
+  # that names the subagent. Inside Claude Code the declaration prints a
+  # reference and waits; the PostToolUse hook of the Bash call that ran it,
+  # which carries that call's agent_id and output, records exactly the
+  # references in its own output. Design: langwatch/tasks#1452.
 
   @unit
-  Scenario: A subagent's declaration names the subagent it came from
-    Given the PreToolUse hook saw a subagent about to run the declaration
+  Scenario: A subagent's declaration is recorded by the call that ran it
+    Given a subagent runs the declaration in a Bash call
     When the declaration runs
+    Then nothing is posted yet
+    When that call's PostToolUse hook runs with the declaration's output
     Then the posted record carries that subagent's agent_id
-    And the hook itself posted nothing
 
   @unit
   Scenario: A main-thread declaration names no subagent
-    Given the PreToolUse hook saw the main thread about to run the declaration
-    When the declaration runs
+    Given the main thread runs the declaration in a Bash call
+    When that call's PostToolUse hook runs with the declaration's output
     Then the posted record carries no agent_id
+
+  @unit
+  Scenario: Overlapping subagent calls each keep their own declaration
+    Given two subagents each run a declaration before either call ends
+    When each call's PostToolUse hook runs, in the opposite order
+    Then each posted record carries the agent_id of the subagent that ran it
+
+  @unit
+  Scenario: Every declaration in one Bash call names the subagent
+    Given a subagent chains two declarations in one Bash call
+    When that call's PostToolUse hook runs
+    Then both declarations are posted with that subagent's agent_id
+
+  @unit
+  Scenario: A rejected declaration leaves nothing for the next one
+    Given a subagent's declaration call was rejected before it ran
+    When the main thread then runs a declaration
+    Then the main thread's record carries no agent_id
+
+  @unit
+  Scenario: A declaration no hook attributes is recorded for the main thread
+    Given a declaration whose Bash call never fires a PostToolUse hook
+    When the settle wait ends
+    Then the declaration is posted with no agent_id
+
+  @unit
+  Scenario: A declaration the hook and the settle wait both reach posts once
+    Given a declaration recorded by its call's PostToolUse hook
+    When the settle wait ends
+    Then nothing more is posted
 
   @unit
   Scenario: A subagent's declaration does not silence the main thread's

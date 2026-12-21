@@ -6824,6 +6824,26 @@ async function runIngestAttributes(
   }
 }
 
+async function runIngestContext(options: {
+  sessionId?: string;
+  agent?: string;
+  settle?: string;
+}): Promise<void> {
+  try {
+    const { runContextProcess, settleContextDeclaration } =
+      await import("./commands/ingestion/context.js");
+    const { settle, sessionId } = options;
+    if (settle && sessionId) {
+      await settleContextDeclaration({ ref: settle, sessionId });
+      return;
+    }
+    await runContextProcess(options);
+  } catch {
+    // Never break the session the agent runs this from.
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6928,16 +6948,9 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       .option(
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
-      ),
-  ).action(async (options: { sessionId?: string; agent?: string }) => {
-    try {
-      const { runContextProcess } = await import("./commands/ingestion/context.js");
-      await runContextProcess(options);
-    } catch {
-      // Never break the session the agent runs this from.
-      void 0;
-    }
-  });
+      )
+      .addOption(new Option("--settle <ref>").hideHelp()),
+  ).action(runIngestContext);
 
   // `langwatch ingest attributes`: a tool declares the custom attributes of the
   // turns that follow (the conversation or channel a message came from), for a

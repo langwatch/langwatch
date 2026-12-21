@@ -4,6 +4,8 @@
  * report its launch directory. Never exits non-zero or throws.
  */
 
+import { spawn } from "node:child_process";
+
 import {
   defaultClaudeSessionRegistryDir,
   readClaudeSessionName,
@@ -15,26 +17,25 @@ import {
   readCodexThreadNames,
 } from "@/cli/utils/governance/codex-session-index";
 import { loadConfig } from "@/cli/utils/governance/config";
+import { defaultStateDir } from "@/cli/utils/governance/hook-state";
 import {
-  defaultStateDir,
-  readFingerprint,
-  stateFilePath,
-  writeFingerprint,
-} from "@/cli/utils/governance/hook-state";
+  declarationRefLabel,
+  newDeclarationRef,
+  type PendingDeclaration,
+  takePendingDeclaration,
+  writePendingDeclaration,
+} from "@/cli/utils/governance/pending-declarations";
 import {
-  buildSessionContextLogPayload,
   normalizeSessionName,
   parseTraceparent,
   sessionContextFingerprint,
   sessionTitleFromPrompt,
 } from "@/cli/utils/governance/session-context";
 import { sessionContextAgentFor } from "@/cli/utils/governance/session-context-agents";
-import { writeSpooledDeclaration } from "@/cli/utils/governance/session-context-spool";
-import { takeSubagentClaim } from "@/cli/utils/governance/subagent-claims";
-import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import { type ResolvedSession, resolveSession } from "./context-session.ts";
+import { deliverDeclaration } from "./declaration-delivery.ts";
 import { endProcessWhenDone } from "./end-process.ts";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context.ts";
 import { type CliTelemetryConfig, postSessionContext, resolveTarget } from "./hook.ts";
@@ -60,6 +61,8 @@ export interface ContextCommandOptions {
   readCliConfig?: () => CliTelemetryConfig;
   /** One line to whoever ran the command. Defaults to stdout. */
   writeLine?: (line: string) => void;
+  /** Starts the fallback for a held declaration. Defaults to a detached process. */
+  startSettle?: (input: { ref: string; sessionId: string }) => void;
 }
 
 /**
@@ -92,6 +95,7 @@ export async function contextCommand({
   ancestorProbe,
   readCliConfig = loadConfig,
   writeLine = (line) => process.stdout.write(`${line}\n`),
+  startSettle = spawnSettle,
 }: ContextCommandOptions = {}): Promise<void> {
   try {
     await declare({
@@ -109,6 +113,7 @@ export async function contextCommand({
       ancestorProbe,
       readCliConfig,
       writeLine,
+      startSettle,
     });
   } catch (error) {
     writeLine(`Could not declare the context: ${(error as Error).message}`);
@@ -130,6 +135,7 @@ async function declare({
   ancestorProbe,
   readCliConfig,
   writeLine,
+  startSettle,
 }: Required<
   Omit<ContextCommandOptions, "sessionId" | "agent" | "claudeRegistryDir" | "ancestorProbe">
 > &
@@ -148,16 +154,6 @@ async function declare({
     writeLine,
   });
   if (!session) return;
-
-  // A claude subagent shares its parent's session id; the claim its PreToolUse
-  // hook left names it. Taken first, so an early return below never leaves it
-  // for the next declaration. Its state is keyed apart from the main thread's.
-  const claim =
-    session.agent === "claude_code"
-      ? takeSubagentClaim({ stateDir, sessionId: session.sessionId, now })
-      : null;
-  const subagentId = claim === "" ? null : claim;
-  const stateKey = subagentId ? `${session.sessionId}-agent-${subagentId}` : session.sessionId;
 
   const context = readSessionContext({ directory: cwd, runGit });
   if (!context) {
@@ -202,79 +198,111 @@ async function declare({
     );
   }
 
-  const fingerprint = sessionContextFingerprint(context, { title, name });
-  const stateFile = stateFilePath({
-    stateDir,
+  const declaration: PendingDeclaration = {
     agent: session.agent,
-    sessionId: stateKey,
-  });
-  const declared = describeContext({ context, session, subagentId });
-  if (readFingerprint(stateFile) === fingerprint) {
-    writeLine(`Context already declared: ${declared}`);
-    return;
-  }
-
-  const payload = buildSessionContextLogPayload({
     sessionId: session.sessionId,
-    agent: session.agent,
+    fingerprint: sessionContextFingerprint(context, { title, name }),
+    declared: describeContext({ context, session }),
     context,
     timeUnixNano: `${now()}000000`,
-    scopeVersion: LANGWATCH_SDK_VERSION,
     trace: parseTraceparent(env.TRACEPARENT),
     title,
     name,
-    subagentId,
-  });
+  };
+  const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
 
-  const posted = await postSessionContext({ target, env, payload, fetchImpl });
-  if (!posted.ok) {
-    // Under codex's default sandbox this shell has no network, so retrying
-    // from here would fail exactly the same way every time. The declaration
-    // is queued instead, for the session report to deliver: that runs from
-    // the agent's own process, outside the sandbox. The fingerprint stays
-    // unwritten, so nothing yet claims this context landed.
+  // Inside a Claude Code Bash call, which thread runs it is known only to that
+  // call's PostToolUse hook: the declaration waits for it under a ref it prints.
+  if (session.agent === "claude_code" && env.CLAUDECODE?.trim()) {
+    const ref = newDeclarationRef();
     try {
-      writeSpooledDeclaration({
-        stateDir,
-        agent: session.agent,
-        // The state key, so each subagent's queued declaration and the
-        // fingerprint its delivery records stay apart from the main thread's.
-        sessionId: stateKey,
-        fingerprint,
-        payload,
-        now,
-      });
-      writeLine(`Queued ${declared}; it will be sent when this session next reports.`);
-    } catch (error) {
-      writeLine(
-        `LangWatch did not accept the declaration and it could not be queued: ${(error as Error).message}`,
-      );
+      writePendingDeclaration({ stateDir, ref, declaration });
+    } catch {
+      writeLine(await deliverDeclaration({ declaration, subagentId: null, stateDir, post, now }));
+      return;
     }
+    startSettle({ ref, sessionId: session.sessionId });
+    writeLine(
+      `Declaring ${declaration.declared}; it is recorded when this command ends. ${declarationRefLabel(ref)}`,
+    );
     return;
   }
 
+  writeLine(await deliverDeclaration({ declaration, subagentId: null, stateDir, post, now }));
+}
+
+/** How long a held declaration waits for its call's hook before it is recorded anyway. */
+const SETTLE_AFTER_MS = 30_000;
+
+/**
+ * The fallback for a held declaration no hook took (its output was hidden, or
+ * the hook is not installed): recorded for the main thread, as before
+ * subagents were told apart. A no-op once the hook has taken it.
+ */
+export async function settleContextDeclaration({
+  ref,
+  sessionId,
+  env = process.env,
+  fetchImpl = langwatchFetch,
+  now = Date.now,
+  stateDir = defaultStateDir(),
+  readCliConfig = loadConfig,
+  wait = () => new Promise((resolve) => setTimeout(resolve, SETTLE_AFTER_MS)),
+  writeLine = () => undefined,
+}: {
+  ref: string;
+  sessionId: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  stateDir?: string;
+  readCliConfig?: () => CliTelemetryConfig;
+  wait?: () => Promise<unknown>;
+  writeLine?: (line: string) => void;
+}): Promise<void> {
+  await wait();
+  const declaration = takePendingDeclaration({ stateDir, sessionId, ref });
+  if (!declaration) return;
+  const target = resolveTarget({
+    env,
+    sourceType: sessionContextAgentFor(declaration.agent)?.keySourceType(env) ?? declaration.agent,
+    readCliConfig,
+  });
+  if (!target) return;
+  const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
+  writeLine(await deliverDeclaration({ declaration, subagentId: null, stateDir, post, now }));
+}
+
+/** Starts the fallback as a process of its own, so this command can end now. */
+function spawnSettle({ ref, sessionId }: { ref: string; sessionId: string }): void {
+  const script = process.argv[1];
+  if (!script) return;
   try {
-    writeFingerprint({ stateFile, fingerprint, now });
+    spawn(
+      process.execPath,
+      [script, "ingest", "context", "--settle", ref, "--session-id", sessionId],
+      {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      },
+    ).unref();
   } catch {
-    // A fingerprint we cannot record costs one duplicate record next time.
+    // Without the fallback, a declaration no hook takes is simply not recorded.
     void 0;
   }
-  writeLine(`Declared ${declared}`);
 }
 
 function describeContext({
   context,
   session,
-  subagentId,
 }: {
   context: NonNullable<ReturnType<typeof readSessionContext>>;
   session: ResolvedSession;
-  subagentId: string | null;
 }): string {
   const repo = context.repository
     ? `${context.repository.host}/${context.repository.owner}/${context.repository.name}`
     : "(no repository)";
   const branch = context.branch ? `@${context.branch}` : "";
-  const subagent = subagentId ? ` (subagent ${subagentId})` : "";
-  return `${repo}${branch} for ${session.agent} session ${session.sessionId}${subagent}`;
+  return `${repo}${branch} for ${session.agent} session ${session.sessionId}`;
 }

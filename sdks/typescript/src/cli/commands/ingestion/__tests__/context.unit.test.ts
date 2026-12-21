@@ -17,7 +17,7 @@ import {
   writeSpooledDeclaration,
 } from "@/cli/utils/governance/session-context-spool";
 
-import { contextCommand, runContextProcess } from "../context";
+import { contextCommand, runContextProcess, settleContextDeclaration } from "../context";
 import { hookCommand } from "../hook";
 import {
   attributesOf,
@@ -119,7 +119,7 @@ const ancestorHolding = (sessionId: string): AncestorProbe => ({
       : [],
 });
 
-const runContext = (options: Partial<Parameters<typeof contextCommand>[0]> = {}) =>
+const runContextOnly = (options: Partial<Parameters<typeof contextCommand>[0]> = {}) =>
   contextCommand({
     env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT, ...CLAUDE_ENV },
     cwd: "/repo/worktrees/review",
@@ -133,8 +133,47 @@ const runContext = (options: Partial<Parameters<typeof contextCommand>[0]> = {})
     ancestorProbe: NO_ANCESTOR,
     readCliConfig: () => ({}),
     writeLine: (line) => lines.push(line),
+    startSettle: () => undefined,
     ...options,
   });
+
+/**
+ * One declaration as the main thread's Bash call makes it: the command runs,
+ * then the call's PostToolUse hook records what it printed.
+ */
+const runContext = async (options: Partial<Parameters<typeof contextCommand>[0]> = {}) => {
+  const printed: string[] = [];
+  const writeLine = options.writeLine ?? ((line: string) => lines.push(line));
+  await runContextOnly({
+    ...options,
+    writeLine: (line) => {
+      printed.push(line);
+      writeLine(line);
+    },
+  });
+  if (!printed.some((line) => line.includes("[langwatch-ref "))) return;
+  await hookCommand({
+    tool: "claude-code",
+    env: options.env ?? { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT, ...CLAUDE_ENV },
+    readInput: () =>
+      Promise.resolve(
+        JSON.stringify({
+          session_id: SESSION_ID,
+          cwd: "/repo",
+          hook_event_name: "PostToolUse",
+          tool_name: "Bash",
+          tool_input: { command: "langwatch ingest context" },
+          tool_response: { stdout: printed.join("\n") },
+        }),
+      ),
+    runGit: gitRunner(WORKTREE_GIT),
+    fetchImpl: options.fetchImpl ?? collector(),
+    now: options.now ?? (() => NOW),
+    stateDir: options.stateDir ?? stateDir,
+    claudeRegistryDir: path.join(stateDir, "claude-sessions"),
+    readCliConfig: options.readCliConfig ?? (() => ({})),
+  });
+};
 
 describe("the declare command's session resolution", () => {
   /** @scenario "A claude session is resolved from its own environment" */
@@ -354,10 +393,14 @@ describe("what the declaration posts", () => {
       "vcs.ref.head.name": "feat/session-context",
       "vcs.worktree.name": "review",
     });
-    expect(lines).toEqual([
-      `Declared github.com/langwatch/langwatch@feat/session-context for ` +
-        `claude_code session ${SESSION_ID}`,
-    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(
+      new RegExp(
+        `^Declaring github\\.com/langwatch/langwatch@feat/session-context for ` +
+          `claude_code session ${SESSION_ID}; it is recorded when this command ends\\. ` +
+          `\\[langwatch-ref [0-9a-f]{16}\\]$`,
+      ),
+    );
   });
 
   /** @scenario "A detached HEAD declares the repository without a branch" */
@@ -437,9 +480,6 @@ describe("the declare command's refusals", () => {
     expect(queued).toHaveLength(1);
     expect(queued[0]!.agent).toBe("claude_code");
     expect(queued[0]!.sessionId).toBe(SESSION_ID);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("Queued");
-    expect(lines[0]).toContain("next reports");
   });
 
   /** @scenario "A declaration that cannot be delivered does not hold the agent's shell" */
@@ -523,8 +563,6 @@ describe("the declaration and the hooks share one fingerprint", () => {
     await runContext();
 
     expect(posted).toHaveLength(0);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("already declared");
   });
 
   it("re-declares when the branch changed since the hook posted", async () => {
@@ -602,7 +640,6 @@ describe("a queued declaration and the next session report", () => {
     await runContext();
 
     expect(posted).toHaveLength(0);
-    expect(lines[0]).toContain("already declared");
   });
 
   /** @scenario "An expired queued declaration is dropped without posting" */
@@ -675,9 +712,17 @@ describe("a queued declaration and the next session report", () => {
   });
 });
 
-describe("a declaration made from a claude subagent's shell", () => {
-  /** The PreToolUse hook Claude Code fires just before the Bash call runs. */
-  const preToolUse = ({ agentId, command }: { agentId?: string; command: string }) =>
+describe("a declaration attributed by the Bash call that ran it", () => {
+  /** The PostToolUse hook Claude Code fires once the Bash call has finished. */
+  const postToolUse = ({
+    agentId,
+    command = "langwatch ingest context",
+    stdout,
+  }: {
+    agentId?: string;
+    command?: string;
+    stdout: string;
+  }) =>
     hookCommand({
       tool: "claude-code",
       env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
@@ -686,9 +731,11 @@ describe("a declaration made from a claude subagent's shell", () => {
           JSON.stringify({
             session_id: SESSION_ID,
             cwd: "/repo",
-            hook_event_name: "PreToolUse",
+            hook_event_name: "PostToolUse",
             tool_name: "Bash",
+            tool_use_id: "toolu_01",
             tool_input: { command },
+            tool_response: { stdout, stderr: "", interrupted: false },
             ...(agentId ? { agent_id: agentId } : {}),
           }),
         ),
@@ -700,67 +747,176 @@ describe("a declaration made from a claude subagent's shell", () => {
       readCliConfig: () => ({}),
     });
 
-  /** @scenario "A subagent's declaration names the subagent it came from" */
-  it("names the subagent the hook saw, and posts nothing from the hook itself", async () => {
-    await preToolUse({
-      agentId: "a9f56b3b382ca207f",
-      command: "cd /repo/worktrees/review && langwatch ingest context",
+  /** The PreToolUse hook, which fires even for a call the person then rejects. */
+  const preToolUse = ({ agentId }: { agentId?: string }) =>
+    hookCommand({
+      tool: "claude-code",
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      readInput: () =>
+        Promise.resolve(
+          JSON.stringify({
+            session_id: SESSION_ID,
+            cwd: "/repo",
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_use_id: "toolu_rejected",
+            tool_input: { command: "langwatch ingest context" },
+            ...(agentId ? { agent_id: agentId } : {}),
+          }),
+        ),
+      runGit: gitRunner(WORKTREE_GIT),
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      claudeRegistryDir: path.join(stateDir, "claude-sessions"),
+      readCliConfig: () => ({}),
     });
+
+  /** One declaration run from a Bash call on `branch`; returns what it printed. */
+  const declareOn = async (branch: string, settled: string[] = []): Promise<string> => {
+    const printed: string[] = [];
+    await runContextOnly({
+      runGit: gitRunner({ ...WORKTREE_GIT, "branch --show-current": branch }),
+      writeLine: (line) => printed.push(line),
+      startSettle: ({ ref }) => settled.push(ref),
+    });
+    return printed.join("\n");
+  };
+
+  /** @scenario "A subagent's declaration is recorded by the call that ran it" */
+  it("posts nothing until the call ends, then names the subagent that ran it", async () => {
+    const output = await declareOn("feat/session-context");
     expect(posted).toHaveLength(0);
 
-    await runContext();
+    await postToolUse({ agentId: "agent-a", stdout: output });
 
     expect(posted).toHaveLength(1);
     expect(attributesOf(posted[0]!)).toMatchObject({
-      agent_id: "a9f56b3b382ca207f",
+      agent_id: "agent-a",
       "vcs.ref.head.name": "feat/session-context",
     });
-    expect(lines[0]).toContain("(subagent a9f56b3b382ca207f)");
   });
 
   /** @scenario "A main-thread declaration names no subagent" */
-  it("names no subagent when the main thread runs it", async () => {
-    await preToolUse({ command: "langwatch ingest context" });
+  it("names no subagent when the main thread's call ends", async () => {
+    const output = await declareOn("feat/session-context");
 
-    await runContext();
-
-    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
-  });
-
-  it("leaves no claim for a Bash call that does not declare", async () => {
-    await preToolUse({ agentId: "a9f56b3b382ca207f", command: "git status" });
-
-    await runContext();
-
-    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
-  });
-
-  it("names the subagent when it runs the declaration through the lw alias", async () => {
-    await preToolUse({ agentId: "agent-a", command: "cd /repo/wt && lw ingest context" });
-
-    await runContext();
-
-    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
-  });
-
-  it("uses up a subagent's claim even when it declares outside a checkout", async () => {
-    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
-    await runContext({ runGit: gitRunner({}) });
-
-    await preToolUse({ command: "langwatch ingest context" });
-    await runContext();
+    await postToolUse({ stdout: output });
 
     expect(posted).toHaveLength(1);
     expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  /** @scenario "Overlapping subagent calls each keep their own declaration" */
+  it("gives each overlapping call its own declaration, whichever ends first", async () => {
+    const fromA = await declareOn("feat/a");
+    const fromB = await declareOn("feat/b");
+
+    await postToolUse({ agentId: "agent-b", stdout: fromB });
+    await postToolUse({ agentId: "agent-a", stdout: fromA });
+
+    expect(posted.map((request) => attributesOf(request))).toEqual([
+      expect.objectContaining({ agent_id: "agent-b", "vcs.ref.head.name": "feat/b" }),
+      expect.objectContaining({ agent_id: "agent-a", "vcs.ref.head.name": "feat/a" }),
+    ]);
+  });
+
+  /** @scenario "Every declaration in one Bash call names the subagent" */
+  it("names the subagent on every declaration the call ran", async () => {
+    const first = await declareOn("feat/a");
+    const second = await declareOn("feat/b");
+
+    await postToolUse({
+      agentId: "agent-a",
+      command: "langwatch ingest context && cd ../b && langwatch ingest context",
+      stdout: `${first}\n${second}`,
+    });
+
+    expect(posted.map((request) => attributesOf(request))).toEqual([
+      expect.objectContaining({ agent_id: "agent-a", "vcs.ref.head.name": "feat/a" }),
+      expect.objectContaining({ agent_id: "agent-a", "vcs.ref.head.name": "feat/b" }),
+    ]);
+  });
+
+  /** @scenario "A rejected declaration leaves nothing for the next one" */
+  it("lets a call the person rejected leave nothing behind", async () => {
+    await preToolUse({ agentId: "agent-a" });
+    const output = await declareOn("feat/session-context");
+
+    await postToolUse({ stdout: output });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  /** @scenario "A declaration no hook attributes is recorded for the main thread" */
+  it("records a declaration whose output reached no hook for the main thread", async () => {
+    const settled: string[] = [];
+    await declareOn("feat/session-context", settled);
+    expect(settled).toHaveLength(1);
+
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBeUndefined();
+  });
+
+  /** @scenario "A declaration the hook and the settle wait both reach posts once" */
+  it("records a declaration once when both the hook and the fallback reach it", async () => {
+    const settled: string[] = [];
+    const output = await declareOn("feat/session-context", settled);
+
+    await postToolUse({ agentId: "agent-a", stdout: output });
+    await settleContextDeclaration({
+      ref: settled[0]!,
+      sessionId: SESSION_ID,
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      fetchImpl: collector(),
+      now: () => NOW,
+      stateDir,
+      readCliConfig: () => ({}),
+      wait: async () => undefined,
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(attributesOf(posted[0]!).agent_id).toBe("agent-a");
   });
 
   it("queues each subagent's undelivered declaration apart from the main thread's", async () => {
     await runContext({ fetchImpl: unreachableCollector });
-    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
-    await runContext({ fetchImpl: unreachableCollector });
+    const output = await declareOn("feat/session-context");
+    await hookCommand({
+      tool: "claude-code",
+      env: { OTEL_EXPORTER_OTLP_ENDPOINT: ENDPOINT },
+      readInput: () =>
+        Promise.resolve(
+          JSON.stringify({
+            session_id: SESSION_ID,
+            hook_event_name: "PostToolUse",
+            tool_name: "Bash",
+            tool_input: { command: "langwatch ingest context" },
+            tool_response: { stdout: output },
+            agent_id: "agent-a",
+          }),
+        ),
+      runGit: gitRunner(WORKTREE_GIT),
+      fetchImpl: unreachableCollector,
+      now: () => NOW,
+      stateDir,
+      claudeRegistryDir: path.join(stateDir, "claude-sessions"),
+      readCliConfig: () => ({}),
+    });
 
     const queued = readSpooledDeclarations({ stateDir, now: () => NOW });
-    expect(queued).toHaveLength(2);
     expect(queued.map((entry) => entry.sessionId).toSorted()).toEqual(
       [SESSION_ID, `${SESSION_ID}-agent-agent-a`].toSorted(),
     );
@@ -771,8 +927,7 @@ describe("a declaration made from a claude subagent's shell", () => {
     await runContext();
     expect(posted).toHaveLength(1);
 
-    await preToolUse({ agentId: "agent-a", command: "langwatch ingest context" });
-    await runContext();
+    await postToolUse({ agentId: "agent-a", stdout: await declareOn("feat/session-context") });
 
     expect(posted).toHaveLength(2);
     expect(attributesOf(posted[1]!).agent_id).toBe("agent-a");

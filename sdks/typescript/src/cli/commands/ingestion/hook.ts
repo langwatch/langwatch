@@ -36,6 +36,10 @@ import {
 } from "@/cli/utils/governance/hook-state";
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
+import {
+  declarationRefsIn,
+  takePendingDeclaration,
+} from "@/cli/utils/governance/pending-declarations";
 import { readRushSession } from "@/cli/utils/governance/rush-session";
 import {
   buildSessionContextLogPayload,
@@ -50,13 +54,13 @@ import {
   sessionContextAgentFor,
 } from "@/cli/utils/governance/session-context-agents";
 import { drainSessionContextSpool } from "@/cli/utils/governance/session-context-spool";
-import { runsContextDeclaration, writeSubagentClaim } from "@/cli/utils/governance/subagent-claims";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import { declareSessionAttributes } from "./attribute-declaration";
+import { deliverDeclaration } from "./declaration-delivery";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
 import { type HookInput, parseHookInput, readStdin } from "./hook-input";
@@ -261,8 +265,17 @@ async function runHook({
     env,
   });
 
-  if (input.hookEventName === "PreToolUse") {
-    claimContextDeclaration({ agent, input, stateDir, sessionId, now });
+  if (input.hookEventName === "PostToolUse") {
+    await deliverCallDeclarations({
+      agent,
+      input,
+      stateDir,
+      sessionId,
+      now,
+      target,
+      env,
+      fetchImpl,
+    });
     return;
   }
 
@@ -330,22 +343,44 @@ async function runHook({
   });
 }
 
-/** A Bash call about to run `langwatch ingest context` notes which thread runs it. */
-function claimContextDeclaration({
+/**
+ * A finished Bash call records the declarations it printed, for the thread
+ * that ran it: Claude Code names a subagent's calls with `agent_id`. Only the
+ * refs in this call's own output are taken, so no other call's can be.
+ */
+async function deliverCallDeclarations({
   agent,
   input,
   stateDir,
   sessionId,
   now,
+  target,
+  env,
+  fetchImpl,
 }: {
   agent: string;
   input: HookInput;
   stateDir: string;
   sessionId: string;
   now: () => number;
-}): void {
-  if (agent !== "claude_code" || !runsContextDeclaration(input.toolCommand)) return;
-  writeSubagentClaim({ stateDir, sessionId, agentId: input.agentId, now });
+  target: TelemetryTarget;
+  env: NodeJS.ProcessEnv;
+  fetchImpl: typeof fetch;
+}): Promise<void> {
+  if (agent !== "claude_code") return;
+  const post = (payload: unknown) => postSessionContext({ target, env, payload, fetchImpl });
+  for (const ref of declarationRefsIn(input.toolOutput)) {
+    const declaration = takePendingDeclaration({ stateDir, sessionId, ref });
+    if (!declaration) continue;
+    const line = await deliverDeclaration({
+      declaration,
+      subagentId: input.agentId?.trim() || null,
+      stateDir,
+      post,
+      now,
+    });
+    debug({ message: line, env });
+  }
 }
 
 function isClaudeEndWithTranscript({ agent, input }: { agent: string; input: HookInput }): boolean {
