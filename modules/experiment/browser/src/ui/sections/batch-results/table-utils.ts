@@ -56,6 +56,10 @@ export const getTableStyles = (minTableWidth: number): SystemStyleObject => ({
   "& tr:hover td": {
     background: "var(--chakra-colors-bg-muted)",
   },
+  // A row another part of the page took the reader to, such as a dot on the metrics strip
+  "& tr[data-highlighted] td": {
+    background: "var(--chakra-colors-bg-emphasized)",
+  },
   "& td:hover .cell-action-btn": {
     opacity: 1,
   },

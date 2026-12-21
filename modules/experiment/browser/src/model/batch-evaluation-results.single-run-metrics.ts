@@ -6,15 +6,18 @@
 import { formatCurrency } from "@langwatch/design-system/format-currency";
 
 import { rowCostOf, type RowCostCell } from "./batch-evaluation-results.row-cost.ts";
+import { formatTargetOutput } from "./format-target-output.ts";
 
 type MetricsRow = Readonly<{
   index: number;
+  datasetEntry?: Readonly<Record<string, unknown>>;
   targets: Readonly<
     Record<
       string,
       RowCostCell &
         Readonly<{
           duration: number | null;
+          output?: unknown;
           evaluatorResults: readonly Readonly<{
             evaluatorId: string;
             evaluatorName: string;
@@ -45,7 +48,32 @@ export type SingleRunMetrics = Readonly<{
   evaluators: readonly MetricDistribution[];
   cost: MetricDistribution | null;
   duration: MetricDistribution | null;
+  rowSummaries: ReadonlyMap<number, MetricRowSummary>;
 }>;
+
+/** What a dot's tooltip says about its row, kept raw: it is written out only when it shows. */
+export type MetricRowSummary = Readonly<{ input: unknown; output: unknown }>;
+
+const textOf = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+};
+
+/** The dataset's "input" column when it has one, else its first column. */
+const inputOf = (entry: MetricsRow["datasetEntry"]): unknown => {
+  if (!entry) return undefined;
+  if ("input" in entry) return entry.input;
+  const [first] = Object.values(entry);
+  return first;
+};
+
+/** A row's input and the target's output as the text a dot's tooltip shows. */
+export const rowSummaryTextOf = (
+  summary: MetricRowSummary | undefined,
+): Readonly<{ input: string; output: string }> => ({
+  input: textOf(summary?.input),
+  output: formatTargetOutput(summary?.output),
+});
 
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -146,10 +174,15 @@ export const singleRunMetricsOf = ({
   const byEvaluator = new Map<string, EvaluatorAccumulator>();
   const costs: MetricPoint[] = [];
   const durations: MetricPoint[] = [];
+  const rowSummaries = new Map<number, MetricRowSummary>();
 
   for (const row of rows) {
     const cell = row.targets[targetId];
     if (!cell) continue;
+    rowSummaries.set(row.index, {
+      input: inputOf(row.datasetEntry),
+      output: cell.output,
+    });
     const cost = rowCostOf(cell);
     if (cost) costs.push({ rowIndex: row.index, value: cost.total });
     if (isNumber(cell.duration)) durations.push({ rowIndex: row.index, value: cell.duration });
@@ -173,6 +206,7 @@ export const singleRunMetricsOf = ({
       kind: "duration",
       points: durations,
     }),
+    rowSummaries,
   };
 };
 

@@ -1,8 +1,10 @@
 Feature: A single run shows its metrics above the results table
   A run with one target, shown on its own, draws its metrics above the table: one card with every
   evaluator side by side, then cost and latency. Each metric is a strip of dots, one per row, with
-  its average written below the strip; no average line is drawn. A run with several targets, or a
-  comparison of runs, keeps its bar charts instead. The Charts button shows and hides the strip.
+  a faint grey average line behind the dots and the average written below the strip. A run with
+  several targets, or a comparison of runs, keeps its bar charts instead. The Charts button shows and hides the strip.
+  Each dot is a row: hovering it shows that row's summary, and clicking it takes the reader to the
+  row in the table below.
 
   @unit
   Scenario: Each evaluator's scores, the row costs and the row durations become distributions
@@ -38,13 +40,49 @@ Feature: A single run shows its metrics above the results table
     And a cost that rounds up to a dollar reads "$1.00", from $1 up costs keep cents ("$10.00")
     And a cost of zero reads "$0"
 
+  @unit
+  Scenario: Each row carries a short summary of its input and output for its dots
+    Given a run with one target whose rows have a dataset input and a target output
+    When its single-run metrics are built
+    Then each row's summary holds its input column and its formatted output
+
+  @integration
+  Scenario: Hovering a dot shows the row's summary with the metric's value
+    Given a run's metrics strip with an evaluator that scored the second row 0.6
+    When the reader hovers that row's dot
+    Then a tooltip shows the row number, the row's input and output, and "0.6" for that evaluator
+
+  @integration
+  Scenario: Clicking a dot takes the reader to the row in the table and highlights it
+    Given a run's results page with one target and two rows
+    When the reader clicks the second row's dot
+    Then the table scrolls to the second row and highlights it for a moment
+
+  @integration
+  Scenario: The dots can be reached and opened with the keyboard
+    Given a run's results page with one target
+    When the reader tabs to a row's dot and presses Enter
+    Then the table scrolls to that row and highlights it, as a click does
+
+  @integration
+  Scenario: A dot whose row the filters hide clears the filters first
+    Given a results table whose filters hide the second row
+    When the reader clicks the second row's dot
+    Then the filters are cleared and the table scrolls to the second row and highlights it
+
+  @integration
+  Scenario: A clicked dot takes the reader to its row once
+    Given the reader clicked a dot and the table went to its row
+    When the table is drawn again, such as after leaving a comparison of runs
+    Then it does not scroll to that row again
+
   @integration
   Scenario: A single run with one target shows every evaluator, cost and latency above the table
     Given a run's results page with one target, two evaluators and costs and durations on each row
     When the page opens
     Then one card shows both evaluators side by side, each with a dot per row and its average written below
     And a cost card and a latency card each show a dot per row and the average
-    And no average line is drawn over the dots
+    And each strip draws its average as a faint line behind the dots
     When the reader hides the charts
     Then the metrics strip is gone
 

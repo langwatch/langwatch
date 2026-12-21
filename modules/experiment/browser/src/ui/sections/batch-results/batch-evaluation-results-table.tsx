@@ -14,6 +14,7 @@ import { Radio, RadioGroup } from "@langwatch/design-system/radio";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Columns3, HelpCircle, ListTree, Rows3, SlidersHorizontal } from "lucide-react";
 
+import type { RowFocusRequest } from "../../../behavior/batch-evaluation-results/use-focused-row.ts";
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import type { ResultField } from "../../../behavior/use-result-display-preferences.ts";
 import {
@@ -70,6 +71,10 @@ type BatchEvaluationResultsTableProps = {
   renderDatasetImage?: RenderDatasetImage;
   /** Sort and filter state shared with the export; absent draws no column controls. */
   rowView?: ResultRowViewControls;
+  /** A single run's row to scroll to and highlight for a moment. */
+  focusRow?: RowFocusRequest | null;
+  /** The table is done with `focusRow`, so the page can drop it. */
+  onFocusRowHandled?: () => void;
 };
 
 /**
@@ -311,6 +316,8 @@ export function BatchEvaluationResultsTable({
   onOpenTrace,
   renderDatasetImage,
   rowView,
+  focusRow,
+  onFocusRowHandled,
 }: BatchEvaluationResultsTableProps) {
   // Determine if we're in comparison mode
   if (comparisonData && comparedRunsOf(comparisonData)) {
@@ -352,6 +359,8 @@ export function BatchEvaluationResultsTable({
       onOpenTrace={onOpenTrace}
       rowView={rowView}
       renderDatasetImage={renderDatasetImage}
+      focusRow={focusRow}
+      onFocusRowHandled={onFocusRowHandled}
     />
   );
 }
