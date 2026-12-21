@@ -5882,7 +5882,7 @@ Point any OpenAI SDK at the gateway: set the base URL to `https://gateway.langwa
 
 ## LangWatch models
 
-The `langwatch/*` models answer here with a LangWatch API key. The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
 
 ## Request
 
@@ -8218,7 +8218,7 @@ Codex CLI and opencode send this shape; see [OpenAI Codex](/coding-agents/openai
 
 ## LangWatch models
 
-The `langwatch/*` models answer here with a LangWatch API key. The call must ask for a `json_schema` (`text.format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`text.format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
 
 ## Request
 

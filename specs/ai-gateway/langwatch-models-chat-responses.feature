@@ -33,6 +33,13 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     And a call on Evals or Judge never reads the flag
 
   @unit
+  Scenario: A completion stopped after a paid leg answers what it was charged
+    Given the judge stops after an LLM leg it paid for, which reported input and output tokens
+    When a chat completion reaches the models door
+    Then the answer is 422 "model_call_incomplete"
+    And its usage names that leg's input tokens, output tokens and price
+
+  @unit
   Scenario: A streamed chat completion or Responses call on a LangWatch model is refused by name
     When the client POSTs /v1/chat/completions or /v1/responses with model "langwatch/evals-preview" and "stream" true
     Then the call is refused with code "operation_unsupported"

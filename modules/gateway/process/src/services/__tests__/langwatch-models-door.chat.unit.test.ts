@@ -6,10 +6,11 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { type BillingApi, type ModelCallPayerRead } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type {
-  InstantEvalJudgeApi,
-  InstantEvalJudgeCompletionAnswer,
-  InstantEvalJudgeCompletionCall,
+import {
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeCompletionAnswer,
+  type InstantEvalJudgeCompletionCall,
+  InstantEvalJudgeStoppedError,
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -143,6 +144,27 @@ const errorCodeOf = (body: unknown) =>
   (body as { error?: { code?: string } } | undefined)?.error?.code;
 
 describe("the models door on chat completions", () => {
+  /** @scenario "A completion stopped after a paid leg answers what it was charged" */
+  it("answers 422 with the paid leg's input and output tokens and its price", async () => {
+    const { call, complete } = doorOver();
+    complete.mockRejectedValue(
+      new InstantEvalJudgeStoppedError({
+        inputTokens: 700,
+        outputTokens: 46,
+        costNanoUsd: 3000,
+        priceUsd: 0.0003,
+        cause: new DOMException("deadline", "TimeoutError"),
+      }),
+    );
+
+    const answered = await call("chat", chatBody());
+
+    expect(answered.status).toBe(422);
+    expect(answered.body).toMatchObject({
+      usage: { input_tokens: 700, output_tokens: 46, cost_usd: 0.0003 },
+    });
+  });
+
   /** @scenario "Instant on chat honours the project's routed Instant flag" */
   it.each([
     ["instant with the flag on", "langwatch/instant-preview", true, true],
