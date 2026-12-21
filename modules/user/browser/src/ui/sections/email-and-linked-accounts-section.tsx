@@ -4,20 +4,12 @@
  * Spec: specs/identity/authentication-settings.feature
  */
 
-import { ClaudeButton } from "@langwatch/design-system/claude-button";
-import {
-  Box,
-  Button,
-  HStack,
-  IconButton,
-  Spacer,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Menu } from "@langwatch/design-system/menu";
+import { Box, Button, IconButton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { SettingsSection, SettingsSectionRow } from "@langwatch/design-system/settings-section";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { AtSign, KeyRound, X } from "lucide-react";
+import { AtSign, ChevronDown, KeyRound, X } from "lucide-react";
 
 import { api } from "../../behavior/personal-workspace-api.ts";
 import { useSignInMethodRemoval } from "../../behavior/use-sign-in-method-removal.ts";
@@ -26,9 +18,10 @@ import { EmailIdentifiersSection } from "../../features/account-identifiers/ui/s
 import { usePersonalWorkspaceHost } from "../../model/personal-workspace-host.ts";
 import {
   connectableProviders,
-  connectLabel,
+  federatedMethodLabel,
   providerDisplayName,
 } from "../../model/sign-in-methods.ts";
+import { ProviderMark } from "../elements/provider-mark.tsx";
 import { RemoveSignInMethodDialog } from "./remove-sign-in-method-dialog.tsx";
 
 export function EmailAndLinkedAccountsSection() {
@@ -43,6 +36,11 @@ export function EmailAndLinkedAccountsSection() {
       icon={<AtSign size={18} />}
       title="Linked Accounts"
       hint="The addresses this account is known by, and the identity providers that vouch for it."
+      actions={
+        federated && !hasSsoProvider ? (
+          <ConnectProviderMenu offered={host.deployment().federatedProviders ?? [authProvider]} />
+        ) : null
+      }
       data-testid="email-and-linked-accounts-section"
     >
       {hasSsoProvider && (
@@ -54,13 +52,6 @@ export function EmailAndLinkedAccountsSection() {
 
       <EmailIdentifiersSection
         providerRows={federated ? <LinkedAccountRows hasSsoProvider={hasSsoProvider} /> : null}
-        trailingActions={
-          federated && !hasSsoProvider ? (
-            <ConnectProviderButtons
-              offered={host.deployment().federatedProviders ?? [authProvider]}
-            />
-          ) : null
-        }
       />
     </SettingsSection>
   );
@@ -155,7 +146,8 @@ function LinkedAccountRows({ hasSsoProvider }: { hasSsoProvider: boolean }) {
   );
 }
 
-function ConnectProviderButtons({ offered }: { offered: readonly string[] }) {
+/** One menu of the providers still to link, in the sign-in rail's order; hidden when none are. */
+function ConnectProviderMenu({ offered }: { offered: readonly string[] }) {
   const host = usePersonalWorkspaceHost();
   const accounts = api.user.getLinkedAccounts.useQuery({});
   const hasSsoProvider = !!host.organization()?.ssoProvider;
@@ -167,6 +159,8 @@ function ConnectProviderButtons({ offered }: { offered: readonly string[] }) {
     linked: accounts.data ?? [],
     hasSsoProvider,
   });
+  if (providers.length === 0) return null;
+
   const connect = async (provider: string) => {
     const result = await host.linkSignInMethod(provider);
     if (!result.ok) {
@@ -179,28 +173,28 @@ function ConnectProviderButtons({ offered }: { offered: readonly string[] }) {
   };
 
   return (
-    <HStack gap={3} flexWrap="wrap">
-      {providers.map((provider) =>
-        // Anthropic's button and words for Claude, never ours (ADR-268 decision 7).
-        provider === "claude" ? (
-          <ClaudeButton
-            key={provider}
-            label="Link your Claude account"
-            onClick={() => void connect(provider)}
-            testId={`link-method-${provider}`}
-          />
-        ) : (
-          <Button
-            key={provider}
-            size="sm"
-            variant="outline"
-            onClick={() => void connect(provider)}
-            data-testid={`link-method-${provider}`}
-          >
-            Connect {connectLabel(provider)}
-          </Button>
-        ),
-      )}
-    </HStack>
+    <Menu.Root positioning={{ placement: "bottom-end" }}>
+      <Menu.Trigger asChild>
+        <Button size="sm" variant="outline" data-testid="connect-provider-menu">
+          Connect
+          <ChevronDown size={14} />
+        </Button>
+      </Menu.Trigger>
+      <Menu.Content minWidth="220px">
+        <Menu.ItemGroup title="Link another way to sign in">
+          {providers.map((provider) => (
+            <Menu.Item
+              key={provider}
+              value={provider}
+              onClick={() => void connect(provider)}
+              data-testid={`link-method-${provider}`}
+            >
+              <ProviderMark provider={provider} />
+              {federatedMethodLabel(provider)}
+            </Menu.Item>
+          ))}
+        </Menu.ItemGroup>
+      </Menu.Content>
+    </Menu.Root>
   );
 }

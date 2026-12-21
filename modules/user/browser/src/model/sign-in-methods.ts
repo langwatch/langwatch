@@ -263,9 +263,3 @@ export function connectableProviders({
   );
   return Array.from(new Set(offered)).filter((id) => !held.has(id));
 }
-
-/** The button's noun: a provider's own name, else "single sign-on" in running text. */
-export function connectLabel(provider: string): string {
-  const label = federatedMethodLabel(provider);
-  return label === "Single sign-on" ? "single sign-on" : label;
-}

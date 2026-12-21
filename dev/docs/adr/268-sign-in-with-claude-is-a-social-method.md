@@ -69,9 +69,10 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
    no event payload enum widens and the previous release reads every fact this one writes. The
    staff read of sign-in methods (`userSignInMethodSchema`, output only) gains `claude`.
 7. **The button follows Anthropic's rules.** "Continue with Claude" with Claude's mark, after
-   Microsoft in the rail and in settings' Connect list. Anthropic allows only size and the light or
-   dark variant to change, so the Claude button takes their colours, border and radius, light on
-   the light theme and dark on the dark one.
+   Microsoft in the rail. Anthropic allows only size and the light or dark variant to change, so
+   the Claude button takes their colours, border and radius, light on the light theme and dark on
+   the dark one. Settings has no Claude button: Claude is the last item of the one "Connect" menu,
+   named "Claude" beside Claude's mark in Claude's colour (v3).
 8. **`access_denied` says "didn't complete".** The error screen never says "you declined"; it says
    the Claude sign-in didn't complete and offers the other methods, because Enterprise users and
    apps in testing get the same code.
@@ -173,3 +174,6 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
   posted to `/sign-in/social` or `/link-social`; decision 10 ignores `CLAUDE_SIGN_IN_BASE` in
   production; settings offers Claude only once it is mounted; decision 3 says a returning sign-in
   is matched on the linked `sub`. Captain: the product owner, by the standing rule.
+- v3 (2026-12-21): settings' per-provider Connect buttons became one "Connect" menu in the Linked
+  Accounts header (approved mock). Claude is a menu item with its own mark there, not Anthropic's
+  button; decision 7 now covers the rail only. Captain: the product owner, who approved the mock.
