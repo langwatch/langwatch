@@ -378,13 +378,34 @@ describe("langwatch ops copy", () => {
   }, 30_000);
 
   /** @scenario "The CLI says why a copy stopped early" */
-  it("prints why the copy stopped early", async () => {
-    stoppedBecause = "approval_revoked";
+  it.each([
+    ["source_approval_ended", "Stopped early (source_approval_ended): the source approval ended."],
+    ["target_approval_ended", "Stopped early (target_approval_ended): the target approval ended."],
+    [
+      "access_unavailable",
+      "Stopped early (access_unavailable): ops agent access is unavailable (switched off, cloud ops off, or the switch could not be read).",
+    ],
+    [
+      "operator_lost",
+      "Stopped early (operator_lost): the approving operator no longer holds the platform-operator grant.",
+    ],
+    [
+      "liveness_unreadable",
+      "Stopped early (liveness_unreadable): it could not check that it was still allowed to go on.",
+    ],
+    ["a_reason_from_a_newer_server", "Stopped early (a_reason_from_a_newer_server)."],
+    ["constructor", "Stopped early (constructor)."],
+  ])(
+    "prints why the copy stopped early (%s)",
+    async (reason, line) => {
+      stoppedBecause = reason;
 
-    const result = await run(["ops", "copy", "--from", "acme", "--to", "globex", "--dry-run"]);
+      const result = await run(["ops", "copy", "--from", "acme", "--to", "globex", "--dry-run"]);
 
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toMatch(/Stopped early \(approval_revoked\): an approval ended\./);
-    expect(ended.toSorted()).toEqual(["req_source", "req_target"]);
-  }, 30_000);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(line);
+      expect(ended.toSorted()).toEqual(["req_source", "req_target"]);
+    },
+    30_000,
+  );
 });

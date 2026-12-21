@@ -238,6 +238,28 @@ Feature: Copying an organization's setup into another organization
     And ACME's and Globex's audit logs each hold a "staffAccess.orgCopyStopped" row with the reason and what was made, each written on its own in up to three attempts
 
   @integration
+  Scenario: Turning ops agent access off stops a running copy
+    Given a copy is running
+    When the "ops_agent_access_enabled" switch or cloud ops goes off after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "access_unavailable"
+    And a prompt being copied when the switch goes off writes no later version
+
+  @integration
+  Scenario: An operator who loses the platform-operator grant stops their running copy
+    Given a copy approved by Olivia is running
+    When Olivia's platform-operator grant is revoked after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "operator_lost"
+
+  @integration
+  Scenario: A copy that cannot check whether it may go on stops and says so
+    Given a copy is running
+    When reading the operator grants fails after the evaluator was made
+    Then nothing more is made and every remaining item is reported as stopped
+    And the report and ACME's and Globex's "staffAccess.orgCopyStopped" rows say "liveness_unreadable"
+
+  @integration
   Scenario: An approval that ends between a prompt's versions stops the next version
     Given a copy is running
     When Olivia revokes the source session right after the prompt was created in Globex
@@ -404,7 +426,7 @@ Feature: Copying an organization's setup into another organization
   @integration
   Scenario: The CLI says why a copy stopped early
     When the copy report says it stopped early and why
-    Then the CLI prints that reason, ends both sessions and exits zero
+    Then the CLI prints that reason and says it in plain words, ends both sessions and exits zero
 
   @integration
   Scenario: The CLI refuses a project list that names no project

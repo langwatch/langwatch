@@ -104,7 +104,7 @@ describe("when an agent asks for access", () => {
       const w = world();
       w.state.notificationChoices.set(OLIVIA, "enabled");
       const agent = await w.enrol();
-      w.state.operators = [PEDRO];
+      await w.revokeOperator(OLIVIA);
 
       await w.app.createRequest({
         session: agent.session,

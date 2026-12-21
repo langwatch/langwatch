@@ -853,7 +853,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         await redeemed(w, { scopes: ["org:content"] });
         const apiKeyId = w.state.minted[0]?.apiKeyId ?? "";
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(codeOf(w.app.staffAccessGate.admit(gateRequest({ apiKeyId })))).resolves.toBe(
           "staff_access_operator_lost",
