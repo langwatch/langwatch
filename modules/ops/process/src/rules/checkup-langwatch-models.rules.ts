@@ -22,8 +22,9 @@ const JUDGE_REASONS: Readonly<
     fix: "An admin can switch it back on in Settings, Connect.",
   },
   not_connected: {
-    detail: "This install judges through LangWatch, but Connect is switched off for it.",
-    fix: TURN_CONNECT_ON,
+    detail:
+      "This install judges through LangWatch, but cannot reach it with this license: Connect is switched off, or a license just switched on has not reached the judge yet.",
+    fix: `${TURN_CONNECT_ON} A license switched on a moment ago takes up to a minute; open the checkup again then.`,
   },
   ask_operator: {
     detail: "This install is set to judge Instant Evals without LangWatch's model.",
