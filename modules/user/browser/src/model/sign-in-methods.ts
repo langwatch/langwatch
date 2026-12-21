@@ -4,6 +4,8 @@
  * Google account starts calling itself "Email/Password" in the UI.
  */
 
+import { AUTH0_BRIDGE_METHODS } from "@langwatch/identity-contract";
+
 /** Title-cases a provider id that has no friendlier name. */
 function titleCase(value: string): string {
   return value
@@ -157,16 +159,13 @@ export function linkedAccountMethodId({
   provider: string;
   providerAccountId: string;
 }): string {
+  // Microsoft is stored as `microsoft` but offered on the rail as `azure-ad`.
+  if (provider === "microsoft") return "azure-ad";
   if (provider !== "auth0") return provider;
   const strategy = providerAccountId.split("|")[0] || provider;
-  return AUTH0_STRATEGY_METHOD_IDS[strategy] ?? strategy;
+  const bridge = AUTH0_BRIDGE_METHODS.find(({ connection }) => connection === strategy);
+  return bridge?.nativeMethodId ?? strategy;
 }
-
-/** Auth0 strategies whose name differs from the native method id. */
-const AUTH0_STRATEGY_METHOD_IDS: Readonly<Record<string, string>> = {
-  "google-oauth2": "google",
-  windowslive: "microsoft",
-};
 
 /**
  * The lines this account earns, addresses first. The identifier projection is
