@@ -822,6 +822,10 @@ const presentations = {
     title: "This key can't make dashboards in a personal project",
     describe: () => "Use an API key made for this project, then try again.",
   },
+  dashboard_personal_project_owner_only: {
+    title: "Only this personal project's owner can make dashboards in it",
+    describe: () => "Make it in your own personal project, or in a team project.",
+  },
   dashboard_read_only_here: {
     title: "This dashboard is read-only here",
     describe: () =>

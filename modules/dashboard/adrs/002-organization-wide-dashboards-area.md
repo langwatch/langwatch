@@ -208,6 +208,13 @@ DEFAULT 'llm-ops'`, added by migration
    board it made it could never reopen. Team projects keep its create as before.
    Picked by the owner's assistant; open for the owner to confirm or override.
 
+   **Amended 2026-12-21.** Only the owner makes a board there in person. A
+   create naming anyone else, an administrator in the app or with an API key
+   that names them included, is refused before anything is written
+   (`dashboard_personal_project_owner_only`): it would start at Only me, a
+   board the owner, the project's only member, could never see. A key that
+   names nobody keeps its create as above.
+
    **Kept by ADR-003, 2026-12-09.** Every board keeps one shared home. Stars, Add
    existing and Remove from <area> are per-member overlays on it, and the dialog's
    Create now stores the board at once.

@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
- * Keys that name nobody, in a personal project, on `/api/v1/dashboards` over the real REST and
- * tRPC runtimes, application and memory repositories: a key reaches the boards it made and the
- * shared ones, never its owner's Only me boards nor another key's; a legacy key reaches none.
+ * Keys and members in a personal project, on `/api/v1/dashboards` over the real REST and tRPC
+ * runtimes and memory repositories: a key reaches its own and shared boards, never its owner's
+ * Only me ones nor another key's; a legacy key reaches none; only the owner makes one in person.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 import {
@@ -129,6 +129,12 @@ function world() {
     return door({ actor, credential: { ...key, isLangySessionKey: true } });
   };
 
+  /** The door for a member's own API key, which names them. */
+  const memberKeyDoor = (userId: string) => {
+    const actor = { type: "user", id: userId } as const satisfies Actor;
+    return door({ actor, credential: personalKey({ actor, apiKeyId: `key-of-${userId}` }) });
+  };
+
   /** My Only me board made in the app, with a widget on it, and an Organization board of mine. */
   const myBoards = async () => {
     const mine = await me.create({ projectId: PERSONAL, name: "Mine" });
@@ -164,7 +170,24 @@ function world() {
     return row?.createdByApiKeyId;
   };
 
-  return { app, me, member, keyDoor, langyDoor, myBoards, asMe, storedKeyOf };
+  /** Every board stored in my personal project, by name, whoever may see it. */
+  const storedNames = async () => {
+    const rows = await repositories.boards.findBoardsInProjects({ projectIds: [PERSONAL] });
+    return rows.map(({ name }) => name).toSorted();
+  };
+
+  return {
+    app,
+    me,
+    member,
+    keyDoor,
+    langyDoor,
+    memberKeyDoor,
+    myBoards,
+    asMe,
+    storedKeyOf,
+    storedNames,
+  };
 }
 
 const ids = (json: { data?: { id: string }[] } | undefined) => json?.data?.map(({ id }) => id);
@@ -423,6 +446,38 @@ describe("a key that names nobody, in my personal project", () => {
         "dashboard_personal_project_needs_key",
       ]);
       expect(listed).toEqual([]);
+    });
+  });
+});
+
+describe("an administrator of my organization who is not my personal project's owner", () => {
+  describe("when they make a board there, in the app or with an API key that names them", () => {
+    /** @scenario "Another member is refused a new board in my personal project" */
+    it("is refused each as owner only and makes nothing, while I and a key still make one", async () => {
+      const { me, member, keyDoor, memberKeyDoor, storedNames } = world();
+
+      const inApp = await member(SOMEONE)
+        .create({ projectId: PERSONAL, name: "By admin" })
+        .then(
+          () => "<made>",
+          (error: { cause?: { code?: string } }) => error.cause?.code,
+        );
+      const byKey = await memberKeyDoor(SOMEONE)("POST", "", { name: "By admin's key" });
+      const refusedLeftNothing = await storedNames();
+      const mine = await me.create({ projectId: PERSONAL, name: "Mine" });
+      const keys = await keyDoor(KEY)("POST", "", { name: "By key" });
+
+      expect({
+        inApp,
+        byKey: [byKey.status, byKey.json?.code],
+        refusedLeftNothing,
+      }).toEqual({
+        inApp: "dashboard_personal_project_owner_only",
+        byKey: [403, "dashboard_personal_project_owner_only"],
+        refusedLeftNothing: [],
+      });
+      expect([mine.createdById, keys.status]).toEqual([ME, 201]);
+      expect(await storedNames()).toEqual(["By key", "Mine"]);
     });
   });
 });

@@ -127,6 +127,23 @@ export class DashboardPersonalProjectNeedsKeyError extends HandledError {
 }
 
 /**
+ * A board a person other than its owner asks to make in a personal project: it would start at
+ * Only me, a board the owner, the project's only member, could never see (ADR-002).
+ */
+export class DashboardPersonalProjectOwnerOnlyError extends HandledError {
+  declare readonly code: "dashboard_personal_project_owner_only";
+
+  constructor() {
+    super(
+      "dashboard_personal_project_owner_only",
+      "Only this personal project's owner can make dashboards in it.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "DashboardPersonalProjectOwnerOnlyError";
+  }
+}
+
+/**
  * A Dashboards-area procedure called while `release_dashboards` is off for the project, or, for
  * the organization's library, off in every project of the organization.
  */

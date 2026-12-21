@@ -7,6 +7,7 @@ import {
   dashboardIdSchema,
   DashboardNotFoundError,
   DashboardPersonalProjectNeedsKeyError,
+  DashboardPersonalProjectOwnerOnlyError,
   DashboardScopeAuthorOnlyError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   homeAllowsScope,
@@ -96,8 +97,8 @@ export class BoardService {
 
   /**
    * A new board at Project, homed in LLM Ops unless named; in a personal project Only me in Coding
-   * agents, authorless when only a key is named (recorded), refused when neither is. Starred for
-   * its maker when asked (ADR-003, decision 6) or for their My dashboard (AC160b, AC170).
+   * agents, made by its owner or a key naming nobody (recorded, authorless), else refused. Starred
+   * for its maker when asked (ADR-003, decision 6) or for their My dashboard (AC160b, AC170).
    */
   async createBoard(input: {
     projectId: string;
@@ -118,11 +119,15 @@ export class BoardService {
       ...fields
     } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
-    const isPersonalProject =
-      (await this.#access.findPersonalOwner({ projectId: parsed.projectId })) !== undefined;
+    const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
+    const isPersonalProject = personal !== undefined;
     // A legacy key names nobody and has no id: it could never reopen an Only me board made here.
     if (isPersonalProject && named === undefined && createdByApiKeyId === undefined) {
       throw new DashboardPersonalProjectNeedsKeyError();
+    }
+    // Anyone else's board here starts at Only me, which the owner, the only member, never sees.
+    if (named !== undefined && personal !== undefined && named !== personal.ownerUserId) {
+      throw new DashboardPersonalProjectOwnerOnlyError();
     }
     const homeProduct = homeProductIn({
       homeProduct: dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT),
@@ -137,8 +142,9 @@ export class BoardService {
     if (!homeAllowsScope({ homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(homeProduct);
     }
-    // Who sees a board is its author's call; a key naming nobody is none, so it takes the default.
-    // Checked before the write, so a refused scope leaves no board behind.
+    // Who sees a board is its author's call; a key naming nobody is none, so it takes the default,
+    // in a team project too: no Organization board. Checked before the write, so a refused scope
+    // leaves no board behind.
     if (scope !== fallback && named === undefined) throw new DashboardScopeAuthorOnlyError();
     const { organizationId } =
       scope === fallback
