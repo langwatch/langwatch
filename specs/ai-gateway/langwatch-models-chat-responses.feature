@@ -96,6 +96,11 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
     Then the call is refused with 503 "hosted_service_unavailable" and no usage
 
   @unit
+  Scenario: A message part that is not text is refused before anything is charged
+    When the client sends an image part on chat completions or Responses to "langwatch/evals-preview"
+    Then the call is refused with code "invalid_request" and the judge is not asked
+
+  @unit
   Scenario: The PII model is not answered on chat completions or Responses
     When the client calls chat completions or Responses on "langwatch/pii-redaction-1"
     Then the call is refused with code "model_not_allowed"

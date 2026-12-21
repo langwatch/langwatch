@@ -62,9 +62,11 @@ The answer holds a verdict for each question the model answered, and what the ca
 Instant, Evals and Judge also answer `POST /v1/chat/completions` and `POST /v1/responses`, so an OpenAI SDK pointed at the gateway can call them. Each call must ask for a JSON schema (`response_format` on chat, `text.format` on Responses), and the answer is JSON in that schema:
 
 ```python
+import os
+
 from openai import OpenAI
 
-client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key=LANGWATCH_API_KEY)
+client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key=os.environ["LANGWATCH_API_KEY"])
 answer = client.chat.completions.create(
     model="langwatch/evals-preview",
     messages=[
@@ -86,7 +88,9 @@ answer = client.chat.completions.create(
 )
 ```
 
-System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered.
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+
+The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
 
 A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
 

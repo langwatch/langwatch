@@ -53,6 +53,9 @@ const responsesSchema = z.object({
     .nullish(),
 });
 
+/** The part types that carry text; any other part (an image, a file) is refused, never dropped. */
+const TEXT_PART_TYPES: readonly string[] = ["text", "input_text", "output_text"];
+
 /** The roles whose text instructs the judge rather than being judged. */
 const INSTRUCTING_ROLES: readonly string[] = ["system", "developer"];
 
@@ -79,6 +82,11 @@ const JSON_SCHEMA_REQUIRED = refusedWith(
     '(Responses) of type "json_schema". Nothing was charged',
 );
 
+const TEXT_ONLY = refusedWith(
+  "invalid_request",
+  "LangWatch models read text only: send every message part as text. Nothing was charged",
+);
+
 /** A chat completions or Responses body the judge may be asked, or the 400 that refuses it. */
 export function checkCompletion({
   wire,
@@ -96,6 +104,7 @@ function checkChat(payload: unknown): CheckedCompletion {
   const { model: requested, messages, response_format: format } = parsed.data;
   const model = findCompletionModel(requested);
   if (!model) return refusedWith("model_not_allowed", `${requested} does not answer chat`);
+  if (!isTextOnly(messages)) return TEXT_ONLY;
   const jsonSchema = format?.type === "json_schema" ? format.json_schema : undefined;
   if (jsonSchema?.schema === undefined) return JSON_SCHEMA_REQUIRED;
   const schema = { name: jsonSchema.name, schema: jsonSchema.schema };
@@ -111,6 +120,7 @@ function checkResponses(payload: unknown): CheckedCompletion {
   const format = text?.format;
   if (format?.type !== "json_schema" || format.schema === undefined) return JSON_SCHEMA_REQUIRED;
   const messages = typeof input === "string" ? [{ role: "user", content: input }] : input;
+  if (!isTextOnly(messages)) return TEXT_ONLY;
   const conversation = conversationOf({ messages });
   return {
     outcome: "valid",
@@ -119,6 +129,14 @@ function checkResponses(payload: unknown): CheckedCompletion {
     transcript: conversation.transcript,
     schema: { name: format.name ?? "answer", schema: format.schema },
   };
+}
+
+function isTextOnly(messages: readonly z.infer<typeof messageSchema>[]): boolean {
+  return messages.every(
+    ({ content }) =>
+      !Array.isArray(content) ||
+      content.every((part) => TEXT_PART_TYPES.includes(part.type) && part.text !== undefined),
+  );
 }
 
 /** System and developer turns become the instructions; every other turn is the transcript. */

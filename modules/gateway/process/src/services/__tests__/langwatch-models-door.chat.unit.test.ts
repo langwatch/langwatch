@@ -272,6 +272,47 @@ describe("the models door on chat completions", () => {
   });
 });
 
+describe("a message part that is not text", () => {
+  /** @scenario "A message part that is not text is refused before anything is charged" */
+  it.each([
+    [
+      "chat",
+      {
+        ...chatBody(),
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }],
+          },
+        ],
+      },
+    ],
+    [
+      "responses",
+      {
+        ...responsesBody(),
+        input: [
+          {
+            role: "user",
+            content: [{ type: "input_image", image_url: "https://example.com/a.png" }],
+          },
+        ],
+      },
+    ],
+  ] as const)(
+    "is refused on %s as invalid_request without asking the judge",
+    async (operation, body) => {
+      const { call, complete } = doorOver();
+
+      const answered = await call(operation, body);
+
+      expect(answered.status).toBe(400);
+      expect(errorCodeOf(answered.body)).toBe("invalid_request");
+      expect(complete).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("the models door on Responses", () => {
   /** @scenario "A Responses call with a json_schema text format answers output_text in that schema" */
   it("answers one assistant message whose output_text is the completion's JSON", async () => {
