@@ -21,7 +21,7 @@ export const SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT = "project_000000DSIVAmxwH8cI
 
 /**
  * The model the screening names on the AI gateway: an alias each screening key maps to its
- * pinned OpenAI model, so moving the pin is a key edit, not a deploy (ADR-223).
+ * pinned EU Claude model, so moving the pin is a key edit, not a deploy (ADR-223).
  */
 export const SIGN_UP_DECISION_GATEWAY_MODEL = "sign-up-screening";
 
@@ -127,6 +127,71 @@ export function signUpDecisionTextOf({
   const company = fieldOf({ value: companyName });
   if (company) lines.push(`company: ${company}`);
   return lines.join("\n");
+}
+
+/** The tool the model must answer with, and the most tokens its answer may take. */
+export const SIGN_UP_DECISION_TOOL_NAME = "answer";
+const SIGN_UP_DECISION_MAX_TOKENS = 200;
+
+/**
+ * The Anthropic Messages body the screening sends through the gateway's `/v1/messages`
+ * (ADR-223 v23): the prompt's words as the system text, the sign-up's text as the one user turn,
+ * and a forced `answer` tool holding the label and the refuse probability from 0 to 100.
+ * The eval measured exactly this body, so its words change only with a new eval run.
+ */
+export function signUpDecisionMessagesBodyOf({
+  model,
+  prompt,
+  text,
+}: {
+  model: string;
+  prompt: SignUpDecisionPrompt;
+  text: string;
+}): Record<string, unknown> {
+  const options = prompt.options.map(({ name, description }) => `- ${name}: ${description}`);
+  return {
+    model,
+    max_tokens: SIGN_UP_DECISION_MAX_TOKENS,
+    system: `${prompt.instructions}\n\nOptions:\n${options.join("\n")}\n\nAnswer with the answer tool.`,
+    messages: [{ role: "user", content: text }],
+    tools: [
+      {
+        name: SIGN_UP_DECISION_TOOL_NAME,
+        description: "Record the decision on this sign-up.",
+        input_schema: {
+          type: "object",
+          properties: {
+            label: { type: "string", enum: [...SIGN_UP_DECISION_OPTION_NAMES] },
+            refuse_probability: {
+              type: "number",
+              description: "0 to 100: how likely this sign-up should be refused",
+            },
+          },
+          required: ["label", "refuse_probability"],
+        },
+      },
+    ],
+    tool_choice: { type: "tool", name: SIGN_UP_DECISION_TOOL_NAME },
+  };
+}
+
+/**
+ * The refuse probability, 0 to 1, from a Messages answer: the `answer` tool call's
+ * `refuse_probability`, read as a percentage (a value of 1 or less as a share). Undefined when
+ * the answer holds no such call, or its value is not a number from 0 to 100.
+ */
+export function signUpDecisionRefuseProbabilityOf({ body }: { body: unknown }): number | undefined {
+  if (!isRecord(body) || !Array.isArray(body.content)) return undefined;
+  const call = body.content.find(
+    (block: unknown) =>
+      isRecord(block) && block.type === "tool_use" && block.name === SIGN_UP_DECISION_TOOL_NAME,
+  );
+  if (!isRecord(call) || !isRecord(call.input)) return undefined;
+  const value = call.input.refuse_probability;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) {
+    return undefined;
+  }
+  return value > 1 ? value / 100 : value;
 }
 
 /** The model's answer from its probability of refuse: allow, unsure between the bands, refuse. */

@@ -33,7 +33,7 @@ export function signUpScreeningGatewayRouteOf({
   route,
 }: {
   baseUrl: string;
-  route: "/decisions" | "/models";
+  route: "/messages" | "/models";
 }): string {
   const origin = baseUrl.trim().replace(/\/+$/, "").replace(/\/v1$/, "");
   return `${origin}/v1${route}`;
