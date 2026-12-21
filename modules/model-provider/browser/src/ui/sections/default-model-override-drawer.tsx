@@ -704,11 +704,12 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        {/* Wide enough for "LangWatch Instant (preview)" whole; gives way on a narrow screen. */}
+        {/* Wide enough for "LangWatch Instant (preview)" whole. It keeps its width, so the row's
+            spacer gives way, not the picker. */}
         <Box
           width="280px"
-          minWidth={0}
-          flexShrink={1}
+          minWidth="280px"
+          flexShrink={0}
           data-testid={`role-row-${role.toLowerCase()}-picker`}
         >
           <ProviderModelSelector

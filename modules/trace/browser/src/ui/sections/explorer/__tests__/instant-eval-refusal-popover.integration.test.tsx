@@ -401,7 +401,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
     /** @scenario "Each self-hosted refusal says what to do about it" */
     it("names Settings, Connect, links there, and offers no Contact us", () => {
       renderRefusal("switched_off");
-      expect(screen.getByText(/switch them back on in Settings, Connect/)).toBeInTheDocument();
+      expect(screen.getByText(/see their state in Settings, Connect/)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Open Connect settings" })).toHaveAttribute(
         "href",
         CONNECT_SETTINGS_HREF,

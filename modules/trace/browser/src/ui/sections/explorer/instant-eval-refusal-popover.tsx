@@ -137,7 +137,7 @@ const SELF_HOSTED_REFUSAL_COPY: { not_in_license: InstantEvalLicenseLockCopy } &
   },
   switched_off: {
     title: "Instant Evals are switched off for your organization",
-    body: "Your license includes Instant Evals, and an organization admin switched them off. An admin can switch them back on in Settings, Connect.",
+    body: "Your license includes Instant Evals, and an organization admin switched them off. An admin can see their state in Settings, Connect.",
     action: { label: "Open Connect settings", href: CONNECT_SETTINGS_HREF },
     ownModel: OWN_MODEL_LINK,
     dismiss: "Not now",
