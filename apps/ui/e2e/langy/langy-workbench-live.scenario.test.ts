@@ -277,6 +277,7 @@ describe("Langy on a workbench the user is watching", () => {
       // parses the payload with.
       const parsed = addEvaluatorPayloadSchema.safeParse({
         evaluatorType: "langevals/exact_match",
+        name: "exact match",
         comparison: { variants: [seeded.baselineTargetId] },
       });
       expect(parsed.success).toBe(false);
