@@ -83,16 +83,16 @@ const sampleResults = {
   timestamps: { createdAt: 0, updatedAt: 0 },
 };
 
-/**
- * Comparison evaluator verdicts are keyed to row only, not (row, target).
- * They have no dataset entry to attach to. Test ensures they don't vanish.
- */
 const wholeRun = ({ rows, evaluations }: { rows: number; evaluations: number }) => ({
   complete: true,
   dataset: { received: rows, expected: rows },
   evaluations: { received: evaluations, expected: evaluations },
 });
 
+/**
+ * Comparison evaluator verdicts are keyed to row only, not (row, target).
+ * They have no dataset entry to attach to. Test ensures they don't vanish.
+ */
 const comparisonResults = {
   experimentId: "exp_2",
   runId: "run_2",
@@ -576,6 +576,18 @@ describe("experimentResultsCommand()", () => {
         expect(payload.dataset.map((row) => row.index)).toEqual([0]);
         expect(payload.meta).toMatchObject({ index: [0, 9], missingIndex: [9] });
         expect(console.error).toHaveBeenCalledWith(expect.stringContaining("dataset rows 9"));
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("never lists a row the run holds that --exclude-index dropped", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,2", excludeIndex: "2" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0]);
+        expect(payload.meta).toMatchObject({ missingIndex: [] });
       });
     });
 

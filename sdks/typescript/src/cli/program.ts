@@ -1861,7 +1861,7 @@ function registerExperimentCommands(program: Command): void {
       )
       .option(
         "--exclude-index <list>",
-        "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition; the answer gives each row as datasetRow, and meta.missingIndex lists named rows the run holds no entry for",
+        "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition; the answer gives each row as datasetRow",
       )
       .option(
         "--target <targetId>",

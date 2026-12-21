@@ -579,8 +579,8 @@ export const experimentResultsCommand = async ({
         entry,
         evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
       }));
-    rows = selectByIndex({ rows, selection, repeat });
     const missingIndex = missingRowsOf({ rows, keep: selection.keep, repeat });
+    rows = selectByIndex({ rows, selection, repeat });
     if (filter === "failed") {
       rows = keepFailedRows({ rows, rowIndependentEvaluations });
     }
@@ -625,7 +625,7 @@ export const experimentResultsCommand = async ({
           evaluator: evaluatorFilter ?? null,
           index: selection.keep,
           excludeIndex: selection.drop,
-          /** Rows `--index` named that the answer holds no entry for: they did not run. */
+          /** Rows `--index` named that the run holds no entry for at all. */
           missingIndex,
           target,
         },
