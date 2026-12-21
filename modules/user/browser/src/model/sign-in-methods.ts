@@ -122,6 +122,7 @@ const FEDERATED_LABELS: Readonly<Record<string, string>> = {
   okta: "Okta",
   cognito: "Amazon Cognito",
   onelogin: "OneLogin",
+  claude: "Claude",
   "auth0-google": "Google",
   "auth0-github": "GitHub",
   "auth0-microsoft": "Microsoft",

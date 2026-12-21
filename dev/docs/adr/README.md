@@ -151,6 +151,7 @@ Reusable framework decisions live with their packages:
 | [253](./253-credits-auto-top-up.md)                                                   | Auto top-up charges the saved card the same amount plus tax when spend takes the balance below a threshold                 | Proposed                  |
 | [254](./254-online-evaluation-dependent-runs.md)                                      | Online evaluations that run after another evaluation's result                                                              | Proposed                  |
 | [259](./259-clickhouse-access-is-provisioned-over-sql-into-keeper.md)                 | ClickHouse access is provisioned over SQL into Keeper                                                                      | Accepted                  |
+| [268](./268-sign-in-with-claude-is-a-social-method.md)                                | Sign in with Claude is a social sign-in method mounted through genericOAuth                                                | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

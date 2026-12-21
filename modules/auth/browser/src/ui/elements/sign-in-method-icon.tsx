@@ -1,3 +1,4 @@
+import { ClaudeMark } from "@langwatch/design-system/claude-mark";
 import { Box } from "@langwatch/design-system/primitives";
 import type { SignInMethod } from "@langwatch/identity-contract";
 import { Fingerprint, KeyRound, Mail } from "lucide-react";
@@ -21,6 +22,7 @@ const BRAND_ICONS: Record<string, ReactNode> = {
   github: <GitHub size={BRAND_MARK_SIZE} />,
   "azure-ad": <Microsoft size={BRAND_MARK_SIZE} />,
   microsoft: <Microsoft size={BRAND_MARK_SIZE} />,
+  claude: <ClaudeMark size={`${BRAND_MARK_SIZE}px`} />,
 };
 
 export function SignInMethodIcon({ method }: { method: SignInMethod }) {

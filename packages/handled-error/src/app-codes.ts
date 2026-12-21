@@ -215,6 +215,7 @@ export const APP_ERROR_CODES = [
   "checkup_sign_up_screening_keys",
   "checkup_smtp_refused",
   "checkup_storage_write_failed",
+  "claude_address_unverified",
   "cli_device_flow_refused",
   "cli_key_selection_invalid",
   "cli_session_record_not_found",
