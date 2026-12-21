@@ -765,6 +765,33 @@ describe("given the Stripe callback with credits composed", () => {
       expect(await stored()).toEqual(before);
     });
 
+    /** @scenario "A replayed win that finds another chargeback at Stripe still ends auto top-up" */
+    it("ends auto top-up when a replayed old win finds a later chargeback at Stripe", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      store.creditPurchases[0] = {
+        ...store.creditPurchases[0]!,
+        state: "kept",
+        disputedAt: at(5),
+        keptAt: at(9),
+      };
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: {
+          refunded: false,
+          disputes: [
+            { id: "dp_2", status: "needs_response" },
+            { id: "dp_1", status: "won" },
+          ],
+        },
+      });
+      clock = at(20);
+
+      await webhook().handleEvent(closed("dp_1", "won"));
+
+      expect((await stored())?.state).toBe("disputed");
+      expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "disputed" }]);
+    });
+
     /** @scenario "A second dispute that opens as an inquiry stops nothing" */
     it("keeps paying through a second dispute that opens as an inquiry", async () => {
       await firstDisputeWon();
@@ -804,6 +831,11 @@ describe("given the Stripe callback with credits composed", () => {
           { stripeDisputeId: "dp_2", disputedAt: "2026-12-14T10:05:00Z", keptAt: null },
         ]),
       );
+      expect(host.creditsAlerts.map((alert) => alert.event).toSorted()).toEqual([
+        "dispute_opened",
+        "dispute_won",
+        "purchase_recorded",
+      ]);
     });
   });
 

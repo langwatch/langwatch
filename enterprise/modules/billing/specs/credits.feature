@@ -276,12 +276,26 @@ Feature: Prepaid credits are bought once and spent first
       Then the webhook answers an error so Stripe delivers the event again
       And nothing on the purchase changes
 
+    @integration
+    Scenario: Disputes read from Stripe are written all or none
+      Given a Postgres database and a purchase disputed before disputes were kept one by one
+      When writing the disputes Stripe reports fails part way
+      Then no dispute is kept, so the next event reads Stripe again
+
+    @unit
+    Scenario: A replayed win that finds another chargeback at Stripe still ends auto top-up
+      Given a purchase disputed and won before disputes were kept one by one
+      And Stripe holds a later chargeback on its payment
+      When the old dispute's win is delivered again
+      Then the later chargeback stops the purchase and its auto top-up ends
+
     @unit
     Scenario: A checkout recorded after a won dispute and a second chargeback stamps both
       Given Stripe won one dispute on a credits payment and a second chargeback is open
       When the paid checkout is recorded
       Then the purchase is recorded with both disputes, the second still open
       And it pays for nothing
+      And ops hear of the win and of the open chargeback
 
     @unit
     Scenario: A second dispute that opens as an inquiry stops nothing

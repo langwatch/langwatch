@@ -71,6 +71,13 @@ export type CreditDisputeMark = Readonly<{
   at: Instant;
 }>;
 
+/** Several disputes on one payment, written together: `won` false is a chargeback. */
+export type CreditDisputesMark = Readonly<{
+  stripePaymentIntentId: string;
+  disputes: readonly Readonly<{ stripeDisputeId: string; won: boolean }>[];
+  at: Instant;
+}>;
+
 /**
  * Billing's prepaid credits purchases. One row per paid checkout session: a replayed webhook
  * gets the first row back, `recorded: false`. Each stamp is set once; a second changes nothing.
@@ -89,11 +96,24 @@ export abstract class CreditPurchaseRepository {
     stripePaymentIntentId: string;
   }): Promise<CreditPurchaseRecord[]>;
 
-  /** A chargeback opened (or was lost): that dispute stops the purchase from `at`, once. */
-  abstract markDisputeOpened(input: CreditDisputeMark): Promise<CreditPurchaseRecord[]>;
+  /**
+   * Each dispute in one write for the payment, all or none: a chargeback stops the purchase from
+   * `at` once; a win restores it from `at`, never before (unseen opening = a dispute of no length).
+   */
+  abstract markDisputes(input: CreditDisputesMark): Promise<CreditPurchaseRecord[]>;
 
-  /** That dispute was won: the purchase pays again from `at`, never before; unseen = no length. */
-  abstract markDisputeWon(input: CreditDisputeMark): Promise<CreditPurchaseRecord[]>;
+  /** A chargeback opened (or was lost): that dispute stops the purchase from `at`, once. */
+  markDisputeOpened({
+    stripeDisputeId,
+    ...mark
+  }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
+    return this.markDisputes({ ...mark, disputes: [{ stripeDisputeId, won: false }] });
+  }
+
+  /** That dispute was won: the purchase pays again from `at`, never before. */
+  markDisputeWon({ stripeDisputeId, ...mark }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
+    return this.markDisputes({ ...mark, disputes: [{ stripeDisputeId, won: true }] });
+  }
 
   /** Stripe refunded the payment: the purchase stops paying from `at`, for good. */
   abstract markRefunded(input: {

@@ -5,7 +5,7 @@ import type { Instant } from "@langwatch/time";
 import { creditPurchaseStateOf } from "../../rules/credit-dispute.rules.ts";
 import {
   CreditPurchaseRepository,
-  type CreditDisputeMark,
+  type CreditDisputesMark,
   type CreditPurchasePaid,
   type CreditPurchaseRecord,
 } from "../credit-purchase.repository.ts";
@@ -63,57 +63,79 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     return this.listed((row) => row.stripePaymentIntentId === stripePaymentIntentId);
   }
 
-  async markDisputeOpened({
+  async markDisputes({
     stripePaymentIntentId,
+    disputes,
+    at,
+  }: CreditDisputesMark): Promise<CreditPurchaseRecord[]> {
+    return this.eachOf(stripePaymentIntentId, (row) => {
+      let next: StoredPurchase | null = null;
+      for (const { stripeDisputeId, won } of disputes) {
+        const current: StoredPurchase = next ?? row;
+        const stamped: StoredPurchase | null = won
+          ? this.wonOn({ row: current, stripeDisputeId, at })
+          : this.openedOn({ row: current, stripeDisputeId, at });
+        next = stamped ?? next;
+      }
+      return next;
+    });
+  }
+
+  private openedOn({
+    row,
     stripeDisputeId,
     at,
-  }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
-    return this.eachOf(stripePaymentIntentId, (row) => {
-      if (this.disputeOf(row.id, stripeDisputeId)) return null;
+  }: {
+    row: StoredPurchase;
+    stripeDisputeId: string;
+    at: Instant;
+  }): StoredPurchase | null {
+    if (this.disputeOf(row.id, stripeDisputeId)) return null;
+    this.store.creditPurchaseDisputes.push({
+      creditPurchaseId: row.id,
+      stripeDisputeId,
+      disputedAt: at,
+      keptAt: null,
+    });
+    return {
+      ...row,
+      ...(row.disputedAt ? {} : { disputedAt: at }),
+      ...(row.refundedAt ? {} : { state: "disputed" as const }),
+    };
+  }
+
+  private wonOn({
+    row,
+    stripeDisputeId,
+    at,
+  }: {
+    row: StoredPurchase;
+    stripeDisputeId: string;
+    at: Instant;
+  }): StoredPurchase | null {
+    if (row.refundedAt) return null;
+    const dispute = this.disputeOf(row.id, stripeDisputeId);
+    if (dispute?.keptAt) return null;
+    if (dispute) {
+      const index = this.store.creditPurchaseDisputes.indexOf(dispute);
+      this.store.creditPurchaseDisputes[index] = { ...dispute, keptAt: at };
+    } else {
+      // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
       this.store.creditPurchaseDisputes.push({
         creditPurchaseId: row.id,
         stripeDisputeId,
         disputedAt: at,
-        keptAt: null,
+        keptAt: at,
       });
-      return {
-        ...row,
-        ...(row.disputedAt ? {} : { disputedAt: at }),
-        ...(row.refundedAt ? {} : { state: "disputed" as const }),
-      };
-    });
-  }
-
-  async markDisputeWon({
-    stripePaymentIntentId,
-    stripeDisputeId,
-    at,
-  }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
-    return this.eachOf(stripePaymentIntentId, (row) => {
-      if (row.refundedAt) return null;
-      const dispute = this.disputeOf(row.id, stripeDisputeId);
-      if (dispute?.keptAt) return null;
-      if (dispute) {
-        const index = this.store.creditPurchaseDisputes.indexOf(dispute);
-        this.store.creditPurchaseDisputes[index] = { ...dispute, keptAt: at };
-      } else {
-        // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
-        this.store.creditPurchaseDisputes.push({
-          creditPurchaseId: row.id,
-          stripeDisputeId,
-          disputedAt: at,
-          keptAt: at,
-        });
-      }
-      const open = this.disputesOf(row.id).some(({ keptAt }) => keptAt === null);
-      if (open) return row;
-      return {
-        ...row,
-        disputedAt: row.disputedAt ?? at,
-        keptAt: row.keptAt ?? at,
-        state: "kept" as const,
-      };
-    });
+    }
+    const open = this.disputesOf(row.id).some(({ keptAt }) => keptAt === null);
+    if (open) return row;
+    return {
+      ...row,
+      disputedAt: row.disputedAt ?? at,
+      keptAt: row.keptAt ?? at,
+      state: "kept" as const,
+    };
   }
 
   async markRefunded({

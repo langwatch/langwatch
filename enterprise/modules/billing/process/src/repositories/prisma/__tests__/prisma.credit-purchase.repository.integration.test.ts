@@ -296,6 +296,27 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
     }
   });
 
+  /** @scenario "Disputes read from Stripe are written all or none" */
+  it("keeps no dispute when writing a batch fails part way", async () => {
+    const intent = `pi_${suffix}_batch_fails`;
+    await purchaseFor(intent);
+
+    await expect(
+      purchases.markDisputes({
+        stripePaymentIntentId: intent,
+        at: at("2026-08-10T00:00:00Z"),
+        disputes: [
+          { stripeDisputeId: "dp_1", won: true },
+          { stripeDisputeId: null as never, won: true },
+        ],
+      }),
+    ).rejects.toThrow(/stripeDisputeId/);
+
+    expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: intent })).toMatchObject([
+      { state: "paid", disputedAt: null, keptAt: null, disputes: [] },
+    ]);
+  });
+
   /** @scenario "A replayed win written while a second dispute opens leaves the second open" */
   it("keeps the second dispute open when the first win is replayed at the same moment", async () => {
     const intents = Array.from({ length: 20 }, (_, index) => `pi_${suffix}_replay_${index}`);

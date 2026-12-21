@@ -38,7 +38,12 @@ export type CreditWebhookRouting =
 type CreditPurchaseWebhookOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    "recordPaid" | "markDisputeOpened" | "markDisputeWon" | "markRefunded" | "findByPaymentIntent"
+    | "recordPaid"
+    | "markDisputes"
+    | "markDisputeOpened"
+    | "markDisputeWon"
+    | "markRefunded"
+    | "findByPaymentIntent"
   >;
   /** Stripe's word on the payment when it is recorded: a refund or chargeback may come first. */
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
@@ -379,6 +384,8 @@ export class CreditPurchaseWebhookService {
     if (dispute.status === "won") {
       const kept = await this.stamp({ event, mark: "markDisputeWon", dispute });
       await this.alertEach({ purchases: kept, event: "dispute_won" });
+      // Reading Stripe for an older purchase may have found another chargeback still open.
+      await this.endAutoTopUps({ paymentIntent: dispute });
       return HANDLED;
     }
     // warning_closed was an inquiry and never stopped the credit.

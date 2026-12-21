@@ -6,7 +6,7 @@ import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import { creditPurchaseStateOf } from "../../rules/credit-dispute.rules.ts";
 import {
   CreditPurchaseRepository,
-  type CreditDisputeMark,
+  type CreditDisputesMark,
   type CreditPurchaseDispute,
   type CreditPurchasePaid,
   type CreditPurchaseRecord,
@@ -80,6 +80,15 @@ function standingColumnsOf(standing: CreditPurchaseStanding) {
     refundedAt: dateOrNull(standing.refundedAt),
   };
 }
+
+/** One dispute to stamp on one locked purchase row, inside its payment's transaction. */
+type DisputeMarkOn = {
+  tx: CreditPurchaseTables;
+  row: CreditPurchaseRow;
+  stripePaymentIntentId: string;
+  stripeDisputeId: string;
+  at: Instant;
+};
 
 const oldestFirst = (a: CreditPurchaseRow, b: CreditPurchaseRow) =>
   a.purchasedAt.getTime() - b.purchasedAt.getTime() || a.id.localeCompare(b.id);
@@ -158,80 +167,89 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     return this.readPayment({ db: this.prisma, stripePaymentIntentId });
   }
 
-  async markDisputeOpened({
+  async markDisputes({
     stripePaymentIntentId,
-    stripeDisputeId,
+    disputes,
     at,
-  }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
+  }: CreditDisputesMark): Promise<CreditPurchaseRecord[]> {
     return this.underLock({ stripePaymentIntentId }, async ({ tx, row }) => {
-      const { count } = await tx.creditPurchaseDispute.createMany({
+      let changed = false;
+      for (const { stripeDisputeId, won } of disputes) {
+        // Read again each time: an earlier dispute in this batch may have stamped the purchase.
+        const fresh = await tx.creditPurchase.findFirstOrThrow({
+          where: { id: row.id, stripePaymentIntentId },
+        });
+        const mark = { tx, row: fresh, stripePaymentIntentId, stripeDisputeId, at };
+        const stamped = won ? await this.wonOn(mark) : await this.openedOn(mark);
+        changed = stamped || changed;
+      }
+      return changed;
+    });
+  }
+
+  /** A chargeback on one purchase: its dispute row once, and the first-dispute stamp as before. */
+  private async openedOn({ tx, row, stripePaymentIntentId, stripeDisputeId, at }: DisputeMarkOn) {
+    const { count } = await tx.creditPurchaseDispute.createMany({
+      data: [
+        {
+          organizationId: row.organizationId,
+          creditPurchaseId: row.id,
+          stripePaymentIntentId,
+          stripeDisputeId,
+          disputedAt: toDate(at),
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (count === 0) return false;
+    // The first dispute's stamps and the stored state stay as the previous release reads them.
+    await tx.creditPurchase.updateMany({
+      where: { id: row.id, stripePaymentIntentId },
+      data: {
+        ...(row.disputedAt ? {} : { disputedAt: toDate(at) }),
+        ...(row.refundedAt ? {} : { state: "disputed" }),
+      },
+    });
+    return true;
+  }
+
+  /** A win on one purchase: that dispute's win once, or a dispute of no length when never seen. */
+  private async wonOn({ tx, row, stripePaymentIntentId, stripeDisputeId, at }: DisputeMarkOn) {
+    if (row.refundedAt) return false;
+    const where = { stripePaymentIntentId, creditPurchaseId: row.id, stripeDisputeId };
+    const dispute = await tx.creditPurchaseDispute.findFirst({ where });
+    if (dispute?.keptAt) return false;
+    if (dispute) {
+      await tx.creditPurchaseDispute.updateMany({
+        where: { ...where, keptAt: null },
+        data: { keptAt: toDate(at) },
+      });
+    } else {
+      await tx.creditPurchaseDispute.createMany({
         data: [
           {
+            ...where,
             organizationId: row.organizationId,
-            creditPurchaseId: row.id,
-            stripePaymentIntentId,
-            stripeDisputeId,
             disputedAt: toDate(at),
+            keptAt: toDate(at),
           },
         ],
         skipDuplicates: true,
       });
-      if (count === 0) return false;
-      // The first dispute's stamps and the stored state stay as the previous release reads them.
-      await tx.creditPurchase.updateMany({
-        where: { id: row.id, stripePaymentIntentId },
-        data: {
-          ...(row.disputedAt ? {} : { disputedAt: toDate(at) }),
-          ...(row.refundedAt ? {} : { state: "disputed" }),
-        },
-      });
-      return true;
+    }
+    const open = await tx.creditPurchaseDispute.count({
+      where: { stripePaymentIntentId, creditPurchaseId: row.id, keptAt: null },
     });
-  }
-
-  async markDisputeWon({
-    stripePaymentIntentId,
-    stripeDisputeId,
-    at,
-  }: CreditDisputeMark): Promise<CreditPurchaseRecord[]> {
-    return this.underLock({ stripePaymentIntentId }, async ({ tx, row }) => {
-      if (row.refundedAt) return false;
-      const where = { stripePaymentIntentId, creditPurchaseId: row.id, stripeDisputeId };
-      const dispute = await tx.creditPurchaseDispute.findFirst({ where });
-      if (dispute?.keptAt) return false;
-      if (dispute) {
-        await tx.creditPurchaseDispute.updateMany({
-          where: { ...where, keptAt: null },
-          data: { keptAt: toDate(at) },
-        });
-      } else {
-        // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
-        await tx.creditPurchaseDispute.createMany({
-          data: [
-            {
-              ...where,
-              organizationId: row.organizationId,
-              disputedAt: toDate(at),
-              keptAt: toDate(at),
-            },
-          ],
-          skipDuplicates: true,
-        });
-      }
-      const open = await tx.creditPurchaseDispute.count({
-        where: { stripePaymentIntentId, creditPurchaseId: row.id, keptAt: null },
-      });
-      if (open > 0) return true;
-      await tx.creditPurchase.updateMany({
-        where: { id: row.id, stripePaymentIntentId },
-        data: {
-          ...(row.disputedAt ? {} : { disputedAt: toDate(at) }),
-          ...(row.keptAt ? {} : { keptAt: toDate(at) }),
-          state: "kept",
-        },
-      });
-      return true;
+    if (open > 0) return true;
+    await tx.creditPurchase.updateMany({
+      where: { id: row.id, stripePaymentIntentId },
+      data: {
+        ...(row.disputedAt ? {} : { disputedAt: toDate(at) }),
+        ...(row.keptAt ? {} : { keptAt: toDate(at) }),
+        state: "kept",
+      },
     });
+    return true;
   }
 
   async markRefunded({

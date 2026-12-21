@@ -58,6 +58,7 @@ describe.skipIf(!DB_URL)("credits webhook events out of order on Postgres", () =
 
   afterAll(async () => {
     try {
+      await prisma.creditPurchaseDispute.deleteMany({ where: { organizationId } });
       await prisma.creditPurchase.deleteMany({ where: { organizationId } });
     } finally {
       await connection.closeOnce();
