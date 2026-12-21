@@ -755,8 +755,8 @@ app:
   nextAuth:
     # Authentication provider to use. This value is passed to the app verbatim
     # as AUTH_PROVIDER, so it has to be one the app recognises:
-    #   email (default), google, github, gitlab, azure-ad, auth0, okta,
-    #   cognito, onelogin, oidc
+    #   email (default), google, github, gitlab, claude, azure-ad, auth0,
+    #   okta, cognito, onelogin, oidc
     # Note that Azure AD is 'azure-ad' here while its credentials live under
     # providers.azureAd below — the first is the app's provider id, the second
     # is this chart's key for the AZURE_AD_* variables.
@@ -807,6 +807,19 @@ app:
           ## @param app.nextAuth.providers.azureAd.tenantId.value [string] Azure AD tenant ID.
           value: ""
           ## @param app.nextAuth.providers.azureAd.tenantId.secretKeyRef [object] Secret ref for Azure AD tenant ID.
+          secretKeyRef: { name: "", key: "" }
+      # Claude OAuth integration
+      ## @extra app.nextAuth.providers.claude Claude OAuth configuration.
+      claude:
+        clientId:
+          ## @param app.nextAuth.providers.claude.clientId.value [string] Claude client ID.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientId.secretKeyRef [object] Secret ref for Claude client ID.
+          secretKeyRef: { name: "", key: "" }
+        clientSecret:
+          ## @param app.nextAuth.providers.claude.clientSecret.value [string] Claude client secret.
+          value: ""
+          ## @param app.nextAuth.providers.claude.clientSecret.secretKeyRef [object] Secret ref for Claude client secret.
           secretKeyRef: { name: "", key: "" }
       # AWS Cognito OAuth integration
       ## @extra app.nextAuth.providers.cognito AWS Cognito OAuth configuration.

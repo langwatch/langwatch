@@ -42,6 +42,13 @@ Feature: Sign in with Claude
       And with no base set, Anthropic's own discovery document is read
       And a production deployment ignores the base and reads Anthropic's own
 
+    @integration
+    Scenario: The Helm chart hands Claude's id and secret to the app container
+      Given the chart is rendered with Claude's client id and client secret
+      Then the application container receives CLAUDE_CLIENT_ID and CLAUDE_CLIENT_SECRET
+      And it receives nothing belonging to any other provider
+      And either credential can be read from a referenced secret instead
+
   Rule: Only an address Claude vouched for signs anybody in
 
     @integration
