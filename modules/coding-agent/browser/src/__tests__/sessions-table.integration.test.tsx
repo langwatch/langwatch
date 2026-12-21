@@ -393,6 +393,27 @@ describe("the personal Sessions table", () => {
       consoleError.mockRestore();
     });
 
+    /** @scenario "Pull requests with one number in two repositories are told apart" */
+    it("names the host when the same repository and number come from two hosts", () => {
+      const linked = (repositoryHost: string) => ({
+        number: 7,
+        url: `https://${repositoryHost}/acme/widgets/pull/7`,
+        title: "Same repository name",
+        repositoryHost,
+        repositoryFullName: "acme/widgets",
+      });
+      pinSessions([
+        sessionRow({ pullRequests: [linked("github.com"), linked("github.example.com")] }),
+      ]);
+      renderTable();
+
+      expect(
+        screen.getByRole("button", {
+          name: "Open pull request github.example.com/acme/widgets#7",
+        }),
+      ).toHaveTextContent("github.example.com/acme/widgets#7");
+    });
+
     /** @scenario "A pull request from another repository opens in that repository" */
     it("opens a subagent's pull request in the repository it was opened in", async () => {
       pinSessions([

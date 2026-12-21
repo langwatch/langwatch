@@ -11,20 +11,21 @@ const MAX_LISTED_PULL_REQUESTS = 4;
 const keyOf = (pullRequest: SessionPullRequest) =>
   `${pullRequest.repositoryHost}/${pullRequest.repositoryFullName}#${pullRequest.number}`;
 
-/** "#7", or "acme/gadgets#7" when another repository's pull request in the row is also #7. */
+/** A pull request's names, shortest first: "#7", "acme/widgets#7", "github.com/acme/widgets#7". */
+const namesOf = (pullRequest: SessionPullRequest) => [
+  `#${pullRequest.number}`,
+  `${pullRequest.repositoryFullName}#${pullRequest.number}`,
+  keyOf(pullRequest),
+];
+
+/** Each pull request by the shortest name no other pull request in the row shares. */
 function labelsOf(pullRequests: readonly SessionPullRequest[]) {
-  const counts = new Map<number, number>();
-  for (const { number } of pullRequests) counts.set(number, (counts.get(number) ?? 0) + 1);
+  const counts = new Map<string, number>();
+  for (const name of pullRequests.flatMap(namesOf)) counts.set(name, (counts.get(name) ?? 0) + 1);
   return (pullRequest: SessionPullRequest) => {
-    const shared = (counts.get(pullRequest.number) ?? 0) > 1;
-    return {
-      text: shared
-        ? `${pullRequest.repositoryFullName}#${pullRequest.number}`
-        : `#${pullRequest.number}`,
-      aria: shared
-        ? `Open pull request ${pullRequest.repositoryFullName}#${pullRequest.number}`
-        : `Open pull request #${pullRequest.number}`,
-    };
+    const names = namesOf(pullRequest);
+    const text = names.find((name) => counts.get(name) === 1) ?? names.at(-1)!;
+    return { text, aria: `Open pull request ${text}` };
   };
 }
 
