@@ -125,7 +125,8 @@ export function applyUserActivity({
 
 /**
  * Counts a session's repository once, on the first fact that names one: a metric fact carries
- * none, so it may well land before the coding-agent span that does.
+ * none, so it may well land before the coding-agent span that does. Only a session whose binding
+ * is kept counts, so the busiest repository never rests on a per-fact count past the cap.
  */
 function applyRepository({
   state,
@@ -140,13 +141,13 @@ function applyRepository({
   if (!repository || Object.hasOwn(sessionRepositories, sessionId)) {
     return { repositories, sessionRepositories };
   }
-  const bindingFits = Object.keys(sessionRepositories).length < MAX_SESSIONS;
+  // Past the cap no binding is kept, and an unbound session cannot be told from a repeat.
+  if (Object.keys(sessionRepositories).length >= MAX_SESSIONS) {
+    return { repositories, sessionRepositories };
+  }
   return {
     repositories: countCapped({ counts: repositories, key: repository, cap: MAX_REPOSITORIES }),
-    // Past the cap no binding is kept, so a session's repository counts per fact.
-    sessionRepositories: bindingFits
-      ? { ...sessionRepositories, [sessionId]: repository }
-      : sessionRepositories,
+    sessionRepositories: { ...sessionRepositories, [sessionId]: repository },
   };
 }
 

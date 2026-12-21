@@ -188,6 +188,32 @@ describe("applyUserActivity()", () => {
     it("counts the repository once when two facts of the session name it", () => {
       expect(fold([span, span]).repositories).toEqual({ "acme/api": 1 });
     });
+
+    /** @scenario "Sessions past the digest's cap do not count toward the busiest repository" */
+    it("counts nothing for a session whose binding the full week cannot keep", () => {
+      const full: UserWeekState = {
+        ...emptyUserWeek(),
+        repositories: { "acme/api": 2 },
+        sessionRepositories: Object.fromEntries(
+          Array.from({ length: MAX_SESSIONS }, (_, index) => [`session-${index}`, "acme/api"]),
+        ),
+      };
+      const unkept = ({ sessionId, count }: { sessionId: string; count: number }) =>
+        Array.from({ length: count }, (): UserActivity => ({
+          ...span,
+          sessionId,
+          repository: "acme/web",
+        }));
+      const week = fold(
+        [
+          ...unkept({ sessionId: "session-201", count: 3 }),
+          ...unkept({ sessionId: "session-202", count: 2 }),
+        ],
+        full,
+      );
+
+      expect(week.repositories).toEqual({ "acme/api": 2 });
+    });
   });
 });
 
