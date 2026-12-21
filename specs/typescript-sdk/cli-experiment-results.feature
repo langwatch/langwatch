@@ -110,6 +110,7 @@ Feature: CLI evaluation results command
     Then the answer carries no dataset entry and no evaluation for rows 3 and 7
     And the other failing rows keep their evaluations with score, verdict and details
     And rows are matched by their index whatever --evaluator narrows
+    And on a run that repeated every row, every repetition of rows 3 and 7 is dropped
 
   @unit
   Scenario: User keeps only chosen rows by index

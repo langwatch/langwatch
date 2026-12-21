@@ -38,7 +38,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { experimentResultsCommand } from "../results";
+import { experimentResultsCommand, parseIndexList } from "../results";
 
 class ProcessExitError extends Error {
   constructor(public code: number) {
@@ -564,6 +564,14 @@ describe("experimentResultsCommand()", () => {
         const payload = result?.data as IndexPayload;
         expect(payload.dataset.map((row) => row.index)).toEqual([1, 1]);
         expect(payload.evaluations.every((e) => e.index === 1)).toBe(true);
+        expect(payload.evaluations).toContainEqual(
+          expect.objectContaining({
+            evaluator: "target_comparison",
+            index: 1,
+            label: "target_b",
+            details: "B was more accurate.",
+          }),
+        );
       });
     });
 
@@ -583,19 +591,37 @@ describe("experimentResultsCommand()", () => {
 
     describe("when an index is not a non-negative integer", () => {
       /** @scenario "Row indices that are not non-negative integers are refused" */
-      it.each(["1,x", "-1", "1.5", "1,,2", ""])(
-        "refuses %j before reading the run",
-        async (value) => {
-          await expect(
-            experimentResultsCommand({
-              experimentSlug: "doc-qa",
-              options: { runId: "run_1", excludeIndex: value },
-            }),
-          ).rejects.toMatchObject({ code: 1 });
-          expect(mockGetRunResults).not.toHaveBeenCalled();
-          expect(oraMocks.fail).toHaveBeenCalledWith(expect.stringContaining("--exclude-index"));
-        },
-      );
+      const invalidLists = ["1,x", "-1", "1.5", "1,,2", "", "9".repeat(400)];
+
+      it.each(invalidLists)("refuses %j before reading the run", async (value) => {
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", excludeIndex: value },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(mockGetRunResults).not.toHaveBeenCalled();
+      });
+
+      it.each(invalidLists)("reports %j as a validation error", (value) => {
+        expect(() => parseIndexList({ value, flag: "--exclude-index" })).toThrow(
+          expect.objectContaining({ code: "validation_error" }),
+        );
+      });
+    });
+
+    describe("when the run repeated every dataset row", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("matches the dataset row, so every repetition of it goes", async () => {
+        mockGetRunResults.mockResolvedValue({ ...sampleResults, repeat: 2 });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([2]);
+        expect(payload.evaluations.map((e) => e.index)).toEqual([2]);
+      });
     });
   });
 

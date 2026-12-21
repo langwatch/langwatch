@@ -112,11 +112,14 @@ export const readUntilComplete = async ({
 
 type PollListener = (completeness: ExperimentRunCompleteness | null) => void;
 
+const validationError = (message: string): Error =>
+  Object.assign(new Error(message), commandValidationError(message));
+
 const parseWaitSeconds = (wait: string | undefined): number | null => {
   if (wait === undefined) return null;
   const seconds = Number(wait);
   if (!Number.isFinite(seconds) || seconds < 0) {
-    throw commandValidationError(`--wait takes a number of seconds, got "${wait}"`);
+    throw validationError(`--wait takes a number of seconds, got "${wait}"`);
   }
   return seconds;
 };
@@ -131,9 +134,9 @@ export const parseIndexList = ({
 }): number[] | null => {
   if (value === undefined) return null;
   const parts = value.split(",").map((part) => part.trim());
-  const invalid = parts.find((part) => !/^\d+$/.test(part));
+  const invalid = parts.find((part) => !/^\d+$/.test(part) || !Number.isSafeInteger(Number(part)));
   if (invalid !== undefined) {
-    throw commandValidationError(
+    throw validationError(
       `${flag} takes comma-separated row indices (non-negative integers), got "${invalid}" in "${value}"`,
     );
   }
@@ -150,17 +153,23 @@ const indexSelectionOf = (options: ExperimentResultsOptions): IndexSelection => 
 const isNarrowedByIndex = ({ keep, drop }: IndexSelection): boolean =>
   keep !== null || drop !== null;
 
-/** Keeps the rows `--index` names and drops the ones `--exclude-index` names, by row index. */
+/**
+ * Keeps the dataset rows `--index` names and drops the ones `--exclude-index` names. Run row
+ * `r * repeat + k` is repetition `k` of dataset row `r`, so a named row takes all its repetitions.
+ */
 const selectByIndex = <Row extends { entry: { index: number } }>({
   rows,
   selection: { keep, drop },
+  repeat,
 }: {
   rows: Row[];
   selection: IndexSelection;
+  repeat: number;
 }): Row[] =>
-  rows.filter(
-    (row) => (keep === null || keep.includes(row.entry.index)) && !drop?.includes(row.entry.index),
-  );
+  rows.filter((row) => {
+    const datasetRow = Math.floor(row.entry.index / repeat);
+    return (keep === null || keep.includes(datasetRow)) && !drop?.includes(datasetRow);
+  });
 
 const storedSoFar = (pending: ExperimentRunCompleteness | null): string =>
   pending ? countPhrase({ ...pending.evaluations, noun: "evaluations" }) : "nothing yet";
@@ -438,7 +447,7 @@ export const experimentResultsCommand = async ({
     }
 
     // Row indices narrow last, so they name dataset rows whatever the other filters dropped.
-    rows = selectByIndex({ rows, selection });
+    rows = selectByIndex({ rows, selection, repeat: Math.max(results.repeat ?? 1, 1) });
 
     const totalMatching = rows.length;
 

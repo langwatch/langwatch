@@ -35,7 +35,7 @@ Before you read any output, list only the failing row indices, pick a few of the
 langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].index"
 ```
 
-`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. On a run with `repeat` above 1, index `i` is dataset row `i / repeat` rounded down, and the index flags below take dataset rows. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
 
 Then read the other failing rows with their evaluator scores and details, passing the holdout indices comma-separated (leave the flag out when you kept no holdout):
 
@@ -47,11 +47,11 @@ langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <n
 - `--filter failed` keeps only the rows that failed at least one evaluator. Start there, not with the full result set.
 - `--wait <seconds>` keeps reading until the run has ended and every result it reported is stored. Results are stored after the run reports them, so a read taken straight after a large run holds only part of it; the CLI warns on stderr when that happens. Pass `--run-id <id> --wait 600` after a run you just started, and treat exit status 2 as "still partial".
 - `--evaluator <name>` shows one evaluator's column when several ran: is the regression concentrated in one evaluator (a scoring problem) or spread across all of them (a real behavior regression)?
-- `--exclude-index 3,7` drops those dataset rows and their evaluations from the answer. Pass it on every read, of any run, once you have picked holdouts.
+- `--exclude-index 3,7` drops those dataset rows and their evaluations from the answer. Pass it on every diagnosis read, of any run, once you have picked holdouts. Once you have chosen the candidate, read its run with `--index <holdouts>` for the holdout check, and make no further edits from what it shows.
 
 For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then the same read on that run's ID with the same `--exclude-index`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then read that run's ID with `--index <rows>` and no `--filter failed`, so passing rows show too), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 

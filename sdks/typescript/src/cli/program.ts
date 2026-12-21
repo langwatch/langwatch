@@ -1857,11 +1857,11 @@ function registerExperimentCommands(program: Command): void {
       .option("--evaluator <name>", "Show only this evaluator's column")
       .option(
         "--index <list>",
-        "Keep only these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations",
+        "Keep only these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition",
       )
       .option(
         "--exclude-index <list>",
-        "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations",
+        "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition",
       )
       .option("-f, --format <format>", "Output format: table (default) or json", "table")
       .option(
