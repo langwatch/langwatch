@@ -32,7 +32,7 @@ const model = openai("gpt-6-luna");
  * and so does the replay `runScenarioAndLog` grants a transient infrastructure
  * failure, which repeats all three.
  */
-const LIVE_LOOP_TIMEOUT_MS = 1_800_000;
+const LIVE_LOOP_TIMEOUT_MS = 9_000_000;
 
 /** The marker the CLI prints back for an action a page carried out. */
 const BROWSER_MARKER = '"executedVia":"browser"';
@@ -263,12 +263,12 @@ describe("Langy on a workbench the user is watching", () => {
       // Parsed rather than matched as a substring: the refusal quotes the field
       // name, and those quotes come back escaped inside the JSON body.
       const body = (await refused.json()) as {
-        error?: string;
-        issues?: { path?: string; message?: string }[];
+        code?: string;
+        meta?: { issues?: { path?: string; message?: string }[] };
       };
-      expect(body.error).toBe("experiment_invalid_workbench_state");
+      expect(body.code).toBe("experiment_invalid_workbench_state");
       expect(
-        (body.issues ?? []).map((issue) => issue.message),
+        (body.meta?.issues ?? []).map((issue) => issue.message),
         `the refusal did not carry the shared wording: ${JSON.stringify(body)}`,
       ).toContainEqual(expect.stringContaining(COMPARISON_COLUMN_REFUSAL));
 

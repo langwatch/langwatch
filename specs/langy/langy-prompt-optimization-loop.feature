@@ -47,6 +47,7 @@ Feature: Langy runs the prompt improvement loop on the workbench
   Scenario: Langy diagnoses each consistently failing row from its trace before the first edit
     When Langy has read the failing rows
     Then Langy posts one line per consistently failing row naming where the answer went wrong, the owning layer and the trace id
+    And holdout rows set aside unread get no line and are checked, not fixed
     And this diagnosis reaches the user before any prompt edit
     And the hypothesis cites those lines
 

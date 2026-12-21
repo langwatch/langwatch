@@ -643,7 +643,9 @@ against Langy's own traces (see "Rule-adherence evaluator" above).
   one spend question before the first run, the loop stops at its 6
   attempt budget. Several criteria are conditional and pass when their
   condition never arises in the run, stated inline so the judge never
-  marks them inconclusive.
+  marks them inconclusive. Holdout rows the skill sets aside unread are
+  graded as overfitting checks, never as targets: they need no diagnosis
+  line and no fix.
 - **`LANGY_LIVE_PAGE_CRITERIA`**: grades the half of the loop that runs
   in the user's OWN page — every dispatched action answers with
   `executedVia`, and the skill tells Langy to read it and phrase itself

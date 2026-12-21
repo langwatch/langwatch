@@ -214,8 +214,11 @@ export interface SettledToolCall {
   isError: boolean;
 }
 
-/** How long the harness listens to one turn's stream. */
-const TURN_STREAM_TIMEOUT_MS = 420_000;
+/**
+ * How long the harness listens to one turn's stream: an optimisation turn on a strong model
+ * runs past 7 min.
+ */
+const TURN_STREAM_TIMEOUT_MS = 1_500_000;
 
 /** A turn's reply, and how the turn arrived at it. */
 interface TurnText {

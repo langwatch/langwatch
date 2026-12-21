@@ -20,7 +20,8 @@ import { runScenarioAndLog } from "./scenario-logger";
 
 const model = openai("gpt-6-luna");
 
-const TURN_BUDGET_MS = 1_800_000;
+/** One turn window (TURN_STREAM_TIMEOUT_MS) plus the replay runScenarioAndLog grants. */
+const TURN_BUDGET_MS = 3_000_000;
 
 describe("Langy asks for the code only when the code has to change", () => {
   beforeAll(async () => {
