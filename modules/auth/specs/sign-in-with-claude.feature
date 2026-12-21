@@ -121,11 +121,11 @@ Feature: Sign in with Claude
       And pressing it starts the Claude sign-in
 
     @integration
-    Scenario: Settings links Claude with Anthropic's own button and words
+    Scenario: Settings offers Claude in the Connect menu with Claude's mark
       Given the deployment offers Claude and the reader has not linked it
-      When the settings page renders
-      Then the button reads "Link your Claude account"
-      And pressing it links Claude through the account-linking route
+      When the reader opens the "Connect" menu in settings
+      Then Claude is listed with Claude's mark in Claude's colour
+      And picking it links Claude through the account-linking route
 
   Rule: Turning Claude off or rolling it back locks nobody out
 
