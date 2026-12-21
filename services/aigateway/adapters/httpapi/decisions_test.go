@@ -41,6 +41,8 @@ type decisionsVendor struct {
 	path   string
 	auth   string
 	goog   string
+	azure  string
+	query  string
 	body   string
 	hits   int
 	server *httptest.Server
@@ -54,6 +56,7 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 		v.mu.Lock()
 		v.path, v.auth, v.body = r.URL.Path, r.Header.Get("Authorization"), string(body)
 		v.goog = r.Header.Get("x-goog-api-key")
+		v.azure, v.query = r.Header.Get("api-key"), r.URL.RawQuery
 		v.hits++
 		v.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -62,6 +65,12 @@ func newDecisionsVendor(t *testing.T, status int, answer string) *decisionsVendo
 	}))
 	t.Cleanup(v.server.Close)
 	return v
+}
+
+func (v *decisionsVendor) azureCall() (apiKey, query string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.azure, v.query
 }
 
 func (v *decisionsVendor) googKey() string {
@@ -267,6 +276,7 @@ func TestDecisions_NonOpenAIKeyIsRefused(t *testing.T) {
 	assert.Less(t, rec.Code, 500, rec.Body.String())
 	assert.Equal(t, string(domain.ErrProviderNotBound), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
 	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"openai"`)
+	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"azure"`)
 	_, _, _, hits := vendor.snapshot()
 	assert.Equal(t, 0, hits)
 }
