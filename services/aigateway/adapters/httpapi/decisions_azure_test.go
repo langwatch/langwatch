@@ -122,5 +122,40 @@ func TestDecisions_Azure_ErrorKeepsItsStatus(t *testing.T) {
 	rec := gw.post(t, strings.Replace(decisionsRequest, "openai/gpt-6-luna", "azure/gpt-6-luna", 1))
 
 	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "DeploymentNotFound")
+	assert.Equal(t, "DeploymentNotFound", gjson.Get(rec.Body.String(), "error.code").String(), rec.Body.String())
+}
+
+// @scenario "A provider prefix pins a decisions call when the key holds both OpenAI and Azure"
+func TestDecisions_ProviderPrefixPinsTheVendor(t *testing.T) {
+	cases := map[string]struct {
+		model       string
+		wantAzure   bool
+		wantPathFor string
+	}{
+		"openai prefix": {model: "openai/gpt-6-luna", wantPathFor: "/v1/decisions"},
+		"azure prefix":  {model: "azure/gpt-6-luna", wantAzure: true, wantPathFor: "/openai/v1/decisions"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			resource := newDecisionsVendor(t, http.StatusOK, azureDecisionsAnswer)
+			stock := newDecisionsVendor(t, http.StatusOK, decisionsAnswer)
+			gw := newDecisionsGateway(t, decisionsSetup{
+				vendor: stock,
+				creds:  []domain.Credential{openAICred(nil), azureCred(resource.server.URL, nil)},
+			})
+
+			rec := gw.post(t, strings.Replace(decisionsRequest, "openai/gpt-6-luna", tc.model, 1))
+
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			hit, idle := stock, resource
+			if tc.wantAzure {
+				hit, idle = resource, stock
+			}
+			path, _, _, hits := hit.snapshot()
+			assert.Equal(t, 1, hits)
+			assert.Equal(t, tc.wantPathFor, path)
+			_, _, _, idleHits := idle.snapshot()
+			assert.Equal(t, 0, idleHits, "the other vendor never receives the call")
+		})
+	}
 }

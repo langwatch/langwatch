@@ -109,7 +109,14 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     Scenario: An Azure error on a decisions call keeps its status
       Given the resource answers 404 with code "DeploymentNotFound"
       When the client POSTs /v1/decisions
-      Then the response is 404 and carries "DeploymentNotFound"
+      Then the response is 404 with error code "DeploymentNotFound"
+
+    @unit
+    Scenario: A provider prefix pins a decisions call when the key holds both OpenAI and Azure
+      Given the virtual key holds an OpenAI provider and an Azure OpenAI provider
+      When the client POSTs /v1/decisions with model "openai/gpt-6-luna"
+      Then only OpenAI receives the call, at /v1/decisions
+      And with model "azure/gpt-6-luna" only the Azure resource receives it, at /openai/v1/decisions
 
   # LangWatch models on the Decisions wire (preview). A LangWatch key, or a body naming a langwatch/*
   # model, goes to the LangWatch models door as operation "decisions"; any other call is relayed to

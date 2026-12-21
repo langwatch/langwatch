@@ -6000,7 +6000,7 @@ Authorization: Bearer vk-lw-<ULID>
 Content-Type: application/json
 ```
 
-The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as OpenAI wrote it.
+The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI or Azure OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as the provider wrote it.
 
 ## Request
 
@@ -6049,7 +6049,12 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 ## Which providers serve it
 
-Only an OpenAI provider. A key with no OpenAI provider answers `400 model_provider_not_bound`. The request goes to the provider's base URL: with none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+An OpenAI or an Azure OpenAI provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **OpenAI:** the request goes to the provider's base URL. With none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+- **Azure OpenAI:** the request goes to `<endpoint>/openai/v1/decisions` on the resource, with the deployment name in `model` and the key in the `api-key` header. Azure serves this route for `gpt-6-luna`. See [Azure OpenAI](/ai-gateway/providers/azure-openai#decisions-api).
+
+A bare model such as `gpt-6-luna` goes to whichever of the key's providers serves it first in the key's routing order, so a key that holds both may send it to either. Prefix the model to pin one: `openai/gpt-6-luna` or `azure/gpt-6-luna`.
 
 ## Metering and tracing
 
