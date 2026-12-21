@@ -140,8 +140,8 @@ async function reportSessionEnd(cli, command) {
   child.unref();
 }
 
-// The Bash call about to declare the session's context: the CLI notes which
-// thread (main or which subagent) runs it, before the command itself starts.
+// The Bash call that just declared the session's context: the CLI records each
+// declaration it printed for the thread (main or which subagent) that ran it.
 async function reportToolContext(cli, command) {
   const raw = await readStdin();
   let toolCommand;
