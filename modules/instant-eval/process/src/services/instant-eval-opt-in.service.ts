@@ -31,8 +31,6 @@ export interface InstantEvalOptInPeers
   judgeRoute(): Promise<InstantEvalJudgeRoute>;
   /** Whether the organization's license names Instant Evals, and whether an admin left them on. */
   licenseStateOf(organizationId: string): Promise<ConnectServiceState>;
-  /** Whether the judge judges for this organization: through Connect, its license's answer. */
-  isJudgeAvailableForOrganization(organizationId: string): Promise<boolean>;
   /** The authority the switch's route declares (`organization:manage`), asked of the reader. */
   mayManageOrganization(input: { userId: string; organizationId: string }): Promise<boolean>;
   isReleased(input: { projectId: string }): Promise<boolean>;
@@ -120,8 +118,10 @@ export class InstantEvalOptInService {
     organizationId: string;
   }): Promise<SelfHostedJudgeAccess> {
     const route = await this.peers.judgeRoute();
-    if (route === "connect" && (await this.peers.isJudgeAvailableForOrganization(organizationId))) {
-      return "available";
+    if (route === "connect") {
+      // The license read, never the judge's cached answer, which classification also trusts.
+      const license = await this.peers.licenseStateOf(organizationId);
+      if (license.isSwitchedOn) return "available";
     }
     return this.offerOnRoute({ route, organizationId });
   }

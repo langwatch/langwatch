@@ -17,7 +17,6 @@ function service(overrides: Partial<InstantEvalOptInPeers> = {}) {
     isSaas: () => true,
     judgeRoute: async () => "own_key",
     licenseStateOf: async () => ({ isEntitled: false, isSwitchedOn: false }),
-    isJudgeAvailableForOrganization: async () => false,
     isEnterprisePlan: async () => false,
     mayManageOrganization: async () => true,
     isReleased: async () => false,
@@ -263,19 +262,16 @@ describe("given a self-hosted install the checkup asks about", () => {
       const license = (isEntitled: boolean, isSwitchedOn: boolean) => ({
         licenseStateOf: async () => ({ isEntitled, isSwitchedOn }),
       });
-      const judging = { isJudgeAvailableForOrganization: async () => true };
+      const on = license(true, true);
 
-      expect(await accessOf({ ...license(true, true), ...judging })).toBe("available");
+      expect(await accessOf(on)).toBe("available");
       expect(await accessOf(license(false, false))).toBe("not_in_license");
       expect(await accessOf(license(true, false))).toBe("switched_off");
-      expect(await accessOf(license(true, true))).toBe("not_connected");
-      expect(await accessOf({ ...judging, judgeRoute: async () => "disconnected" })).toBe(
+      expect(await accessOf({ ...on, judgeRoute: async () => "disconnected" })).toBe(
         "not_connected",
       );
-      expect(await accessOf({ ...judging, judgeRoute: async () => "own_key" })).toBe(
-        "ask_operator",
-      );
-      expect(await accessOf({ ...judging, judgeRoute: async () => "off" })).toBe("ask_operator");
+      expect(await accessOf({ ...on, judgeRoute: async () => "own_key" })).toBe("ask_operator");
+      expect(await accessOf({ ...on, judgeRoute: async () => "off" })).toBe("ask_operator");
     });
   });
 });

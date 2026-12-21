@@ -286,7 +286,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       },
       hostedSwitch,
     });
-    const optIns = InstantEvalModule.optInsOf({ setup, access, hostedSwitch, judge });
+    const optIns = InstantEvalModule.optInsOf({ setup, access, hostedSwitch });
     const reads = InstantEvalReadsService.create({
       runs: repositories.runs,
       judgments: repositories.judgments,
@@ -577,12 +577,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     setup,
     access,
     hostedSwitch,
-    judge,
   }: {
     setup: InstantEvalSetup;
     access: InstantEvalAccessService;
     hostedSwitch: InstantEvalHostedSwitchReader;
-    judge: Pick<InstantEvalJudgeChannel, "isAvailableForOrganization">;
   }): InstantEvalOptInService {
     const { organizations, authz } = setup.dependencies;
     const { projects, licensing } = setup.channels;
@@ -601,10 +599,6 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         },
         licenseStateOf: (organizationId) =>
           licensing.getConnectServiceState({ organizationId, service: "instant_evals" }),
-        isJudgeAvailableForOrganization: async (organizationId) =>
-          judge.isAvailableForOrganization
-            ? judge.isAvailableForOrganization(organizationId)
-            : false,
         isEnterprisePlan: InstantEvalModule.isEnterprisePlanOf(setup),
         mayManageOrganization: ({ userId, organizationId }) =>
           authz.can({
