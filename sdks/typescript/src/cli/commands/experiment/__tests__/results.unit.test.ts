@@ -970,4 +970,13 @@ describe("evaluatorColumnHeaders()", () => {
       ]);
     });
   });
+
+  describe("when another evaluator already uses the generated header", () => {
+    it("picks a header no other column uses", () => {
+      expect(evaluatorColumnHeaders({ evaluatorNames: ["Row", "Row (evaluator)"] })).toEqual([
+        { name: "Row", header: "Row (evaluator 2)" },
+        { name: "Row (evaluator)", header: "Row (evaluator)" },
+      ]);
+    });
+  });
 });

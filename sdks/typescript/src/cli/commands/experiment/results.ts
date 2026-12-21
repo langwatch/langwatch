@@ -388,11 +388,16 @@ export const evaluatorColumnHeaders = ({
   evaluatorNames,
 }: {
   evaluatorNames: string[];
-}): { name: string; header: string }[] =>
-  evaluatorNames.map((name) => ({
-    name,
-    header: FIXED_TABLE_COLUMNS.has(name) ? `${name} (evaluator)` : name,
-  }));
+}): { name: string; header: string }[] => {
+  const taken = new Set([...FIXED_TABLE_COLUMNS, ...evaluatorNames]);
+  return evaluatorNames.map((name) => {
+    if (!FIXED_TABLE_COLUMNS.has(name)) return { name, header: name };
+    let header = `${name} (evaluator)`;
+    for (let n = 2; taken.has(header); n++) header = `${name} (evaluator ${n})`;
+    taken.add(header);
+    return { name, header };
+  });
+};
 
 export const experimentResultsCommand = async ({
   experimentSlug,
