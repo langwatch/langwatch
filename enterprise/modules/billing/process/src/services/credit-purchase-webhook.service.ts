@@ -377,7 +377,6 @@ export class CreditPurchaseWebhookService {
     if (dispute.status === "won") {
       const kept = await this.stamp({ event, source: dispute, mark: "disputeWon" });
       await this.alertEach({ purchases: kept, event: "dispute_won" });
-      // Reading Stripe for an older purchase may have found another chargeback still open.
       await this.endAutoTopUps({ paymentIntent: dispute });
       return HANDLED;
     }
@@ -454,8 +453,9 @@ export class CreditPurchaseWebhookService {
 
   /** Reads Stripe first for a purchase only Stripe can settle, an inquiry included (ADR-250 d18). */
   private async reconcile({ event, dispute }: { event: Stripe.Event; dispute: Stripe.Dispute }) {
+    const mark = { eventId: event.id, stripeDisputeId: dispute.id };
     for (const stripePaymentIntentId of findPaymentIntentIds(dispute)) {
-      await this.recorder.reconcileDisputes({ eventId: event.id, stripePaymentIntentId });
+      await this.recorder.reconcileDisputes({ ...mark, stripePaymentIntentId });
     }
   }
 

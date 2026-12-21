@@ -300,6 +300,15 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
   it("keeps no dispute when writing a batch fails part way", async () => {
     const intent = `pi_${suffix}_batch_fails`;
     await purchaseFor(intent);
+    // Stamped before disputes were kept apart: no rows, so only Stripe can settle it.
+    await prisma.creditPurchase.updateMany({
+      where: { organizationId, stripePaymentIntentId: intent },
+      data: {
+        state: "kept",
+        disputedAt: new Date("2026-08-03T00:00:00Z"),
+        keptAt: new Date("2026-08-05T00:00:00Z"),
+      },
+    });
 
     await expect(
       purchases.markDisputes({
@@ -307,14 +316,17 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
         at: at("2026-08-10T00:00:00Z"),
         disputes: [
           { stripeDisputeId: "dp_1", won: true },
-          { stripeDisputeId: null as never, won: true },
+          // Postgres refuses a NUL byte in text, so the second write fails after the first.
+          { stripeDisputeId: "dp_\u0000", won: false },
         ],
       }),
-    ).rejects.toThrow(/stripeDisputeId/);
+    ).rejects.toBeInstanceOf(Error);
 
-    expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: intent })).toMatchObject([
-      { state: "paid", disputedAt: null, keptAt: null, disputes: [] },
-    ]);
+    const [stored] = await purchases.findByPaymentIntent({ stripePaymentIntentId: intent });
+    expect(stored?.disputes).toEqual([]);
+    expect(stored?.disputedAt).toEqual(at("2026-08-03T00:00:00Z"));
+    expect(stored?.keptAt).toEqual(at("2026-08-05T00:00:00Z"));
+    expect(stored?.state).toBe("kept");
   });
 
   /** @scenario "A replayed win written while a second dispute opens leaves the second open" */

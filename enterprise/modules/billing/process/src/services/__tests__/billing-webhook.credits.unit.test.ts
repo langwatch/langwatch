@@ -649,6 +649,7 @@ describe("given the Stripe callback with credits composed", () => {
       });
       clock = at(20);
       const readsBefore = payments.standingReads.length;
+      const alertsBefore = host.creditsAlerts.length;
 
       await webhook().handleEvent(
         chargeEvent("charge.dispute.updated", disputeOf("dp_2", "under_review")),
@@ -672,6 +673,10 @@ describe("given the Stripe callback with credits composed", () => {
       );
       expect(purchase?.disputes).toHaveLength(2);
       expect(payments.standingReads.slice(readsBefore)).toEqual(["pi_credits_1", "pi_credits_1"]);
+      // Ops hear of the chargeback found, not again of the win the previous release announced.
+      expect(host.creditsAlerts.slice(alertsBefore).map((alert) => alert.event)).toEqual([
+        "dispute_opened",
+      ]);
     });
 
     /** @scenario "A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then" */
@@ -1409,6 +1414,33 @@ describe("given the Stripe callback with credits composed", () => {
       );
 
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    /** @scenario "A chargeback after a refund ends auto top-up as refunded" */
+    it("still records and tells ops of a chargeback after a refund, and the purchase stays refunded", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(
+        chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" }),
+      );
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
+      );
+
+      const [purchase] = await MemoryCreditPurchaseRepository.create(store).findByOrganization({
+        organizationId: ORGANIZATION,
+      });
+      expect(purchase?.state).toBe("refunded_by_stripe");
+      expect(purchase?.disputes.map(({ stripeDisputeId }) => stripeDisputeId)).toEqual(["dp_1"]);
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "refunded",
+        "dispute_opened",
+      ]);
     });
   });
 });

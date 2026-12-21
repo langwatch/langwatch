@@ -44,17 +44,26 @@ type CreditPurchaseRecordOptions = Readonly<{
   now?: () => Instant;
 }>;
 
-/** One alert per dispute of the purchase stamped at `at`: a win, or a chargeback still open. */
+/**
+ * One alert per dispute of the purchase stamped at `at`: a win, or a chargeback still open. A win of
+ * no length found while reconciling another dispute's event is history ops already heard of.
+ */
 function disputeAlertsOf({
   purchase,
   at,
+  reconciling,
 }: {
   purchase: CreditPurchaseRecord;
   at: Instant;
+  reconciling?: { stripeDisputeId: string };
 }): CreditsPaymentAlert["event"][] {
   const atMs = at.epochMilliseconds;
-  return purchase.disputes.flatMap(({ disputedAt, keptAt }) => {
-    if (keptAt?.epochMilliseconds === atMs) return ["dispute_won" as const];
+  return purchase.disputes.flatMap(({ stripeDisputeId, disputedAt, keptAt }) => {
+    const history =
+      reconciling !== undefined &&
+      stripeDisputeId !== reconciling.stripeDisputeId &&
+      disputedAt.epochMilliseconds === atMs;
+    if (keptAt?.epochMilliseconds === atMs) return history ? [] : ["dispute_won" as const];
     return keptAt === null && disputedAt.epochMilliseconds === atMs
       ? ["dispute_opened" as const]
       : [];
@@ -153,22 +162,26 @@ export class CreditPurchaseRecordService {
   }
 
   /**
-   * A purchase disputed before each dispute was kept apart has stamps and no dispute rows: reads
-   * every dispute on the payment at Stripe and stamps each at our clock now (ADR-250 decision 18).
+   * A purchase ever disputed may hold a dispute the previous release dropped or won: reads every
+   * dispute on the payment at Stripe and stamps each at our clock now (ADR-250 decision 18).
    * A failed read throws, so the webhook answers an error and Stripe delivers again.
    */
   async reconcileDisputes({
     eventId,
     stripePaymentIntentId,
+    stripeDisputeId,
   }: {
     eventId: string;
     stripePaymentIntentId: string;
+    /** The dispute the event is about. */
+    stripeDisputeId: string;
   }): Promise<void> {
     const stored = await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId });
     if (!stored.some(disputesNeedStripe)) return;
     await this.#stampStanding({
       eventId,
       stripePaymentIntentId,
+      reconciling: { stripeDisputeId },
       standing: await this.options.payments.getPaymentStanding({
         paymentIntentId: stripePaymentIntentId,
       }),
@@ -221,10 +234,12 @@ export class CreditPurchaseRecordService {
     eventId,
     stripePaymentIntentId,
     standing,
+    reconciling,
   }: {
     eventId: string;
     stripePaymentIntentId: string;
     standing: BillingPaymentStanding;
+    reconciling?: { stripeDisputeId: string };
   }): Promise<void> {
     const at = this.now();
     const disputes = standing.disputes.flatMap(({ id, status }) => {
@@ -236,7 +251,7 @@ export class CreditPurchaseRecordService {
         ? await this.options.purchases.markDisputes({ stripePaymentIntentId, disputes, at })
         : [];
     for (const purchase of disputed) {
-      for (const event of disputeAlertsOf({ purchase, at })) {
+      for (const event of disputeAlertsOf({ purchase, at, reconciling })) {
         await this.#alertEach({ purchases: [purchase], event });
       }
     }
@@ -246,7 +261,7 @@ export class CreditPurchaseRecordService {
     for (const purchase of [...disputed, ...refunded]) {
       logger.warn(
         { eventId, organizationId: purchase.organizationId },
-        `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
+        `Credits purchase ${purchase.id} is ${purchase.state} as Stripe reports it`,
       );
     }
     await this.#alertEach({ purchases: refunded, event: "refunded" });
