@@ -20,7 +20,10 @@ import {
 
 const SCHEMA = {
   type: "object",
-  properties: { verdict: { type: "string", enum: ["pass", "fail"] }, reasoning: { type: "string" } },
+  properties: {
+    verdict: { type: "string", enum: ["pass", "fail"] },
+    reasoning: { type: "string" },
+  },
   required: ["verdict", "reasoning"],
 };
 

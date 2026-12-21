@@ -159,7 +159,7 @@ export class InstantEvalJudgeCompletionService {
     const hold = capped?.hold;
     let priceUsd: number | undefined;
     try {
-      const spend: InstantEvalJudgeSendSpend = { inputTokens: 0, costNanoUsd: 0 };
+      const spend: InstantEvalJudgeSendSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
       const answer = await this.writeOn({ call, writers, spend, hold });
       priceUsd = await this.record({ call, organizationId, spend, hold });
       if (answer.outcome === "unsent" && capped && priceUsd === 0) {

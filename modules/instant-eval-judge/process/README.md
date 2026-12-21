@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The judge call and the cloud classifier behind it (ADR-174 decisions 10, 13). It calls no peer: what it checks before each call comes from its own copies of its peers' facts.
 
-Peers call these through the token, declared at `../contract/src/instant-eval-judge.api.ts:28`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval-judge.api.ts:24`; nothing else in this package is public.
 
 #### `isClassifierConfigured`
 

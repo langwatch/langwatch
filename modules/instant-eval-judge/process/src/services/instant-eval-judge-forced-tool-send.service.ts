@@ -25,7 +25,11 @@ import { instantEvalJudgeLlmCallPermitOf } from "../rules/instant-eval-judge-rou
 import type { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
 
 /** What a judgement's sends billed so far, added to by each send. */
-export type InstantEvalJudgeSendSpend = { inputTokens: number; costNanoUsd: number };
+export type InstantEvalJudgeSendSpend = {
+  inputTokens: number;
+  outputTokens: number;
+  costNanoUsd: number;
+};
 
 export type InstantEvalJudgeForcedToolSent =
   | Readonly<{ isSent: false }>
