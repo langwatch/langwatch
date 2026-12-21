@@ -354,17 +354,18 @@ const printResultsTable = ({
 
   // On a repeated run the run index is not the key the index flags take, so the row shows too.
   const rowHeaders = repeat > 1 ? ["#", "Row"] : ["#"];
-  const headers = [...rowHeaders, "Target", ...evaluatorNames, "Status"];
+  const evaluatorColumns = evaluatorColumnHeaders({ evaluatorNames });
+  const headers = [...rowHeaders, "Target", ...evaluatorColumns.map((c) => c.header), "Status"];
   const tableData = shownRows.map((row) => ({
-    "#": String(row.entry.index),
-    Row: String(datasetRowOf({ index: row.entry.index, repeat })),
-    Target: summarizeEntry(row.entry.entry),
     ...Object.fromEntries(
-      evaluatorNames.map((name) => [
-        name,
+      evaluatorColumns.map(({ name, header }) => [
+        header,
         evaluatorCell(row.evaluations.find((x) => x.evaluator === name)),
       ]),
     ),
+    "#": String(row.entry.index),
+    Row: String(datasetRowOf({ index: row.entry.index, repeat })),
+    Target: summarizeEntry(row.entry.entry),
     Status: rowStatus(row),
   }));
 
@@ -379,6 +380,19 @@ const printResultsTable = ({
     );
   }
 };
+
+const FIXED_TABLE_COLUMNS = new Set(["#", "Row", "Target", "Status"]);
+
+/** An evaluator named like a fixed column gets its own header, so no cell replaces another. */
+export const evaluatorColumnHeaders = ({
+  evaluatorNames,
+}: {
+  evaluatorNames: string[];
+}): { name: string; header: string }[] =>
+  evaluatorNames.map((name) => ({
+    name,
+    header: FIXED_TABLE_COLUMNS.has(name) ? `${name} (evaluator)` : name,
+  }));
 
 export const experimentResultsCommand = async ({
   experimentSlug,

@@ -38,7 +38,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { experimentResultsCommand, parseIndexList } from "../results";
+import { evaluatorColumnHeaders, experimentResultsCommand, parseIndexList } from "../results";
 
 class ProcessExitError extends Error {
   constructor(public code: number) {
@@ -952,6 +952,22 @@ describe("experimentResultsCommand() — failures the row join cannot see", () =
       })) as { data: { dataset: unknown[] } };
 
       expect(result.data.dataset.length).toBe(0);
+    });
+  });
+});
+
+describe("evaluatorColumnHeaders()", () => {
+  describe("when an evaluator shares a name with a fixed table column", () => {
+    it("gives that evaluator its own header and leaves the others as named", () => {
+      expect(
+        evaluatorColumnHeaders({ evaluatorNames: ["Row", "Status", "exact match", "#", "Target"] }),
+      ).toEqual([
+        { name: "Row", header: "Row (evaluator)" },
+        { name: "Status", header: "Status (evaluator)" },
+        { name: "exact match", header: "exact match" },
+        { name: "#", header: "# (evaluator)" },
+        { name: "Target", header: "Target (evaluator)" },
+      ]);
     });
   });
 });
