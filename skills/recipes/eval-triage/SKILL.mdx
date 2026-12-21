@@ -40,7 +40,7 @@ Before you read any output, list only the failing dataset rows, pick a few of th
 langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].datasetRow"
 ```
 
-`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per target and repetition, so a row can appear more than once: count and pick distinct rows. `datasetRow` is the key the index flags below take; never pass the run's `index`. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per target and repetition, so a row can appear more than once: count and pick distinct rows, and add `--target <id>` to this list and every read below when the run holds several targets. `datasetRow` is the key the index flags below take; never pass the run's `index`. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
 
 Then read the other failing rows with their evaluator scores and details, passing the holdout rows comma-separated (leave the flag out when you kept no holdout):
 

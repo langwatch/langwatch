@@ -35,6 +35,8 @@ export interface ExperimentResultsOptions {
   index?: string;
   /** Comma-separated dataset row indices to drop. */
   excludeIndex?: string;
+  /** Keep only dataset entries and evaluations of this target. */
+  target?: string;
 }
 
 const DEFAULT_LIMIT = 20;
@@ -150,8 +152,29 @@ const indexSelectionOf = (options: ExperimentResultsOptions): IndexSelection => 
   drop: parseIndexList({ value: options.excludeIndex, flag: "--exclude-index" }),
 });
 
-const isNarrowedByIndex = ({ keep, drop }: IndexSelection): boolean =>
-  keep !== null || drop !== null;
+const isNarrowed = ({
+  selection: { keep, drop },
+  target,
+}: {
+  selection: IndexSelection;
+  target: string | null;
+}): boolean => keep !== null || drop !== null || target !== null;
+
+const parseTarget = (target: string | undefined): string | null => {
+  if (target === undefined) return null;
+  const trimmed = target.trim();
+  if (!trimmed) throw validationError("--target takes a target id, got an empty value");
+  return trimmed;
+};
+
+/** True when the evaluation belongs to `target`, or no target was asked for. */
+const ofTarget = ({
+  targetId,
+  target,
+}: {
+  targetId?: string | null;
+  target: string | null;
+}): boolean => target === null || targetId === target;
 
 /**
  * Keeps the dataset rows `--index` names and drops the ones `--exclude-index` names. Run row
@@ -420,6 +443,7 @@ export const experimentResultsCommand = async ({
 
   try {
     const selection = indexSelectionOf(options);
+    const target = parseTarget(options.target);
     const runId = await resolveRunId({
       service,
       experimentSlug,
@@ -489,6 +513,7 @@ export const experimentResultsCommand = async ({
     // Row indices narrow last, so they name dataset rows whatever the other filters dropped.
     const repeat = Math.max(results.repeat ?? 1, 1);
     rows = selectByIndex({ rows, selection, repeat });
+    rows = rows.filter((row) => ofTarget({ targetId: row.entry.targetId, target }));
 
     const totalMatching = rows.length;
 
@@ -500,9 +525,9 @@ export const experimentResultsCommand = async ({
     // Carry a row-independent evaluation only when its row is in the answer,
     // so a verdict never describes a row the caller cannot see.
     const returnedIndices = new Set(rows.map((row) => row.entry.index));
-    const returnedRowIndependent = rowIndependentEvaluations.filter((evaluation) =>
-      returnedIndices.has(evaluation.index),
-    );
+    const returnedRowIndependent = rowIndependentEvaluations
+      .filter((evaluation) => returnedIndices.has(evaluation.index))
+      .filter((evaluation) => ofTarget({ targetId: evaluation.targetId, target }));
 
     return {
       data: {
@@ -530,6 +555,7 @@ export const experimentResultsCommand = async ({
           evaluator: evaluatorFilter ?? null,
           index: selection.keep,
           excludeIndex: selection.drop,
+          target,
         },
       },
       table: () =>
@@ -537,7 +563,7 @@ export const experimentResultsCommand = async ({
           runStatus,
           shownRows,
           filter,
-          narrowedByIndex: isNarrowedByIndex(selection),
+          narrowedByIndex: isNarrowed({ selection, target }),
           evaluatorNames,
           tableTruncated,
           totalMatching,

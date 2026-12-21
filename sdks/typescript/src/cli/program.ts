@@ -1863,6 +1863,10 @@ function registerExperimentCommands(program: Command): void {
         "--exclude-index <list>",
         "Drop these dataset row indices, comma-separated (e.g. 3,7,12), with their evaluations and every repetition; the answer gives each row as datasetRow",
       )
+      .option(
+        "--target <targetId>",
+        "Keep only dataset entries and evaluations of this target, for a run that compares several",
+      )
       .option("-f, --format <format>", "Output format: table (default) or json", "table")
       .option(
         "--limit <n>",
@@ -1888,6 +1892,7 @@ function registerExperimentCommands(program: Command): void {
         wait?: string;
         index?: string;
         excludeIndex?: string;
+        target?: string;
       },
     ) => {
       const { experimentResultsCommand: impl } = await import("./commands/experiment/results.js");

@@ -121,6 +121,14 @@ Feature: CLI evaluation results command
     And the table says no rows matched when none of the indices exist
 
   @unit
+  Scenario: User keeps only one target of a run that compares several
+    Given an experiment whose latest run compares targets "baseline" and "candidate"
+    When I run `langwatch experiment results <experiment> --filter failed --target candidate`
+    Then the answer carries only the dataset entries and evaluations of "candidate"
+    And a row counts as failed only by the verdicts on "candidate"
+    And an empty --target is refused before the run is read
+
+  @unit
   Scenario: Row indices that are not non-negative integers are refused
     When I run `langwatch experiment results <experiment> --exclude-index 1,x`
     Then the CLI says the flag takes comma-separated non-negative integers

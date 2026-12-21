@@ -501,7 +501,13 @@ describe("experimentResultsCommand()", () => {
   describe("given row indices to keep or drop", () => {
     type IndexPayload = {
       dataset: { index: number; datasetRow: number; targetId?: string }[];
-      evaluations: { index: number; datasetRow: number; evaluator: string; details?: string }[];
+      evaluations: {
+        index: number;
+        datasetRow: number;
+        evaluator: string;
+        details?: string;
+        targetId?: string;
+      }[];
       meta: Record<string, unknown>;
     };
 
@@ -586,6 +592,51 @@ describe("experimentResultsCommand()", () => {
         result?.table?.();
         const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
         expect(printed).toContain("No rows matched the filter.");
+      });
+    });
+
+    describe("when --target names one target of a comparison run", () => {
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("keeps only that target's entries and evaluations", async () => {
+        mockGetRunResults.mockResolvedValue(comparisonResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_b" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => [row.index, row.targetId])).toEqual([
+          [0, "target_b"],
+          [1, "target_b"],
+        ]);
+        expect(payload.evaluations.map((e) => [e.index, e.targetId])).toEqual([[0, "target_b"]]);
+        expect(payload.meta).toMatchObject({ target: "target_b", totalMatching: 2 });
+      });
+
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("judges failures by that target's verdicts", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          evaluations: comparisonResults.evaluations.map((e) =>
+            e.targetId === "target_a" ? { ...e, passed: false } : e,
+          ),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed", target: "target_b" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+      });
+
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("refuses an empty target before reading the run", async () => {
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", target: "  " },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(mockGetRunResults).not.toHaveBeenCalled();
       });
     });
 
