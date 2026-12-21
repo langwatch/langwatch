@@ -11,15 +11,16 @@ const MAX_LISTED_PULL_REQUESTS = 4;
 const keyOf = (pullRequest: SessionPullRequest) =>
   `${pullRequest.repositoryHost}/${pullRequest.repositoryFullName}#${pullRequest.number}`;
 
-/** "#7", or "gadgets#7" when another repository's pull request in the row is also #7. */
+/** "#7", or "acme/gadgets#7" when another repository's pull request in the row is also #7. */
 function labelsOf(pullRequests: readonly SessionPullRequest[]) {
   const counts = new Map<number, number>();
   for (const { number } of pullRequests) counts.set(number, (counts.get(number) ?? 0) + 1);
   return (pullRequest: SessionPullRequest) => {
     const shared = (counts.get(pullRequest.number) ?? 0) > 1;
-    const name = pullRequest.repositoryFullName.split("/").at(-1);
     return {
-      text: shared ? `${name}#${pullRequest.number}` : `#${pullRequest.number}`,
+      text: shared
+        ? `${pullRequest.repositoryFullName}#${pullRequest.number}`
+        : `#${pullRequest.number}`,
       aria: shared
         ? `Open pull request ${pullRequest.repositoryFullName}#${pullRequest.number}`
         : `Open pull request #${pullRequest.number}`,

@@ -378,15 +378,17 @@ describe("the personal Sessions table", () => {
         repositoryHost: "github.com",
         repositoryFullName,
       });
-      pinSessions([sessionRow({ pullRequests: [linked("acme/widgets"), linked("acme/gadgets")] })]);
+      pinSessions([
+        sessionRow({ pullRequests: [linked("acme/widgets"), linked("alice/widgets")] }),
+      ]);
       renderTable();
 
       expect(
         screen.getByRole("button", { name: "Open pull request acme/widgets#7" }),
-      ).toHaveTextContent("widgets#7");
+      ).toHaveTextContent("acme/widgets#7");
       expect(
-        screen.getByRole("button", { name: "Open pull request acme/gadgets#7" }),
-      ).toHaveTextContent("gadgets#7");
+        screen.getByRole("button", { name: "Open pull request alice/widgets#7" }),
+      ).toHaveTextContent("alice/widgets#7");
       expect(consoleError.mock.calls.flat().join(" ")).not.toMatch(/same key/);
       consoleError.mockRestore();
     });
