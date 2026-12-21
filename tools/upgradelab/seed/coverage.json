@@ -138,6 +138,11 @@
       "seed": "unplanned",
       "note": "needs evaluation runs whose error quotes a provider key, as the previous release stored them"
     },
+    "evaluation:store-run-sizes": {
+      "status": "unheld",
+      "seed": "unplanned",
+      "note": "needs evaluation_runs parts written before goose 00032 added _size_bytes; every release the lab starts from already has the column"
+    },
     "experiment:redact-stored-evaluator-errors": {
       "status": "pending",
       "seed": "unplanned",

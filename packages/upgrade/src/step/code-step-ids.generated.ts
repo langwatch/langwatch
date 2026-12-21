@@ -32,6 +32,7 @@ export type CodeStepId =
   | "dataset:create-first-versions"
   | "entitlement:materialise-billable-events-ttl"
   | "evaluation:redact-stored-evaluator-errors"
+  | "evaluation:store-run-sizes"
   | "evaluation:fill-id-indexes"
   | "evaluation:fill-second-id-indexes"
   | "evaluator:backfill-versions"

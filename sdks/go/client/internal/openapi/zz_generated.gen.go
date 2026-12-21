@@ -12998,32 +12998,34 @@ func (e GetApiCheckup200JSONResponseBodyRowsGroup) Valid() bool {
 
 // Defines values for GetApiCheckup200JSONResponseBodyRowsId.
 const (
-	GetApiCheckup200JSONResponseBodyRowsIdApp                  GetApiCheckup200JSONResponseBodyRowsId = "app"
-	GetApiCheckup200JSONResponseBodyRowsIdCanaryCollector      GetApiCheckup200JSONResponseBodyRowsId = "canary_collector"
-	GetApiCheckup200JSONResponseBodyRowsIdCanaryEvaluations    GetApiCheckup200JSONResponseBodyRowsId = "canary_evaluations"
-	GetApiCheckup200JSONResponseBodyRowsIdCanaryLangy          GetApiCheckup200JSONResponseBodyRowsId = "canary_langy"
-	GetApiCheckup200JSONResponseBodyRowsIdCanaryProcessor      GetApiCheckup200JSONResponseBodyRowsId = "canary_processor"
-	GetApiCheckup200JSONResponseBodyRowsIdCanaryScenarios      GetApiCheckup200JSONResponseBodyRowsId = "canary_scenarios"
-	GetApiCheckup200JSONResponseBodyRowsIdClickhouse           GetApiCheckup200JSONResponseBodyRowsId = "clickhouse"
-	GetApiCheckup200JSONResponseBodyRowsIdClickhouseMigrations GetApiCheckup200JSONResponseBodyRowsId = "clickhouse_migrations"
-	GetApiCheckup200JSONResponseBodyRowsIdConnect              GetApiCheckup200JSONResponseBodyRowsId = "connect"
-	GetApiCheckup200JSONResponseBodyRowsIdEmail                GetApiCheckup200JSONResponseBodyRowsId = "email"
-	GetApiCheckup200JSONResponseBodyRowsIdGateway              GetApiCheckup200JSONResponseBodyRowsId = "gateway"
-	GetApiCheckup200JSONResponseBodyRowsIdGatewayControlPlane  GetApiCheckup200JSONResponseBodyRowsId = "gateway_control_plane"
-	GetApiCheckup200JSONResponseBodyRowsIdLicense              GetApiCheckup200JSONResponseBodyRowsId = "license"
-	GetApiCheckup200JSONResponseBodyRowsIdLwql                 GetApiCheckup200JSONResponseBodyRowsId = "lwql"
-	GetApiCheckup200JSONResponseBodyRowsIdModelProviderTest    GetApiCheckup200JSONResponseBodyRowsId = "model_provider_test"
-	GetApiCheckup200JSONResponseBodyRowsIdModelProviders       GetApiCheckup200JSONResponseBodyRowsId = "model_providers"
-	GetApiCheckup200JSONResponseBodyRowsIdPostgres             GetApiCheckup200JSONResponseBodyRowsId = "postgres"
-	GetApiCheckup200JSONResponseBodyRowsIdPostgresMigrations   GetApiCheckup200JSONResponseBodyRowsId = "postgres_migrations"
-	GetApiCheckup200JSONResponseBodyRowsIdReachConnectHost     GetApiCheckup200JSONResponseBodyRowsId = "reach_connect_host"
-	GetApiCheckup200JSONResponseBodyRowsIdReachGatewayHost     GetApiCheckup200JSONResponseBodyRowsId = "reach_gateway_host"
-	GetApiCheckup200JSONResponseBodyRowsIdRedis                GetApiCheckup200JSONResponseBodyRowsId = "redis"
-	GetApiCheckup200JSONResponseBodyRowsIdSignUpScreeningKeys  GetApiCheckup200JSONResponseBodyRowsId = "sign_up_screening_keys"
-	GetApiCheckup200JSONResponseBodyRowsIdSmtpVerify           GetApiCheckup200JSONResponseBodyRowsId = "smtp_verify"
-	GetApiCheckup200JSONResponseBodyRowsIdStorage              GetApiCheckup200JSONResponseBodyRowsId = "storage"
-	GetApiCheckup200JSONResponseBodyRowsIdStorageProbe         GetApiCheckup200JSONResponseBodyRowsId = "storage_probe"
-	GetApiCheckup200JSONResponseBodyRowsIdUsageReport          GetApiCheckup200JSONResponseBodyRowsId = "usage_report"
+	GetApiCheckup200JSONResponseBodyRowsIdApp                    GetApiCheckup200JSONResponseBodyRowsId = "app"
+	GetApiCheckup200JSONResponseBodyRowsIdCanaryCollector        GetApiCheckup200JSONResponseBodyRowsId = "canary_collector"
+	GetApiCheckup200JSONResponseBodyRowsIdCanaryEvaluations      GetApiCheckup200JSONResponseBodyRowsId = "canary_evaluations"
+	GetApiCheckup200JSONResponseBodyRowsIdCanaryLangy            GetApiCheckup200JSONResponseBodyRowsId = "canary_langy"
+	GetApiCheckup200JSONResponseBodyRowsIdCanaryProcessor        GetApiCheckup200JSONResponseBodyRowsId = "canary_processor"
+	GetApiCheckup200JSONResponseBodyRowsIdCanaryScenarios        GetApiCheckup200JSONResponseBodyRowsId = "canary_scenarios"
+	GetApiCheckup200JSONResponseBodyRowsIdClickhouse             GetApiCheckup200JSONResponseBodyRowsId = "clickhouse"
+	GetApiCheckup200JSONResponseBodyRowsIdClickhouseMigrations   GetApiCheckup200JSONResponseBodyRowsId = "clickhouse_migrations"
+	GetApiCheckup200JSONResponseBodyRowsIdConnect                GetApiCheckup200JSONResponseBodyRowsId = "connect"
+	GetApiCheckup200JSONResponseBodyRowsIdEmail                  GetApiCheckup200JSONResponseBodyRowsId = "email"
+	GetApiCheckup200JSONResponseBodyRowsIdGateway                GetApiCheckup200JSONResponseBodyRowsId = "gateway"
+	GetApiCheckup200JSONResponseBodyRowsIdGatewayControlPlane    GetApiCheckup200JSONResponseBodyRowsId = "gateway_control_plane"
+	GetApiCheckup200JSONResponseBodyRowsIdLangwatchJudge         GetApiCheckup200JSONResponseBodyRowsId = "langwatch_judge"
+	GetApiCheckup200JSONResponseBodyRowsIdLangwatchManagedModels GetApiCheckup200JSONResponseBodyRowsId = "langwatch_managed_models"
+	GetApiCheckup200JSONResponseBodyRowsIdLicense                GetApiCheckup200JSONResponseBodyRowsId = "license"
+	GetApiCheckup200JSONResponseBodyRowsIdLwql                   GetApiCheckup200JSONResponseBodyRowsId = "lwql"
+	GetApiCheckup200JSONResponseBodyRowsIdModelProviderTest      GetApiCheckup200JSONResponseBodyRowsId = "model_provider_test"
+	GetApiCheckup200JSONResponseBodyRowsIdModelProviders         GetApiCheckup200JSONResponseBodyRowsId = "model_providers"
+	GetApiCheckup200JSONResponseBodyRowsIdPostgres               GetApiCheckup200JSONResponseBodyRowsId = "postgres"
+	GetApiCheckup200JSONResponseBodyRowsIdPostgresMigrations     GetApiCheckup200JSONResponseBodyRowsId = "postgres_migrations"
+	GetApiCheckup200JSONResponseBodyRowsIdReachConnectHost       GetApiCheckup200JSONResponseBodyRowsId = "reach_connect_host"
+	GetApiCheckup200JSONResponseBodyRowsIdReachGatewayHost       GetApiCheckup200JSONResponseBodyRowsId = "reach_gateway_host"
+	GetApiCheckup200JSONResponseBodyRowsIdRedis                  GetApiCheckup200JSONResponseBodyRowsId = "redis"
+	GetApiCheckup200JSONResponseBodyRowsIdSignUpScreeningKeys    GetApiCheckup200JSONResponseBodyRowsId = "sign_up_screening_keys"
+	GetApiCheckup200JSONResponseBodyRowsIdSmtpVerify             GetApiCheckup200JSONResponseBodyRowsId = "smtp_verify"
+	GetApiCheckup200JSONResponseBodyRowsIdStorage                GetApiCheckup200JSONResponseBodyRowsId = "storage"
+	GetApiCheckup200JSONResponseBodyRowsIdStorageProbe           GetApiCheckup200JSONResponseBodyRowsId = "storage_probe"
+	GetApiCheckup200JSONResponseBodyRowsIdUsageReport            GetApiCheckup200JSONResponseBodyRowsId = "usage_report"
 )
 
 // Valid indicates whether the value is a known member of the GetApiCheckup200JSONResponseBodyRowsId enum.
@@ -13052,6 +13054,10 @@ func (e GetApiCheckup200JSONResponseBodyRowsId) Valid() bool {
 	case GetApiCheckup200JSONResponseBodyRowsIdGateway:
 		return true
 	case GetApiCheckup200JSONResponseBodyRowsIdGatewayControlPlane:
+		return true
+	case GetApiCheckup200JSONResponseBodyRowsIdLangwatchJudge:
+		return true
+	case GetApiCheckup200JSONResponseBodyRowsIdLangwatchManagedModels:
 		return true
 	case GetApiCheckup200JSONResponseBodyRowsIdLicense:
 		return true
@@ -13133,32 +13139,34 @@ func (e GetApiCheckup200JSONResponseBodyRowsVerdict2Outcome) Valid() bool {
 
 // Defines values for PostApiCheckupRunJSONBodyChecks.
 const (
-	PostApiCheckupRunJSONBodyChecksApp                  PostApiCheckupRunJSONBodyChecks = "app"
-	PostApiCheckupRunJSONBodyChecksCanaryCollector      PostApiCheckupRunJSONBodyChecks = "canary_collector"
-	PostApiCheckupRunJSONBodyChecksCanaryEvaluations    PostApiCheckupRunJSONBodyChecks = "canary_evaluations"
-	PostApiCheckupRunJSONBodyChecksCanaryLangy          PostApiCheckupRunJSONBodyChecks = "canary_langy"
-	PostApiCheckupRunJSONBodyChecksCanaryProcessor      PostApiCheckupRunJSONBodyChecks = "canary_processor"
-	PostApiCheckupRunJSONBodyChecksCanaryScenarios      PostApiCheckupRunJSONBodyChecks = "canary_scenarios"
-	PostApiCheckupRunJSONBodyChecksClickhouse           PostApiCheckupRunJSONBodyChecks = "clickhouse"
-	PostApiCheckupRunJSONBodyChecksClickhouseMigrations PostApiCheckupRunJSONBodyChecks = "clickhouse_migrations"
-	PostApiCheckupRunJSONBodyChecksConnect              PostApiCheckupRunJSONBodyChecks = "connect"
-	PostApiCheckupRunJSONBodyChecksEmail                PostApiCheckupRunJSONBodyChecks = "email"
-	PostApiCheckupRunJSONBodyChecksGateway              PostApiCheckupRunJSONBodyChecks = "gateway"
-	PostApiCheckupRunJSONBodyChecksGatewayControlPlane  PostApiCheckupRunJSONBodyChecks = "gateway_control_plane"
-	PostApiCheckupRunJSONBodyChecksLicense              PostApiCheckupRunJSONBodyChecks = "license"
-	PostApiCheckupRunJSONBodyChecksLwql                 PostApiCheckupRunJSONBodyChecks = "lwql"
-	PostApiCheckupRunJSONBodyChecksModelProviderTest    PostApiCheckupRunJSONBodyChecks = "model_provider_test"
-	PostApiCheckupRunJSONBodyChecksModelProviders       PostApiCheckupRunJSONBodyChecks = "model_providers"
-	PostApiCheckupRunJSONBodyChecksPostgres             PostApiCheckupRunJSONBodyChecks = "postgres"
-	PostApiCheckupRunJSONBodyChecksPostgresMigrations   PostApiCheckupRunJSONBodyChecks = "postgres_migrations"
-	PostApiCheckupRunJSONBodyChecksReachConnectHost     PostApiCheckupRunJSONBodyChecks = "reach_connect_host"
-	PostApiCheckupRunJSONBodyChecksReachGatewayHost     PostApiCheckupRunJSONBodyChecks = "reach_gateway_host"
-	PostApiCheckupRunJSONBodyChecksRedis                PostApiCheckupRunJSONBodyChecks = "redis"
-	PostApiCheckupRunJSONBodyChecksSignUpScreeningKeys  PostApiCheckupRunJSONBodyChecks = "sign_up_screening_keys"
-	PostApiCheckupRunJSONBodyChecksSmtpVerify           PostApiCheckupRunJSONBodyChecks = "smtp_verify"
-	PostApiCheckupRunJSONBodyChecksStorage              PostApiCheckupRunJSONBodyChecks = "storage"
-	PostApiCheckupRunJSONBodyChecksStorageProbe         PostApiCheckupRunJSONBodyChecks = "storage_probe"
-	PostApiCheckupRunJSONBodyChecksUsageReport          PostApiCheckupRunJSONBodyChecks = "usage_report"
+	PostApiCheckupRunJSONBodyChecksApp                    PostApiCheckupRunJSONBodyChecks = "app"
+	PostApiCheckupRunJSONBodyChecksCanaryCollector        PostApiCheckupRunJSONBodyChecks = "canary_collector"
+	PostApiCheckupRunJSONBodyChecksCanaryEvaluations      PostApiCheckupRunJSONBodyChecks = "canary_evaluations"
+	PostApiCheckupRunJSONBodyChecksCanaryLangy            PostApiCheckupRunJSONBodyChecks = "canary_langy"
+	PostApiCheckupRunJSONBodyChecksCanaryProcessor        PostApiCheckupRunJSONBodyChecks = "canary_processor"
+	PostApiCheckupRunJSONBodyChecksCanaryScenarios        PostApiCheckupRunJSONBodyChecks = "canary_scenarios"
+	PostApiCheckupRunJSONBodyChecksClickhouse             PostApiCheckupRunJSONBodyChecks = "clickhouse"
+	PostApiCheckupRunJSONBodyChecksClickhouseMigrations   PostApiCheckupRunJSONBodyChecks = "clickhouse_migrations"
+	PostApiCheckupRunJSONBodyChecksConnect                PostApiCheckupRunJSONBodyChecks = "connect"
+	PostApiCheckupRunJSONBodyChecksEmail                  PostApiCheckupRunJSONBodyChecks = "email"
+	PostApiCheckupRunJSONBodyChecksGateway                PostApiCheckupRunJSONBodyChecks = "gateway"
+	PostApiCheckupRunJSONBodyChecksGatewayControlPlane    PostApiCheckupRunJSONBodyChecks = "gateway_control_plane"
+	PostApiCheckupRunJSONBodyChecksLangwatchJudge         PostApiCheckupRunJSONBodyChecks = "langwatch_judge"
+	PostApiCheckupRunJSONBodyChecksLangwatchManagedModels PostApiCheckupRunJSONBodyChecks = "langwatch_managed_models"
+	PostApiCheckupRunJSONBodyChecksLicense                PostApiCheckupRunJSONBodyChecks = "license"
+	PostApiCheckupRunJSONBodyChecksLwql                   PostApiCheckupRunJSONBodyChecks = "lwql"
+	PostApiCheckupRunJSONBodyChecksModelProviderTest      PostApiCheckupRunJSONBodyChecks = "model_provider_test"
+	PostApiCheckupRunJSONBodyChecksModelProviders         PostApiCheckupRunJSONBodyChecks = "model_providers"
+	PostApiCheckupRunJSONBodyChecksPostgres               PostApiCheckupRunJSONBodyChecks = "postgres"
+	PostApiCheckupRunJSONBodyChecksPostgresMigrations     PostApiCheckupRunJSONBodyChecks = "postgres_migrations"
+	PostApiCheckupRunJSONBodyChecksReachConnectHost       PostApiCheckupRunJSONBodyChecks = "reach_connect_host"
+	PostApiCheckupRunJSONBodyChecksReachGatewayHost       PostApiCheckupRunJSONBodyChecks = "reach_gateway_host"
+	PostApiCheckupRunJSONBodyChecksRedis                  PostApiCheckupRunJSONBodyChecks = "redis"
+	PostApiCheckupRunJSONBodyChecksSignUpScreeningKeys    PostApiCheckupRunJSONBodyChecks = "sign_up_screening_keys"
+	PostApiCheckupRunJSONBodyChecksSmtpVerify             PostApiCheckupRunJSONBodyChecks = "smtp_verify"
+	PostApiCheckupRunJSONBodyChecksStorage                PostApiCheckupRunJSONBodyChecks = "storage"
+	PostApiCheckupRunJSONBodyChecksStorageProbe           PostApiCheckupRunJSONBodyChecks = "storage_probe"
+	PostApiCheckupRunJSONBodyChecksUsageReport            PostApiCheckupRunJSONBodyChecks = "usage_report"
 )
 
 // Valid indicates whether the value is a known member of the PostApiCheckupRunJSONBodyChecks enum.
@@ -13187,6 +13195,10 @@ func (e PostApiCheckupRunJSONBodyChecks) Valid() bool {
 	case PostApiCheckupRunJSONBodyChecksGateway:
 		return true
 	case PostApiCheckupRunJSONBodyChecksGatewayControlPlane:
+		return true
+	case PostApiCheckupRunJSONBodyChecksLangwatchJudge:
+		return true
+	case PostApiCheckupRunJSONBodyChecksLangwatchManagedModels:
 		return true
 	case PostApiCheckupRunJSONBodyChecksLicense:
 		return true
@@ -13268,32 +13280,34 @@ func (e PostApiCheckupRun200JSONResponseBodyRowsGroup) Valid() bool {
 
 // Defines values for PostApiCheckupRun200JSONResponseBodyRowsId.
 const (
-	PostApiCheckupRun200JSONResponseBodyRowsIdApp                  PostApiCheckupRun200JSONResponseBodyRowsId = "app"
-	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryCollector      PostApiCheckupRun200JSONResponseBodyRowsId = "canary_collector"
-	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryEvaluations    PostApiCheckupRun200JSONResponseBodyRowsId = "canary_evaluations"
-	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryLangy          PostApiCheckupRun200JSONResponseBodyRowsId = "canary_langy"
-	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryProcessor      PostApiCheckupRun200JSONResponseBodyRowsId = "canary_processor"
-	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryScenarios      PostApiCheckupRun200JSONResponseBodyRowsId = "canary_scenarios"
-	PostApiCheckupRun200JSONResponseBodyRowsIdClickhouse           PostApiCheckupRun200JSONResponseBodyRowsId = "clickhouse"
-	PostApiCheckupRun200JSONResponseBodyRowsIdClickhouseMigrations PostApiCheckupRun200JSONResponseBodyRowsId = "clickhouse_migrations"
-	PostApiCheckupRun200JSONResponseBodyRowsIdConnect              PostApiCheckupRun200JSONResponseBodyRowsId = "connect"
-	PostApiCheckupRun200JSONResponseBodyRowsIdEmail                PostApiCheckupRun200JSONResponseBodyRowsId = "email"
-	PostApiCheckupRun200JSONResponseBodyRowsIdGateway              PostApiCheckupRun200JSONResponseBodyRowsId = "gateway"
-	PostApiCheckupRun200JSONResponseBodyRowsIdGatewayControlPlane  PostApiCheckupRun200JSONResponseBodyRowsId = "gateway_control_plane"
-	PostApiCheckupRun200JSONResponseBodyRowsIdLicense              PostApiCheckupRun200JSONResponseBodyRowsId = "license"
-	PostApiCheckupRun200JSONResponseBodyRowsIdLwql                 PostApiCheckupRun200JSONResponseBodyRowsId = "lwql"
-	PostApiCheckupRun200JSONResponseBodyRowsIdModelProviderTest    PostApiCheckupRun200JSONResponseBodyRowsId = "model_provider_test"
-	PostApiCheckupRun200JSONResponseBodyRowsIdModelProviders       PostApiCheckupRun200JSONResponseBodyRowsId = "model_providers"
-	PostApiCheckupRun200JSONResponseBodyRowsIdPostgres             PostApiCheckupRun200JSONResponseBodyRowsId = "postgres"
-	PostApiCheckupRun200JSONResponseBodyRowsIdPostgresMigrations   PostApiCheckupRun200JSONResponseBodyRowsId = "postgres_migrations"
-	PostApiCheckupRun200JSONResponseBodyRowsIdReachConnectHost     PostApiCheckupRun200JSONResponseBodyRowsId = "reach_connect_host"
-	PostApiCheckupRun200JSONResponseBodyRowsIdReachGatewayHost     PostApiCheckupRun200JSONResponseBodyRowsId = "reach_gateway_host"
-	PostApiCheckupRun200JSONResponseBodyRowsIdRedis                PostApiCheckupRun200JSONResponseBodyRowsId = "redis"
-	PostApiCheckupRun200JSONResponseBodyRowsIdSignUpScreeningKeys  PostApiCheckupRun200JSONResponseBodyRowsId = "sign_up_screening_keys"
-	PostApiCheckupRun200JSONResponseBodyRowsIdSmtpVerify           PostApiCheckupRun200JSONResponseBodyRowsId = "smtp_verify"
-	PostApiCheckupRun200JSONResponseBodyRowsIdStorage              PostApiCheckupRun200JSONResponseBodyRowsId = "storage"
-	PostApiCheckupRun200JSONResponseBodyRowsIdStorageProbe         PostApiCheckupRun200JSONResponseBodyRowsId = "storage_probe"
-	PostApiCheckupRun200JSONResponseBodyRowsIdUsageReport          PostApiCheckupRun200JSONResponseBodyRowsId = "usage_report"
+	PostApiCheckupRun200JSONResponseBodyRowsIdApp                    PostApiCheckupRun200JSONResponseBodyRowsId = "app"
+	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryCollector        PostApiCheckupRun200JSONResponseBodyRowsId = "canary_collector"
+	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryEvaluations      PostApiCheckupRun200JSONResponseBodyRowsId = "canary_evaluations"
+	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryLangy            PostApiCheckupRun200JSONResponseBodyRowsId = "canary_langy"
+	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryProcessor        PostApiCheckupRun200JSONResponseBodyRowsId = "canary_processor"
+	PostApiCheckupRun200JSONResponseBodyRowsIdCanaryScenarios        PostApiCheckupRun200JSONResponseBodyRowsId = "canary_scenarios"
+	PostApiCheckupRun200JSONResponseBodyRowsIdClickhouse             PostApiCheckupRun200JSONResponseBodyRowsId = "clickhouse"
+	PostApiCheckupRun200JSONResponseBodyRowsIdClickhouseMigrations   PostApiCheckupRun200JSONResponseBodyRowsId = "clickhouse_migrations"
+	PostApiCheckupRun200JSONResponseBodyRowsIdConnect                PostApiCheckupRun200JSONResponseBodyRowsId = "connect"
+	PostApiCheckupRun200JSONResponseBodyRowsIdEmail                  PostApiCheckupRun200JSONResponseBodyRowsId = "email"
+	PostApiCheckupRun200JSONResponseBodyRowsIdGateway                PostApiCheckupRun200JSONResponseBodyRowsId = "gateway"
+	PostApiCheckupRun200JSONResponseBodyRowsIdGatewayControlPlane    PostApiCheckupRun200JSONResponseBodyRowsId = "gateway_control_plane"
+	PostApiCheckupRun200JSONResponseBodyRowsIdLangwatchJudge         PostApiCheckupRun200JSONResponseBodyRowsId = "langwatch_judge"
+	PostApiCheckupRun200JSONResponseBodyRowsIdLangwatchManagedModels PostApiCheckupRun200JSONResponseBodyRowsId = "langwatch_managed_models"
+	PostApiCheckupRun200JSONResponseBodyRowsIdLicense                PostApiCheckupRun200JSONResponseBodyRowsId = "license"
+	PostApiCheckupRun200JSONResponseBodyRowsIdLwql                   PostApiCheckupRun200JSONResponseBodyRowsId = "lwql"
+	PostApiCheckupRun200JSONResponseBodyRowsIdModelProviderTest      PostApiCheckupRun200JSONResponseBodyRowsId = "model_provider_test"
+	PostApiCheckupRun200JSONResponseBodyRowsIdModelProviders         PostApiCheckupRun200JSONResponseBodyRowsId = "model_providers"
+	PostApiCheckupRun200JSONResponseBodyRowsIdPostgres               PostApiCheckupRun200JSONResponseBodyRowsId = "postgres"
+	PostApiCheckupRun200JSONResponseBodyRowsIdPostgresMigrations     PostApiCheckupRun200JSONResponseBodyRowsId = "postgres_migrations"
+	PostApiCheckupRun200JSONResponseBodyRowsIdReachConnectHost       PostApiCheckupRun200JSONResponseBodyRowsId = "reach_connect_host"
+	PostApiCheckupRun200JSONResponseBodyRowsIdReachGatewayHost       PostApiCheckupRun200JSONResponseBodyRowsId = "reach_gateway_host"
+	PostApiCheckupRun200JSONResponseBodyRowsIdRedis                  PostApiCheckupRun200JSONResponseBodyRowsId = "redis"
+	PostApiCheckupRun200JSONResponseBodyRowsIdSignUpScreeningKeys    PostApiCheckupRun200JSONResponseBodyRowsId = "sign_up_screening_keys"
+	PostApiCheckupRun200JSONResponseBodyRowsIdSmtpVerify             PostApiCheckupRun200JSONResponseBodyRowsId = "smtp_verify"
+	PostApiCheckupRun200JSONResponseBodyRowsIdStorage                PostApiCheckupRun200JSONResponseBodyRowsId = "storage"
+	PostApiCheckupRun200JSONResponseBodyRowsIdStorageProbe           PostApiCheckupRun200JSONResponseBodyRowsId = "storage_probe"
+	PostApiCheckupRun200JSONResponseBodyRowsIdUsageReport            PostApiCheckupRun200JSONResponseBodyRowsId = "usage_report"
 )
 
 // Valid indicates whether the value is a known member of the PostApiCheckupRun200JSONResponseBodyRowsId enum.
@@ -13322,6 +13336,10 @@ func (e PostApiCheckupRun200JSONResponseBodyRowsId) Valid() bool {
 	case PostApiCheckupRun200JSONResponseBodyRowsIdGateway:
 		return true
 	case PostApiCheckupRun200JSONResponseBodyRowsIdGatewayControlPlane:
+		return true
+	case PostApiCheckupRun200JSONResponseBodyRowsIdLangwatchJudge:
+		return true
+	case PostApiCheckupRun200JSONResponseBodyRowsIdLangwatchManagedModels:
 		return true
 	case PostApiCheckupRun200JSONResponseBodyRowsIdLicense:
 		return true
@@ -198698,6 +198716,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -198708,6 +198729,9 @@ type PostApiDatasetEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -199600,6 +199624,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -199610,6 +199637,9 @@ type PostApiEvaluationsBatchLogResultsResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -199709,6 +199739,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -199719,6 +199752,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -199729,6 +199765,9 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -199739,6 +199778,22 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -199779,6 +199834,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -199789,6 +199847,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -199799,6 +199860,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -199809,6 +199873,22 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -206776,6 +206856,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON401 *struct {
 		// Error The failure, as a sentence
@@ -206786,6 +206869,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON403 *struct {
 		// Error The failure, as a sentence
@@ -206796,6 +206882,9 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON404 *struct {
 		// Error The failure, as a sentence
@@ -206806,6 +206895,22 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 
 		// Meta What the code needs to be acted on, such as the missing field
 		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
+	}
+	JSON499 *struct {
+		// Error The failure, as a sentence
+		Error string `json:"error"`
+
+		// Kind Stable failure code, on the failures that carry one
+		Kind *string `json:"kind,omitempty"`
+
+		// Meta What the code needs to be acted on, such as the missing field
+		Meta *map[string]interface{} `json:"meta,omitempty"`
+
+		// Retryable True when the same call can simply be sent again
+		Retryable *bool `json:"retryable,omitempty"`
 	}
 }
 
@@ -238736,6 +238841,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -238752,6 +238860,9 @@ func ParsePostApiDatasetEvaluateResponse(rsp *http.Response) (*PostApiDatasetEva
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239569,6 +239680,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239585,6 +239699,9 @@ func ParsePostApiEvaluationsBatchLogResultsResponse(rsp *http.Response) (*PostAp
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239682,6 +239799,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239698,6 +239818,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239714,6 +239837,9 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239730,11 +239856,33 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -239775,6 +239923,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239791,6 +239942,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239807,6 +239961,9 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -239823,11 +239980,33 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
@@ -247563,6 +247742,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -247579,6 +247761,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -247595,6 +247780,9 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -247611,11 +247799,33 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 			// Meta What the code needs to be acted on, such as the missing field
 			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 499:
+		var dest struct {
+			// Error The failure, as a sentence
+			Error string `json:"error"`
+
+			// Kind Stable failure code, on the failures that carry one
+			Kind *string `json:"kind,omitempty"`
+
+			// Meta What the code needs to be acted on, such as the missing field
+			Meta *map[string]interface{} `json:"meta,omitempty"`
+
+			// Retryable True when the same call can simply be sent again
+			Retryable *bool `json:"retryable,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON499 = &dest
 
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported

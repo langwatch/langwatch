@@ -238,3 +238,31 @@ describe("given a development deployment offering only google", () => {
     expect(screen.queryByRole("button", { name: /GitHub/i })).toBeNull();
   });
 });
+
+describe("given a method set that offers Claude", () => {
+  /** @scenario "The sign-in rail shows Claude in Anthropic's own button" */
+  it("draws Claude's own button with Anthropic's words, and dials claude when pressed", async () => {
+    const onFederatedMethodChosen = vi.fn();
+    renderWithDesignSystem(
+      <SignInMethodPicker
+        methodSet={[
+          { id: "google", kind: "federated", connectionId: null },
+          { id: "claude", kind: "federated", connectionId: null },
+        ]}
+        reasonCode="no_domain_match"
+        onFederatedMethodChosen={onFederatedMethodChosen}
+        onPasskeyError={vi.fn()}
+      />,
+    );
+
+    const claude = screen.getByTestId("sign-in-method-claude");
+    expect(claude.textContent).toBe("Continue with Claude");
+    expect(claude.querySelector("svg path")?.getAttribute("fill")).toBe("#D97757");
+
+    await userEvent.click(claude);
+
+    expect(onFederatedMethodChosen).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "claude", kind: "federated" }),
+    );
+  });
+});

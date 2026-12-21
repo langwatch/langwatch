@@ -315,6 +315,13 @@ Feature: Instant Evals decision model column in Default models
     When the provider answers 503 on every attempt
     Then the text is skipped as "classifier_provider_unavailable"
 
+  @unit
+  Scenario: A transcript past 64k tokens is cut to fit and judged, never skipped for its length
+    Given a conversation whose text runs past 64,000 tokens, its deciding reply last
+    When an own decision model judges it
+    Then one request is sent, within the text budget, keeping the first and the last turns
+    And the verdict is read, with the text marked as truncated
+
   # --- Metering ---
 
   # ADR-223's gateway revision: the sign-up screening sends its decision model through

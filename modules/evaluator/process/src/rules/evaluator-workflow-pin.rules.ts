@@ -1,9 +1,9 @@
-/** The commit message this release writes when a person pins a workflow version (ADR-268). */
+/** The commit message this release writes when a person pins a workflow version (ADR-269). */
 const PIN_MESSAGE_PREFIX = "Stays on workflow version ";
 
 /**
  * The message #10755 wrote for both "Pin version N" and "Use version N". Only the first is a
- * choice to pin: "Use version N" was the only way to keep up with publishes (ADR-268).
+ * choice to pin: "Use version N" was the only way to keep up with publishes (ADR-269).
  */
 const OLD_PIN_MESSAGE_PREFIX = "Runs workflow version ";
 

@@ -45,7 +45,7 @@ interface ImpactGatewayGuardrail {
   archivedAt: object | string | null;
 }
 
-/** Each pin is the workflow version a run uses; null follows the published one (ADR-268). */
+/** Each pin is the workflow version a run uses; null follows the published one (ADR-269). */
 type Pin = { runs: false } | { runs: true; workflowVersionId: string | null };
 
 function pinOf({

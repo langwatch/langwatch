@@ -66,7 +66,7 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiUpdateInputSchema)
   .withOutput(evaluatorSchema)
 
-  /** Pins a workflow evaluator to the version its workflow publishes now (ADR-268). */
+  /** Pins a workflow evaluator to the version its workflow publishes now (ADR-269). */
   .mutation("useWorkflowVersion")
   .withInput(evaluatorApiUseWorkflowVersionInputSchema)
   .withOutput(evaluatorSchema)

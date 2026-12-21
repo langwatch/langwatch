@@ -46,7 +46,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
         });
       },
     }),
-    // Its id stays registered; workflow evaluators follow the latest version (ADR-268).
+    // Its id stays registered; workflow evaluators follow the latest version (ADR-269).
     defineMigrationStep({
       id: "evaluator:pin-workflow-versions",
       kind: "data",

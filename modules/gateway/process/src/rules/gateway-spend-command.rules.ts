@@ -28,6 +28,7 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     usage: {
       ...EMPTY_SPEND_USAGE,
       input_tokens: input.inputTokens,
+      output_tokens: input.outputTokens ?? 0,
       input_chars: input.inputChars ?? 0,
     },
     rate_version: input.rateVersion,

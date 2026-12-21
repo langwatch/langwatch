@@ -94,3 +94,18 @@ Feature: Experiment records the SDK's batch result log
     When the part with the verdict is recorded
     Then the verdict is reported with no trace
     And it is never linked to a trace it did not name or share a request with
+
+  @integration
+  Scenario: Parallel batch posts for a new experiment slug land in one experiment
+    Given an SDK posts several batch result logs in parallel for an experiment slug that does not exist yet
+    When every post resolves its experiment
+    Then they all resolve the same experiment
+    And the project holds exactly one experiment for that slug
+
+  @integration
+  Scenario: A batch post that repeats an experiment's name moves it to the top of the experiments list
+    Given an experiment the SDK already created
+    And a newer experiment created after it
+    When the SDK posts a batch to the older experiment with the same name and no workflow
+    Then the older experiment is first on the experiments list
+    And its name, slug and workflow are unchanged

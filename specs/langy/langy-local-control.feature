@@ -430,6 +430,42 @@ Feature: Langy works in a folder shared from the developer's machine
       And the poll for it does not answer "not found"
       And the command gets its whole time limit from the moment of the answer
 
+    # The worker polls the call, never the card, so polling the call is what
+    # settles a card past its budget. Before, nothing read the card, the call's
+    # envelope lapsed, and Langy was told LangWatch had lost the call.
+    @unit
+    Scenario: An unanswered permission card expires while only its call is polled
+      Given a call waiting on a permission card no one answers
+      When the worker keeps polling the call past the card's budget
+      Then the card expires and the command line is told no answer arrived
+      And the call is still there for the worker to read
+
+    @unit
+    Scenario: A command waiting on the user's approval is never reported as lost
+      Given a call waiting on the user's approval
+      When no answer comes in time, or the app no longer holds the call
+      Then Langy reads that it is waiting for the user to approve a command
+      And Langy does not read that LangWatch lost the call
+
+    @unit
+    Scenario: The panel says Langy waits for an approval while a command waits on one
+      Given a call that has waited on a permission card for longer than a heartbeat
+      When the call is polled
+      Then the activity line says Langy is waiting for you to approve a command
+
+    @unit
+    Scenario: The command card says it waits for approval while its permission card is open
+      Given a running command whose permission card is still pending
+      When the panel draws the command's activity card
+      Then the card says "Waiting for your approval" instead of "Running a command…"
+      And once the card is answered the command's card goes back to its running label
+
+    @integration
+    Scenario: A long machine name in the permission card wraps inside the card
+      Given a permission card for a machine whose name is longer than the card is wide
+      When the card renders
+      Then the heading wraps onto more lines and is not cut off
+
     @unit
     Scenario: A lost call is not reported to Langy as a folder that went away
       Given a poll that answers "not found" until the worker gives up

@@ -208,7 +208,7 @@ update(input: EvaluatorUpdateInput): Promise<Evaluator>;
 
 #### `useWorkflowVersion`
 
-Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a later publish leaves it there (ADR-268). Refused when the workflow publishes none, or another version than the one named.
+Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused when the workflow publishes none, or another version than the one named.
 
 ```typescript
 useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?: EvaluatorCaller }): Promise<Evaluator>;
@@ -216,7 +216,7 @@ useWorkflowVersion(input: EvaluatorScope & { workflowVersionId?: string; caller?
 
 #### `followLatestWorkflowVersion`
 
-Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-268).
+Unpins a workflow evaluator: it follows each version its workflow publishes (ADR-269).
 
 ```typescript
 followLatestWorkflowVersion(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
@@ -418,7 +418,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Archive (soft-delete) an evaluator
 
-Permission `evaluations:manage`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:310`.
+Permission `evaluations:delete`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:309`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
@@ -434,7 +434,7 @@ interface Response {
 
 List an evaluator's versions, newest first, with the labels on each
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:335`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:334`.
 
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
@@ -450,7 +450,7 @@ type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contra
 
 Point a deploy label, such as production, at one of the evaluator's versions
 
-Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:355`.
+Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:354`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
@@ -476,7 +476,7 @@ interface Response {
 
 Remove a deploy label from an evaluator
 
-Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:379`.
+Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:378`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
@@ -501,14 +501,14 @@ Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator
 | `evaluators.getById`                     | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | inline                            |
 | `evaluators.getBySlug`                   | query    | Permission `evaluations:view`   | `evaluatorApiSlugInputSchema`               | inline                            |
 | `evaluators.listTemplates`               | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`            | inline                            |
-| `evaluators.create`                      | mutation | Permission `evaluations:manage` | `evaluatorApiCreateInputSchema`             | `evaluatorSchema`                 |
-| `evaluators.update`                      | mutation | Permission `evaluations:manage` | `evaluatorApiUpdateInputSchema`             | `evaluatorSchema`                 |
-| `evaluators.useWorkflowVersion`          | mutation | Permission `evaluations:manage` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
-| `evaluators.followLatestWorkflowVersion` | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorSchema`                 |
+| `evaluators.create`                      | mutation | Permission `evaluations:create` | `evaluatorApiCreateInputSchema`             | `evaluatorSchema`                 |
+| `evaluators.update`                      | mutation | Permission `evaluations:update` | `evaluatorApiUpdateInputSchema`             | `evaluatorSchema`                 |
+| `evaluators.useWorkflowVersion`          | mutation | Permission `evaluations:update` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
+| `evaluators.followLatestWorkflowVersion` | mutation | Permission `evaluations:update` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorSchema`                 |
 | `evaluators.getRelatedEntities`          | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorRelatedEntitiesSchema`  |
 | `evaluators.listByWorkflow`              | query    | Permission `workflows:view`     | `evaluatorApiWorkflowInputSchema`           | inline                            |
 | `evaluators.cascadeArchive`              | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorCascadeArchiveSchema`   |
-| `evaluators.delete`                      | mutation | Permission `evaluations:manage` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorSchema`                 |
+| `evaluators.delete`                      | mutation | Permission `evaluations:delete` | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorSchema`                 |
 | `evaluators.getWorkflowFields`           | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | `evaluatorWorkflowFieldsSchema`   |
 | `evaluators.getCopies`                   | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorInputSchema`          | inline                            |
 | `evaluators.copy`                        | mutation | Permission `evaluations:manage` | `evaluatorApiCopyInputSchema`               | `evaluatorSchema`                 |
