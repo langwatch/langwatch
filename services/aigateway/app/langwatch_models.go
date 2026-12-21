@@ -67,7 +67,7 @@ func errOperationUnsupported(ctx context.Context, model string) error {
 // refuseHostedModelsCall answers what the gateway itself knows about a
 // LangWatch models call before it reaches the door: a LangWatch key makes any,
 // a virtual key only System One and Decisions on a model its config serves
-// (ADR-269); it carries no Idempotency-Key (replay has no stored answer yet, so
+// (ADR-270); it carries no Idempotency-Key (replay has no stored answer yet, so
 // a retry would run and charge again), and the question routes do not stream.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
 	routeName, asksQuestions := questionRouteNames[call.Operation]

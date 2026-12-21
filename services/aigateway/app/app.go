@@ -297,7 +297,7 @@ func (a *App) ListModels(ctx context.Context, bundle *domain.Bundle) ([]domain.M
 		gaps = discoveredGaps
 	}
 
-	// A virtual key with LangWatch models on is served them beside its own (ADR-269).
+	// A virtual key with LangWatch models on is served them beside its own (ADR-270).
 	for _, hosted := range hostedModelList(cfg.HostedModels) {
 		if !seen[hosted.ID] {
 			seen[hosted.ID] = true

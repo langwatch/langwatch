@@ -1,4 +1,4 @@
-# ADR-269: A virtual key's budget caps its LangWatch models calls; the organisation's payer pays
+# ADR-270: A virtual key's budget caps its LangWatch models calls; the organisation's payer pays
 
 **Date:** 2026-12-21
 

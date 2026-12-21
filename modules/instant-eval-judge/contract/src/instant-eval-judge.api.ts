@@ -243,7 +243,7 @@ export interface InstantEvalJudgeCall extends InstantEvalClassification {
   readonly billedAs?: InstantEvalBilledAs;
   /** The public model id the spend row names, routed or not; absent, the judge's own name. */
   readonly spendModel?: string;
-  /** The gateway key that made the call, so its spend charges that key's budgets (ADR-269). */
+  /** The gateway key that made the call, so its spend charges that key's budgets (ADR-270). */
   readonly virtualKeyId?: string;
 }
 

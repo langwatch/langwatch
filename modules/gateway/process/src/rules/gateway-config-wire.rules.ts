@@ -701,7 +701,7 @@ export const NO_PROVIDER_EXCLUSIONS = {
 /**
  * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
  * project's provider credentials or agent targets (ruling 2), keeping its budgets; a customer key
- * with LangWatch models on gets them beside its own reach (ADR-269); others as built.
+ * with LangWatch models on gets them beside its own reach (ADR-270); others as built.
  */
 export function confineToLangwatchModels({
   vk,
@@ -725,13 +725,13 @@ export function confineToLangwatchModels({
 /** A key and the trace project materialise resolved for it. */
 type ServedKey = { vk: VirtualKeyWithScopes; traceProject: { id: string; teamId: string } | null };
 
-/** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-269). */
+/** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-270). */
 function servesLangwatchModels({ vk, traceProject }: ServedKey): boolean {
   if (!traceProject || !parseVirtualKeyConfig(vk.config).langwatchModels) return false;
   return keyScopesReachProject({ vk, project: traceProject });
 }
 
-/** The LangWatch models a key serves; a customer key never gets PII, kept for Strict (ADR-269). */
+/** The LangWatch models a key serves; a customer key never gets PII, kept for Strict (ADR-270). */
 function servedLangwatchModels({ vk, traceProject }: ServedKey): readonly LangWatchHostedModel[] {
   if (isLangwatchModelsKeyId(vk.id)) return LANGWATCH_HOSTED_MODELS;
   if (!servesLangwatchModels({ vk, traceProject })) return [];

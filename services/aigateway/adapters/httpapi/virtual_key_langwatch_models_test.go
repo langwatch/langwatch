@@ -2,7 +2,7 @@ package httpapi
 
 // Binds the gateway scenarios of specs/ai-gateway/virtual-key-langwatch-models.feature:
 // a virtual key with LangWatch models switched on calls System One and Decisions, held
-// to its budget, and nothing else of LangWatch's (ADR-269).
+// to its budget, and nothing else of LangWatch's (ADR-270).
 
 import (
 	"context"

@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * A key's LangWatch models switch, off unless named (ADR-269).
+ * A key's LangWatch models switch, off unless named (ADR-270).
  * Spec: specs/ai-gateway/virtual-key-langwatch-models.feature
  */
 import { parseVirtualKeyConfig, virtualKeyConfigPatchSchema } from "@langwatch/gateway-contract";

@@ -90,7 +90,7 @@ const virtualKeyConfigSchemaDefinition = z.object({
   realtime: realtimeConfigSchema.default({ maxOpenSessions: null }),
   metadata: metadataConfigSchema.default({ tags: [] }),
   traceContent: virtualKeyTraceContentSchema.default("content"),
-  // Opt-in to LangWatch models on System One and Decisions (ADR-269); off on every existing key.
+  // Opt-in to LangWatch models on System One and Decisions (ADR-270); off on every existing key.
   langwatchModels: z.boolean().default(false),
 });
 export interface VirtualKeyConfigSchema extends Named<typeof virtualKeyConfigSchemaDefinition> {}

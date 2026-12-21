@@ -78,7 +78,7 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 // hostedProjectID is the project a hosted call is charged to. A virtual key's
 // LangWatch models call takes the trace project from the same config that
 // served it the models, never the sign-in token's, which may predate a move
-// (ADR-269 decision 6).
+// (ADR-270 decision 6).
 func hostedProjectID(bundle *domain.Bundle, op domain.HostedServiceOperation) string {
 	if op.LangWatchModels() && !bundle.LangWatchModelsOnly {
 		return bundle.Config.TraceProjectID

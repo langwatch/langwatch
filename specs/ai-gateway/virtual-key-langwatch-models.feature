@@ -3,7 +3,7 @@ Feature: A virtual key with its own budget calls LangWatch models
   I want a virtual key to call LangWatch models when I switch them on for it
   So that the key's budget caps that app's spend on our models like any other provider
 
-  # ADR-269. The organisation's payer pays (credits, monthly bill or licence, ADR-252);
+  # ADR-270. The organisation's payer pays (credits, monthly bill or licence, ADR-252);
   # the key's budget is only a cap, charged by each call's price. Off by default.
   # The key needs a trace project its scopes reach: that project carries the call.
   # Every key written today names one (virtual-key-creation.feature), so no save refuses it.

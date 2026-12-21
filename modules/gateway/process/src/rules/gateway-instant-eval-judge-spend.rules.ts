@@ -24,7 +24,7 @@ export function gatewayPricedSpendOfJudge({
     projectId: fact.projectId,
     organizationId: fact.organizationId,
     teamId,
-    // The key that made the call, so its budgets are charged (ADR-269).
+    // The key that made the call, so its budgets are charged (ADR-270).
     ...(fact.virtualKeyId ? { virtualKeyId: fact.virtualKeyId } : {}),
     // A paid API call is billed apart from the free allowance (ADR-252 decision 5).
     requestType:

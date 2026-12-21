@@ -3,7 +3,7 @@ import { FieldInfoTooltip } from "@langwatch/design-system/field-info-tooltip";
 import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { SmallLabel } from "@langwatch/design-system/small-label";
 
-/** One checkbox: may this key call LangWatch models, off by default (ADR-269). */
+/** One checkbox: may this key call LangWatch models, off by default (ADR-270). */
 export function VirtualKeyLangwatchModelsSection({
   value,
   onChange,
