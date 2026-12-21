@@ -46,6 +46,7 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
         realtime (PostApiGatewayV1VirtualKeysBodyConfigRealtime | Unset):
         metadata (PostApiGatewayV1VirtualKeysBodyConfigMetadata | Unset):
         trace_content (PostApiGatewayV1VirtualKeysBodyConfigTraceContent | Unset):
+        langwatch_models (bool | Unset):
     """
 
     models_allowed: list[str] | None | Unset = UNSET
@@ -57,6 +58,7 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
     realtime: PostApiGatewayV1VirtualKeysBodyConfigRealtime | Unset = UNSET
     metadata: PostApiGatewayV1VirtualKeysBodyConfigMetadata | Unset = UNSET
     trace_content: PostApiGatewayV1VirtualKeysBodyConfigTraceContent | Unset = UNSET
+    langwatch_models: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -109,6 +111,8 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
         if not isinstance(self.trace_content, Unset):
             trace_content = self.trace_content.value
 
+        langwatch_models = self.langwatch_models
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -130,6 +134,8 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
             field_dict["metadata"] = metadata
         if trace_content is not UNSET:
             field_dict["traceContent"] = trace_content
+        if langwatch_models is not UNSET:
+            field_dict["langwatchModels"] = langwatch_models
 
         return field_dict
 
@@ -243,6 +249,8 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
         else:
             trace_content = PostApiGatewayV1VirtualKeysBodyConfigTraceContent(_trace_content)
 
+        langwatch_models = d.pop("langwatchModels", UNSET)
+
         post_api_gateway_v1_virtual_keys_body_config = cls(
             models_allowed=models_allowed,
             providers_allowed=providers_allowed,
@@ -253,6 +261,7 @@ class PostApiGatewayV1VirtualKeysBodyConfig:
             realtime=realtime,
             metadata=metadata,
             trace_content=trace_content,
+            langwatch_models=langwatch_models,
         )
 
         post_api_gateway_v1_virtual_keys_body_config.additional_properties = d

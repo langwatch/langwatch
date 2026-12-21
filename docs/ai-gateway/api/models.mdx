@@ -63,7 +63,7 @@ A model from a provider that has an [instance handle](/ai-gateway/model-naming#i
   for your organization, and the prices and shapes may still change.
 </Note>
 
-LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key never lists them, since it cannot call them.
+LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key lists them beside its own models once [LangWatch models are switched on](/ai-gateway/virtual-keys#langwatch-models) for it and its scopes reach its trace project, PII models aside. A listed model can still be refused when your organisation does not have LangWatch models.
 
 ```bash
 curl https://gateway.langwatch.ai/v1/models \
