@@ -112,15 +112,24 @@ describe("the plugin manifests", () => {
 describe("the plugin hook configuration", () => {
   describe("given Claude Code loading the plugin", () => {
     /** @scenario "The hooks run the launcher at the start and the end of a session" */
-    it("declares the three session events, each running the committed launcher under a timeout", () => {
+    it("declares the session events and the Bash pre-tool hook, each running the committed launcher under a timeout", () => {
       const events = hooks.hooks as Record<
         string,
         {
-          hooks: { type: string; command: string; timeout?: number }[];
+          matcher?: string;
+          hooks: {
+            type: string;
+            command: string;
+            timeout?: number;
+            if?: string;
+            async?: boolean;
+          }[];
         }[]
       >;
 
-      expect(new Set(Object.keys(events))).toEqual(new Set(["SessionStart", "Stop", "SessionEnd"]));
+      expect(new Set(Object.keys(events))).toEqual(
+        new Set(["SessionStart", "PreToolUse", "Stop", "SessionEnd"]),
+      );
 
       const commandsOf = (event: string): string[] =>
         (events[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command));
@@ -134,7 +143,7 @@ describe("the plugin hook configuration", () => {
           // CLI command, and `|| true` keeps a shell-level failure from ever
           // reaching the session.
           expect(entry.command).toMatch(
-            /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/launch\.mjs" session-(context|guidance|end) \|\| true$/,
+            /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/launch\.mjs" (session-(context|guidance|end)|tool-context) \|\| true$/,
           );
           expect(existsSync(join(pluginRoot, "scripts", "launch.mjs"))).toBe(true);
           expect(typeof entry.timeout).toBe("number");
@@ -151,6 +160,15 @@ describe("the plugin hook configuration", () => {
       ]);
       expect(commandsOf("Stop").map(hookOf)).toEqual(["session-context"]);
       expect(commandsOf("SessionEnd").map(hookOf)).toEqual(["session-end"]);
+      // Only a Bash call that declares the context runs it, and it runs
+      // before the command, so the declaration finds the claim it leaves.
+      expect(events.PreToolUse![0]!.matcher).toBe("Bash");
+      expect(commandsOf("PreToolUse").map(hookOf)).toEqual(["tool-context", "tool-context"]);
+      expect(events.PreToolUse![0]!.hooks.map((hook) => hook.if)).toEqual([
+        "Bash(langwatch ingest context*)",
+        "Bash(lw ingest context*)",
+      ]);
+      expect(events.PreToolUse![0]!.hooks.every((hook) => hook.async === undefined)).toBe(true);
     });
   });
 });
