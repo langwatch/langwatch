@@ -65,8 +65,11 @@ describe("given an account linked directly", () => {
 
   describe("when it is an OAuth provider", () => {
     /** @scenario Auth0 social-only user (Google via Auth0) does not see Change Password */
-    it("is title-cased and is not a credential account", () => {
-      expect(providerDisplayName("github", "gh-1")).toBe("Github");
+    it("is named the way the provider names itself and is not a credential account", () => {
+      expect(providerDisplayName("github", "gh-1")).toBe("GitHub");
+      expect(providerDisplayName("gitlab", "gl-1")).toBe("GitLab");
+      expect(providerDisplayName("azure-ad", "ms-1")).toBe("Microsoft");
+      expect(providerDisplayName("credential", "pw-1")).toBe("Credential");
       expect(isCredentialAccount({ provider: "google", providerAccountId: "g-1" })).toBe(false);
     });
   });

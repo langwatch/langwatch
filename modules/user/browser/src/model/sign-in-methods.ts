@@ -32,7 +32,7 @@ export function isSsoConnectionProvider(provider: string): boolean {
 
 export function providerDisplayName(provider: string, providerAccountId: string): string {
   if (isSsoConnectionProvider(provider)) return "Single sign-on";
-  if (provider !== "auth0") return titleCase(provider);
+  if (provider !== "auth0") return FEDERATED_LABELS[provider] ?? titleCase(provider);
   const [strategy] = providerAccountId.split("|");
   // An account id with no strategy in it names nothing, and the platform
   // version title-cased it into an EMPTY STRING — a row in a list of sign-in
@@ -158,10 +158,15 @@ export function linkedAccountMethodId({
   providerAccountId: string;
 }): string {
   if (provider !== "auth0") return provider;
-  // ponytail: main also maps strategy names to native ids (google-oauth2 is google);
-  // port that map if a strategy name differs from its method id.
-  return providerAccountId.split("|")[0] || provider;
+  const strategy = providerAccountId.split("|")[0] || provider;
+  return AUTH0_STRATEGY_METHOD_IDS[strategy] ?? strategy;
 }
+
+/** Auth0 strategies whose name differs from the native method id. */
+const AUTH0_STRATEGY_METHOD_IDS: Readonly<Record<string, string>> = {
+  "google-oauth2": "google",
+  windowslive: "microsoft",
+};
 
 /**
  * The lines this account earns, addresses first. The identifier projection is
