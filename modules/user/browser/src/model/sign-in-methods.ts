@@ -256,19 +256,17 @@ export function connectableProviders({
   offered,
   linked,
   hasSsoProvider,
-  claudeReleased,
+  heldBack,
 }: {
   offered: readonly string[];
   linked: readonly { provider: string; providerAccountId: string }[];
   hasSsoProvider: boolean;
-  /** Sign in with Claude's release flag: mounted but held back, Claude is not offered. */
-  claudeReleased: boolean;
+  /** Mounted but held back by a release flag, as the server answers it (ADR-268 decision 11). */
+  heldBack: readonly string[];
 }): string[] {
   if (hasSsoProvider) return [];
   const held = new Set(
     linked.filter((account) => !isCredentialAccount(account)).map(linkedAccountMethodId),
   );
-  return Array.from(new Set(offered)).filter(
-    (id) => !held.has(id) && (id !== "claude" || claudeReleased),
-  );
+  return Array.from(new Set(offered)).filter((id) => !held.has(id) && !heldBack.includes(id));
 }

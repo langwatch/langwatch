@@ -30,6 +30,12 @@ export class OfferedSocialMethodsService {
     return mounted.filter((_, index) => released[index]);
   }
 
+  /** The mounted ones a release flag still holds back: kept off the rail and out of Settings. */
+  async findHeldBack(): Promise<string[]> {
+    const offered = await this.find();
+    return this.deps.mounted().filter((id) => !offered.includes(id));
+  }
+
   /** Whether a method id is out of its release flag; one with no flag always is. */
   async isReleased(methodId: string): Promise<boolean> {
     const flag = Object.hasOwn(RELEASE_FLAGS, methodId) ? RELEASE_FLAGS[methodId] : undefined;

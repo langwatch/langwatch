@@ -185,13 +185,13 @@ describe("given providers linked through Auth0 or under Microsoft's stored id", 
           { provider: "auth0", providerAccountId: "windowslive|ms-1" },
         ],
         hasSsoProvider: false,
-        claudeReleased: true,
+        heldBack: [],
       });
       const direct = connectableProviders({
         offered,
         linked: [{ provider: "microsoft", providerAccountId: "ms-2" }],
         hasSsoProvider: false,
-        claudeReleased: true,
+        heldBack: [],
       });
 
       expect(viaAuth0).toEqual(["github"]);

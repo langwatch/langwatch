@@ -468,7 +468,7 @@ export const FEATURE_FLAGS = [
     selfHostedDefaultValue: true,
     family: "Sign-in",
     description:
-      "Offers Sign in with Claude where it is mounted (ADR-268): on the sign-in and sign-up rail, in the settings Connect menu, and through its start and link routes. Off = Claude is offered nowhere and a direct start is refused with CLAUDE_SIGN_IN_UNAVAILABLE; accounts already linked keep their row. Off on LangWatch Cloud until Anthropic approves its OAuth app; on for self-hosted installs, which register their own. Turn it on for the whole deployment: the sign-in routes read no targeting rule.",
+      "Offers Sign in with Claude where it is mounted (ADR-268): on the sign-in and sign-up rail, in the settings Connect menu, and through its start and link routes. Off = Claude is offered nowhere and a direct start is refused with CLAUDE_SIGN_IN_UNAVAILABLE; accounts already linked keep their row. Off on LangWatch Cloud until Anthropic approves its OAuth app; on for self-hosted installs, which register their own. Turn it on for the whole deployment: every surface asks the server, which reads no targeting rule.",
   },
   {
     key: "ops_agent_access_enabled",

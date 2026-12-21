@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { OfferedSocialMethodsService } from "../offered-social-methods.service.ts";
 
 function offered({ mounted, released }: { mounted: string[]; released: boolean }) {
-  const isEnabled = vi.fn(async () => released);
+  const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(async () => released);
   const service = OfferedSocialMethodsService.create({
     mounted: () => mounted,
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
@@ -28,6 +28,7 @@ async function railMethodIds(service: OfferedSocialMethodsService): Promise<stri
     issuesOwnPasswords: () => false,
     selfHosted: () => false,
     offeredSocialMethodIds: () => service.find(),
+    heldBackSocialMethodIds: () => service.findHeldBack(),
   }).resolvePolicy();
   return policy.defaultMethods.map((method) => method.id);
 }
@@ -40,6 +41,14 @@ describe("OfferedSocialMethodsService", () => {
 
       expect(await service.find()).toEqual(["google"]);
       expect(isEnabled).toHaveBeenCalledWith("release_sign_in_with_claude", { kind: "system" });
+    });
+
+    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
+    it("holds Claude back for the whole deployment, asking with no person in view", async () => {
+      const { service, isEnabled } = offered({ mounted: ["google", "claude"], released: false });
+
+      expect(await service.findHeldBack()).toEqual(["claude"]);
+      expect(isEnabled.mock.calls.every(([, target]) => target.kind === "system")).toBe(true);
     });
 
     /** @scenario "With the flag off, neither the sign-in nor the sign-up rail offers Claude" */
@@ -56,6 +65,7 @@ describe("OfferedSocialMethodsService", () => {
       const { service } = offered({ mounted: ["google", "claude"], released: true });
 
       expect(await service.find()).toEqual(["google", "claude"]);
+      expect(await service.findHeldBack()).toEqual([]);
       expect(await railMethodIds(service)).toEqual(["google", "claude"]);
     });
   });

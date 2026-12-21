@@ -19,6 +19,7 @@ export interface IdentityChannels {
     AuthApi,
     | "resolveAuthProvider"
     | "findOfferedSocialMethodIds"
+    | "findHeldBackSocialMethodIds"
     | "findDialableIdentityProviderOrigins"
     | "findFederatedAccountProviders"
     | "countLegacySsoAccess"

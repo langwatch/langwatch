@@ -98,8 +98,6 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The online evaluation editor's page and its entry on the online evaluations page
   // (modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature).
   "release_online_evaluations_editor",
-  // Sign in with Claude in the settings Connect menu; the rail and the start routes ask the server.
-  "release_sign_in_with_claude",
   // The ops console offers Agent access only while this system flag is on (ADR-202).
   "ops_agent_access_enabled",
 ] as const;

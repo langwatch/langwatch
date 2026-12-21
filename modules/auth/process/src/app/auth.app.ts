@@ -433,6 +433,10 @@ export class AuthModule implements AuthApiContract {
     return this.#offeredSocialMethods?.find() ?? Promise.resolve([]);
   }
 
+  findHeldBackSocialMethodIds(): Promise<string[]> {
+    return this.#offeredSocialMethods?.findHeldBack() ?? Promise.resolve([]);
+  }
+
   getImpersonation(input: { sessionId: string }): Promise<SessionImpersonationState> {
     return this.#sessions.getImpersonation(input);
   }
@@ -688,6 +692,7 @@ export class AuthModule implements AuthApiContract {
         issuesOwnPasswords: () => config.localPasswords,
         selfHosted: () => !config.isSaas,
         offeredSocialMethodIds: () => app.findOfferedSocialMethodIds(),
+        heldBackSocialMethodIds: () => app.findHeldBackSocialMethodIds(),
       }).resolvePolicy();
       return policy.defaultMethods;
     };
@@ -865,7 +870,6 @@ export class AuthModule implements AuthApiContract {
       configuredProvider: configuredAuthProvider(config.signInProviders).provider,
       providerMounted: isNamedProviderMounted(signInProviders),
       platformSsoAllowed: () => dependencies.sso.platformAllowed(),
-      providerReleased: (provider) => offeredSocialMethods.isReleased(provider),
     });
 
     return setup.secrets.into(AuthModule.secrets.session, (sessionSecret) => {
@@ -1632,7 +1636,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
     passkeysEnabled: boolean;
     isSaas: boolean;
     localPasswords: boolean;
-    offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "isReleased">;
+    offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "findHeldBack">;
   }): ModuleBetterAuthFederation {
     return new ModuleBetterAuthFederation(options);
   }
@@ -1645,7 +1649,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       passkeysEnabled: boolean;
       isSaas: boolean;
       localPasswords: boolean;
-      offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "isReleased">;
+      offeredSocialMethods: Pick<OfferedSocialMethodsService, "find" | "findHeldBack">;
     },
   ) {
     super();
@@ -1664,6 +1668,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
       issuesOwnPasswords: () => this.deployment.localPasswords,
       selfHosted: () => !this.deployment.isSaas,
       offeredSocialMethodIds: () => this.deployment.offeredSocialMethods.find(),
+      heldBackSocialMethodIds: () => this.deployment.offeredSocialMethods.findHeldBack(),
     }).resolvePolicy();
   }
 
@@ -1675,8 +1680,7 @@ export class ModuleBetterAuthFederation extends BetterAuthFederation {
     const provider = this.deployment.authProvider ?? "email";
     if (provider === "email") return "email";
     if (!(await this.platformSsoAllowed())) return "email";
-    if (!this.deployment.providerMounted) return "email";
-    return (await this.deployment.offeredSocialMethods.isReleased(provider)) ? provider : "email";
+    return this.deployment.providerMounted ? provider : "email";
   }
 }
 

@@ -25,6 +25,7 @@ const { state } = vi.hoisted(() => ({
     authProvider: "auth0" as string | undefined,
     linkedAccounts: [] as { id: string; provider: string; providerAccountId: string }[],
     accountsLoading: false,
+    heldBack: [] as string[],
     identifiers: [] as Record<string, unknown>[],
   },
 }));
@@ -76,6 +77,9 @@ vi.mock("../../../behavior/personal-workspace-api.ts", () => {
       getLinkedAccounts: {
         useQuery: () => ({ data: state.linkedAccounts, isLoading: state.accountsLoading }),
       },
+      getHeldBackSignInMethods: {
+        useQuery: () => ({ data: { heldBack: state.heldBack }, isLoading: false }),
+      },
     },
   };
   return { personalWorkspaceApi: api, api };
@@ -85,6 +89,7 @@ beforeEach(() => {
   state.authProvider = "auth0";
   state.linkedAccounts = [{ id: "acc-1", provider: "auth0", providerAccountId: "auth0|user-123" }];
   state.accountsLoading = false;
+  state.heldBack = [];
   state.identifiers = [];
   calls.unlinkAccount.mockReset();
   calls.invalidateLinked.mockReset();
@@ -336,13 +341,14 @@ describe("given a deployment that offers Sign in with Claude", () => {
     });
   });
 
-  describe("when Sign in with Claude's release flag is off", () => {
+  describe("when the server says Sign in with Claude's release flag holds it back", () => {
     const mounted = { ...deployment, federatedProviders: ["google", "github", "claude"] };
 
     /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
     it("lists Google and GitHub and not Claude", async () => {
       state.linkedAccounts = [];
-      const { scope } = renderSection({ deployment: mounted, offersSignInWithClaude: false });
+      state.heldBack = ["claude"];
+      const { scope } = renderSection({ deployment: mounted });
 
       const items = await openConnectMenu(scope);
 
@@ -355,7 +361,8 @@ describe("given a deployment that offers Sign in with Claude", () => {
         { id: "acc-1", provider: "google", providerAccountId: "g-1" },
         { id: "acc-2", provider: "claude", providerAccountId: "pairwise-sub" },
       ];
-      const { scope } = renderSection({ deployment: mounted, offersSignInWithClaude: false });
+      state.heldBack = ["claude"];
+      const { scope } = renderSection({ deployment: mounted });
 
       const rows = scope.getAllByTestId("linked-account-row");
       expect(rows.map((row) => row.textContent)).toEqual(["Google", "Claude"]);

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ModuleBetterAuthFederation } from "../auth.app.ts";
 
 /** No social method mounted, so none is offered and none is held back. */
-const NOTHING_OFFERED = { find: async () => [], isReleased: async () => true };
+const NOTHING_OFFERED = { find: async () => [], findHeldBack: async () => [] };
 
 function federationFor({
   licensed,

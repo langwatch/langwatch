@@ -149,15 +149,16 @@ function LinkedAccountRows({ hasSsoProvider }: { hasSsoProvider: boolean }) {
 function ConnectProviderMenu({ offered }: { offered: readonly string[] }) {
   const host = usePersonalWorkspaceHost();
   const accounts = api.user.getLinkedAccounts.useQuery({});
+  const heldBack = api.user.getHeldBackSignInMethods.useQuery({});
   const hasSsoProvider = !!host.organization()?.ssoProvider;
 
-  if (accounts.isLoading) return null;
+  if (accounts.isLoading || heldBack.isLoading) return null;
 
   const providers = connectableProviders({
     offered,
     linked: accounts.data ?? [],
     hasSsoProvider,
-    claudeReleased: host.offersSignInWithClaude(),
+    heldBack: heldBack.data?.heldBack ?? [],
   });
   if (providers.length === 0) return null;
 

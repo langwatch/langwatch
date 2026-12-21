@@ -3,7 +3,6 @@
  * self-hosted install registered its own app and gets Claude once it mounts it.
  * @see modules/auth/specs/sign-in-with-claude.feature
  */
-import { FRONTEND_FEATURE_FLAGS } from "@langwatch/feature-flag-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -41,13 +40,6 @@ describe("release_sign_in_with_claude", () => {
       const service = buildService({ IS_SAAS: "true", RELEASE_SIGN_IN_WITH_CLAUDE: "1" });
 
       expect(await service.isEnabled(FLAG, DEPLOYMENT)).toBe(true);
-    });
-  });
-
-  describe("given a signed-in browser", () => {
-    /** @scenario "With the flag off, Settings does not offer Claude in the Connect menu" */
-    it("may read the flag", () => {
-      expect(FRONTEND_FEATURE_FLAGS).toContain(FLAG);
     });
   });
 });

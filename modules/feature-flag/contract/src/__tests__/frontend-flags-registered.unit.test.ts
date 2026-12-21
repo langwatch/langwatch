@@ -15,7 +15,6 @@ const FRONTEND_SYSTEM_FLAGS = [
   "release_langy_ui_actions",
   "release_langy_team_enabled",
   "ops_agent_access_enabled",
-  "release_sign_in_with_claude",
 ];
 
 function definitionOf(key: string): FeatureFlagDefinition | "unregistered" {

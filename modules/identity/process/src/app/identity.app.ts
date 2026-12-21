@@ -608,6 +608,7 @@ export class IdentityModule
       issuesOwnPasswords: () => setup.config.localPasswords,
       selfHosted: () => !setup.config.isSaas,
       offeredSocialMethodIds: () => setup.channels.authReads.findOfferedSocialMethodIds(),
+      heldBackSocialMethodIds: () => setup.channels.authReads.findHeldBackSocialMethodIds(),
     });
     const passwordDoor = passwordDoorMounted(signInMethodPolicy);
     const holderCanWalkIn = breakGlassEligibility(

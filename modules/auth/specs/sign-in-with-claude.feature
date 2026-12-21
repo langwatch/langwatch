@@ -124,7 +124,7 @@ Feature: Sign in with Claude
       When the deployment's sign-in methods are resolved for the rail
       Then Google is offered and Claude is not
       And once the flag is on, Claude is offered after Google again
-      And a deployment that names Claude as its own provider falls back to email mode, as when Claude is not mounted
+      And a deployment that names Claude as its own provider leaves Claude off its rail and keeps its other providers and its password setting
 
     @integration
     Scenario: With the flag off, a Claude sign-in or link started directly is refused
@@ -140,6 +140,7 @@ Feature: Sign in with Claude
       When the reader opens the "Connect" menu in settings
       Then Google and GitHub are listed and Claude is not
       And a Claude account the reader already linked still shows in the list
+      And the menu takes what is held back from the server, which reads no targeting rule
 
   Rule: Claude's refusals say what Anthropic allows, and its buttons match the other providers'
 

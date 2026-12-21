@@ -58,6 +58,7 @@ const door: AuthApi = {
   findDialableIdentityProviderOrigins: () => unreached("findDialableIdentityProviderOrigins"),
   findMountedSocialMethodIds: () => unreached("findMountedSocialMethodIds"),
   findOfferedSocialMethodIds: () => unreached("findOfferedSocialMethodIds"),
+  findHeldBackSocialMethodIds: () => unreached("findHeldBackSocialMethodIds"),
   getImpersonation: () => unreached("getImpersonation"),
   findSessionUsersSince: () => unreached("findSessionUsersSince"),
   startImpersonation: () => unreached("startImpersonation"),

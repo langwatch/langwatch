@@ -88,15 +88,16 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
     `email_verified` true or absent, and `access_denied`.
 11. **A release flag holds Claude back (v4).** The SYSTEM flag `release_sign_in_with_claude`
     decides whether a mounted Claude is offered. Off, the rail and the sign-up rail leave it out
-    (auth's `findOfferedSocialMethodIds` feeds identity's method policy), a deployment naming
-    Claude as its own provider falls back to email mode as if Claude were unmounted, the settings
-    Connect menu leaves it out, and a start or link at `/sign-in/social` or `/link-social` is
-    refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. It is resolved per request for the whole
-    deployment, so Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
+    (auth's offered and held-back social methods feed identity's method policy), a deployment
+    naming Claude as its own provider keeps federating with Claude left off its rail (its other
+    providers and password setting unchanged), the settings Connect menu leaves it out (it asks
+    `user.getHeldBackSignInMethods`), and a start or link at `/sign-in/social` or `/link-social`
+    is refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. Every surface asks the server, which resolves it
+    per request for the whole deployment with no person in view, so targeting rules do nothing
+    and Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
     self-hosted installs (`selfHostedDefaultValue`), which register their own app;
-    `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either. Only the deployment-wide switch counts: the
-    rail and the start routes ask with no person in view, so a targeting rule that turns it on for
-    some people shows them Claude in settings and then refuses their link.
+    `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either. Turning it off where Claude is the only way
+    in leaves break-glass alone: the operator limit every social provider shares.
 
 ## Constants
 
