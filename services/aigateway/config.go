@@ -25,6 +25,10 @@ type Config struct {
 	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
 	// pair sign with this process's own AWS identity. Single-organization installs only.
 	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
+	// BedrockAllowedRegions (comma-separated, e.g. eu-central-1,eu-west-1)
+	// bounds the platform's own Bedrock credentials to these regions and to
+	// model ids that stay inside them. Empty bounds nothing.
+	BedrockAllowedRegions string `env:"BEDROCK_ALLOWED_REGIONS"`
 	// A2APublicBaseURL is the gateway's public origin, used in the URLs of
 	// proxied Agent Cards. Empty refuses Agent Card calls (a2a_public_url_unset).
 	A2APublicBaseURL    string                    `env:"A2A_PUBLIC_BASE_URL"`
@@ -57,6 +61,10 @@ type Config struct {
 	// non-streaming HTTP surface — services/langyagent and services/nlpgo
 	// both embed config.Server too but have no use for this field.
 	NonStreamingHeartbeatIntervalSeconds int64 `env:"NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS"`
+	// ModelsOrgRPM caps each organization's LangWatch models calls per minute,
+	// in memory on each replica (LW_GATEWAY_MODELS_ORG_RPM; 0 turns it off).
+	// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+	ModelsOrgRPM int `env:"LW_GATEWAY_MODELS_ORG_RPM"`
 }
 
 // SpendEmitterConfig governs the async spend-command emission (the billing
@@ -209,6 +217,10 @@ type LangyMirrorConfig struct {
 	ProjectID     string `env:"PROJECT_ID"`
 }
 
+// DefaultModelsOrgRPM is the LangWatch models safety limit per organization
+// and replica when LW_GATEWAY_MODELS_ORG_RPM is unset.
+const DefaultModelsOrgRPM = 600
+
 func defaultConfig() Config {
 	return Config{
 		Environment: "local",
@@ -236,6 +248,7 @@ func defaultConfig() Config {
 			MaxRequestBodyBytes: config.DefaultMaxRequestBodyBytes,
 		},
 		NonStreamingHeartbeatIntervalSeconds: int64(config.DefaultNonStreamingHeartbeatInterval / time.Second),
+		ModelsOrgRPM:                         DefaultModelsOrgRPM,
 		Circuit: CircuitConfig{
 			WindowS:   30,
 			Threshold: 10,
@@ -400,6 +413,9 @@ func validateSecondsFields(cfg Config) error {
 		if f.rejectNegative && f.value < 0 {
 			return fmt.Errorf("%s is %d seconds; it is a wait, so it must be zero or positive. Use 0 for no wait at all", f.env, f.value)
 		}
+	}
+	if cfg.ModelsOrgRPM < 0 {
+		return fmt.Errorf("LW_GATEWAY_MODELS_ORG_RPM is %d; it must be 0 (off) or a positive number of requests per minute", cfg.ModelsOrgRPM)
 	}
 	if v := cfg.AuthCache.FailClosedAfterSeconds; v < 0 || (v > 0 && v < MinFailClosedAfterSeconds) {
 		return fmt.Errorf("LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS is %d seconds; it must be 0 (off) or at least %d, since a healthy change feed holds a poll open for about 10 seconds", v, MinFailClosedAfterSeconds)

@@ -245,13 +245,15 @@ export function buildTraceForEvaluation({
 
 /**
  * The verdict fields of a processed result: a pass reads as passed or
- * failed, a result with no pass reads as scored.
+ * failed, a score or label with no pass reads as scored, and a result with
+ * none of them measured nothing, so it reads as skipped rather than as 0.
  */
 function processedFieldsOf(
   result: Extract<SingleEvaluationResult, { status: "processed" }>,
 ): Pick<ScenarioEvaluationResult, "status" | "passed" | "score" | "label" | "details" | "cost"> {
   // The runner spells an absent value as null; the stored result leaves it out.
-  let status: ScenarioEvaluationResult["status"] = "scored";
+  let status: ScenarioEvaluationResult["status"] =
+    result.score != null || result.label != null ? "scored" : "skipped";
   if (result.passed != null) {
     status = result.passed ? "passed" : "failed";
   }

@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { NotificationCadence } from "./cadences.ts";
+import type { TriggerMatchPlan } from "./trigger-match-plan.ts";
+import type { TriggerQueryMigration } from "./trigger-query-migration.ts";
 import type { AlertType, TriggerAction, TriggerKind, TriggerTemplate } from "./trigger.ts";
 export type TriggerSummary = {
   id: string;
@@ -12,6 +14,10 @@ export type TriggerSummary = {
   actionParams: Record<string, unknown>;
   filters: Record<string, unknown>;
   filterQuery: string | null;
+  query?: string | null;
+  monitorId?: string | null;
+  matchPlan?: TriggerMatchPlan | null;
+  queryMigration?: TriggerQueryMigration | null;
   alertType: AlertType | null;
   message: string | null;
   customGraphId: string | null;

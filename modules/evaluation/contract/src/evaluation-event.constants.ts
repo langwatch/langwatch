@@ -97,3 +97,6 @@ export const EVALUATION_PROJECTION_VERSIONS = {
 export const EVALUATION_RUN_PROJECTION_VERSION_LATEST = EVALUATION_PROJECTION_VERSIONS.STATE;
 
 export const EVALUATION_RUN_PROJECTION_VERSIONS = [EVALUATION_PROJECTION_VERSIONS.STATE] as const;
+
+/** Why an online evaluation past its daily cap was skipped, as its reported result records it. */
+export const EVALUATION_DAILY_CAP_SKIP_REASON = "daily_cap_reached";

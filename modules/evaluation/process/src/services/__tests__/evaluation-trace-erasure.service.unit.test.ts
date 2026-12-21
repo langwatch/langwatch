@@ -7,6 +7,7 @@ import {
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
+  OFFLOADED_INPUTS_MARKER_KEY,
 } from "@langwatch/evaluation-contract";
 import { MemoryEventing } from "@langwatch/eventing/testing";
 import { memoryObjectStorage } from "@langwatch/process-stores";
@@ -19,10 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryEvaluationRunRepository } from "../../repositories/memory/memory.evaluation-run.repository.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
-import {
-  legacyEvaluationInputKey,
-  OFFLOADED_INPUTS_MARKER_KEY,
-} from "../../rules/evaluation-input-object.rules.ts";
+import { legacyEvaluationInputKey } from "../../rules/evaluation-input-object.rules.ts";
 import { EvaluationLifecycleService } from "../evaluation-lifecycle.service.ts";
 import { EvaluationTraceErasureService } from "../evaluation-trace-erasure.service.ts";
 

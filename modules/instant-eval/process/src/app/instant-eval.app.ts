@@ -22,6 +22,7 @@ import {
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
   type InstantEvalOptInAccess,
+  type SelfHostedJudgeAccess,
   type InstantEvalQueryJudging,
   type InstantEvalQueryJudgingInput,
   type InstantEvalResultsWire,
@@ -783,6 +784,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
     return this.optIns.getAccess(input);
+  }
+
+  getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess> {
+    return this.optIns.getSelfHostedJudgeAccess(input);
   }
 
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance> {

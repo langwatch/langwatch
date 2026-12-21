@@ -4,20 +4,30 @@
  * refusal names the variable, never its value.
  */
 import {
+  parseRetiredRoutingTable,
   parseRoutingTable,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
+  RETIRED_ROUTE_ENV_PREFIX,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
-import type { ClickHousePrivateRoute, MalformedPrivateVariable } from "./config.ts";
+import type {
+  ClickHousePrivateRoute,
+  ClickHouseRetiredRoute,
+  MalformedPrivateVariable,
+} from "./config.ts";
 
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
 /** Each organization's own server, and the variables present but unusable, from the family. */
-export function clickhouseRouteFamilyOf(family: ReadonlyMap<string, string>): {
+export function clickhouseRouteFamilyOf(
+  family: ReadonlyMap<string, string>,
+  retiredFamily: ReadonlyMap<string, string> = new Map(),
+): {
   routes: readonly ClickHousePrivateRoute[];
   malformed: readonly MalformedPrivateVariable[];
+  retired: readonly ClickHouseRetiredRoute[];
 } {
   const table = parseRoutingTable(Object.fromEntries(family));
 
@@ -41,7 +51,20 @@ export function clickhouseRouteFamilyOf(family: ReadonlyMap<string, string>): {
     variable,
     label: labelOf(variable),
   }));
-  return { routes, malformed };
+  return { routes, malformed, retired: retiredRoutesOf(retiredFamily) };
+}
+
+/**
+ * The organizations moved back to shared, each with the label of the server it left. Only the
+ * name counts here: a retired URL that does not parse still names its label.
+ */
+function retiredRoutesOf(family: ReadonlyMap<string, string>): readonly ClickHouseRetiredRoute[] {
+  const table = parseRetiredRoutingTable(Object.fromEntries(family));
+  const variables = [...(table.variables ?? new Map()), ...(table.malformed ?? new Map())];
+  return variables.map(([organizationId, variable]: [string, string]) => ({
+    organizationId,
+    label: privateRouteNameOf({ prefix: RETIRED_ROUTE_ENV_PREFIX, variable }).label,
+  }));
 }
 
 /** Each organization's own server, from the resolved family; an unusable entry is skipped. */

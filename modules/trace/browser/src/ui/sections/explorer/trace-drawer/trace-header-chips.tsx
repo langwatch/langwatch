@@ -448,6 +448,7 @@ function buildEvalChipDef(ev: RichEval, onClick: () => void): ChipDef {
     scoreType: ev.scoreType,
     label: ev.label,
     passed: ev.passed,
+    evaluatorType: ev.evaluatorType,
   });
   // Header eval chips always render on a neutral bg — colored backgrounds
   // would turn the strip into a rainbow when several evaluators land on a

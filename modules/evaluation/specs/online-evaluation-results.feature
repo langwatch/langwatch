@@ -6,7 +6,8 @@ Feature: Online evaluation results in the list and the Results tab
   The online evaluations list reads the last seven days of every online
   evaluation in the project with one ClickHouse statement over
   evaluation_runs: runs, the result (pass rate, mean score or label share) and
-  cost per day from the CostUsd each run recorded, plus when a capped
+  cost per day from the CostUsd each run recorded, the share of the judge's
+  input tokens the prompt cache served (ADR-249), plus when a capped
   evaluation runs again. The Results tab reads one evaluation over any window
   up to 400 days: a chart by hour, day or week, split by evaluator version, the
   label share and the score spread. Both count each run at its latest
@@ -42,6 +43,13 @@ Feature: Online evaluation results in the list and the Results tab
       Then its cost per day is 0.5 US dollars, not a seventh of it
 
     @unit
+    Scenario: The list says when each evaluation last ran
+      Given an evaluation whose newest run this week was yesterday
+      And an evaluation without a run this week
+      When the viewer opens the online evaluations list
+      Then the first's last run is yesterday's run and the second has none
+
+    @unit
     Scenario: A new evaluation's first hour is not multiplied into a day
       Given an evaluation created an hour ago that ran 10 times
       When the viewer opens the online evaluations list
@@ -52,6 +60,25 @@ Feature: Online evaluation results in the list and the Results tab
       Given an evaluation whose runs recorded no cost
       When the viewer opens the online evaluations list
       Then its cost per day is unknown
+
+    @unit
+    Scenario: The list reports the share of judge input the prompt cache served
+      Given an LLM judge evaluation whose runs sent 4000 input tokens this week, 3000 of them read from the prompt cache
+      When the viewer opens the online evaluations list
+      Then its prompt cache share is 75 percent
+
+    @unit
+    Scenario: An evaluation whose runs recorded no judge tokens has no prompt cache share
+      Given an evaluation whose runs recorded no judge input tokens
+      When the viewer opens the online evaluations list
+      Then its prompt cache share is unknown
+
+    @integration
+    Scenario: The prompt cache share is summed from the token columns ClickHouse stores
+      Given runs this week that recorded judge input and cache read tokens
+      When the viewer opens the online evaluations list
+      Then the evaluation's prompt cache share is the cache read tokens over the input tokens
+      And a ClickHouse without the token columns yet reads no prompt cache share
 
     @unit
     Scenario: A capped evaluation shows when it runs again
@@ -103,7 +130,7 @@ Feature: Online evaluation results in the list and the Results tab
     @integration
     Scenario: A guardrail filed under the evaluation's id without an origin is left out
       Given the legacy evaluate route filed a guardrail run under the evaluation's id
-      And the run recorded no origin
+      And the run was written before the route recorded an origin
       When its results are read
       Then the guardrail run is not counted
 
@@ -123,6 +150,20 @@ Feature: Online evaluation results in the list and the Results tab
       When the results of both evaluations are read
       Then neither evaluation counts either run
       And the memory twin leaves them out the same way
+
+    @unit
+    Scenario: The legacy evaluate route reports the evaluate origin on every call
+      Given an online evaluation with a slug
+      When the legacy evaluate route runs it as an evaluate call and as a guardrail call
+      Then each reported run carries origin "evaluate"
+
+    @integration
+    Scenario: Calls on one evaluation's slug that name another evaluation's id never count
+      Given a project with two online evaluations
+      When the legacy evaluate route is called on the first evaluation's slug with the second evaluation's id as evaluator_id
+      And the same call is made as a guardrail
+      Then every run is stored with origin "evaluate"
+      And neither evaluation counts any of the runs
 
     @integration
     Scenario: Only a run's latest revision counts
@@ -209,6 +250,56 @@ Feature: Online evaluation results in the list and the Results tab
       Given an evaluation that only answered pass or fail
       When the Results tab reads the window
       Then it has no score spread
+
+  Rule: The Results tab says why results failed or were skipped
+
+    The read groups the window's errored results by their stored error text and
+    its skipped results by their stored skip details, each result at its latest
+    revision and counted as the totals count it. Key and token text is redacted
+    from the whole stored text, which is then cut at 200 characters; texts that
+    read the same once cut are one reason with their counts summed. The field is
+    optional on the wire, so a browser of the previous release still reads it.
+
+    @integration
+    Scenario: The Results tab reads the most frequent error and skip reasons with their counts
+      Given an evaluation whose results failed 3 times with one error, once with another, and were skipped twice for one reason
+      When the Results tab reads the window
+      Then the error reasons read the first error 3 times, then the other once
+      And the skip reasons read the one reason twice
+
+    @integration
+    Scenario: A failure reason counts each result once, at its latest revision
+      Given a result that first failed with an error and was then judged
+      And a conversation-level result whose conversation failed twice with the same error
+      When the Results tab reads the window
+      Then the judged result gives no reason
+      And the conversation's error counts once
+
+    @integration
+    Scenario: Only the five most frequent reasons of each kind are read, each cut at 200 characters
+      Given an evaluation whose results failed with seven different errors, one of them 300 characters long
+      When the Results tab reads the window
+      Then it reads five error reasons, the most frequent first
+      And the long one is cut at 200 characters
+
+    @integration
+    Scenario: Errors that differ only by their log reference count as one reason
+      Given an evaluation whose judge call failed 4 times, each error ending with its own log reference
+      When the Results tab reads the window
+      Then it reads one error reason without the reference, counted 4 times
+
+    @unit
+    Scenario: A stored error carrying a key-shaped string reads without it
+      Given a stored error text whose key value crosses the 200th character
+      When the Results tab reads it
+      Then the key value is redacted before the text is cut
+
+    @unit
+    Scenario: Texts that read the same once cut count as one reason
+      Given two errors that share their first 200 characters and a third that names a key
+      When the Results tab reads the window
+      Then the two errors read as one reason counted twice
+      And no reason shows the key text
 
   Rule: The reads are refused where they cannot answer
 

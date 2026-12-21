@@ -17,6 +17,7 @@ import type {
   AutomationLogger,
 } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
+import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { AutomationGraphDelivery } from "./automation-graph-delivery.service.ts";
@@ -45,6 +46,7 @@ export class AutomationGraphActivityService implements AutomationGraphActivity {
     logger: AutomationLogger;
     dispatchErrors: AutomationDispatchError;
     latestEvaluations: Pick<TriggerLatestEvaluationService, "record">;
+    queryFlag: TriggerQueryFlag;
     baseHost: string;
     emailHourlyCap: number;
     tenantDailyCap: number;
@@ -70,6 +72,7 @@ export class AutomationGraphActivityService implements AutomationGraphActivity {
         slackDestinations: input.slackDestinations,
         dispatchErrors: input.dispatchErrors,
         latestEvaluations: input.latestEvaluations,
+        queryFlag: input.queryFlag,
         clock: input.clock,
         baseHost: input.baseHost,
       }),

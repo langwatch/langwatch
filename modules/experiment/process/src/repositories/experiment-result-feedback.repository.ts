@@ -13,13 +13,17 @@ export type ResultFeedbackRow = Readonly<{
   userId: string | null;
   verdict: ResultFeedbackVerdict;
   comment: string | null;
+  category: string | null;
   createdAt: number;
   updatedAt: number;
 }>;
 
-/** A write; with no `comment` the stored one is kept, and only null or text replaces it. */
-export type ResultFeedbackWrite = Omit<ResultFeedbackRow, "createdAt" | "updatedAt" | "comment"> &
-  Readonly<{ userId: string; comment?: string | null }>;
+/** A write; a missing `comment` or `category` keeps the stored one; null or text replaces it. */
+export type ResultFeedbackWrite = Omit<
+  ResultFeedbackRow,
+  "createdAt" | "updatedAt" | "comment" | "category"
+> &
+  Readonly<{ userId: string; comment?: string | null; category?: string | null }>;
 
 /** People's verdicts on stored outputs, one per person per output. */
 export abstract class ExperimentResultFeedbackRepository {
@@ -27,6 +31,13 @@ export abstract class ExperimentResultFeedbackRepository {
   abstract upsert(input: ResultFeedbackWrite): Promise<ResultFeedbackRow>;
   /** Deletes the verdict only when this person wrote it; false when there was none to delete. */
   abstract removeOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean>;
+  /** Whether this verdict exists in this experiment and this person wrote it. */
+  abstract hasOwn(input: {
     projectId: string;
     experimentId: string;
     id: string;

@@ -45,8 +45,7 @@ is derived from `langwatch/query` and aliases back to it.
    same refusal as the draft's deterministic issues.
 3. **Always the micro-batch.** A trace-level online evaluation with a query whose version runs
    the query engine runs on the micro-batch whatever its plan's mode, since only ClickHouse
-   computes the column. With `release_online_evaluations_editor` and
-   `release_online_evaluations_microbatch` on, the arriving trace is queued as ADR-246 says. Either
+   computes the column. With `release_online_evaluations_editor` on, the arriving trace is queued as ADR-246 says. The
    flag off, no query, a level other than trace, or a plan from an earlier version drops the
    arriving run with a reason naming which. A version 1 plan is never run.
 4. **Every row is a result.** The query's WHERE says which traces are evaluated; the column says
@@ -69,7 +68,7 @@ is derived from `langwatch/query` and aliases back to it.
    engine (ADR-243 prices it at zero already).
 7. **Test it.** The draft test (ADR-244) reads the result the same way from the page pass's
    variables, with no evaluator call and no `EVALUATION_TEST` cost row.
-8. **Editor.** With the micro-batch flag on, How to judge offers Deterministic. Its body picks
+8. **Editor.** With the editor flag on, How to judge offers Deterministic. Its body picks
    the result type, the column out of the query's variables, and for Matched whether a match
    fails. It refuses to save until the query selects `TraceId` and the column. The cost strip shows
    no model calls and no daily cap. With the flag off the card stays Soon.
@@ -103,7 +102,7 @@ ClickHouse and in-memory semantics; one path avoids that.
   refuses it as `engine_not_realtime`.
 - After a rollback to a release before this one, a deterministic evaluation whose plan is a
   micro-batch plan is queued and then fails as an unknown evaluator type, as is one whose plan
-  streams. Pause deterministic evaluations, or turn the micro-batch flag off, before rolling back.
+  streams. Pause deterministic evaluations, or turn the editor flag off, before rolling back.
 
 ## References
 

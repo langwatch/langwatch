@@ -10,6 +10,8 @@ import {
   evaluatorSchema,
   type Evaluator,
   type EvaluatorApi,
+  type EvaluatorField,
+  type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -68,6 +70,25 @@ export class FakeMonitorEvaluators {
     return this.#known.has(input.id) ? this.getById(input) : undefined;
   }
 
+  /** Evaluators that read named inputs: their type and the input fields they declare. */
+  readonly withInputs: Record<string, { type: "workflow" | "code"; fields: EvaluatorField[] }> = {};
+
+  async findByIdWithFields(input: {
+    id: string;
+    projectId: string;
+  }): Promise<EvaluatorWithFields | undefined> {
+    const row = await this.findById(input);
+    if (!row) return undefined;
+    const declared = this.withInputs[input.id];
+
+    return {
+      ...row,
+      ...(declared ? { type: declared.type } : {}),
+      fields: declared?.fields ?? [],
+      outputFields: [],
+    };
+  }
+
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
@@ -101,17 +122,17 @@ export class FakeMonitorEvaluators {
 
 /**
  * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
- * and release_online_evaluations_foundations, off until a test turns it on.
+ * and release_online_evaluations_editor, off until a test turns it on.
  */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
-  onlineEvaluationsFoundations = false;
+  onlineEvaluationsEditor = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
-    if (flagKey === "release_online_evaluations_foundations") {
-      return this.onlineEvaluationsFoundations;
+    if (flagKey === "release_online_evaluations_editor") {
+      return this.onlineEvaluationsEditor;
     }
 
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
@@ -187,6 +208,7 @@ export function createMonitorTestApp(
         createApiFixture<EvaluatorApi>({
           getById: (scope) => evaluators.getById(scope),
           findById: (scope) => evaluators.findById(scope),
+          findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),

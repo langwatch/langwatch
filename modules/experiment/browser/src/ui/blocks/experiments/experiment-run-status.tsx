@@ -1,4 +1,3 @@
-import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { Box, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 
@@ -7,6 +6,7 @@ import {
   RUN_STATUS_LABELS,
   type RunStatus,
 } from "../../../model/experiments/experiment-list-run-status.ts";
+import { CentredEmpty } from "./centred-empty.tsx";
 
 const DOT = { completed: "green.solid", stopped: "orange.solid" } as const;
 
@@ -21,7 +21,7 @@ export function ExperimentRunStatus({
   status: RunStatus;
   progress?: CellProgress;
 }) {
-  if (status === "none") return <EmptyValue label="Never run" />;
+  if (status === "none") return <CentredEmpty label="Never run" />;
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <HStack gap={1.5}>

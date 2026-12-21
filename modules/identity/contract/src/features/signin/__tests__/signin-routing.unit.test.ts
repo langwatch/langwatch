@@ -288,6 +288,44 @@ describe("the identifier-first sign-in router", () => {
     });
   });
 
+  describe("given an account holding Claude on a deployment that no longer offers it", () => {
+    const google: SignInMethod = { id: "google", kind: "federated", connectionId: null };
+
+    /** @scenario "A Claude-only account gets back in by email once Claude is turned off" */
+    it("offers the instance's default methods, the password and its reset among them", () => {
+      const decision = route({
+        raw: "sam@home.net",
+        account: {
+          hasPassword: false,
+          hasPasskey: false,
+          providerIds: ["claude"],
+          connectionIds: [],
+        },
+        methodPolicy: policy({ defaultMethods: [google, PASSWORD] }),
+      });
+
+      expect(decision.outcome).toBe("method_picker");
+      expect(decision.methodSet).toEqual([google, PASSWORD]);
+    });
+
+    /** @scenario "The previous release routes a Claude-holding account by its other methods" */
+    it("routes by the methods still offered, never to Claude", () => {
+      const decision = route({
+        raw: "sam@home.net",
+        account: {
+          hasPassword: false,
+          hasPasskey: false,
+          providerIds: ["claude", "google"],
+          connectionIds: [],
+        },
+        methodPolicy: policy({ defaultMethods: [google] }),
+      });
+
+      expect(decision.outcome).toBe("redirect_to_connection");
+      expect(decision.methodSet).toEqual([google]);
+    });
+  });
+
   describe("given an address on a domain a connection owns", () => {
     /** @scenario "A connected domain routes before the account is consulted" */
     it("redirects a brand-new hire to their identity provider rather than to sign-up", () => {

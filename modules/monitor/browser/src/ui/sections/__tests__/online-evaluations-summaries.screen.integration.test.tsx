@@ -198,6 +198,66 @@ describe("given the online evaluations editor is on", () => {
       });
     });
 
+    /** @scenario Each row names who created the evaluation, when, and when it last ran */
+    it("names the creator, the creation day and the last run", () => {
+      state.monitors = [
+        // 23:30 UTC is already 4 Dec in the project's zone (Europe/Amsterdam).
+        monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: "2026-12-03T23:30:00.000Z" }),
+      ];
+      state.summaries = [summary({ lastRunAt: Date.now() - 2 * 60 * 60 * 1000 })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created by Ana on 4 Dec 2026",
+      );
+      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
+        "Last ran 2 hours ago",
+      );
+    });
+
+    /** @scenario An evaluation without a recorded creator still says when it was created */
+    it("says when it was created and shows no last run", () => {
+      state.monitors = [monitor({ createdBy: null, createdAt: "2026-12-03T12:00:00.000Z" })];
+      state.summaries = [summary({ lastRunAt: null })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+        "Created 3 Dec 2026",
+      );
+      expect(within(row).queryByTestId("monitor-last-run-mon_judge")).toBeNull();
+    });
+
+    /** @scenario Each row names the model its evaluator calls beside the cost a day */
+    it("names the judge model under the engine, and none for a code evaluator", () => {
+      state.monitors = [
+        monitor({
+          id: "mon_model",
+          name: "Polite",
+          evaluator: {
+            id: "evaluator_model",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "openai/gpt-6-luna", prompt: "Is it polite?" },
+            },
+          },
+        }),
+        monitor({
+          id: "mon_code",
+          name: "Code check",
+          evaluator: { id: "evaluator_code", type: "code", config: { code: "x = 1" } },
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(within(rowOf("mon_model")).getByTestId("monitor-model-mon_model")).toHaveTextContent(
+        "openai/gpt-6-luna",
+      );
+      expect(within(rowOf("mon_code")).queryByTestId("monitor-model-mon_code")).toBeNull();
+    });
+
     /** @scenario A scored evaluation shows its mean score and a category evaluation its leading label */
     it("reads a mean score and a leading label", () => {
       state.monitors = [
@@ -236,6 +296,16 @@ describe("given the online evaluations editor is on", () => {
       const row = rowOf("mon_judge");
       expect(within(row).getByText("Waiting for traces")).toBeInTheDocument();
       expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0");
+    });
+
+    /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
+    it("says how many traces failed with an error", () => {
+      state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("8 traces failed with an error")).toBeInTheDocument();
+      expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 
     /** @scenario A capped evaluation reads as capped until tomorrow */
@@ -406,6 +476,29 @@ describe("given the online evaluations editor is on", () => {
       expect(calls.written).toHaveBeenCalledWith("getAllForProject", { projectId: "proj-1" }, [
         { id: "mon_judge", enabled: false },
       ]);
+    });
+  });
+
+  describe("when the viewer picks Edit in an evaluation's actions", () => {
+    /** @scenario Edit in the list opens the evaluation in the editor */
+    it("opens the evaluation's editor page, not the drawer", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [
+        monitor({
+          query: "SELECT TraceId FROM traces",
+          evaluatorId: "evaluator_1",
+          evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+          preconditions: [],
+        }),
+      ];
+      const host = editorOn();
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Refund within policy/ }));
+      await user.click(await screen.findByText("Edit"));
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge/edit"]);
+      expect(host.overlays).toEqual([]);
     });
   });
 

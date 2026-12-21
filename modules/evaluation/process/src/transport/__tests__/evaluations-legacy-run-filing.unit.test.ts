@@ -100,4 +100,22 @@ describe("the evaluate door on an online evaluation's slug", () => {
       expect(reported[0]?.isGuardrail).toBe(true);
     });
   });
+
+  describe("when it is called as an evaluate call and as a guardrail call", () => {
+    /** @scenario "The legacy evaluate route reports the evaluate origin on every call" */
+    it("reports origin evaluate on each run", async () => {
+      const { app, reported } = appWithOnlineEvaluation();
+      const call = doorOver(app);
+
+      await call("/api/evaluations/rude-answers/evaluate");
+      await call("/api/evaluations/rude-answers/evaluate", { as_guardrail: true });
+      await call("/api/guardrails/rude-answers/evaluate");
+
+      expect(reported.map((run) => [run.isGuardrail, run.origin])).toEqual([
+        [false, "evaluate"],
+        [true, "evaluate"],
+        [true, "evaluate"],
+      ]);
+    });
+  });
 });

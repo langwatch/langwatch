@@ -77,7 +77,7 @@ describe("a deterministic online evaluation", () => {
   describe("when a trace settles", () => {
     /** @scenario "A settled trace is queued even when the plan could match on arrival" */
     it("queues it for the micro-batch and records nothing yet", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps, events } = await prepare({
         monitor: deterministicMonitor(),
@@ -91,20 +91,9 @@ describe("a deterministic online evaluation", () => {
       expect(await harness.queue.findMonitors({ projectId: PROJECT })).toEqual([MONITOR]);
     });
 
-    /** @scenario "Without the micro-batch flag a deterministic evaluation judges nothing" */
-    it("drops the run and queues nothing without the micro-batch flag", async () => {
-      const harness = matchHarness({ microbatchFlag: false });
-
-      const { deps, events } = await prepare({ monitor: deterministicMonitor(), harness });
-
-      expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.needsMicrobatch));
-      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(await harness.queue.findMonitors({ projectId: PROJECT })).toEqual([]);
-    });
-
     /** @scenario "A deterministic evaluation without a query judges nothing" */
     it("drops the run of an evaluation with no query", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { deps, events } = await prepare({
         monitor: deterministicMonitor({ query: null }),
@@ -122,17 +111,17 @@ describe("a deterministic online evaluation", () => {
       const stale = deterministicMonitor();
       const { events } = await prepare({
         monitor: { ...stale, matchPlan: { ...stale.matchPlan!, version: 1 } },
-        harness: matchHarness({ microbatchFlag: true }),
+        harness: matchHarness({ withMicrobatch: true }),
       });
 
       expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.stalePlan));
     });
 
     /** @scenario "A deterministic evaluation is dropped with the reason that stopped it" */
-    it("names the editor flag being off apart from the micro-batch flag", async () => {
+    it("names the editor flag being off", async () => {
       const { events } = await prepare({
         monitor: deterministicMonitor(),
-        harness: matchHarness({ flag: false, microbatchFlag: true }),
+        harness: matchHarness({ flag: false, withMicrobatch: true }),
       });
 
       expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.editorOff));
@@ -148,7 +137,7 @@ describe("a deterministic online evaluation", () => {
   describe("when the micro-batch sends a matched trace", () => {
     /** @scenario "A deterministic run calls no model, holds no cap and costs zero" */
     it("reports the column's result with no judge, no cap hold and a cost of zero", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
       const { dailyCap, today } = await spentDailyCap();
       const resultColumns = EvaluationResultColumnsService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
@@ -196,7 +185,7 @@ describe("a deterministic online evaluation", () => {
 
       const { events } = await prepare({
         monitor: deterministicMonitor(),
-        harness: matchHarness({ microbatchFlag: true }),
+        harness: matchHarness({ withMicrobatch: true }),
         attempt: 1,
         overrides: { microbatch: { variables: { matched: null } } },
         resultColumns,
@@ -211,7 +200,7 @@ describe("a deterministic online evaluation", () => {
 
     /** @scenario "A column the query does not select is an error naming it" */
     it("reports an error naming the column when the plan carried no variables", async () => {
-      const harness = matchHarness({ microbatchFlag: true });
+      const harness = matchHarness({ withMicrobatch: true });
 
       const { events } = await prepare({
         monitor: deterministicMonitor(),

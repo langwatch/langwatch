@@ -22,6 +22,7 @@ export class MemoryExperimentResultFeedbackRepository extends ExperimentResultFe
     const row: ResultFeedbackRow = {
       ...input,
       comment: input.comment === undefined ? (existing?.comment ?? null) : input.comment,
+      category: input.category === undefined ? (existing?.category ?? null) : input.category,
       id: existing?.id ?? input.id,
       createdAt: existing?.createdAt ?? at,
       updatedAt: at,
@@ -44,6 +45,21 @@ export class MemoryExperimentResultFeedbackRepository extends ExperimentResultFe
       row.userId === input.userId;
     if (isOwn) this.#rows.delete(input.id);
     return isOwn;
+  }
+
+  async hasOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean> {
+    const row = this.#rows.get(input.id);
+    return (
+      row !== undefined &&
+      row.projectId === input.projectId &&
+      row.experimentId === input.experimentId &&
+      row.userId === input.userId
+    );
   }
 
   async findOfExperiment(input: {

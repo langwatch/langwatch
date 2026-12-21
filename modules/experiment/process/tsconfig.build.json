@@ -30,6 +30,9 @@
       "path": "../../user/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -115,6 +118,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../agent/contract/tsconfig.build.json"

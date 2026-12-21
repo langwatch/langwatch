@@ -1496,7 +1496,8 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
   /** The real service over the memory twins: runs store cells, one person rates run-0's. */
   async function ratedHarness({
     experiments = { getBySlugOrId: async () => ({ id: "experiment-1" }) as Experiment },
-  }: { experiments?: Partial<ExperimentService> } = {}) {
+    redis = false,
+  }: { experiments?: Partial<ExperimentService>; redis?: boolean } = {}) {
     const rows = newRunHistory();
     await storeCell({
       rows,
@@ -1529,10 +1530,11 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
         traceId: "trace-1",
         verdict: "down",
         comment: "Too curt",
+        category: "Wrong tone",
       },
       { id: "user-2" },
     );
-    return { rows, ...(await harness({ experiments, resultFeedback })) };
+    return { rows, ...(await harness({ experiments, resultFeedback, redis })) };
   }
 
   /** @scenario "The REST read returns the run's verified verdicts" */
@@ -1551,6 +1553,7 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
           traceId: "trace-1",
           verdict: "down",
           comment: "Too curt",
+          category: "Wrong tone",
           author: { id: "user-2", name: "Ana" },
           createdAt: expect.any(Number),
           updatedAt: expect.any(Number),
@@ -1577,6 +1580,36 @@ describe("GET /api/experiments/:experimentSlug/runs/:runId/feedback", () => {
 
     expect(replaced).toEqual({ feedback: [], isTruncated: false });
     expect(notStored).toEqual({ feedback: [], isTruncated: false });
+  });
+
+  /** @scenario "The verdicts are read only where experiments:view is asked" */
+  it("leaves the verdicts off the results read, which asks evaluations:view", async () => {
+    const run = {
+      experimentId: "experiment-1",
+      runId: "run-0",
+      projectId: PROJECT,
+      dataset: [],
+      evaluations: [],
+      timestamps: { createdAt: 1, updatedAt: 2 },
+      completeness: {
+        complete: true,
+        dataset: { received: 0, expected: null },
+        evaluations: { received: 0, expected: null },
+      },
+    };
+    const { request } = await ratedHarness({
+      experiments: {
+        getBySlugOrId: async () => ({ id: "experiment-1" }) as Experiment,
+        findIdBySlug: async () => ({ id: "experiment-1", slug: "checkout-eval" }),
+        findRun: async () => run,
+      },
+      redis: true,
+    });
+
+    const response = await request("/runs/run-0/results?experimentSlug=checkout-eval");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("feedback");
   });
 
   it("answers 404 for an experiment the project does not have", async () => {
