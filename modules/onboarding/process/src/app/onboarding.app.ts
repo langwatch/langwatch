@@ -10,6 +10,7 @@ import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import {
   OnboardingApi,
+  onboardingConfig,
   type OnboardingApi as OnboardingApiContract,
   type GuidedOnboardingForProject,
   type GuidedOnboardingState,
@@ -19,6 +20,7 @@ import {
   type LangyStart,
   type OnboardingCallerInput,
   type OnboardingInitializeOrganizationInput,
+  type OnboardingServerConfig,
   type OnboardingSignUpCaller,
   type OrganizationInitialized,
 } from "@langwatch/onboarding-contract";
@@ -43,9 +45,9 @@ import { OnboardingVariantService } from "../services/onboarding-variant.service
 import type { IntegrationsChecksApi } from "../transport/integrations-checks.trpc.ts";
 
 /**
- * The card's flag for the person and organization, as the browser reads it: a brand-new
- * organization has no rule of its own yet, so the person's id and address decide. A key with no
- * user is read as the organization's administrator, whom its writes are attributed to.
+ * Whether the card is offered, as the browser decides: the hosted product only, then the card's
+ * flag read for the person (a new organization has no rule yet, so their id and address decide).
+ * A key with no user is read as the organization's administrator.
  */
 async function isModelsPathOffered(
   {
@@ -58,7 +60,9 @@ async function isModelsPathOffered(
     users: Pick<UserApi, "findById">;
   },
   { organizationId, userId }: { organizationId: string; userId: string | undefined },
+  { isSaas }: OnboardingServerConfig,
 ): Promise<boolean> {
+  if (!isSaas) return false;
   const person = userId
     ? { userId, email: (await users.findById({ id: userId }))?.email }
     : (await organizations.findAdministrators({ organizationId }))[0];
@@ -70,10 +74,11 @@ async function isModelsPathOffered(
   });
 }
 
-type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, undefined>;
+type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, OnboardingServerConfig>;
 
 export class OnboardingModule implements OnboardingApiContract, IntegrationsChecksApi {
   static readonly contract = OnboardingApi;
+  static readonly config = onboardingConfig;
   static readonly dependencies = {
     organizations: OrganizationApi,
     permissions: AuthzApi,
@@ -151,7 +156,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
           ...input,
         });
       },
-      isModelsPathOffered: (input) => isModelsPathOffered(setup.dependencies, input),
+      isModelsPathOffered: (input) => isModelsPathOffered(setup.dependencies, input, setup.config),
     });
     const variants = OnboardingVariantService.create({
       announce: async (input) => {

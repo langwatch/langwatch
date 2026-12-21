@@ -89,6 +89,8 @@ function buildApp(
     projectFailure?: Error;
     /** Whom the card's flag is on for; nobody when absent. */
     offersModelsTo?: string;
+    /** The hosted product; self-hosted when false. Hosted by default. */
+    isSaas?: boolean;
   } = {},
 ) {
   const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(
@@ -152,7 +154,7 @@ function buildApp(
       }),
       notifications: createApiFixture<NotificationService>({}),
     },
-    config: void 0,
+    config: { isSaas: options.isSaas ?? true },
     resources: new ResourceScope(),
     // No handle is ever resolved through it in these tests.
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
@@ -623,6 +625,20 @@ describe("given the LangWatch Models card", () => {
     await expect(app.beginPath({ ...MODELS, userId: USER_ID })).rejects.toBeInstanceOf(
       GuidedOnboardingPathUnknownError,
     );
+    expect(writeGuidedOnboardingState).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "the models path is unknown on a self-hosted install, whatever the flag says" */
+  it("refuses it on a self-hosted install even where the flag is on", async () => {
+    const { app, isEnabled, writeGuidedOnboardingState } = buildApp({
+      offersModelsTo: USER_ID,
+      isSaas: false,
+    });
+
+    await expect(
+      app.recordPaths({ organizationId: ORGANIZATION_ID, userId: USER_ID, paths: ["models"] }),
+    ).rejects.toBeInstanceOf(GuidedOnboardingPathUnknownError);
+    expect(isEnabled).not.toHaveBeenCalled();
     expect(writeGuidedOnboardingState).not.toHaveBeenCalled();
   });
 

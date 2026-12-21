@@ -208,4 +208,15 @@ describe("ValueScreen with LangWatch Models", () => {
     expect(plain.join(";")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)(;|$)/);
     expect(inMedia.join(";")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   });
+
+  /** @scenario "The value screen says what to do while nothing is picked" */
+  it("hints to pick at least one while nothing is picked, and drops the hint with the first pick", () => {
+    render(ui({ modelsOffered: true }));
+    typeOut();
+    expect(screen.getByTestId("value-hint")).toHaveTextContent("Pick at least one to continue.");
+    fireEvent.click(card("Governance"));
+    expect(screen.queryByTestId("value-hint")).not.toBeInTheDocument();
+    fireEvent.click(card("Governance"));
+    expect(screen.getByTestId("value-hint")).toBeInTheDocument();
+  });
 });

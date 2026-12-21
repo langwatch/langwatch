@@ -215,6 +215,13 @@ Feature: Guided onboarding variant
     And nothing is written, so a pod from before the path existed has nothing to drop
 
   @integration
+  Scenario: the models path is unknown on a self-hosted install, whatever the flag says
+    Given the instance is self-hosted and "release_onboarding_models_card" is on
+    When the models path is recorded, begun or completed
+    Then the request fails with the code "guided_onboarding_path_unknown"
+    And nothing is written, as the screens never offer it there
+
+  @integration
   Scenario: the models path is offered by the card's flag, read for the person
     When the models path is recorded
     Then the flag is read for the organization with the person's id and email, as the browser reads it

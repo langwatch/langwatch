@@ -45,9 +45,20 @@ function PathTile({ id }: { id: GuidedPath }) {
   );
 }
 
-/** Fills the slot Next takes once something is picked, so the page never just ends. */
-function PickHint({ typed, picked }: { typed: boolean; picked: number }) {
-  if (!typed || picked > 0) return null;
+/**
+ * Fills the slot Next takes once something is picked, so the page never just ends. Part of the
+ * LangWatch Models offer: with it off the screen is exactly what it was before.
+ */
+function PickHint({
+  typed,
+  offered,
+  picked,
+}: {
+  typed: boolean;
+  offered: boolean;
+  picked: number;
+}) {
+  if (!typed || !offered || picked > 0) return null;
   return (
     <Flex position="absolute" top={8} left={0} h="42px" align="center">
       <Text textStyle="label" color="fg.subtle" data-testid="value-hint">
@@ -213,7 +224,7 @@ export function ValueScreen({
             onNext(picks);
           }}
         />
-        <PickHint typed={typed} picked={picks.length} />
+        <PickHint typed={typed} offered={offered.current} picked={picks.length} />
       </Box>
     </TakeoverRow>
   );

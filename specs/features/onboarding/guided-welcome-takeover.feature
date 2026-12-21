@@ -151,7 +151,14 @@ Feature: Guided welcome flow and takeover screens
     Then Next is not offered
 
   @integration
+  Scenario: The value screen says nothing about picking while LangWatch Models is not offered
+    Given LangWatch Models is not offered
+    When the value screen opens
+    Then no hint is shown
+
+  @integration
   Scenario: The value screen says what to do while nothing is picked
+    Given LangWatch Models is offered
     When the value screen opens
     Then a hint reads "Pick at least one to continue."
     When I pick a card

@@ -63,7 +63,7 @@ async function onboarding({
       prompts: createApiFixture<PromptApi>({}),
       featureFlags: createApiFixture<FeatureFlagApi>({}),
     },
-    config: void 0,
+    config: { isSaas: false },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
   });
