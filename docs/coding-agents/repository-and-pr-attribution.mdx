@@ -62,6 +62,8 @@ langwatch ingest context
 # Declaring github.com/acme/shop@feat/checkout for claude_code session 6f2e...; it is recorded when this command ends. [langwatch-ref 3f9c...]
 ```
 
-The LangWatch plugin's hook records it for the thread that ran the call, the main thread or one subagent. Telling subagents apart needs an up-to-date plugin. Without the plugin hook, or when you interrupt the Bash call, the declaration is recorded for the main thread about 30 seconds after the Bash call ends. If the CLI cannot see the Bash call's process (it reads it from `/proc`, or from `ps` on macOS), it waits 10 minutes, Claude Code's longest Bash call, before those 30 seconds.
+The LangWatch plugin's hook records it for the thread that ran the call, the main thread or one subagent. Telling subagents apart needs an up-to-date plugin.
+
+Without the plugin hook, or when you interrupt the Bash call, the declaration is recorded for the main thread about 30 seconds after the Bash call ends. If the CLI cannot see the Bash call's process (it reads it from `/proc`, or from `ps` on macOS), it waits 10 minutes, Claude Code's longest Bash call, before those 30 seconds.
 
 **Also check:** [Pull request cost](/coding-agents/pull-requests) for what the join buys you, and each agent's setup page for agent-specific mechanics, for example [Codex in a sandbox](/coding-agents/openai-codex).
