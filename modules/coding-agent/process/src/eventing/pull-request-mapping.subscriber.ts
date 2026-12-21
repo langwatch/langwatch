@@ -7,6 +7,7 @@ import { throttledWindow, type SubscriberSpec, type TriggerContext } from "@lang
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
+import { contextUsageKey } from "../rules/coding-agent-session-usage-key.rules.ts";
 import type { CodingAgentSessionState } from "./coding-agent-session.projection.ts";
 
 /** GitHub demand path; answers two questions for the mapping subscriber. */
@@ -94,33 +95,39 @@ export function pullRequestMappingTarget(
   const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER);
   const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME);
   const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST);
-  // Each field the record names must match; a field it leaves out matches any kept pair.
-  const matching = state.gitBranchRepositories
-    .filter((pair) => pair.branch === branch)
-    .map((pair) => asListReadsIt(pair, state))
-    .filter(
-      (pair) =>
-        (owner === "" || pair.repositoryOwner === owner) &&
-        (name === "" || pair.repositoryName === name) &&
-        (host === "" ||
-          github.normalizeRepositoryHost(pair.repositoryHost) ===
-            github.normalizeRepositoryHost(host)),
-    );
-  // A pair kept once with no host and once with github.com is one repository, not two.
+  // Each field the record names must match, folded as the stored key folds it (contextUsageKey);
+  // a field it leaves out matches any kept pair.
+  const declaredFields = { host: host !== "", owner: owner !== "", name: name !== "" };
+  const keyOf = (pair: Omit<KeptPair, "branch">, fields = declaredFields): string =>
+    contextUsageKey({
+      repositoryHost: fields.host ? github.normalizeRepositoryHost(pair.repositoryHost) : "",
+      repositoryOwner: fields.owner ? pair.repositoryOwner : "",
+      repositoryName: fields.name ? pair.repositoryName : "",
+      branch,
+    });
+  const declaredKey = keyOf({ repositoryHost: host, repositoryOwner: owner, repositoryName: name });
+  const whole = { host: true, owner: true, name: true };
+  // One candidate per repository, so a pair kept under two spellings is not ambiguous.
   const candidates = [
     ...new Map(
-      matching.map((pair) => [
-        `${github.normalizeRepositoryHost(pair.repositoryHost)}/${pair.repositoryOwner}/${pair.repositoryName}`.toLowerCase(),
-        pair,
-      ]),
+      state.gitBranchRepositories
+        .filter((pair) => pair.branch === branch)
+        .map((pair) => asListReadsIt(pair, state))
+        .filter((pair) => keyOf(pair) === declaredKey)
+        .map((pair) => [keyOf(pair, whole), pair] as const),
     ).values(),
   ];
+  const inSession = keyOf(
+    {
+      repositoryHost: state.repositoryHost ?? "",
+      repositoryOwner: state.repositoryOwner ?? "",
+      repositoryName: state.repositoryName ?? "",
+    },
+    { ...whole, host: false },
+  );
   const kept =
-    candidates.find(
-      (pair) =>
-        pair.repositoryOwner === state.repositoryOwner &&
-        pair.repositoryName === state.repositoryName,
-    ) ?? (candidates.length === 1 ? candidates[0] : undefined);
+    candidates.find((pair) => keyOf(pair, { ...whole, host: false }) === inSession) ??
+    (candidates.length === 1 ? candidates[0] : undefined);
   if (kept === undefined) return state;
   const declared = { ...kept, gitBranch: kept.branch };
   return shouldMapPullRequests(declared, github) ? declared : state;

@@ -501,6 +501,27 @@ describe("pullRequestMapping subscriber", () => {
     });
 
     /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch declared again with its repository spelt in another case", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+        declaration({
+          repositoryName: "Gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 3_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/sub", "acme/gadgets:feat/sub"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
     it("maps a branch kept once with no host and once with github.com as one repository", async () => {
       const requests = await mapBatch([
         declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
