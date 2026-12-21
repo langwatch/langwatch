@@ -210,6 +210,18 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     Then the evaluator still records workflow version 1
 
   @unit
+  Scenario: The upgrade step keeps a chosen pin moved with the previous release's Use version
+    Given a workflow evaluator pinned with the previous release's "Pin version 1", then moved with its "Use version 2"
+    When the unpin step runs
+    Then the evaluator still records workflow version 2
+
+  @unit
+  Scenario: The upgrade step keeps a pin chosen in this release and moved after a rollback
+    Given a workflow evaluator pinned with "Stay on version 1", then moved after a rollback with the previous release's "Use version 2"
+    When the unpin step runs
+    Then the evaluator still records workflow version 2
+
+  @unit
   Scenario: The upgrade step unpins an evaluator pinned for someone at create
     Given a workflow evaluator created while creating pinned the published version
     When the unpin step runs
@@ -256,6 +268,19 @@ Feature: A workflow evaluator follows the latest published workflow version unle
     And it is edited before each of the step's clears
     When the unpin step runs
     Then the step fails after three reads and the evaluator keeps its pin
+
+  @unit
+  Scenario: The upgrade step saves its checkpoint after a page with no pin
+    Given a page of evaluators none of which holds a workflow pin
+    When the unpin step scans it
+    Then it saves a checkpoint after the page's last evaluator and reads the next page from there
+
+  @integration
+  Scenario: Scanning for pins pages past evaluators that hold none
+    Given evaluators that hold no workflow pin
+    When a page of them is scanned
+    Then the page holds no evaluator and names the last one it scanned
+    And a scan past the last evaluator names none
 
   @integration
   Scenario: Clearing pins never clears a pin that changed since it was read

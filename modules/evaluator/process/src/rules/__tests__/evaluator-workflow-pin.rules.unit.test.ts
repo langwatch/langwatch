@@ -81,6 +81,45 @@ describe("which workflow pins a person chose", () => {
         }),
       ).toEqual({ automaticVersionIds: [], automaticRow: false });
     });
+    /** @scenario "The upgrade step keeps a chosen pin moved with the previous release's Use version" */
+    it("keeps a chosen pin moved to the next version as chosen", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
+          versions: [
+            version(1, null),
+            version(2, "a_1", "Runs workflow version 1"),
+            version(3, "a_2", "Runs workflow version 2"),
+          ],
+        }),
+      ).toEqual({ automaticVersionIds: [], automaticRow: false });
+    });
+
+    /** @scenario "The upgrade step keeps a pin chosen in this release and moved after a rollback" */
+    it("keeps a pin this release chose, moved with the previous release's message", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_a", workflowVersionId: "a_2" },
+          versions: [
+            version(1, "a_1"),
+            version(2, "a_1", workflowPinCommitMessage("1")),
+            version(3, "a_2", "Runs workflow version 2"),
+          ],
+        }),
+      ).toEqual({ automaticVersionIds: ["v1"], automaticRow: false });
+    });
+
+    it("calls the previous release's message on another workflow automatic", () => {
+      expect(
+        workflowPinChoicesOf({
+          row: { workflowId: "workflow_b", workflowVersionId: "b_1" },
+          versions: [
+            version(1, "a_1", workflowPinCommitMessage("1")),
+            version(2, "b_1", "Runs workflow version 1", "workflow_b"),
+          ],
+        }),
+      ).toEqual({ automaticVersionIds: ["v2"], automaticRow: true });
+    });
   });
 
   describe("when the row is pinned but has no versions", () => {

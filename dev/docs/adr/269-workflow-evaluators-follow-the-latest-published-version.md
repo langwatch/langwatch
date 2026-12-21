@@ -42,8 +42,9 @@ reach an online evaluation or guardrail.
    oldest first, a pin is chosen when a version wrote it with `Stays on workflow version N`, or
    with #10755's `Runs workflow version N` on a version whose predecessor held no pin (its
    "Pin version N"). #10755 wrote the same message for "Use version N", which moved one pin to
-   the next and was the only way to keep up with publishes, so that move is not a choice. A chosen
-   pin stays chosen while later versions keep the same workflow and pin. Every other pin was
+   the next and was the only way to keep up with publishes, so that move is not a choice: it keeps
+   the pin chosen or automatic, as it was. A chosen pin stays chosen while later versions keep the
+   same workflow and pin, or move it within that workflow that way. Every other pin was
    written for someone:
    at create, on a workflow change, or in place by #10755's step
    (`evaluator-workflow-pin.rules.ts`). No new column is needed, so the previous release reads

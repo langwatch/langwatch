@@ -389,6 +389,23 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a scan for workflow pins reaches evaluators that hold none", () => {
+    /** @scenario "Scanning for pins pages past evaluators that hold none" */
+    it("returns no evaluator with the last id scanned, and no id past the end", async () => {
+      for (const suffix of ["a", "b", "c"]) {
+        await create({ id: backend.id(suffix), name: `Unpinned ${suffix}` });
+      }
+      const repository = backend.repository();
+
+      await expect(
+        repository.findWithWorkflowPins({ afterId: backend.id(""), limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: backend.id("b") });
+      await expect(
+        repository.findWithWorkflowPins({ afterId: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: null });
+    });
+  });
+
   describe("when the backfill reaches an evaluator", () => {
     it("writes no version 1 for an evaluator that already has one", async () => {
       const created = await create();

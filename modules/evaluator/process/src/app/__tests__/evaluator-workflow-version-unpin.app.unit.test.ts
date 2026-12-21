@@ -204,6 +204,23 @@ describe("the upgrade step that unpins automatic workflow pins", () => {
     expect((await pinsOf(context, second)).row).toBeNull();
   });
 
+  /** @scenario "The upgrade step saves its checkpoint after a page with no pin" */
+  it("saves the page's last id as its checkpoint when the page held no pin", async () => {
+    const context = setup();
+    const scan = vi
+      .spyOn(context.repository, "findWithWorkflowPins")
+      .mockResolvedValueOnce({ evaluators: [], lastId: "evaluator_pinless" })
+      .mockResolvedValueOnce({ evaluators: [], lastId: null });
+
+    const { report, saved } = run(context.versions, { dryRun: false });
+
+    await expect(report).resolves.toMatchObject({ afterId: "evaluator_pinless", scanned: 0 });
+    expect(saved).toEqual([expect.objectContaining({ afterId: "evaluator_pinless", scanned: 0 })]);
+    expect(scan).toHaveBeenLastCalledWith(
+      expect.objectContaining({ afterId: "evaluator_pinless" }),
+    );
+  });
+
   /** @scenario "After a rollback the upgrade step keeps both releases' chosen pins" */
   it("re-run after a rollback unpins what the old release pinned for someone, nothing chosen", async () => {
     const context = setup();

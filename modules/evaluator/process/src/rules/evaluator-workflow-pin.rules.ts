@@ -3,7 +3,7 @@ const PIN_MESSAGE_PREFIX = "Stays on workflow version ";
 
 /**
  * The message #10755 wrote for both "Pin version N" and "Use version N". Only the first is a
- * choice to pin: "Use version N" was the only way to keep up with publishes (ADR-269).
+ * choice to pin; "Use version N" moved a pin and kept it chosen or automatic (ADR-269).
  */
 const OLD_PIN_MESSAGE_PREFIX = "Runs workflow version ";
 
@@ -35,7 +35,8 @@ export type WorkflowPinChoices = {
 
 /**
  * Walks the versions oldest first. A pin is chosen when a version wrote it as a choice (see
- * `choosesPin`), and stays chosen while later versions keep the same workflow and pin.
+ * `choosesPin`), and stays chosen while later versions keep the same workflow and pin, or move
+ * it within that workflow with #10755's "Use version N".
  */
 export function workflowPinChoicesOf(input: {
   row: PinnedRow;
@@ -48,7 +49,8 @@ export function workflowPinChoicesOf(input: {
   for (const version of ordered) {
     if (!version.workflowVersionId) chosen = false;
     else if (choosesPin({ version, previous })) chosen = true;
-    else if (!samePin(previous, version)) chosen = false;
+    else if (!samePin(previous, version) && !movesPinWithOldMessage({ version, previous }))
+      chosen = false;
     if (version.workflowVersionId && !chosen) automaticVersionIds.push(version.id);
     previous = version;
   }
@@ -71,6 +73,19 @@ function choosesPin(input: {
     message.startsWith(OLD_PIN_MESSAGE_PREFIX) &&
     input.previous !== undefined &&
     (input.previous.workflowVersionId ?? null) === null
+  );
+}
+
+/** #10755's "Use version N": moves a pin within its workflow, keeping whether it was chosen. */
+function movesPinWithOldMessage(input: {
+  version: PinnedVersion;
+  previous: PinnedVersion | undefined;
+}): boolean {
+  return (
+    (input.version.commitMessage ?? "").startsWith(OLD_PIN_MESSAGE_PREFIX) &&
+    input.previous !== undefined &&
+    (input.previous.workflowVersionId ?? null) !== null &&
+    input.previous.workflowId === input.version.workflowId
   );
 }
 
