@@ -48,6 +48,12 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And it returns the rows the whole-history view returns
 
   @unit
+  Scenario: Of several lower bounds on the floor column, the twin reads from the latest
+    Given a statement bounded below on OccurredAt one year back and again one month back
+    When the executor sends it to evaluation_metrics__floor
+    Then the twin's bound is the later of the two, whichever order they are written in
+
+  @unit
   Scenario: A caller cannot read the floored twin directly
     Given a statement that names evaluation_metrics__floor by name, quoted, database-qualified, under an alias, in a subquery, behind a WITH of the same name, in a JOIN, in a UNION or as a table function
     Then the validator refuses it
@@ -268,7 +274,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given the two projects
     When each such view is read over the hour three times per project, one view at a time
     Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
-    And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once its peak stays within that
+    And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once its peak stays within 1.1 times the 30-day one's, the run-to-run noise
 
   @integration
   Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise

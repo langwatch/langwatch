@@ -342,8 +342,8 @@ Permission `analytics:view`. Declared at `src/transport/analytics.rest.ts:25`.
 Answers at `/api/analytics/timeseries`, `/api/v1/analytics/timeseries`; also, undocumented, `/api/analytics/2026-08-07/timeseries`, `/api/v1/analytics/2026-08-07/timeseries`, `/api/analytics/latest/timeseries`, `/api/v1/analytics/latest/timeseries`.
 
 ```typescript
-type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:183
-// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:193
+type Body = z.infer<typeof analyticsTimeseriesRestBodySchema>; // ../contract/src/analytics.input-schemas.ts:193
+// Response: analyticsTimeseriesResponseSchema, ../contract/src/analytics.input-schemas.ts:203
 interface Response {
   currentPeriod: Record<string, unknown>[];
   previousPeriod: Record<string, unknown>[];
@@ -369,7 +369,7 @@ Answers at `/api/v1/query`.
 
 ```typescript
 type Body = z.infer<typeof lwqlKeyStatementSchema>; // ../contract/src/features/lwql/analytics-lwql.schemas.ts:309
-type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:205
+type Response = z.infer<typeof lwqlResultSchema>; // ../contract/src/analytics.input-schemas.ts:215
 ```
 
 #### `GET /schema` · `getApiV1QuerySchema`
@@ -381,7 +381,7 @@ Authenticated: Any API key reaches the projects it holds analytics:view on: the 
 Answers at `/api/v1/query/schema`.
 
 ```typescript
-type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:207
+type Response = z.infer<typeof lwqlSchemaSchema>; // ../contract/src/analytics.input-schemas.ts:217
 ```
 
 #### `GET /reference` · `getApiV1QueryReference`
@@ -418,7 +418,7 @@ Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src
 interface Input {
   projectId: string;
 }
-// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:565
+// Output: langWatchQLAvailabilitySchema, ../contract/src/features/lwql/analytics.lwql.ts:603
 interface Output {
   available: boolean;
   reason?: "disabled" | "unprovisioned";
@@ -489,8 +489,8 @@ Contract `../contract/src/analytics.trpc.ts:56`, router `src/transport/analytics
 
 ```typescript
 // analytics.getTimeseries
-type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:134
-// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:108
+type Input = z.infer<typeof timeseriesInputSchema>; // ../contract/src/analytics.input-schemas.ts:144
+// Output: analyticsTimeseriesResultSchema, ../contract/src/analytics.timeseries.ts:112
 interface Output {
   previousPeriod: {
     date: string;
@@ -504,7 +504,7 @@ interface Output {
 
 // analytics.dataForFilter
 type Input = z.infer<typeof analyticsDataForFilterInputSchema>; // ../contract/src/analytics.trpc.ts:44
-// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:279
+// Output: analyticsFilterOptionsResultSchema, ../contract/src/analytics.timeseries.ts:283
 interface Output {
   options: {
     field: string;
@@ -515,7 +515,7 @@ interface Output {
 
 // analytics.topUsedDocuments
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:255
+// Output: analyticsTopDocumentsResultSchema, ../contract/src/analytics.timeseries.ts:259
 interface Output {
   topDocuments: {
     documentId: string;
@@ -528,11 +528,11 @@ interface Output {
 
 // analytics.feedbacks
 type Input = z.infer<typeof sharedFiltersInputSchema>; // ../contract/src/analytics.input-schemas.ts:85
-type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:169
+type Output = z.infer<typeof analyticsFeedbacksResultSchema>; // ../contract/src/analytics.timeseries.ts:173
 
 // analytics.feedbacksPage
 type Input = z.infer<typeof analyticsFeedbacksPageInputSchema>; // ../contract/src/analytics.trpc.ts:54
-type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:231
+type Output = z.infer<typeof analyticsFeedbacksPageResultSchema>; // ../contract/src/analytics.timeseries.ts:235
 ```
 
 ## Sockets
@@ -586,13 +586,13 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:675`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:676`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:677`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:678`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:679`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:681`           |
-| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:683`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:676`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:677`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:678`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:679`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:680`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:682`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:684`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

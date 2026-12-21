@@ -15,6 +15,7 @@ import {
 import { Clock, Shield } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
+import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -34,9 +35,19 @@ function costPerDay(cost: number | null): string {
   return `${USD.format(cost)} a day`;
 }
 
-function Cell({ label, value, isLoading }: { label: string; value: string; isLoading: boolean }) {
+function Cell({
+  label,
+  value,
+  isLoading,
+  testId,
+}: {
+  label: string;
+  value: string;
+  isLoading: boolean;
+  testId?: string;
+}) {
   return (
-    <VStack align="start" gap={0} flexShrink={0}>
+    <VStack align="start" gap={0} flexShrink={0} data-testid={testId}>
       <Text textStyle="2xs" color="fg.muted" lineHeight="1.4">
         {label}
       </Text>
@@ -62,12 +73,17 @@ const PRICED_AS = {
   decision: "priced as the Decision model",
   code: "code calls no model",
   query: "the query's own result calls no model",
+  pii: "at most the LangWatch PII model's rate per character read; free-listed and self-hosted organizations pay nothing",
+  specialised: "topic clustering uses the project's topic models",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${PRICED_AS[estimate.engine ?? "decision"]}`;
+      return [
+        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
+        ...(estimate.engine ? [PRICED_AS[estimate.engine]] : []),
+      ].join(", ");
     case "refused":
       return estimate.message;
     case "failed":
@@ -116,11 +132,15 @@ function DailyCap({ cap }: { cap: DailyCapField }) {
 export function CostStrip({
   estimate,
   dailyCap,
+  promptCacheShare,
 }: {
   estimate: CostEstimate;
   dailyCap?: DailyCapField | undefined;
+  /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
+  promptCacheShare?: number | null | undefined;
 }) {
   const figures = estimate.status === "estimated" ? estimate.estimate : undefined;
+  const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
 
@@ -134,7 +154,7 @@ export function CostStrip({
       minHeight="56px"
       paddingLeft={6}
       // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={16}
+      paddingRight={20}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"
@@ -158,6 +178,17 @@ export function CostStrip({
         value={figures ? costPerDay(figures.costPerDayUsd) : empty}
         isLoading={isLoading}
       />
+      {cached && (
+        <>
+          <Separator orientation="vertical" height="28px" />
+          <Cell
+            label="Prompt cache"
+            value={cached}
+            isLoading={false}
+            testId="cost-strip-prompt-cache"
+          />
+        </>
+      )}
       <HStack gap={1.5} color="fg.muted" minWidth={0} flex={1}>
         <Clock size={12} aria-hidden />
         <Text textStyle="xs" truncate data-testid="cost-strip-note">

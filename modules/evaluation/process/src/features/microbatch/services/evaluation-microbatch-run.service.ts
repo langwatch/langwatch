@@ -4,7 +4,7 @@ import type {
   LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -12,6 +12,11 @@ import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchMonitorKey,
 } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
+import {
+  conversationEndCheckOf,
+  readsConversationsView,
+  runsAtConversationLevel,
+} from "../../../rules/evaluation-conversation.rules.ts";
 import {
   MICROBATCH_PASS_SIZE,
   MICROBATCH_PASSES_PER_RUN,
@@ -24,14 +29,17 @@ import {
   unmatchedFate,
   type MicrobatchQueuedTrace,
 } from "../../../rules/evaluation-microbatch.rules.ts";
+import {
+  EvaluationMicrobatchConversationRunService,
+  MicrobatchRunHaltedError,
+  type MicrobatchMonitor,
+  type PassInput,
+  type QueuedTrace,
+} from "./evaluation-microbatch-conversation-run.service.ts";
 import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchUpstreamService } from "./evaluation-microbatch-upstream.service.ts";
 
 const logger = createLogger("langwatch:evaluation:microbatch-run");
-
-type QueuedTrace = Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>;
-
-/** A monitor the run checks: its statement and the plan derived from it. */
-type MicrobatchMonitor = Readonly<{ id: string; query: string; matchPlan: MonitorMatchPlan }>;
 
 type EvaluationMicrobatchRunDeps = Readonly<{
   queue: EvaluationMicrobatchQueueRepository;
@@ -51,17 +59,6 @@ type EvaluationMicrobatchRunDeps = Readonly<{
   now?: () => number;
 }>;
 
-/**
- * A pass that could not ask at all: the project is past its per-minute LangWatchQL limit or its
- * caller could not be resolved. The run stops; its traces stay due and count no tick.
- */
-class MicrobatchRunHaltedError extends Error {
-  constructor(readonly reason: unknown) {
-    super(reason instanceof Error ? reason.message : String(reason));
-    this.name = "MicrobatchRunHaltedError";
-  }
-}
-
 /** What one pass did with its traces. */
 type PassOutcome = Readonly<{
   matched: number;
@@ -70,14 +67,6 @@ type PassOutcome = Readonly<{
   expired: number;
   /** Matched but not sent; kept for the next tick without counting one. */
   unsent: number;
-}>;
-
-type PassInput = Readonly<{
-  key: MicrobatchMonitorKey;
-  monitor: MicrobatchMonitor;
-  traces: readonly QueuedTrace[];
-  startedAt: number;
-  callerOf: () => Promise<LangWatchQLRunCaller>;
 }>;
 
 /**
@@ -90,7 +79,19 @@ export class EvaluationMicrobatchRunService {
     return new EvaluationMicrobatchRunService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {}
+  private readonly conversations: EvaluationMicrobatchConversationRunService;
+  private readonly upstream: EvaluationMicrobatchUpstreamService;
+
+  private constructor(private readonly deps: EvaluationMicrobatchRunDeps) {
+    this.conversations = EvaluationMicrobatchConversationRunService.create({
+      queue: deps.queue,
+      readPage: (input) => this.readPage(input),
+      projectedOf: (input) => this.projectedOf(input),
+      settleUnmatched: (input) => this.settleUnmatched(input),
+      send: (input) => this.send(input),
+    });
+    this.upstream = EvaluationMicrobatchUpstreamService.create({ analytics: deps.analytics });
+  }
 
   /** The projects holding queued traces, for the tick to send one run each. */
   listQueuedProjects({ limit }: { limit: number }): Promise<string[]> {
@@ -156,8 +157,27 @@ export class EvaluationMicrobatchRunService {
   }: MicrobatchMonitorKey): Promise<MicrobatchMonitor | undefined> {
     const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
     if (!monitor?.enabled || monitor.executionMode !== "ON_MESSAGE") return undefined;
-    if (!runsOnMicrobatch(monitor)) return undefined;
-    return { id: monitor.id, query: monitor.query, matchPlan: monitor.matchPlan };
+    const atConversationLevel =
+      runsAtConversationLevel(monitor) && readsConversationsView(monitor.query);
+    const { query, matchPlan } = monitor;
+    if (!query || !matchPlan) return undefined;
+    if (!runsOnMicrobatch(monitor) && !atConversationLevel) return undefined;
+    return {
+      id: monitor.id,
+      query,
+      matchPlan,
+      evaluator: monitor.evaluator
+        ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
+        : null,
+      parameters: monitor.parameters,
+      ...(atConversationLevel
+        ? {
+            conversation: {
+              end: conversationEndCheckOf(monitor.endRule),
+            },
+          }
+        : {}),
+    };
   }
 
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
@@ -186,8 +206,8 @@ export class EvaluationMicrobatchRunService {
         now: startedAt,
         limit: MICROBATCH_PASS_SIZE,
       });
-      const unreadable = due.filter((queued) => !queued.entry).map((queued) => queued.traceId);
-      await this.deps.queue.remove({ ...key, traceIds: unreadable });
+      const unreadable = due.filter((queued) => !queued.entry).map((queued) => queued.slot);
+      await this.deps.queue.remove({ ...key, slots: unreadable });
       const read = due.filter((queued): queued is QueuedTrace => queued.entry !== undefined);
       const carried = read.filter((queued) => queued.entry.data.microbatch !== undefined);
       await this.send({
@@ -196,7 +216,9 @@ export class EvaluationMicrobatchRunService {
         matches: carried.map((trace) => ({ trace, data: trace.entry.data })),
       });
       const traces = read.filter((queued) => queued.entry.data.microbatch === undefined);
-      if (traces.length > 0) {
+      if (traces.length > 0 && monitor.conversation) {
+        await this.conversations.run({ key, monitor, traces, startedAt, callerOf });
+      } else if (traces.length > 0) {
         const outcome = await this.runPass({ key, monitor, traces, startedAt, callerOf });
         logger.debug({ ...key, traces: traces.length, ...outcome }, "Micro-batch pass done");
       }
@@ -209,7 +231,12 @@ export class EvaluationMicrobatchRunService {
     let page: LangWatchQLTextPage | undefined;
     let failure: unknown;
     try {
-      page = await this.readPage(input);
+      page = await this.readPage({
+        sql: monitor.query,
+        traces,
+        window: microbatchWindowOf(traces.map((trace) => trace.entry)),
+        callerOf: input.callerOf,
+      });
     } catch (error) {
       if (error instanceof MicrobatchRunHaltedError) throw error;
       failure = error;
@@ -232,19 +259,28 @@ export class EvaluationMicrobatchRunService {
       return { ...settled, matched: 0, unsent: 0 };
     }
     const byTrace = matchedRowsByTrace(page.rows);
+    // A dependent run is judged only once the result it follows is readable, never on another one.
+    const upstreamPending = await this.upstream.pendingOf({ ...input, candidates: traces });
+    const isReady = (trace: QueuedTrace) =>
+      byTrace.has(trace.entry.data.traceId) && !upstreamPending.has(trace.slot);
     const matches = traces.flatMap((trace) => {
-      const row = byTrace.get(trace.traceId);
-      if (!row) return [];
-      const microbatch = matchedVariablesOf({ row, plan: monitor.matchPlan });
+      const row = byTrace.get(trace.entry.data.traceId);
+      if (!row || !isReady(trace)) return [];
+      const microbatch = {
+        ...matchedVariablesOf({ row, plan: monitor.matchPlan }),
+        evaluator: monitor.evaluator,
+        parameters: monitor.parameters,
+      };
       return [{ trace, data: { ...trace.entry.data, microbatch } }];
     });
     const { sent, unsent } = await this.send({ key, startedAt, matches });
-    const unmatched = traces.filter((trace) => !byTrace.has(trace.traceId));
+    const unmatched = traces.filter((trace) => !isReady(trace));
     const projected = await this.projectedOf({ key, unmatched });
     const settled = await this.settleUnmatched({
       key,
       traces: unmatched,
       projected,
+      upstreamPending,
       monitor,
       startedAt,
     });
@@ -283,16 +319,20 @@ export class EvaluationMicrobatchRunService {
     for (const { trace, data } of matches) {
       try {
         await this.deps.dispatch(data);
-        sent.push(trace.traceId);
+        sent.push(trace.slot);
       } catch (error) {
         logger.warn(
-          { ...key, traceId: trace.traceId, error: error instanceof Error ? error.message : error },
+          {
+            ...key,
+            traceId: trace.entry.data.traceId,
+            error: error instanceof Error ? error.message : error,
+          },
           "A micro-batch match could not be sent; it is sent again on the next tick",
         );
         unsent.push({ ...trace, entry: { ...trace.entry, data } });
       }
     }
-    await this.deps.queue.remove({ ...key, traceIds: sent });
+    await this.deps.queue.remove({ ...key, slots: sent });
     await this.deps.queue.retry({
       ...key,
       traces: unsent,
@@ -301,8 +341,20 @@ export class EvaluationMicrobatchRunService {
     return { sent: sent.length, unsent: unsent.length };
   }
 
-  /** The page pass over the traces as the project, hydrated with the statement's calls. */
-  private async readPage({ monitor, traces, callerOf }: PassInput): Promise<LangWatchQLTextPage> {
+  /** The page pass of a statement over the traces as the project, hydrated with its calls. */
+  private async readPage({
+    sql,
+    traces,
+    conversationIds,
+    window,
+    callerOf,
+  }: {
+    sql: string;
+    traces: readonly QueuedTrace[];
+    conversationIds?: readonly string[];
+    window: { fromMs: number };
+    callerOf: () => Promise<LangWatchQLRunCaller>;
+  }): Promise<LangWatchQLTextPage> {
     let caller: LangWatchQLRunCaller;
     try {
       caller = await callerOf();
@@ -314,16 +366,17 @@ export class EvaluationMicrobatchRunService {
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId: project.id,
       protections,
-      sql: monitor.query,
+      sql,
       isInstantEvalsEnabled: false,
     }).appFunctions;
     return this.deps.analytics.hydrateLangWatchQLTextPage({
       project,
       protections,
-      sql: monitor.query,
+      sql,
       calls,
-      traceIds: traces.map((trace) => trace.traceId),
-      window: microbatchWindowOf(traces.map((trace) => trace.entry)),
+      traceIds: traces.map((trace) => trace.entry.data.traceId),
+      ...(conversationIds ? { conversationIds } : {}),
+      window,
       isInstantEvalsEnabled: false,
     });
   }
@@ -340,7 +393,7 @@ export class EvaluationMicrobatchRunService {
     try {
       const existing = await this.deps.traces.findExistingTraceIds({
         projectId: key.projectId,
-        traceIds: unmatched.map((trace) => trace.traceId),
+        traceIds: unmatched.map((trace) => trace.entry.data.traceId),
       });
       return new Set(existing);
     } catch (error) {
@@ -357,12 +410,14 @@ export class EvaluationMicrobatchRunService {
     key,
     traces,
     projected,
+    upstreamPending = new Set(),
     monitor,
     startedAt,
   }: {
     key: MicrobatchMonitorKey;
     traces: readonly QueuedTrace[];
     projected: ReadonlySet<string>;
+    upstreamPending?: ReadonlySet<string>;
     monitor: MicrobatchMonitor;
     startedAt: number;
   }): Promise<Omit<PassOutcome, "matched" | "unsent">> {
@@ -372,13 +427,15 @@ export class EvaluationMicrobatchRunService {
     const retried: QueuedTrace[] = [];
     for (const trace of traces) {
       const fate = unmatchedFate({
-        isProjected: projected.has(trace.traceId),
+        isProjected: projected.has(trace.entry.data.traceId),
         readsOtherEvaluation,
         ticks: trace.entry.ticks,
+        upstreamPending: upstreamPending.has(trace.slot),
+        waits: trace.entry.waits ?? 0,
       });
-      if (fate === "leave") leaving.push(trace.traceId);
-      else if (fate === "expire") expired.push(trace.traceId);
-      else retried.push({ ...trace, entry: { ...trace.entry, ticks: trace.entry.ticks + 1 } });
+      if (fate === "leave") leaving.push(trace.slot);
+      else if (fate === "expire") expired.push(trace.slot);
+      else retried.push({ ...trace, entry: nextEntryOf({ entry: trace.entry, fate }) });
     }
     if (expired.length > 0) {
       logger.info(
@@ -386,7 +443,7 @@ export class EvaluationMicrobatchRunService {
         "Micro-batch traces left the queue unjudged after their last tick",
       );
     }
-    await this.deps.queue.remove({ ...key, traceIds: [...leaving, ...expired] });
+    await this.deps.queue.remove({ ...key, slots: [...leaving, ...expired] });
     // Due again half a tick on, so this run's later passes skip them and the next tick reads them.
     await this.deps.queue.retry({
       ...key,
@@ -399,4 +456,17 @@ export class EvaluationMicrobatchRunService {
   private now(): number {
     return (this.deps.now ?? Date.now)();
   }
+}
+
+/** The entry kept for the next tick: a wait counts a wait, a retry counts a tick. */
+function nextEntryOf({
+  entry,
+  fate,
+}: {
+  entry: MicrobatchQueuedTrace;
+  fate: "retry" | "wait";
+}): MicrobatchQueuedTrace {
+  return fate === "wait"
+    ? { ...entry, waits: (entry.waits ?? 0) + 1 }
+    : { ...entry, ticks: entry.ticks + 1 };
 }

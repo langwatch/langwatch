@@ -41,6 +41,9 @@ const RETRYABLE_SLACK_ERRORS = new Set([
   "backend_error",
 ]);
 
+/** The Slack Web API codes for a rate limit: a wait on Slack's capacity, not a failure. */
+const RATE_LIMIT_SLACK_ERRORS = new Set(["rate_limited", "ratelimited"]);
+
 interface SlackApiResponse {
   ok: boolean;
   error?: string;
@@ -102,6 +105,7 @@ async function postSlackChatMessage(
     throw new DispatchError({
       message: `${label}: HTTP ${response.status}`,
       retryable: true,
+      rateLimited: response.status === 429,
     });
   }
 
@@ -125,6 +129,7 @@ async function postSlackChatMessage(
   throw new DispatchError({
     message: `${label}: ${explanation ?? `Slack rejected the message: ${code}`}${detail}`,
     retryable: RETRYABLE_SLACK_ERRORS.has(code),
+    rateLimited: RATE_LIMIT_SLACK_ERRORS.has(code),
     // Include Slack's remediation when available; omit to let the registry
     // fall back to its own copy, avoiding provider slugs in customer-facing copy.
     ...(explanation

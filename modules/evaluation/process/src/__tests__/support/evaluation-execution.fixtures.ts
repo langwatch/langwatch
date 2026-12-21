@@ -8,10 +8,16 @@ import {
   EXECUTE_EVALUATION_COMMAND_TYPE,
   type ExecuteEvaluationCommand as ExecuteEvaluationInput,
 } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorVersionNotFoundError,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { Command } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
 import type { MonitorApi, MonitorIdInput, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { MonitorNotFoundError, monitorWithEvaluatorSchema } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type {
   EvaluationTraceEvent,
   EvaluationTraceSpan,
@@ -262,6 +268,19 @@ export interface EvaluationExecutionFixtureOptions {
   settingsRecoveryDisabled?: () => Promise<boolean>;
   /** The deployment's evaluator retry window; two hours, the default, unless a test names one. */
   retryWindowMs?: number;
+  /** The evaluator versions a micro-batch match may read back; none by default. */
+  evaluatorVersions?: readonly Evaluator[];
+}
+
+/** Reads one of the given evaluator versions, refusing any other as the evaluator module does. */
+function evaluatorVersionsOf(versions: readonly Evaluator[]): Pick<EvaluatorApi, "getById"> {
+  return createApiFixture<EvaluatorApi>({
+    getById: vi.fn(async ({ id, version }: Parameters<EvaluatorApi["getById"]>[0]) => {
+      const found = versions.find((row) => row.id === id && row.version === version);
+      if (!found) throw new EvaluatorVersionNotFoundError({ evaluatorId: id, version });
+      return found;
+    }),
+  });
 }
 
 /** evaluatorRetryWindowMinutes' default, in milliseconds. */
@@ -296,6 +315,7 @@ export function buildExecutionDeps(
 
   return {
     monitors,
+    evaluators: evaluatorVersionsOf(options.evaluatorVersions ?? []),
     traces,
     executionReceipt,
     azureSafetyCredentials: {

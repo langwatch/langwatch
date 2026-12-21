@@ -34,6 +34,10 @@
       "types": "./dist/integration-file-concurrency.d.ts",
       "default": "./src/integration-file-concurrency.ts"
     },
+    "./judge-census": {
+      "types": "./dist/judge-census/index.d.ts",
+      "default": "./src/judge-census/index.ts"
+    },
     "./nlpgo": {
       "types": "./dist/nlpgo.d.ts",
       "default": "./src/nlpgo.ts"

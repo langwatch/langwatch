@@ -182,6 +182,24 @@ export type ModelProviderTextGenerationInput = Readonly<{
   reasoningEffort?: "low" | "medium" | "high";
 }>;
 
+/** Texts to embed with a feature's configured embeddings model (ADR-262). */
+export type ModelProviderEmbeddingInput = Readonly<{
+  projectId: string;
+  featureKey: string;
+  texts: readonly string[];
+  signal?: JudgeCallSignal;
+}>;
+
+/** One vector per text, in order; the model that ran, the tokens it read and what they cost. */
+export type ModelProviderEmbeddingResult = Readonly<{
+  embeddings: number[][];
+  /** The model that ran, provider prefixed. */
+  model: string;
+  tokens: number;
+  /** Null when no project rule and no catalogue rate prices the model. */
+  costUsd: number | null;
+}>;
+
 const modelProviderTenantInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1).optional(),
@@ -209,6 +227,23 @@ export const modelProviderRequesterSchema: ModelProviderRequesterSchema =
   modelProviderRequesterSchemaDefinition;
 export type ModelProviderRequester = z.infer<typeof modelProviderRequesterSchema>;
 
+/**
+ * One extra header a save sends. A header without a value keeps the value stored under
+ * `storedKey` (its own name when left out), so a stored value never has to travel back.
+ * Rule: specs/model-providers/provider-configuration.feature.
+ */
+const modelProviderHeaderWriteSchemaDefinition = z.object({
+  key: z.string(),
+  value: z.string().optional(),
+  storedKey: z.string().optional(),
+});
+export interface ModelProviderHeaderWriteSchema extends Named<
+  typeof modelProviderHeaderWriteSchemaDefinition
+> {}
+export const modelProviderHeaderWriteSchema: ModelProviderHeaderWriteSchema =
+  modelProviderHeaderWriteSchemaDefinition;
+export type ModelProviderHeaderWrite = z.infer<typeof modelProviderHeaderWriteSchema>;
+
 const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
   .safeExtend({
     id: z.string().min(1).optional(),
@@ -220,10 +255,9 @@ const modelProviderWriteInputSchemaDefinition = modelProviderTenantInputSchema
     customKeys: providerCredentialSchema.nullable().optional(),
     customModels: z.array(modelSchema).nullable().optional(),
     customEmbeddingsModels: z.array(modelSchema).nullable().optional(),
-    extraHeaders: z
-      .array(z.object({ key: z.string(), value: z.string() }).strict())
-      .nullable()
-      .optional(),
+    /** Secret credential fields to remove; an empty or masked field never removes one. */
+    clearedSecrets: z.array(z.string()).optional(),
+    extraHeaders: z.array(modelProviderHeaderWriteSchema).nullable().optional(),
     routingHandle: z.string().max(32).nullable().optional(),
     langySkipPermissionsModels: z.array(z.string()).nullable().optional(),
     scopes: z.array(modelProviderScopeSchema).min(1).optional(),
@@ -840,7 +874,7 @@ export function hasEnabledModelProvider(
 export const CODEX_OAUTH_ISSUER = "https://auth.openai.com";
 export const CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 export const CODEX_VERIFICATION_URL = `${CODEX_OAUTH_ISSUER}/codex/device`;
-export const CODEX_SIGN_IN_TTL_MS = 15 * 60 * 1000;
+export const CODEX_SIGN_IN_TTL_MS = 10 * 60 * 1000;
 
 const codexTokenKeysSchemaDefinition = z
   .object({
@@ -857,9 +891,20 @@ export interface CodexTokenKeysSchema extends Named<typeof codexTokenKeysSchemaD
 export const codexTokenKeysSchema: CodexTokenKeysSchema = codexTokenKeysSchemaDefinition;
 export type CodexTokenKeys = z.infer<typeof codexTokenKeysSchema>;
 
+/** How long a judge's cached prompt prefix lasts at the provider (ADR-249). */
+export const JUDGE_PROMPT_CACHE_TTLS = ["5m", "1h"] as const;
+export type JudgePromptCacheTtl = (typeof JUDGE_PROMPT_CACHE_TTLS)[number];
+
 /** One part of a judge message. Media arrives as base64 bytes the caller already resolved. */
 const judgeContentPartSchemaDefinition = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("text"), text: z.string() }).strict(),
+  z
+    .object({
+      type: z.literal("text"),
+      text: z.string(),
+      /** The prompt-cached prefix ends after this part, when the call asks for `promptCache`. */
+      cacheBreakpoint: z.literal(true).optional(),
+    })
+    .strict(),
   z
     .object({ type: z.literal("image"), data: z.string().min(1), mediaType: z.string().min(1) })
     .strict(),
@@ -921,7 +966,19 @@ export type ModelProviderJudgeStructuredInput<Schema extends z.ZodType> = Readon
   /** Stops the call early, on top of `timeoutMs`: the caller's own deadline. */
   signal?: JudgeCallSignal;
   maxRetries?: number;
+  /** Left out where the catalogue says the resolved model refuses a temperature. */
   temperature?: number;
+  /**
+   * Temperature 0 where the catalogue says the resolved model accepts one and no `temperature`
+   * is given; an explicit `temperature` wins. None where the model refuses one or is unknown.
+   */
+  deterministic?: boolean;
+  /**
+   * Prompt caching (ADR-249). `key` groups the calls that share a prefix where the provider routes
+   * by one (OpenAI's `prompt_cache_key`). With `ttl`, the prefix up to the part marked
+   * `cacheBreakpoint` (else the system turn) carries a cache marker that lasts that long.
+   */
+  promptCache?: Readonly<{ key: string; ttl?: JudgePromptCacheTtl }>;
 }>;
 
 /** The verdict parsed by the caller's schema, what the call used, and what it cost. */

@@ -1,8 +1,9 @@
 Feature: People rate a stored output with a thumb and a comment
   A person gives thumbs up or down, with an optional comment, on one target's output for one row.
   Colleagues see it with the author and the time. People change or remove only their own. It
-  shows only while the run still holds the output that was judged. Pass rates, scores and CSV do
-  not change.
+  shows only while the run still holds the output that was judged. Pass rates and scores do not
+  change. A verdict on a traced output is also the person's annotation of that trace. The CSV
+  export, the REST feedback read and both SDKs carry the verdicts, so agents can read them.
 
   # Identity: "v1:" + sha256 of row, target, output and trace (or the dataset entry when the
   # cell has no trace), computed on the server from the stored cell. A one-cell rerun gives every
@@ -55,6 +56,60 @@ Feature: People rate a stored output with a thumb and a comment
     Given a person who rated an output
     When they rate it again
     Then there is still one verdict of theirs and it holds the new thumb
+
+  @unit
+  Scenario: A person puts a category on a stored output
+    Given a stored output in a run of an experiment
+    When a person sets a thumb with a category padded with spaces
+    Then the verdict is stored with the trimmed category and the run lists it
+
+  @unit
+  Scenario: A rating sent without a category keeps the saved category
+    Given a person who gave a category
+    When they rate again with no category, and then with an empty one
+    Then the first keeps the category and the second clears it
+
+  @unit
+  Scenario: A category longer than the limit is refused
+    Given a rating whose category is over 60 characters
+    When it is checked at the boundary
+    Then it is refused
+
+  @unit
+  Scenario: A category is cleaned at the boundary before its length is counted
+    Given a category padded with spaces and with runs of spaces inside
+    When it is checked at the boundary
+    Then it holds one space between words and no padding, and 60 characters of it are accepted
+
+  @unit
+  Scenario: A category with invisible, control or line-break characters is refused
+    Given categories holding a zero-width space, a tab, a line break or a line or paragraph separator
+    When they are checked at the boundary
+    Then each is refused at the boundary of the tRPC call that writes the verdict
+
+  @unit
+  Scenario: A joined emoji is a valid category
+    Given a category holding emoji joined by a zero-width joiner or followed by a variation selector
+    When it is checked at the boundary
+    Then it is accepted, while a joiner that joins nothing is refused
+
+  @unit
+  Scenario: A category with no visible character is refused
+    Given categories made only of filler characters, a blank braille cell or a combining mark
+    When they are checked at the boundary
+    Then each is refused with the reason shown beside the field, while empty text still clears
+
+  @unit
+  Scenario: Two people give different categories on one output
+    Given two people who rated the same output with different categories
+    When the run's feedback is listed
+    Then each verdict holds its own category
+
+  @unit
+  Scenario: The categories already used in the experiment are offered as suggestions
+    Given categories given on outputs of two runs by two people, one spelled in another case
+    When the run's feedback is listed
+    Then the list offers each category once, newest first, whichever run it was given in
 
   @unit
   Scenario: Two people rate the same output and both verdicts show
@@ -216,6 +271,13 @@ Feature: People rate a stored output with a thumb and a comment
     Then the cell comes back with its run and another experiment's trace finds nothing
 
   @integration
+  Scenario: A trace's run is found among the latest runs by their events after a refold
+    Given an experiment with more runs than one trace lookup reads
+    And every run row was refolded by a replay, the run the trace belongs to first
+    When the cell is read by trace and target
+    Then the lookup reads the runs whose events are newest, so the trace's run is among them
+
+  @integration
   Scenario: Erasing a trace deletes the verdicts given on it
     Given verdicts on a trace
     When the trace is erased
@@ -334,6 +396,29 @@ Feature: People rate a stored output with a thumb and a comment
     Given verdicts shown from the previous run and the new run's list still loading
     When the person rates one cell
     Then the other verdicts are still shown
+
+  @integration
+  Scenario: The next experiment's list offers no category from the previous experiment while it loads
+    Given categories offered from one experiment and the next experiment's list still loading
+    When the hook is read in that window
+    Then no category is offered until the new list arrives
+
+  @integration
+  Scenario: A cleared category stays in its editor until the save is kept
+    Given the only category cleared in the marker's box and the save still pending
+    When the save is refused
+    Then the box is still open and the category is back in it
+
+  @integration
+  Scenario: Enter that confirms an input method candidate does not save the category
+    Given text being composed in the category box
+    When Enter confirms the candidate
+    Then nothing is saved and the box stays open
+
+  @integration
+  Scenario: Suggested categories cannot be picked while a save is pending
+    Given a category save that has not settled
+    Then the suggested categories are disabled until it settles
 
   @integration
   Scenario: A comment being typed survives the server answering the first save
@@ -488,8 +573,9 @@ Feature: People rate a stored output with a thumb and a comment
   @unit
   Scenario: A verdict written while its trace is erased does not survive the erasure
     Given a rating that read its cell before the trace was erased
-    When the erasure finishes
+    When the erasure finishes, before or while the rating writes its annotation
     Then no verdict on the trace is left
+    And no annotation the rating wrote is left on the trace
 
   @integration
   Scenario: Text typed while a save is pending is not lost
@@ -512,3 +598,160 @@ Feature: People rate a stored output with a thumb and a comment
   Scenario: A failed read of the verdicts says so and can be tried again
     Given the list of verdicts cannot be read
     Then the table says so and offers Retry, and Retry reads it again
+
+  @integration
+  Scenario: The category box suggests the categories already used in the experiment
+    Given a workbench cell the person rated, and categories used elsewhere in the experiment
+    When the comment box is open
+    Then the category box offers those categories
+
+  @integration
+  Scenario: A category is saved with the verdict
+    Given a workbench cell the person rated
+    When they type a category and press Save
+    Then the verdict is saved again with that category and the box closes
+
+  @integration
+  Scenario: A typed category is saved when the box is dismissed
+    Given a workbench cell the person rated and a category typed but not saved
+    When the box is dismissed
+    Then the category is saved
+
+  @integration
+  Scenario: A category that is refused says why beside the field and is not sent
+    Given a workbench cell the person rated
+    When they type a category made only of hidden characters
+    Then the field shows the reason, Save does not send it and dismissing does not save it
+
+  @integration
+  Scenario: Dismissing an emptied category box clears the category
+    Given a workbench cell whose verdict holds a category
+    When the person empties the category box and presses Escape
+    Then the verdict is saved with an empty category, as dismissing saves an emptied comment
+
+  @integration
+  Scenario: The category box is named by a tag icon and a label once it holds text
+    Given a workbench cell the person rated
+    When the comment box is open
+    Then the category field shows a tag icon and its label, which stay when it is filled
+
+  @integration
+  Scenario: Colleagues' categories are read in the list of people
+    Given a cell a colleague rated with a category
+    When the marker is opened
+    Then the colleague's category shows beside their verdict
+
+  @unit
+  Scenario: A rating on a traced output is also an annotation on its trace
+    Given a stored output with a trace
+    When a person rates it with a comment
+    Then the trace holds an annotation by that person with the same thumb and comment
+
+  @unit
+  Scenario: Changing a rating changes the same annotation
+    Given a person's rating that is also an annotation on the trace
+    When they flip the thumb
+    Then the same annotation holds the new thumb and keeps its comment and scores
+
+  @unit
+  Scenario: Flipping the thumb keeps a comment edited in the annotation drawer
+    Given a person's rating whose annotation comment they later changed in the annotation drawer
+    When they flip the thumb without sending a comment
+    Then the annotation keeps the drawer comment
+    And a comment sent with a later rating replaces it
+
+  @unit
+  Scenario: Two people rating one traced output leave one annotation each
+    Given two people who rate the same traced output
+    Then the trace holds one annotation per person
+
+  @unit
+  Scenario: Clearing a rating removes its annotation from the trace
+    Given a person's rating that is also an annotation on the trace
+    When they remove the rating
+    Then the annotation is gone, and an annotation already deleted does not stop the removal
+    And clearing someone else's rating is refused and leaves their annotation
+
+  @unit
+  Scenario: Clearing a rating names the experiment it was given in
+    Given a person's rating in one experiment that is also an annotation on the trace
+    When they ask to remove it while naming another experiment of the project
+    Then the removal is refused and both the rating and its annotation stay
+
+  @unit
+  Scenario: Clearing a rating keeps the scores its annotation gained
+    Given a person's rating whose annotation they later gave scores in the annotation drawer
+    When they remove the rating
+    Then the annotation stays with its scores and comment, without the thumb
+
+  @unit
+  Scenario: Clearing a rating whose annotation could not be removed can be asked again
+    Given a person's rating whose annotation cannot be removed right now
+    When they remove the rating
+    Then the removal is refused and the rating stays
+    And asking again once the annotation module answers removes both
+
+  @unit
+  Scenario: A rating on an output without a trace adds no annotation
+    Given a stored output with no trace
+    When a person rates it
+    Then the verdict is stored and no annotation is written
+
+  @unit
+  Scenario: A failed annotation write never refuses the rating
+    Given the annotation module fails
+    When a person rates a traced output
+    Then the verdict is saved
+
+  @integration
+  Scenario: The verdicts are read only where experiments:view is asked
+    Given a run with a verdict on one output
+    When the project's key reads the run's results, which asks evaluations:view
+    Then the response carries no verdicts, which only the feedback read returns
+
+  @unit
+  Scenario: The CSV export has a rating block per target after the other columns
+    Given a run with verdicts on two outputs of one target
+    When the run is exported as CSV
+    Then each target has thumbs up, thumbs down and feedback columns at the end
+    And each row holds the counts and the comments of its own output
+
+  @unit
+  Scenario: A CSV export without the verdicts keeps the old columns
+    Given the verdicts could not be read
+    When the run is exported as CSV
+    Then the export has no rating columns
+
+  @unit
+  Scenario: The TypeScript SDK puts each verdict on its result row
+    Given a results read with verdicts on a traced and an untraced output
+    When the SDK maps it to rows
+    Then each row holds only the verdicts of its own target and output
+
+  @unit
+  Scenario: The TypeScript SDK reads the verdicts from the feedback route
+    Given a finished run whose verdicts the server capped to the newest
+    When the SDK reads the run's results
+    Then the rows carry the verdicts read from the feedback route and the run says they are truncated
+    And a key the feedback read refuses still gets its results, with the verdicts marked unavailable
+    And a feedback read that does not answer in time is given up, with the verdicts marked unavailable
+
+  @unit
+  Scenario: The Python SDK's DataFrame carries the thumbs people gave on each output
+    Given a results read with verdicts on a traced and an untraced output
+    When the DataFrame is built
+    Then each row has thumbs_up and thumbs_down counts and a feedback list of its own verdicts
+    And a dataset column with one of those names keeps its values, the thumbs taking a "_" name
+
+  @unit
+  Scenario: The Python SDK says when the verdicts are partial or could not be read
+    Given a run whose feedback read is capped or refused
+    When the SDK reads the run's results
+    Then the DataFrame's attrs say "truncated" or "unavailable" and the results still come back
+    And a run with no rows yet still carries that status and the thumbs column names
+
+  @unit
+  Scenario: The Python SDK matches verdicts by the run's own row, whatever the dataset holds
+    Given an untraced output whose dataset entry has its own "index" field
+    When the DataFrame is built with a verdict on that output
+    Then the verdict lands on the output's row, not on the row the dataset field names

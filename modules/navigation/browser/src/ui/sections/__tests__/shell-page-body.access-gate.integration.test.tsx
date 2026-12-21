@@ -18,6 +18,7 @@ import { ShellPageBody } from "../shell-page-body.tsx";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     limits: { getUsage: { useQuery: () => ({ data: undefined }) } },
     user: { getSsoStatus: { useQuery: () => ({ data: undefined }) } },
     governance: {

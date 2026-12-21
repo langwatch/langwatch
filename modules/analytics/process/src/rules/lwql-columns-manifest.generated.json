@@ -2026,6 +2026,21 @@
           "name": "CostUsd",
           "type": "Nullable(Float64)",
           "comment": ""
+        },
+        {
+          "name": "JudgeInputTokens",
+          "type": "Nullable(UInt64)",
+          "comment": ""
+        },
+        {
+          "name": "JudgeCacheReadTokens",
+          "type": "Nullable(UInt64)",
+          "comment": ""
+        },
+        {
+          "name": "BatchPeriodEnd",
+          "type": "Nullable(DateTime64(3))",
+          "comment": ""
         }
       ]
     },
@@ -7153,6 +7168,48 @@
         {
           "name": "Revision",
           "type": "UInt64",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "name": "trace_labels",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, TraceId, Label, Source",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Label",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Source",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Removed",
+          "type": "UInt8",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
           "comment": ""
         },
         {

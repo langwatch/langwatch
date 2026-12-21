@@ -98,6 +98,7 @@ describe("given a project whose traces history is four times the shared long-his
     harness = await startLangWatchQLClickHouse({
       suite: "keyed-floor-scale",
       facts: "migrated",
+      server: "native-when-configured",
     });
     await provisionLongHistoryViews({ harness });
     seedSeconds = await seedLongHistory({

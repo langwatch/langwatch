@@ -41,3 +41,9 @@ export interface AutomationPersistCapCountSchema extends Named<
 export const automationPersistCapCountSchema: AutomationPersistCapCountSchema =
   automationPersistCapCountSchemaDefinition;
 export type AutomationPersistCapCount = z.infer<typeof automationPersistCapCountSchema>;
+
+/**
+ * Matches a per-row notify action lists a day per trigger (actions.md 2.4). Past it a digest says
+ * only how many more matched, with a link, and no sent row is written for them.
+ */
+export const TRIGGER_NOTIFY_DAILY_CEILING = 2_000;

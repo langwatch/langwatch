@@ -784,6 +784,22 @@ export interface LwqlPrismaRows {
     readonly dailyCapUsd: "Float?";
     readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
+    readonly systemCreated: "Boolean";
+    readonly batchStartsAt: "DateTime?";
+  };
+  readonly OnlineEvaluationBatchWindow: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly periodStart: "DateTime";
+    readonly periodEnd: "DateTime";
+    readonly status: "String";
+    readonly matched: "Int";
+    readonly sent: "Int";
+    readonly error: "String?";
+    readonly startedAt: "DateTime";
+    readonly finishedAt: "DateTime?";
+    readonly reportedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -808,6 +824,27 @@ export interface LwqlPrismaRows {
     readonly p95Distance: "Float";
     readonly automaticallyGenerated: "Boolean";
     readonly lastEventId: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly EvaluationTopic: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly name: "String";
+    readonly centroid: "Json";
+    readonly p95Distance: "Float";
+    readonly embeddingsModel: "String";
+    readonly createdAt: "DateTime";
+  };
+  readonly TopicDefaultEvaluation: {
+    readonly projectId: "String";
+    readonly evaluatorId: "String";
+    readonly monitorId: "String?";
+    readonly monitorCreated: "Boolean";
+    readonly backfillAfter: "String?";
+    readonly movedAt: "DateTime?";
+    readonly version: "Int";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1074,9 +1111,9 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly data: "Json";
     readonly status: "String";
-    readonly score: "Float";
+    readonly score: "Float?";
     readonly label: "String?";
-    readonly passed: "Boolean";
+    readonly passed: "Boolean?";
     readonly details: "String";
     readonly cost: "Float";
     readonly datasetSlug: "String";
@@ -1094,6 +1131,10 @@ export interface LwqlPrismaRows {
     readonly actionParams: "Json";
     readonly filters: "Json";
     readonly filterQuery: "String?";
+    readonly query: "String?";
+    readonly matchPlan: "Json?";
+    readonly monitorId: "String?";
+    readonly queryMigration: "Json?";
     readonly lastRunAt: "Float";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1211,6 +1252,7 @@ export interface LwqlPrismaRows {
     readonly userId: "String?";
     readonly verdict: "String";
     readonly comment: "String?";
+    readonly category: "String?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1464,6 +1506,8 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly resolvedAt: "DateTime?";
     readonly openIncidentKey: "String?";
+    readonly groupKey: "String?";
+    readonly sendPendingAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
@@ -1866,7 +1910,10 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly copiedFromEvaluatorId: "String?";
+    readonly templateId: "String?";
+    readonly templateVersion: "Int?";
     readonly archivedAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1883,6 +1930,7 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
     readonly authorKind: "String?";
@@ -3103,6 +3151,77 @@ export interface LwqlPrismaRows {
     readonly seats: "Int";
     readonly createdAt: "DateTime";
     readonly notifiedAt: "DateTime?";
+  };
+  readonly CreditPurchase: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly stripePaymentIntentId: "String?";
+    readonly stripeInvoiceId: "String?";
+    readonly purchasedByUserId: "String?";
+    readonly purchasedAt: "DateTime";
+    readonly expiresAt: "DateTime";
+    readonly state: "String";
+    readonly disputedAt: "DateTime?";
+    readonly keptAt: "DateTime?";
+    readonly refundedAt: "DateTime?";
+    readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditAutoTopUpAgreement: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly status: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly thresholdUsdCents: "Int";
+    readonly monthlyLimitUsdCents: "Int";
+    readonly stripeCustomerId: "String";
+    readonly stripePaymentMethodId: "String";
+    readonly cardBrand: "String";
+    readonly cardLast4: "String";
+    readonly termsVersion: "String";
+    readonly termsText: "String";
+    readonly agreedByUserId: "String?";
+    readonly agreedAt: "DateTime";
+    readonly stripeCheckoutSessionId: "String";
+    readonly inFlightAttemptId: "String?";
+    readonly pausedAt: "DateTime?";
+    readonly confirmMailPending: "Boolean";
+    readonly limitNoticeMonth: "String?";
+    readonly endedAt: "DateTime?";
+    readonly endReason: "String?";
+    readonly endedByUserId: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditAutoTopUpAttempt: {
+    readonly id: "String";
+    readonly agreementId: "String";
+    readonly organizationId: "String";
+    readonly amountUsdCents: "Int";
+    readonly chargedAmountMinor: "Int";
+    readonly chargedCurrency: "String";
+    readonly status: "String";
+    readonly stripeInvoiceId: "String?";
+    readonly confirmUrl: "String?";
+    readonly failureCode: "String?";
+    readonly startedAt: "DateTime";
+    readonly settledAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditPaymentFailureNotice: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly claimedAt: "DateTime";
+    readonly createdAt: "DateTime";
   };
   readonly InstanceIdentity: {
     readonly id: "String";

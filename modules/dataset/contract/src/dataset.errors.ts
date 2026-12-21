@@ -146,6 +146,23 @@ export class DuplicateRecordIdError extends HandledError {
 }
 
 /**
+ * A write that skips ids it already holds named an id another dataset holds: a record id is
+ * unique across datasets, so the row cannot be added here and is not counted as written.
+ */
+export class DatasetRecordIdTakenError extends HandledError {
+  declare readonly code: "dataset_record_id_taken";
+
+  constructor(recordIds: readonly string[]) {
+    super(
+      "dataset_record_id_taken",
+      `Record ids already used by another dataset: ${recordIds.slice(0, 5).join(", ")}`,
+      { httpStatus: 409, fault: "customer", meta: { recordIds: recordIds.slice(0, 20) } },
+    );
+    this.name = "DatasetRecordIdTakenError";
+  }
+}
+
+/**
  * Thrown when a dataset's persisted columnTypes is not a valid array of {name, type} objects.
  * This indicates a data integrity issue — the schema stored in the database is corrupt.
  */

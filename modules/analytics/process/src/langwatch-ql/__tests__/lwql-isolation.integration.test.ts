@@ -22,6 +22,7 @@ import {
   selectRows,
   selectScalar,
   startLangWatchQLClickHouse,
+  requireContainer,
 } from "./lwql-clickhouse-harness.ts";
 import {
   lwqlQueryMaskingConfigFile,
@@ -78,7 +79,7 @@ describe("given LangWatchQL provisioned on a real ClickHouse with two tenants", 
       `CREATE USER ${name} IDENTIFIED WITH plaintext_password BY '${password}'`,
       ...grants.map((grant) => `GRANT ${grant} TO ${name}`),
     ]);
-    const client = createClient({ url: harness.container.getHttpUrl(), username: name, password });
+    const client = createClient({ url: harness.httpUrl, username: name, password });
     opened.push(client);
     return client;
   }
@@ -347,7 +348,7 @@ describe("given LangWatchQL provisioned on a real ClickHouse with two tenants", 
       });
       const marker = `result-cache-${freshCapability().slice(0, 12)}`;
       const statement = `SELECT count() AS value FROM ${database}.traces WHERE TraceId != '${marker}'`;
-      await harness.container.exec([
+      await requireContainer(harness).exec([
         "sh",
         "-c",
         `printf '%s' '${DEFAULT_PROFILE_OPENED}' > ${DEFAULT_PROFILE_FILE}`,
@@ -385,7 +386,7 @@ describe("given LangWatchQL provisioned on a real ClickHouse with two tenants", 
         expect(counts).toEqual({ a1: control.tenantA, b: control.tenantB, a2: control.tenantA });
         expect(Number(entries)).toBe(0);
       } finally {
-        await harness.container.exec(["rm", "-f", DEFAULT_PROFILE_FILE]);
+        await requireContainer(harness).exec(["rm", "-f", DEFAULT_PROFILE_FILE]);
         await harness.applyAsAdmin(["SYSTEM RELOAD CONFIG", "SYSTEM RELOAD USERS"]);
       }
     });

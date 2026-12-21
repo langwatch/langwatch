@@ -71,7 +71,11 @@ describe("given a traces read refused on a lowered profile ceiling", () => {
   };
 
   beforeAll(async () => {
-    harness = await startLangWatchQLClickHouse({ suite: "limit_refusal_reads", facts: "migrated" });
+    harness = await startLangWatchQLClickHouse({
+      suite: "limit_refusal_reads",
+      facts: "migrated",
+      server: "native-when-configured",
+    });
     const { names, factDatabase: facts } = harness;
     await harness.applyAsAdmin([
       ...LangWatchQLViewProvisioningService.create().setupStatements({

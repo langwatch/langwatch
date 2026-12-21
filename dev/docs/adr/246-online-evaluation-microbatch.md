@@ -4,7 +4,13 @@
 
 **Status:** Proposed
 
-> One line: behind `release_online_evaluations_microbatch`, a settled trace whose monitor's plan
+**Amended by:** [ADR-254](254-online-evaluation-dependent-runs.md) decisions 0, 1, 2 and 3: a plan
+with `runsAfter` is queued when the result it reads lands, not on arrival (decision 1); the queue
+holds slots, the trace id or the trace and a dependent run's id (decision 2); the three ticks such
+a plan waits start when that result lands (decision 5); and a matched run's job id is its slot
+(decision 6).
+
+> One line: behind `release_online_evaluations_editor`, a settled trace whose monitor's plan
 > runs on the micro-batch is queued per monitor in Redis instead of dropped; a global 60 second
 > tick sends one run per project with queued traces, which checks up to 1,000 traces per pass with
 > one `page { traceIds }` pass of the monitor's stored statement, sends `executeEvaluation` for
@@ -24,13 +30,13 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
 
 ## Decision
 
-1. **Queue on arrival.** With `release_online_evaluations_editor` and
-   `release_online_evaluations_microbatch` on, the preparation of an arriving run whose monitor
+1. **Queue on arrival.** With `release_online_evaluations_editor` on, the
+   preparation of an arriving run whose monitor
    holds a version 2 micro-batch plan at trace level queues the trace and drops the run with no
    event, after the settle delay, the command's dedup, the confirmed-organization check and
    sampling, so the queue holds only traces that would be judged. The entry keeps the command's
    trace fields without the captured input and output, keyed by trace id; a trace already queued
-   for the monitor keeps its first entry. With the micro-batch flag off, the plan is dropped on
+   for the monitor keeps its first entry. With the editor flag off, the plan is dropped on
    arrival as ADR-239 says.
 2. **Redis layout.** Per project, one hash slot (`evaluation:microbatch:{<projectId>}:*`): the
    set of monitors with queued traces, and per monitor a sorted set of trace ids by when they were
@@ -80,9 +86,28 @@ a draft's matched traces and variables through analytics' `keys` and `page` pass
    without variables keeps the monitor's own mappings. Variables over 256 KB end as a reported skip
    naming why. The run then takes the online path: the daily cap hold (ADR-241), the receipt, the
    reported event.
-7. **Flag.** `release_online_evaluations_microbatch`, per project or organization, also read by
+7. **Flag.** `release_online_evaluations_editor`, per project or organization, also read by
    the editor: on, the condition form offers a custom condition (SQL over the traces view), and
    What to evaluate says when the query runs once a minute.
+
+8. **A match is judged by the revision it was matched at.** The run reads the monitor once per
+   tick, with its evaluator at its label or the latest, and the sent command's `microbatch` names
+   that evaluator and version (`evaluator: { id, version }`, null with no evaluator) and carries
+   the monitor's settings (`parameters`). The match is judged with those settings, since a Save of
+   a new judge resets them, and, when the monitor runs a newer version by the time the command is
+   prepared, with the matched version's type, config and engine, read through
+   `EvaluatorApi.getById`. Whether the match still runs on the micro-batch is decided by the
+   monitor as saved now; whether it reads variables or mappings is decided by the version that
+   judges it. It is not sampled again, as it was sampled when queued. A run judged at an older
+   version does not count toward the monitor's error rate, so it cannot pause the revision that
+   replaced it. The statement has no version of its own: a match keeps the variables its
+   statement selected. The match is dropped, logged with its reason and reported as skipped only
+   on a retry, when the online evaluation was turned off since, runs another evaluator (or none,
+   or one where it had none), or the version can no longer be read (the evaluator was archived or
+   deleted). A command that names no evaluator was sent by a release before this decision and is
+   judged with the current version and settings. One sent successfully is judged within a tick;
+   one whose send failed stays queued with its payload and is sent again on later ticks without a
+   tick counted, so it can outlive the rollout by more than a tick until a send succeeds.
 
 ## Rationale / Trade-offs
 

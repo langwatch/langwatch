@@ -37,6 +37,8 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { findRegisteredRefusals } from "../../rules/better-auth-error-code.rules.ts";
+import { isClaudeCallbackWithoutIssuer } from "../../rules/claude-callback-issuer.rules.ts";
+import { isClaudeIdTokenRequest } from "../../rules/claude-id-token-route.rules.ts";
 import { getAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
 import {
   ID_TOKEN_MAX_AGE_SECONDS,
@@ -46,7 +48,11 @@ import {
   findSubmittedAddresses,
   isLockoutCountedPath,
 } from "../../rules/sign-in-identifier-hash.rules.ts";
-import { withSocialProviderBases } from "../../rules/social-provider-bases.rules.ts";
+import {
+  trimSocialBase,
+  withGenericOAuthBases,
+  withSocialProviderBases,
+} from "../../rules/social-provider-bases.rules.ts";
 import { findSsoDiscoveryRefusals } from "../../rules/sso-discovery-refusal.rules.ts";
 import { resolveTrustedOrigins } from "../../rules/trusted-origins.rules.ts";
 import type {
@@ -403,13 +409,53 @@ async function refuseLockedOutAddress({
   await signInLockout.refuseIfLockedOut({ identifier: attempted });
 }
 
+/**
+ * Anthropic sends `iss` on every Claude redirect and requires it checked; better-auth compares it
+ * only when present, so a Claude callback without one goes no further (ADR-268 decision 4).
+ */
+export function refuseClaudeCallbackWithoutIssuer({
+  pathname,
+  query,
+  body,
+  redirect,
+  errorPageUrl,
+}: {
+  pathname: string;
+  query: unknown;
+  body: unknown;
+  redirect: (url: string) => unknown;
+  errorPageUrl: string;
+}): void {
+  if (!isClaudeCallbackWithoutIssuer({ pathname, query, body })) return;
+  logger.warn({ path: pathname }, "Refused a Claude callback that carried no issuer");
+  throw redirect(`${errorPageUrl}?error=issuer_missing`);
+}
+
+/** A Claude ID token posted straight to better-auth goes no further (ADR-268 decision 3). */
+export function refuseClaudeIdTokenRequest({
+  pathname,
+  body,
+}: {
+  pathname: string;
+  body: unknown;
+}): void {
+  if (!isClaudeIdTokenRequest({ pathname, body })) return;
+  logger.warn({ path: pathname }, "Refused a Claude ID token posted outside the callback");
+  throw APIError.from("BAD_REQUEST", {
+    code: "CLAUDE_ID_TOKEN_UNSUPPORTED",
+    message: "Sign in with Claude completes only through Claude's own redirect.",
+  });
+}
+
 function createBeforeRequestHook({
   federation,
   shadow,
   signInLockout,
   addressRoutesToConnection,
   repo,
+  errorPageUrl,
 }: {
+  errorPageUrl: string;
   federation: BetterAuthFederation;
   shadow: SignInRouterShadow;
   signInLockout: SignInAttemptCounter;
@@ -420,6 +466,14 @@ function createBeforeRequestHook({
     const url = ctx.request?.url ?? "";
     const pathname = normalizedRequestPathname(url);
 
+    refuseClaudeCallbackWithoutIssuer({
+      pathname,
+      query: ctx.query,
+      body: ctx.body,
+      redirect: (target) => ctx.redirect(target),
+      errorPageUrl,
+    });
+    refuseClaudeIdTokenRequest({ pathname, body: ctx.body });
     await refuseLockedOutAddress({ pathname, body: ctx.body, signInLockout });
     refuseDirectEmailSignUp(pathname);
     refuseDirectTwoStepDisable(pathname);
@@ -930,6 +984,7 @@ export const createAuthOptions = ({
    */
   hooks: {
     before: createBeforeRequestHook({
+      errorPageUrl: `${deployment.baseUrl}/auth/error`,
       federation,
       shadow,
       signInLockout,
@@ -970,7 +1025,16 @@ function genericOAuthPlugins(
   deployment: BetterAuthDeploymentConfiguration,
 ): NonNullable<BetterAuthOptions["plugins"]> {
   if (deployment.genericOAuthConfigs.length === 0) return [];
-  return [resilientGenericOAuth({ config: [...deployment.genericOAuthConfigs] })];
+  const bases = deployment.socialProviderBases ?? {};
+  if (deployment.isProduction && trimSocialBase(bases.claude)) {
+    logger.warn("CLAUDE_SIGN_IN_BASE is ignored in production: Claude reads Anthropic's discovery");
+  }
+  const config = withGenericOAuthBases({
+    configs: deployment.genericOAuthConfigs,
+    bases,
+    isProduction: deployment.isProduction,
+  });
+  return [resilientGenericOAuth({ config })];
 }
 
 /**

@@ -65,11 +65,11 @@ describe("given a code access card that asked for a folder", () => {
     });
 
     /** @scenario "Choosing the local folder records a request the CLI can find" */
-    it("expires in fifteen minutes and the caller's own list finds it", async () => {
+    it("expires in thirty minutes and the caller's own list finds it", async () => {
       const request = await create();
 
       expect(request.expiresAt - request.createdAt).toBe(CONTROL_REQUEST_TTL_MS);
-      expect(CONTROL_REQUEST_TTL_MS).toBe(15 * 60 * 1000);
+      expect(CONTROL_REQUEST_TTL_MS).toBe(30 * 60 * 1000);
       const open = await service.listOpen({ projectId, userId });
       expect(open.map((row) => row.id)).toEqual([request.id]);
       expect(request.command).toContain("langy --share-control");
@@ -175,7 +175,55 @@ describe("given a code access card that asked for a folder", () => {
     });
   });
 
-  describe("when the fifteen minutes have passed", () => {
+  describe("when a renewal and the terminal settle the same request", () => {
+    it("lets exactly one of them win", async () => {
+      const request = await create();
+
+      await service.cancel({ requestId: request.id, userId, projectId });
+
+      expect(await service.replace(request.id)).toBe(false);
+      expect(await service.wasDeclined(request.id)).toBe(true);
+    });
+
+    /** @scenario "A cancel that comes after the request was settled is refused" */
+    it("refuses the terminal's refusal of a request a renewal already replaced", async () => {
+      const request = await create();
+
+      expect(await service.replace(request.id)).toBe(true);
+
+      await expect(
+        service.cancel({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      expect(await service.wasDeclined(request.id)).toBe(false);
+    });
+
+    it("refuses the approval of a request a renewal already replaced", async () => {
+      const request = await create();
+
+      expect(await service.replace(request.id)).toBe(true);
+
+      await expect(
+        service.approve({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      expect(await service.wasDeclined(request.id)).toBe(false);
+    });
+  });
+
+  describe("when an approval cannot mint the session key", () => {
+    /** @scenario "An approval that cannot mint the session key leaves the request unspent" */
+    it("gives the claim back, so the request does not read as a folder on its way", async () => {
+      const request = await create();
+      mint.mockRejectedValueOnce(new Error("minting failed"));
+
+      await expect(service.approve({ requestId: request.id, userId, projectId })).rejects.toThrow(
+        "minting failed",
+      );
+
+      expect(await service.wasApproved(request.id)).toBe(false);
+    });
+  });
+
+  describe("when the thirty minutes have passed", () => {
     /** @scenario "An expired request is refused with the reason" */
     it("refuses the approval as expired, not as unknown", async () => {
       const request = await create();
@@ -198,6 +246,36 @@ describe("given a code access card that asked for a folder", () => {
       await expect(
         service.approve({ requestId: request.id, userId, projectId }),
       ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+    });
+
+    it("remembers the refusal after the request's own time is over", async () => {
+      const request = await create();
+      expect(await service.wasDeclined(request.id)).toBe(false);
+
+      await service.cancel({ requestId: request.id, userId, projectId });
+      now += CONTROL_REQUEST_TTL_MS + 1;
+
+      expect(await service.wasDeclined(request.id)).toBe(true);
+    });
+
+    it("refuses a cancel that loses to an approval in flight, and reopens on a failed mint", async () => {
+      const request = await create();
+      let failMint: (error: Error) => void = () => undefined;
+      mint.mockImplementationOnce(() => new Promise((_resolve, reject) => (failMint = reject)));
+      const approving = service.approve({ requestId: request.id, userId, projectId });
+      await vi.waitFor(() => expect(mint).toHaveBeenCalled());
+
+      await expect(
+        service.cancel({ requestId: request.id, userId, projectId }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+      failMint(new Error("minting failed"));
+      await expect(approving).rejects.toThrow("minting failed");
+
+      expect(await service.wasApproved(request.id)).toBe(false);
+      expect(await service.wasDeclined(request.id)).toBe(false);
+      expect((await service.listOpen({ projectId, userId })).map((row) => row.id)).toEqual([
+        request.id,
+      ]);
     });
   });
 

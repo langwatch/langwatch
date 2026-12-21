@@ -13,6 +13,7 @@ from ..models.get_api_evaluators_versions_response_200_data_item_author_kind_typ
 from ..models.get_api_evaluators_versions_response_200_data_item_type import (
     GetApiEvaluatorsVersionsResponse200DataItemType,
 )
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.get_api_evaluators_versions_response_200_data_item_author_type_0 import (
@@ -44,6 +45,7 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
         author (GetApiEvaluatorsVersionsResponse200DataItemAuthorType0 | None):
         created_at (datetime.datetime):
         labels (list[str]):
+        workflow_version_id (None | str | Unset):
     """
 
     id: str
@@ -60,6 +62,7 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
     author: GetApiEvaluatorsVersionsResponse200DataItemAuthorType0 | None
     created_at: datetime.datetime
     labels: list[str]
+    workflow_version_id: None | str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_evaluators_versions_response_200_data_item_author_type_0 import (
@@ -105,6 +108,12 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
 
         labels = self.labels
 
+        workflow_version_id: None | str | Unset
+        if isinstance(self.workflow_version_id, Unset):
+            workflow_version_id = UNSET
+        else:
+            workflow_version_id = self.workflow_version_id
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -125,6 +134,8 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
                 "labels": labels,
             }
         )
+        if workflow_version_id is not UNSET:
+            field_dict["workflowVersionId"] = workflow_version_id
 
         return field_dict
 
@@ -207,6 +218,15 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
 
         labels = cast(list[str], d.pop("labels"))
 
+        def _parse_workflow_version_id(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        workflow_version_id = _parse_workflow_version_id(d.pop("workflowVersionId", UNSET))
+
         get_api_evaluators_versions_response_200_data_item = cls(
             id=id,
             evaluator_id=evaluator_id,
@@ -222,6 +242,7 @@ class GetApiEvaluatorsVersionsResponse200DataItem:
             author=author,
             created_at=created_at,
             labels=labels,
+            workflow_version_id=workflow_version_id,
         )
 
         return get_api_evaluators_versions_response_200_data_item

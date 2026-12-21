@@ -1,0 +1,86 @@
+/**
+ * The verdict one guardrail gives the Go data plane: allow, or a block naming the guardrail's id.
+ * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
+ */
+
+import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+
+type GuardrailDecision = "allow" | "block" | "modify";
+
+export type GuardrailCheckVerdict = {
+  decision: GuardrailDecision;
+  reason: string | null;
+  modified_content: Record<string, unknown> | null;
+  policies_triggered: string[];
+};
+
+/** The guardrail a verdict is for, as far as its verdict reads it. */
+type GuardrailIdentity = { id: string; name: string; failureMode: string };
+
+export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
+  decision: "allow",
+  reason: null,
+  modified_content: null,
+  policies_triggered: [],
+};
+
+/**
+ * An evaluator that cannot produce a verdict is not the same as one that
+ * passed. FAIL_CLOSED is the default precisely so that a broken evaluator
+ * cannot quietly disable the protection an operator switched on.
+ */
+export function guardrailFailureVerdict({
+  guardrail,
+  reason,
+}: {
+  guardrail: Pick<GuardrailIdentity, "id" | "failureMode">;
+  reason: string;
+}): GuardrailCheckVerdict {
+  if (guardrail.failureMode === "FAIL_OPEN") {
+    return GUARDRAIL_ALLOW;
+  }
+
+  return {
+    decision: "block",
+    reason,
+    modified_content: null,
+    // The id, not the name: names are user-editable and not unique, while
+    // the data plane and the audit trail treat the id as the policy handle.
+    policies_triggered: [guardrail.id],
+  };
+}
+
+/** The verdict an evaluator's result gives: a failed run fails by the guardrail's mode. */
+export function guardrailVerdictOf({
+  guardrail,
+  result,
+}: {
+  guardrail: GuardrailIdentity;
+  result: SingleEvaluationResult;
+}): GuardrailCheckVerdict {
+  if (result.status === "error") {
+    // The provider's message can quote the key it refused, so a block carries only the hint.
+    const { kind, hint } = evaluatorFailureOf(result.details);
+
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: `Guardrail "${guardrail.name}" could not run (${kind}). ${hint}`,
+    });
+  }
+
+  if (result.status === "skipped") {
+    return GUARDRAIL_ALLOW;
+  }
+
+  if (result.passed === false) {
+    return {
+      decision: "block",
+      reason: result.details ?? `${guardrail.name} did not pass`,
+      modified_content: null,
+      policies_triggered: [guardrail.id],
+    };
+  }
+
+  return GUARDRAIL_ALLOW;
+}

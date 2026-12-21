@@ -90,7 +90,7 @@ export const ALERT_TEMPLATE_VARIABLES: VariableInfo[] = [
   },
   {
     path: "reason",
-    type: "'real-time' | 'heartbeat-absence' | 'heartbeat-resolve'",
+    type: "'real-time' | 'heartbeat-absence' | 'heartbeat-resolve' | 'scheduled-check'",
     description: "Why the automation fired.",
   },
   {

@@ -21,10 +21,10 @@ import {
 } from "../../../model/experiments/experiment-list-targets.ts";
 import { testedOnOf } from "../../../model/experiments/experiment-list-tested-on.ts";
 import { ExperimentRunsTable } from "../../blocks/experiments/experiment-runs-table.tsx";
+import { ExperimentSampleItems } from "../../blocks/experiments/experiment-sample-items.tsx";
 import { ExperimentTargetsTable } from "../../blocks/experiments/experiment-targets-table.tsx";
-import { ExperimentTestedOn } from "../../blocks/experiments/experiment-tested-on.tsx";
 
-export const LIST_COLUMN_COUNT = 8;
+export const LIST_COLUMN_COUNT = 9;
 
 /** The list's own box (a size container, see the page) less its two 1px borders. */
 const PANEL_WIDTH = "calc(100cqw - 2px)";
@@ -69,17 +69,17 @@ function costNoteOf({ ended, reused }: { ended: boolean; reused: boolean }): str
 }
 
 /**
- * What an opened row shows, on one left edge: what the latest run was tested on, every target of
- * that run, and the run history. The metric it reads is the one the row leads with.
+ * What an opened row shows, on one left edge: a few sample items of the latest run, every target
+ * of that run, and the run history. The metric it reads is the one the row leads with.
  */
 export function ExperimentRowDetails({
   experimentId,
   displayName,
   datasetName,
   projectId,
-  hasRuns,
   runsQuery,
   runs,
+  running,
   fresh,
   metric,
   resultsHref,
@@ -90,10 +90,11 @@ export function ExperimentRowDetails({
   displayName: string;
   datasetName: string | undefined;
   projectId: string;
-  hasRuns: boolean;
   runsQuery: RunsQueryState;
   /** Oldest first. */
   runs: ExperimentRun[];
+  /** The latest run is still going, so a run with no result yet is waiting for one. */
+  running: boolean;
   /** The runs are the ones the list describes; items are asked for only then. */
   fresh: boolean;
   metric: ListMetric | undefined;
@@ -126,7 +127,7 @@ export function ExperimentRowDetails({
   // Half-done items of a run that has ended are not drawn while the newer ones are on their way.
   const itemsBehind = !!run && items.itemsBehind;
   const shown = itemsBehind ? undefined : run;
-  const runsBehind = hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError;
+  const runsBehind = !fresh && !!runsQuery.data && !runsQuery.isError;
 
   return (
     <ListTable.SpanRow
@@ -139,25 +140,19 @@ export function ExperimentRowDetails({
         left={0}
         width={PANEL_WIDTH}
         bg="bg.subtle"
-        borderLeftWidth="2px"
-        borderLeftColor="orange.solid"
         borderTopWidth="1px"
         borderTopColor="border.muted"
-        paddingLeft="54px"
+        paddingLeft="52px"
         paddingRight={4}
-        paddingY={2}
+        paddingTop={1}
+        paddingBottom={1}
         onClick={(e) => e.stopPropagation()}
       >
-        {!hasRuns && (
-          <Text textStyle="bodySm" color="fg.muted" paddingY={2}>
-            No runs yet.
-          </Text>
-        )}
         {(runsQuery.isLoading ||
           items.isLoading ||
           itemsBehind ||
           (runsBehind && runsQuery.busy) ||
-          (hasRuns && !runsQuery.data && !runsQuery.isError)) && (
+          (!runsQuery.data && !runsQuery.isError)) && (
           <SkeletonRows rows={2} label="Loading targets" />
         )}
         {runsBehind && !runsQuery.busy && (
@@ -186,11 +181,11 @@ export function ExperimentRowDetails({
         )}
         {!!runsQuery.data && !metric && (
           <Text textStyle="bodySm" color="fg.muted" paddingY={2}>
-            {noMetricNote(runs)}
+            {noMetricNote({ runs, running })}
           </Text>
         )}
         {shown && metric && testedOn && (
-          <ExperimentTestedOn testedOn={testedOn} datasetName={datasetName} />
+          <ExperimentSampleItems testedOn={testedOn} datasetName={datasetName} />
         )}
         {shown && metric && targets.length > 0 && (
           <ExperimentTargetsTable
@@ -208,23 +203,21 @@ export function ExperimentRowDetails({
         {metric && runs.length > 1 && (
           <ExperimentRunsTable runs={runs} metric={metric} resultsHref={resultsHref} />
         )}
-        <Flex justify="flex-end" gap={1} paddingBottom={1}>
-          {hasRuns && (
-            <Button asChild size="sm" variant="ghost">
-              <Link href={resultsHref} aria-label={`View results of ${displayName}`}>
-                <Eye size={14} /> View results
-              </Link>
-            </Button>
-          )}
+        <Flex justify="flex-end" gap={1}>
+          <Button asChild size="xs" variant="ghost">
+            <Link href={resultsHref} aria-label={`View results of ${displayName}`}>
+              <Eye size={14} /> View results
+            </Link>
+          </Button>
           {editHref && (
-            <Button asChild size="sm" variant="ghost">
+            <Button asChild size="xs" variant="ghost">
               <Link href={editHref} aria-label={`Edit ${displayName}`}>
                 <Pencil size={14} /> Edit
               </Link>
             </Button>
           )}
           <Button
-            size="sm"
+            size="xs"
             variant="ghost"
             aria-label={`Close details of ${displayName}`}
             onClick={onClose}

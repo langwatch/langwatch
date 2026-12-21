@@ -3,7 +3,7 @@
  * a fixed anchor, then 1,000 rows a day for 30 or 300 days, built from the columns manifest.
  * @see specs/lwql/dedup-floor.feature
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type { ClickHouseClient } from "@clickhouse/client";
 
 import {
   type ColumnsManifestColumn,
@@ -16,8 +16,6 @@ import {
   type LangWatchQLViewDefinition,
 } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import {
-  ADMIN_PASSWORD,
-  ADMIN_USER,
   type LangWatchQLClickHouseHarness,
   type LangWatchQLTenantFixture,
   selectRows,
@@ -90,6 +88,9 @@ const DECLARING = `${POSITION} IN (6, 7, 8)`;
  */
 const HINTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   gateway_budget_ledger_events: { Status: "'success'", Window: "'MINUTE'" },
+  trace_analytics: {
+    ConversationId: `concat({tenant:String}, '-conversation-', toString(intDiv(seed_t, 4)))`,
+  },
   stored_spans: { SpanName: "'claude_code.tool'" },
   log_records: { EventName: "'api_request_body'", ProviderSessionId: KEY },
   coding_agent_session_events: {
@@ -367,12 +368,7 @@ export async function seedHistory({
   );
 
   // One INSERT ... SELECT can outlast the driver's default 30 s on a slow runner.
-  const seeder = createClient({
-    url: harness.container.getHttpUrl(),
-    username: ADMIN_USER,
-    password: ADMIN_PASSWORD,
-    request_timeout: SEED_TIMEOUT_SECONDS * 1000,
-  });
+  const seeder = harness.openAdminClient({ requestTimeoutMs: SEED_TIMEOUT_SECONDS * 1000 });
   try {
     await mapConcurrently({
       items: written,

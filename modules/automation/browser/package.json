@@ -19,6 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@langwatch/analytics-client": "workspace:*",
     "@langwatch/analytics-filters": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/automation-contract": "workspace:*",
@@ -28,8 +29,10 @@
     "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/error-views": "workspace:*",
+    "@langwatch/evaluation-contract": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/monitor-client": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
     "@langwatch/project-contract": "workspace:*",
     "@langwatch/slack-contract": "workspace:*",
