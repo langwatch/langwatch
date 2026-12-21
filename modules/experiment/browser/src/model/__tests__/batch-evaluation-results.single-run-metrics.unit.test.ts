@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatRowCost,
+  rowSummaryTextOf,
   singleRunMetricsOf,
 } from "../batch-evaluation-results.single-run-metrics.ts";
 
@@ -60,9 +61,13 @@ describe("singleRunMetricsOf", () => {
       ],
     });
 
-    expect(metrics.rowSummaries.get(0)).toEqual({ input: "What is 2+2?", output: "4" });
-    expect(metrics.rowSummaries.get(1)?.input).toBe('{"text":"Capital?"}');
-    expect(metrics.rowSummaries.get(1)?.output).toContain('"city": "Paris"');
+    expect(rowSummaryTextOf(metrics.rowSummaries.get(0))).toEqual({
+      input: "What is 2+2?",
+      output: "4",
+    });
+    const second = rowSummaryTextOf(metrics.rowSummaries.get(1));
+    expect(second.input).toBe('{"text":"Capital?"}');
+    expect(second.output).toContain('"city": "Paris"');
   });
 
   /** @scenario "Each evaluator's scores, the row costs and the row durations become distributions" */

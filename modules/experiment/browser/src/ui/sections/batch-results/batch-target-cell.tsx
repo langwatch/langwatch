@@ -31,6 +31,7 @@ import { isRatableCell } from "../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../elements/evaluator/evaluator-result-cell.tsx";
 import { useEscapeHold } from "../../elements/result-feedback/use-escape-hold.ts";
 import type { BatchEvaluatorResult, BatchTargetOutput } from "../batch-evaluation-results.types.ts";
+import { OutputText } from "./output-text.tsx";
 import {
   type BatchCellFailure,
   type DescribeBatchCellFailure,
@@ -184,17 +185,6 @@ const CellFailure = ({
     </Tooltip>
   );
 };
-
-export const OutputText = ({ text, isTruncated }: { text: string; isTruncated: boolean }) => (
-  <Text textStyle="bodySm" whiteSpace="pre-wrap" wordBreak="break-word">
-    {text}
-    {isTruncated && (
-      <Box as="span" color="fg.subtle" textStyle="micro" marginLeft={1}>
-        (truncated)
-      </Box>
-    )}
-  </Text>
-);
 
 /**
  * The collapsed output, faded when it likely overflows: a heuristic rather than a

@@ -6,7 +6,7 @@
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { system } from "@langwatch/design-system/system";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { collapsedPreviewOf } from "../../../model/batch-evaluation-results.row-height.ts";
 import {
@@ -15,9 +15,10 @@ import {
   type MetricRowSummary,
   formatRowCost,
   positionOnAxis,
+  rowSummaryTextOf,
   type SingleRunMetrics,
 } from "../../../model/batch-evaluation-results.single-run-metrics.ts";
-import { OutputText } from "./batch-target-cell.tsx";
+import { OutputText } from "./output-text.tsx";
 import { formatLatency } from "./presentation.tsx";
 
 const STRIP_HEIGHT = 120;
@@ -77,44 +78,74 @@ const DotSummary = ({
   metric: MetricDistribution;
   point: MetricPoint;
   summary: MetricRowSummary | undefined;
-}) => (
-  <VStack align="start" gap={2} data-testid="metric-dot-summary">
-    <HStack justify="space-between" width="full" gap={3}>
-      <Text textStyle="caption" fontWeight="semibold">
-        Row {point.rowIndex + 1}
-      </Text>
-      <Text textStyle="caption">
-        {metric.name}:{" "}
-        <Box as="span" fontWeight="semibold">
-          {formatPointValue({ kind: metric.kind, value: point.value })}
-        </Box>
-      </Text>
-    </HStack>
-    <SummaryExcerpt label="Input" text={summary?.input ?? ""} />
-    <SummaryExcerpt label="Output" text={summary?.output ?? ""} />
-  </VStack>
-);
+}) => {
+  const text = rowSummaryTextOf(summary);
+  return (
+    <VStack align="start" gap={2} data-testid="metric-dot-summary">
+      <HStack justify="space-between" width="full" gap={3}>
+        <Text textStyle="caption" fontWeight="semibold">
+          Row {point.rowIndex + 1}
+        </Text>
+        <Text textStyle="caption">
+          {metric.name}:{" "}
+          <Box as="span" fontWeight="semibold">
+            {formatPointValue({ kind: metric.kind, value: point.value })}
+          </Box>
+        </Text>
+      </HStack>
+      <SummaryExcerpt label="Input" text={text.input} />
+      <SummaryExcerpt label="Output" text={text.output} />
+    </VStack>
+  );
+};
+
+const DOT_MOVES: Readonly<Record<string, (index: number, count: number) => number>> = {
+  ArrowRight: (index, count) => Math.min(count - 1, index + 1),
+  ArrowUp: (index, count) => Math.min(count - 1, index + 1),
+  ArrowLeft: (index) => Math.max(0, index - 1),
+  ArrowDown: (index) => Math.max(0, index - 1),
+  Home: () => 0,
+  End: (_index, count) => count - 1,
+};
+
+/** Arrow keys move between a strip's dots: the strip is one tab stop however many rows it has. */
+const moveFocus = ({ event, index }: { event: KeyboardEvent<SVGCircleElement>; index: number }) => {
+  const move = DOT_MOVES[event.key];
+  const dots = event.currentTarget.ownerSVGElement?.querySelectorAll<SVGCircleElement>(
+    '[data-testid="metric-dot"]',
+  );
+  if (!move || !dots) return false;
+  dots[move(index, dots.length)]?.focus();
+  return true;
+};
 
 const MetricDot = ({
   metric,
   point,
+  index,
+  tabbable,
   summary,
   cx,
   cy,
   onSelectRow,
+  onFocusDot,
 }: {
   metric: MetricDistribution;
   point: MetricPoint;
+  index: number;
+  tabbable: boolean;
   summary: MetricRowSummary | undefined;
   cx: number;
   cy: number;
   onSelectRow?: (rowIndex: number) => void;
+  onFocusDot: (index: number) => void;
 }) => {
   const select = () => onSelectRow?.(point.rowIndex);
   const onKeyDown = (event: KeyboardEvent<SVGCircleElement>) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    const isSelect = event.key === "Enter" || event.key === " ";
+    if (!isSelect && !moveFocus({ event, index })) return;
     event.preventDefault();
-    select();
+    if (isSelect) select();
   };
   return (
     <Tooltip
@@ -122,6 +153,8 @@ const MetricDot = ({
       positioning={{ placement: "top" }}
       openDelay={100}
       contentProps={{ maxWidth: "360px" }}
+      lazyMount
+      unmountOnExit
     >
       <circle
         cx={cx}
@@ -130,7 +163,8 @@ const MetricDot = ({
         fill={DOT_COLOR}
         stroke={SURFACE}
         strokeWidth={1.5}
-        tabIndex={0}
+        tabIndex={tabbable ? 0 : -1}
+        onFocus={() => onFocusDot(index)}
         aria-label={`Row ${point.rowIndex + 1}: ${formatPointValue({ kind: metric.kind, value: point.value })}, show in the table`}
         style={{ cursor: "pointer" }}
         onClick={select}
@@ -152,6 +186,7 @@ const DotStrip = ({
   rowSummaries,
   onSelectRow,
 }: DotProps & { metric: MetricDistribution }) => {
+  const [focusedDot, setFocusedDot] = useState(0);
   const plotHeight = STRIP_HEIGHT - PAD_Y * 2;
   const yOf = (value: number) =>
     PAD_Y + (1 - positionOnAxis({ value, domain: metric.domain })) * plotHeight;
@@ -189,10 +224,13 @@ const DotStrip = ({
             key={point.rowIndex}
             metric={metric}
             point={point}
+            index={index}
+            tabbable={index === Math.min(focusedDot, metric.points.length - 1)}
             summary={rowSummaries.get(point.rowIndex)}
             cx={DOT_RADIUS * 2 + jitterOf(index) * spread}
             cy={yOf(point.value)}
             onSelectRow={onSelectRow}
+            onFocusDot={setFocusedDot}
           />
         ))}
       </svg>

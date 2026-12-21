@@ -51,8 +51,8 @@ export type SingleRunMetrics = Readonly<{
   rowSummaries: ReadonlyMap<number, MetricRowSummary>;
 }>;
 
-/** What a dot's tooltip says about its row: the row's input and the target's output, as text. */
-export type MetricRowSummary = Readonly<{ input: string; output: string }>;
+/** What a dot's tooltip says about its row, kept raw: it is written out only when it shows. */
+export type MetricRowSummary = Readonly<{ input: unknown; output: unknown }>;
 
 const textOf = (value: unknown): string => {
   if (value === null || value === undefined) return "";
@@ -60,12 +60,20 @@ const textOf = (value: unknown): string => {
 };
 
 /** The dataset's "input" column when it has one, else its first column. */
-const inputOf = (entry: MetricsRow["datasetEntry"]): string => {
-  if (!entry) return "";
-  if ("input" in entry) return textOf(entry.input);
+const inputOf = (entry: MetricsRow["datasetEntry"]): unknown => {
+  if (!entry) return undefined;
+  if ("input" in entry) return entry.input;
   const [first] = Object.values(entry);
-  return textOf(first);
+  return first;
 };
+
+/** A row's input and the target's output as the text a dot's tooltip shows. */
+export const rowSummaryTextOf = (
+  summary: MetricRowSummary | undefined,
+): Readonly<{ input: string; output: string }> => ({
+  input: textOf(summary?.input),
+  output: formatTargetOutput(summary?.output),
+});
 
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -173,7 +181,7 @@ export const singleRunMetricsOf = ({
     if (!cell) continue;
     rowSummaries.set(row.index, {
       input: inputOf(row.datasetEntry),
-      output: formatTargetOutput(cell.output),
+      output: cell.output,
     });
     const cost = rowCostOf(cell);
     if (cost) costs.push({ rowIndex: row.index, value: cost.total });

@@ -12,7 +12,8 @@ import { datasetClient } from "@langwatch/dataset-client";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { ExperimentRunWithItems } from "@langwatch/experiment-contract";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WHOLE_RUN_COMPLETENESS } from "../../../../__tests__/run-completeness.fixture.ts";
 import { experimentApi } from "../../../../behavior/experiment-api.ts";
@@ -36,12 +37,18 @@ vi.mock("../../../../behavior/batch-evaluation-results/use-show-comparison-leade
 }));
 
 /** A finished run over two rows, every target scored by one judge, with costs and durations. */
-const runWith = (targetCount: number): ExperimentRunWithItems => {
+const runWith = ({
+  targetCount,
+  runId = "run-1",
+}: {
+  targetCount: number;
+  runId?: string;
+}): ExperimentRunWithItems => {
   const targetIds = Array.from({ length: targetCount }, (_, index) => `target-${index + 1}`);
   const rows = [0, 1].flatMap((index) => targetIds.map((targetId) => ({ index, targetId })));
   return {
     experimentId: "experiment-1",
-    runId: "run-1",
+    runId,
     projectId: "project-1",
     completeness: WHOLE_RUN_COMPLETENESS,
     targets: targetIds.map((id) => ({ id, name: id, type: "prompt" })),
@@ -67,28 +74,29 @@ const runWith = (targetCount: number): ExperimentRunWithItems => {
 
 /** The runs list and the shown run; any other read is one the page should not make. */
 const answerFor =
-  (targetCount: number): UiProcedureAnswer =>
-  async ({ path }) => {
+  ({ targetCount, runIds }: { targetCount: number; runIds: string[] }): UiProcedureAnswer =>
+  async ({ path, input }) => {
     if (path === "experiments.getExperimentBatchEvaluationRuns") {
       return {
-        runs: [
-          {
-            runId: "run-1",
-            timestamps: { createdAt: 1, updatedAt: 1, finishedAt: 2 },
-            targets: [],
-            summary: { evaluations: {} },
-          },
-        ],
+        runs: runIds.map((runId) => ({
+          runId,
+          timestamps: { createdAt: 1, updatedAt: 1, finishedAt: 2 },
+          targets: [],
+          summary: { evaluations: {} },
+        })),
       };
     }
-    if (path === "experiments.getExperimentBatchEvaluationRun") return runWith(targetCount);
+    if (path === "experiments.getExperimentBatchEvaluationRun") {
+      const runId = (input as { runId?: string } | undefined)?.runId ?? "run-1";
+      return runWith({ targetCount, runId });
+    }
     throw new Error(`No test answer for ${path}`);
   };
 
 const project = { id: "project-1", slug: "acme", name: "Project" } as UiHostProject;
 
-const renderPage = (targetCount: number) => {
-  const transport = answeringUiTransport(answerFor(targetCount));
+const renderPage = (targetCount: number, runIds: string[] = ["run-1"]) => {
+  const transport = answeringUiTransport(answerFor({ targetCount, runIds }));
   const queryClient = createUiQueryClient({ onMutationError: () => void 0 });
   return renderWithDesignSystem(
     <experimentApi.Provider client={transport} queryClient={queryClient}>
@@ -109,9 +117,25 @@ const renderPage = (targetCount: number) => {
   );
 };
 
+/** jsdom has no scrollIntoView; each test gets its own stub, and the prototype is put back after. */
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+let scrollIntoView = vi.fn();
+beforeEach(() => {
+  scrollIntoView = vi.fn();
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    value: scrollIntoView,
+    configurable: true,
+    writable: true,
+  });
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  if (originalScrollIntoView) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
+  } else {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
 });
 
 /** jsdom lays nothing out; the virtualised table draws rows only into a viewport with a size. */
@@ -143,8 +167,6 @@ describe("given a run's results page", () => {
 
   /** @scenario "Clicking a dot takes the reader to the row in the table and highlights it" */
   it("scrolls the table to a clicked dot's row and highlights it for a moment", async () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
     giveTheTableAViewport();
     renderPage(1);
 
@@ -166,15 +188,20 @@ describe("given a run's results page", () => {
 
   /** @scenario "The dots can be reached and opened with the keyboard" */
   it("goes to the row when a focused dot gets Enter", async () => {
-    Element.prototype.scrollIntoView = vi.fn();
     giveTheTableAViewport();
     renderPage(1);
 
     const judge = await screen.findByTestId("single-run-metric-judge");
     const dot = dotOfRow({ strip: judge, rowIndex: 0 });
+    const otherDot = dotOfRow({ strip: judge, rowIndex: 1 });
     expect(dot).toHaveAttribute("tabindex", "0");
+    expect(otherDot).toHaveAttribute("tabindex", "-1");
     expect(dot).toHaveAccessibleName("Row 1: 0.4, show in the table");
     dot.focus();
+    fireEvent.keyDown(dot, { key: "ArrowRight" });
+    expect(otherDot).toHaveFocus();
+    expect(otherDot).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(otherDot, { key: "ArrowLeft" });
     expect(dot).toHaveFocus();
     fireEvent.keyDown(dot, { key: "Enter" });
 
@@ -184,6 +211,60 @@ describe("given a run's results page", () => {
         "true",
       ),
     );
+  });
+
+  /** @scenario "A dot whose row the filters hide clears the filters first" */
+  it("clears a filter hiding the clicked dot's row and keeps the sort", async () => {
+    const user = userEvent.setup();
+    giveTheTableAViewport();
+    renderPage(1);
+
+    const judge = await screen.findByTestId("single-run-metric-judge");
+    await user.click(screen.getByTestId("column-sort-dataset:input"));
+    const sortState = screen.getByTestId("column-sort-dataset:input").getAttribute("data-sorted");
+    expect(sortState).toBe("asc");
+    await user.click(screen.getByRole("button", { name: "Filter input" }));
+    await user.type(await screen.findByLabelText("input contains"), "question 0");
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("result-row-count")).toHaveTextContent("1 of 2 rows"),
+    );
+    expect(document.querySelector('tr[data-row-index="1"]')).toBeNull();
+
+    fireEvent.click(dotOfRow({ strip: judge, rowIndex: 1 }));
+
+    await waitFor(() =>
+      expect(document.querySelector('tr[data-row-index="1"]')).toHaveAttribute(
+        "data-highlighted",
+        "true",
+      ),
+    );
+    expect(screen.getByTestId("result-row-count")).toHaveTextContent("2 rows");
+    expect(screen.getByTestId("column-sort-dataset:input").getAttribute("data-sorted")).toBe(
+      sortState,
+    );
+  });
+
+  /** @scenario "A clicked dot takes the reader to its row once" */
+  it("does not scroll to the row again when the table comes back after a comparison", async () => {
+    giveTheTableAViewport();
+    renderPage(1, ["run-1", "run-2"]);
+
+    const judge = await screen.findByTestId("single-run-metric-judge");
+    fireEvent.click(dotOfRow({ strip: judge, rowIndex: 1 }));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector('tr[data-highlighted="true"]')).toBeNull(), {
+      timeout: 3000,
+    });
+
+    fireEvent.click(screen.getByTestId("compare-button"));
+    await waitFor(() => expect(screen.queryByTestId("single-run-metrics")).toBeNull());
+    fireEvent.click(await screen.findByTestId("exit-compare-button"));
+    await screen.findByTestId("single-run-metric-judge");
+    await waitFor(() => expect(document.querySelector('tr[data-row-index="1"]')).not.toBeNull());
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('tr[data-highlighted="true"]')).toBeNull();
   });
 
   /** @scenario "A run with several targets keeps its bar charts and shows no strip" */
