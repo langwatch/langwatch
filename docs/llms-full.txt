@@ -95271,12 +95271,11 @@ langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o 
 
 `--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per row and target, so a row that failed on two targets prints its index twice: count and pick distinct indices. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
 
-Then read the failing rows and skip the holdout indices; a JSON read returns every failing row, so leave the holdout entries unread:
+Then read the other failing rows one entry at a time, by their position in that list (0 is the first index printed), and never read a holdout position. A plain JSON read returns every failing row, holdouts included, so always pass the position:
 
 ```bash
-langwatch experiment results <slug> --run-id <id> --filter failed -o json
-langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <name> -o json
-langwatch experiment results <slug> --run-id <id> --limit 50 -o json
+langwatch experiment results <slug> --run-id <id> --filter failed -o json --jq ".dataset[<position>]"
+langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <name> -o json --jq ".dataset[<position>]"
 ```
 
 - `--filter failed` keeps only the rows that failed at least one evaluator. Start there, not with the full result set.
@@ -95285,7 +95284,7 @@ langwatch experiment results <slug> --run-id <id> --limit 50 -o json
 
 For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. If none of the rows you read fails consistently and you kept a holdout, take a holdout row back into diagnosis and say so in your report. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then that run's index list and per-position reads of the same non-holdout rows), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 
