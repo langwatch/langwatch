@@ -1054,6 +1054,10 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_workflow_changed: {
+    tips: ["Reopen the evaluator to see the workflow it uses now, then choose its version again"],
+    docsPath: "/evaluations/evaluators/list",
+  },
   evaluator_workflow_version_not_published: {
     tips: [
       "Reopen the evaluator to see the version its workflow publishes now, then update to that version",

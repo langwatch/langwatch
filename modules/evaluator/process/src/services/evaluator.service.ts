@@ -215,12 +215,11 @@ export class EvaluatorService {
       codeEvaluatorConfigSchema.parse(config);
     }
 
-    let workflowVersionId: string | null = null;
     if (input.workflowId) {
-      ({ publishedId: workflowVersionId } = await this.workflowVersions.getWorkflowPublication({
+      await this.options.workflows.assertInProject({
         workflowId: input.workflowId,
         projectId: input.projectId,
-      }));
+      });
       const existing = await this.findByWorkflow({
         workflowId: input.workflowId,
         projectId: input.projectId,
@@ -244,7 +243,6 @@ export class EvaluatorService {
       ...created,
       type: parsed.data,
       config,
-      ...(parsed.data === "workflow" && workflowVersionId ? { workflowVersionId } : {}),
       ...engine,
       author: evaluatorWriteAuthorOf(input.caller),
     });
@@ -283,11 +281,13 @@ export class EvaluatorService {
       }
     }
 
-    const pin = await this.workflowVersions.pinOnUpdate({
-      existing,
-      projectId: input.projectId,
-      data: input.data,
-    });
+    if (input.data.workflowId) {
+      await this.options.workflows.assertInProject({
+        workflowId: input.data.workflowId,
+        projectId: input.projectId,
+      });
+    }
+    const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
     const { failOn, decisionAsks } = input;
     const engine =

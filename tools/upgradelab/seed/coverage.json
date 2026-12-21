@@ -158,6 +158,11 @@
       "seed": "unplanned",
       "note": "needs workflow evaluators without a workflowVersionId on a published workflow, as the previous release wrote them"
     },
+    "evaluator:unpin-automatic-workflow-versions": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs workflow evaluators the previous release pinned at create or at upgrade, next to ones pinned through Use version"
+    },
     "identity:clear-stored-oauth-tokens": {
       "status": "pending",
       "seed": "unplanned",

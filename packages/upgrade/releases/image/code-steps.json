@@ -280,7 +280,14 @@
     "kind": "data",
     "mode": "background",
     "owner": "evaluator",
-    "description": "Records on every workflow evaluator the workflow version it runs today, so a later publish no longer changes it.",
+    "description": "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned."
+  },
+  {
+    "id": "evaluator:unpin-automatic-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
     "needsOldWritersGone": true
   },
   {
