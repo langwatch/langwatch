@@ -60,7 +60,7 @@ Feature: Authentication settings - every way in, in one place, with the guards v
     Then the addresses and the identity providers are one section
 
   # One "Connect" button in the section header opens a menu of the providers not
-  # yet linked; one button per provider at the foot of the list crowded the row.
+  # yet linked; the foot of the list holds only "Add email address".
   @integration
   Scenario: The Connect menu lists only the configured providers not linked yet, in the sign-in rail's order
     Given the deployment's own provider is Google and it also offers GitHub, GitLab, Microsoft and Claude
@@ -82,7 +82,7 @@ Feature: Authentication settings - every way in, in one place, with the guards v
     Then no "Connect" button is shown in the Linked Accounts header
 
   @integration
-  Scenario: The separate Connect buttons at the foot of the section are gone
+  Scenario: Connecting a provider is offered only in the header, never beside "Add email address"
     Given the deployment offers GitHub and "sam" has not linked it
     When the authentication settings are shown
     Then no "Connect GitHub" button sits beside "Add email address"

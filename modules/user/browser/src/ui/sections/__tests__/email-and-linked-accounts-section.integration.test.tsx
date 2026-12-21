@@ -213,7 +213,7 @@ describe("given a deployment that offers several federated providers", () => {
   });
 
   describe("when a provider is still unlinked", () => {
-    /** @scenario "The separate Connect buttons at the foot of the section are gone" */
+    /** @scenario 'Connecting a provider is offered only in the header, never beside "Add email address"' */
     it("offers it only in the header, leaving Add email address alone at the foot", () => {
       state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
       const { scope } = renderSection({

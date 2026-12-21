@@ -6,6 +6,7 @@
 
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, Button, IconButton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { ProviderMark } from "@langwatch/design-system/provider-mark";
 import { SettingsSection, SettingsSectionRow } from "@langwatch/design-system/settings-section";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
@@ -21,7 +22,6 @@ import {
   federatedMethodLabel,
   providerDisplayName,
 } from "../../model/sign-in-methods.ts";
-import { ProviderMark } from "../elements/provider-mark.tsx";
 import { RemoveSignInMethodDialog } from "./remove-sign-in-method-dialog.tsx";
 
 export function EmailAndLinkedAccountsSection() {

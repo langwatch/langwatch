@@ -16,20 +16,20 @@ afterEach(() => cleanup());
 describe("given the sign-in screen offers a social provider", () => {
   describe("when its button's mark renders", () => {
     /** @scenario "Every provider mark on a sign-in button declares its own size" */
-    it.each(["google", "github", "azure-ad", "microsoft"])(
+    it.each(["google", "github", "gitlab", "azure-ad", "microsoft", "claude"])(
       "draws the %s mark with a width and height equal to its box",
       (id) => {
         renderWithDesignSystem(
           <SignInMethodIcon method={{ id, kind: "federated", connectionId: null }} />,
         );
 
-        const box = screen.getByTestId("sign-in-method-mark");
+        const box = screen.getByTestId(`provider-mark-${id}`);
         expect(getComputedStyle(box).width).toBe(`${MARK_BOX}px`);
         expect(getComputedStyle(box).height).toBe(`${MARK_BOX}px`);
         const svg = box.querySelector("svg");
         expect(svg).not.toBeNull();
-        expect(svg).toHaveAttribute("width", MARK_BOX);
-        expect(svg).toHaveAttribute("height", MARK_BOX);
+        expect(svg).toHaveAttribute("width", expect.stringMatching(/^18(px)?$/));
+        expect(svg).toHaveAttribute("height", expect.stringMatching(/^18(px)?$/));
       },
     );
   });

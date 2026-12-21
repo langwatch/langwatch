@@ -206,6 +206,10 @@
       "types": "./dist/components/brand/claude-mark.d.ts",
       "default": "./src/components/brand/claude-mark.tsx"
     },
+    "./provider-mark": {
+      "types": "./dist/components/brand/provider-mark.d.ts",
+      "default": "./src/components/brand/provider-mark.tsx"
+    },
     "./access-state": {
       "types": "./dist/components/states/access-state.d.ts",
       "default": "./src/components/states/access-state.tsx"
