@@ -72,6 +72,7 @@ import type {
 } from "./features/export/trace-export.vocabulary.ts";
 import type { TraceOtlpIngestApi } from "./features/ingest/otlp-ingest.rest.ts";
 import type {
+  AssignEvaluationTopicInput,
   AssignTopicCommandData,
   RecordCapturedSpanInput,
   RecordMetricCorrelationCommandData,
@@ -494,9 +495,9 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
   }): Promise<Trace[]>;
   /**
-   * Every trace of the named threads. `maxTraces` is the ceiling across all of
-   * them together: a caller asking for many threads at once sizes it by the
-   * threads, because a ceiling below what they hold drops the rest silently.
+   * The named threads' newest traces. `maxTraces` is the ceiling across all of them together;
+   * `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed
+   * before any span is read, always keeping the newest.
    */
   readThreadsTraces(input: {
     projectId: string;
@@ -504,9 +505,10 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]>;
   /**
-   * The trace ids of the named threads, one list per thread, oldest first. Reads
+   * The newest trace ids of the named threads, one list per thread, oldest first. Reads
    * the trace summaries' keys only: no content, so it needs no protections.
    * `maxTraces` is the ceiling across all of the threads together.
    */
@@ -1156,6 +1158,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   recordMetricCorrelations(input: readonly RecordMetricCorrelationCommandData[]): Promise<void>;
   /** Sends trace_processing's assignTopic command; refuses where this process registered none. */
   assignTopic(input: AssignTopicCommandData): Promise<void>;
+  /** Labels one trace with a topic its project's default topic evaluation found (ADR-266). */
+  assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
   deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRoleMetrics>;
   /** A saved query against one folded trace, in memory; fails closed on anything it cannot read. */
   matchesFilterQuery(input: {

@@ -306,12 +306,11 @@ export function createEvaluatorRest(): Readonly<{
         }),
       )
 
-      // Archiving deliberately stays at `:manage`.
       .delete("/:id", "deleteApiEvaluatorsById")
       .withAudit("evaluators.delete")
       .withParams(evaluatorIdParamsSchema)
       .withCredential("project", { key: true })
-      .withPermission("evaluations:manage")
+      .withPermission("evaluations:delete")
       .withConfirmation({
         resource: "evaluator",
         action: "delete",

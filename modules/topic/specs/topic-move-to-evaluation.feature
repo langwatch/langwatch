@@ -5,8 +5,9 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   release_online_evaluations_editor. It creates the evaluator and the online evaluation through
   their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
   topic names over, sets a daily cap from what the daily clustering spent, and writes the last
-  30 days of assigned traces as backfill results. The daily clustering keeps running until the
-  readers switch in a later release; the step only adds.
+  30 days of assigned traces as backfill results. The step only adds. Once a project's evaluation
+  exists, its readers read the evaluation and its daily clustering stops writing
+  (topic-readers-switch.feature).
 
   Background:
     Given a project with topics from the daily topic clustering
@@ -21,6 +22,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And an enabled online evaluation at batch level runs it
     And the evaluation runs once a day at the minute the daily clustering ran for the project
     And the project's Topic rows are untouched
+
+  @unit
+  Scenario: Moved evaluations run spread across the UTC day, not all at once
+    Given 2,400 projects moved to topic clustering evaluations
+    When their daily run times are read
+    Then every hour of the UTC day holds some of them and no hour holds more than twice its share
 
   @unit
   Scenario: A project whose traces carry conversation ids is grouped per conversation

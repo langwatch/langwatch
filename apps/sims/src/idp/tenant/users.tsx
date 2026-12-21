@@ -15,6 +15,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { userSchema, type TenantView, type User } from "../api.ts";
 import { RefusalCallout } from "../refusal-callout.tsx";
 import { useAct } from "../use-act.ts";
+import { ClaudePanel } from "./claude.tsx";
 
 /** A generated directory runs to fifty thousand people; the table shows this many at once. */
 export const USERS_SHOWN = 500;
@@ -155,6 +156,7 @@ export const UsersTab = ({ tenant, reload }: { tenant: TenantView; reload: () =>
     >
       <Stack gap={4}>
         <AddPersonForm tenant={tenant} reload={reload} />
+        <ClaudePanel key={JSON.stringify(tenant.claude)} tenant={tenant} reload={reload} />
         <RefusalCallout refusal={refusal} />
         <Inline gap={3} wrap>
           <div className="idp-grow">

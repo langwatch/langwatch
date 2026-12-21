@@ -6,7 +6,11 @@
  */
 import { createHash } from "node:crypto";
 
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorExecutionError,
+  evaluatorFailureOf,
+  type EvaluatorFailure,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorEngine,
@@ -47,12 +51,48 @@ const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 /** A passing provider failure, retried later by the queue rather than inside the job's slot. */
-function judgeProviderUnavailable(cause: AiCallFailedError): EvaluatorExecutionError {
-  return new EvaluatorExecutionError("The judge model could not be reached", {
+function judgeProviderUnavailable({
+  cause,
+  failure,
+}: {
+  cause: AiCallFailedError;
+  failure: EvaluatorFailure;
+}): EvaluatorExecutionError {
+  const message =
+    failure.cause === "evaluator_rate_limited"
+      ? failure.hint
+      : "The judge model could not be reached";
+  return new EvaluatorExecutionError(message, {
     httpStatus: 503,
     retryable: true,
     reasons: [cause],
   });
+}
+
+/** The error result a failed judge call records, or the retryable refusal a queued one throws. */
+function judgeCallFailure({
+  error,
+  queued,
+  projectId,
+}: {
+  error: unknown;
+  queued: boolean;
+  projectId: string;
+}): SingleEvaluationResult {
+  if (!AiCallFailedError.is(error)) throw error;
+  const failure = evaluatorFailureOf(error.originalErrorMessage);
+  // An empty account answers 429 too, but no retry refills it.
+  const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
+  if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure });
+  // A provider's text can echo a key: it stays in the log, the run keeps its cause.
+  const reference = generate("evaluation").toString();
+  logger.warn(
+    { projectId, reference, cause: failure.cause, providerMessage: error.originalErrorMessage },
+    "The LLM judge's model call failed",
+  );
+  const named = failure.cause === "evaluator_error" ? "The judge model call failed." : failure.hint;
+  const details = `${named} (reference ${reference})`;
+  return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
 }
 
 type EvaluationLlmJudgeDeps = Readonly<{
@@ -253,6 +293,7 @@ export class EvaluationLlmJudgeService {
         messages: request.messages,
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+        deterministic: true,
         promptCache: {
           key: `${projectId}:${monitorId ?? "draft"}`,
           ...(ttl ? { ttl } : {}),
@@ -261,16 +302,7 @@ export class EvaluationLlmJudgeService {
         ...(queued ? { maxRetries: 0 } : {}),
       });
     } catch (error) {
-      if (!AiCallFailedError.is(error)) throw error;
-      if (queued && error.retryable) throw judgeProviderUnavailable(error);
-      // A provider's text can echo a key: it stays in the log, the run keeps the reference.
-      const reference = generate("evaluation").toString();
-      logger.warn(
-        { projectId, reference, providerMessage: error.originalErrorMessage },
-        "The LLM judge's model call failed",
-      );
-      const details = `The judge model call failed (reference ${reference}).`;
-      return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
+      return judgeCallFailure({ error, queued, projectId });
     }
     // Only a block the provider answered counts as sent; a refused call leaves no record.
     if (block && promptCache?.ttl) await this.deps.stableBlocks?.stableBlockSent(block);

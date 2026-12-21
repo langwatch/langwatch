@@ -54,6 +54,7 @@ type EvaluatorRow = {
   config: unknown;
   engine?: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId: string | null;
   templateId?: string | null;
   templateVersion?: number | null;
@@ -77,6 +78,7 @@ function mapRow(row: EvaluatorRow): Evaluator {
     config,
     engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
+    workflowVersionId: row.workflowVersionId ?? null,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
     templateId: row.templateId ?? null,
     templateVersion: row.templateVersion ?? null,
@@ -123,6 +125,7 @@ type VersionRow = {
   config: unknown;
   engine: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: string | null;
@@ -135,6 +138,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
     engine: parseStoredEvaluatorEngine(row.engine),
+    workflowVersionId: row.workflowVersionId ?? null,
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -142,6 +146,9 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
 
 /** Two writers raced for the same next number; the loser writes again with the next one. */
 const VERSION_WRITE_ATTEMPTS = 3;
+
+/** Reads of an evaluator a backfill pin tries before it gives up on a row that keeps changing. */
+const PIN_ATTEMPTS = 3;
 
 function isVersionRace(error: unknown): boolean {
   const targets = uniqueConstraintTargets(error);
@@ -169,6 +176,7 @@ function createDataOf({
     config: jsonInput(input.config),
     ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
+    ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
     ...(input.copiedFromEvaluatorId !== void 0
       ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
       : {}),
@@ -340,6 +348,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
       ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
@@ -513,6 +522,73 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, workflowId: input.workflowId, version: input.version },
+    });
+    return rows.map(mapVersionRow);
+  }
+
+  async findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: input.projectId,
+        evaluatorId: input.id,
+        workflowVersionId: null,
+        workflowId: { not: null },
+      },
+      select: { workflowId: true },
+      distinct: ["workflowId"],
+    });
+    return rows.flatMap((row) => (row.workflowId ? [row.workflowId] : []));
+  }
+
+  async pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowId: string;
+    workflowVersionId: string;
+  }): Promise<number> {
+    return this.transaction(async (transaction) => {
+      const unpinned = {
+        id: input.id,
+        projectId: input.projectId,
+        workflowId: input.workflowId,
+        workflowVersionId: null,
+      };
+      let pinnedRow = 0;
+      // updatedAt is written back as read: a pin records history, it is not an edit. A concurrent
+      // edit moves updatedAt, so read again until the row is pinned or no longer needs one; the
+      // versions are pinned only after that, so a step that fails here retries the whole evaluator.
+      for (let attempt = 1; pinnedRow === 0; attempt += 1) {
+        const row = await transaction.evaluator.findFirst({
+          where: unpinned,
+          select: { updatedAt: true },
+        });
+        if (!row) break;
+        if (attempt > PIN_ATTEMPTS) throw new Error(`Evaluator ${input.id} kept changing`);
+        ({ count: pinnedRow } = await transaction.evaluator.updateMany({
+          where: { ...unpinned, updatedAt: row.updatedAt },
+          data: { workflowVersionId: input.workflowVersionId, updatedAt: row.updatedAt },
+        }));
+      }
+      const pinnedVersions = await transaction.evaluatorVersion.updateMany({
+        where: {
+          projectId: input.projectId,
+          evaluatorId: input.id,
+          workflowId: input.workflowId,
+          workflowVersionId: null,
+        },
+        data: { workflowVersionId: input.workflowVersionId },
+      });
+      return pinnedRow + pinnedVersions.count;
+    });
+  }
+
   async backfillFirstVersion(input: {
     evaluator: Evaluator;
     createdById: string | null;
@@ -548,6 +624,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
         createdAt: evaluator.createdAt,
@@ -638,6 +715,7 @@ export class PrismaEvaluatorRepository
       config: Prisma.JsonValue;
       engine?: unknown;
       workflowId: string | null;
+      workflowVersionId?: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
@@ -660,6 +738,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,
         authorKind: input.author?.authorKind ?? "system",

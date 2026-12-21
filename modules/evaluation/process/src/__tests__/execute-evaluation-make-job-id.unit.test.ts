@@ -82,3 +82,36 @@ describe("ExecuteEvaluationCommand.makeJobId", () => {
     });
   });
 });
+
+describe("ExecuteEvaluationCommand.getAggregateId", () => {
+  const threaded = { threadIdleTimeout: 30, threadId: "thread-abc" };
+
+  describe("when two traces of one thread queue a thread-level evaluation", () => {
+    /** @scenario "A thread-level evaluation's commands share one queue group per thread and evaluator" */
+    it("groups both commands by the thread and the evaluator", () => {
+      const first = makePayload({ ...threaded, traceId: "trace-1", evaluationId: "eval-1" });
+      const second = makePayload({ ...threaded, traceId: "trace-2", evaluationId: "eval-2" });
+
+      expect(ExecuteEvaluationCommand.getAggregateId(first)).toBe("thread:thread-abc:mon-1");
+      expect(ExecuteEvaluationCommand.getAggregateId(second)).toBe("thread:thread-abc:mon-1");
+    });
+
+    it("keeps a retry, a conversation check, a micro-batch match and a trace-level run in their evaluation's group", () => {
+      const own = [
+        makePayload({ ...threaded, attempt: 2 }),
+        makePayload({ ...threaded, conversation: { stage: "ended" } }),
+        makePayload({ ...threaded, conversation: { stage: "arrival" } }),
+        makePayload({ ...threaded, microbatch: { variables: null } }),
+        makePayload({ threadId: "thread-abc" }),
+      ];
+
+      expect(own.map((payload) => ExecuteEvaluationCommand.getAggregateId(payload))).toEqual([
+        "eval-1",
+        "eval-1",
+        "eval-1",
+        "eval-1",
+        "eval-1",
+      ]);
+    });
+  });
+});

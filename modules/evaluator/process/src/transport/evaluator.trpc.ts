@@ -66,7 +66,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:create")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -85,7 +85,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:update")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
       id: input.id,
@@ -100,6 +100,18 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
         ...(input.config !== void 0 && { config: input.config }),
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       },
+    }),
+  )
+
+  // Moving the pin is an edit, and an update that changes workflowId moves it too.
+  .procedure("useWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().useWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+      caller: evaluatorCallerOf({ actor }),
     }),
   )
 
@@ -131,7 +143,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("delete")
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:delete")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().archive({
       id: input.id,

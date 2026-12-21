@@ -323,14 +323,22 @@ export class DatasetContentService implements DatasetContent {
     const entries = input.entries.map(({ id: _id, ...entry }) => entry);
     entries.forEach((entry) => assertStoredRowWithinLimit(entry));
     const storage = this.storage;
-    await this.chunks.append({
+    const { kept } = await this.chunks.append({
       dataset,
       projectId: input.projectId,
       entries,
       forcedIds,
       storage,
+      skipIfHeld: input.skipExistingIds
+        ? input.entries.flatMap((entry) => (entry.id === undefined ? [] : [entry.id]))
+        : [],
     });
-    return entries.map((entry, index) => toDatasetRecord({ id: forcedIds[index], entry }, dataset));
+    return entries.map((entry, index) =>
+      toDatasetRecord(
+        { id: forcedIds[index], entry: storedOr({ kept, id: forcedIds[index], entry }) },
+        dataset,
+      ),
+    );
   }
 
   async deleteRecords({
@@ -455,4 +463,18 @@ function toDatasetRecord(line: unknown, dataset: Dataset): DatasetRecord {
     createdAt: dataset.createdAt,
     updatedAt: dataset.updatedAt,
   });
+}
+
+/** The entry the dataset already held under `id`, else the one just written. */
+function storedOr<T>({
+  kept,
+  id,
+  entry,
+}: {
+  kept: ReadonlyMap<string, unknown>;
+  id: string | undefined;
+  entry: T;
+}): T {
+  const stored = id === undefined ? undefined : kept.get(id);
+  return typeof stored === "object" && stored !== null ? (stored as T) : entry;
 }

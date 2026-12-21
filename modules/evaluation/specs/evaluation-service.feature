@@ -132,6 +132,94 @@ Feature: Evaluation service boundary
     Then the answer is 503, marked retryable
     And the caller is not told the evaluation succeeded
 
+  # A judge whose provider key had expired answered with the provider's own exception,
+  # which can quote part of the key, and a guardrail caller saw it verbatim.
+  @integration
+  Scenario: A guardrail call whose judge key is rejected names the failure and echoes no key
+    Given an evaluator whose judge provider rejects its API key
+    When it is called through an evaluate or guardrail door, as an error result or a thrown error
+    Then the answer is 200 with status "error" and kind "evaluator_credential_invalid"
+    And it carries a hint pointing at the model provider settings
+    And neither the answer nor the recorded evaluation holds any part of the key
+    And a guardrail call still answers passed true, as the guardrail door documents
+
+  @unit
+  Scenario: An evaluator failure message never carries key text
+    Given an evaluator error message that quotes a provider key, a bearer token or a labelled secret
+    When it is made safe for a caller
+    Then every key-shaped string is replaced with "[redacted]"
+    And the message reads as one named kind: credential invalid, timeout, rate limited, content filtered, provider unavailable or evaluator error
+    And a result returned to "Try it out", a skip's reason, a traceback and an error written to the logs hold none of the key either
+
+  @unit
+  Scenario: An online evaluation error is stored with its hint and no key text
+    Given an online evaluation whose judge provider rejects its API key
+    When the run's result is reported, a failed attempt is recorded, or a stored run is folded
+    Then the stored error, details and traceback hold no part of the key
+    And the error our judge reports starts with the hint pointing at the model provider settings
+    And an error folded from a stored or SDK-reported event keeps its own words, with no key text
+    And every reader of the run shows that same text: the trace drawer, monitor auto-pause and triggers
+
+  @integration
+  Scenario: Stored evaluator errors written before the fix are redacted by a background step
+    Given stored evaluation runs whose error quotes part of a provider key
+    And a run whose judge explanation mentions a token count
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then each leaked run gets a newer version whose error texts read "[redacted]" in place of the key
+    And its other columns, retention included, are copied unchanged
+    And the judge explanation of a run that did not error is left as it is
+    And a dry run writes nothing, and a second run rewrites nothing
+
+  @integration
+  Scenario: The stored-error cleanup reaches tenants on a private ClickHouse instance
+    Given a leaked evaluation run on the shared instance
+    And a leaked evaluation run of an organization routed to its own private instance
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then both runs read "[redacted]" in place of the key, each on its own instance
+
+  @integration
+  Scenario: A run erased while the cleanup rewrites it stays erased
+    Given a leaked evaluation run of a trace
+    And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the cleanup finds the trace erased once the page is written, and deletes the run
+    And no row of that run is left
+
+  @unit
+  Scenario: The Test button shows an evaluator error with its hint and no key text
+    Given an unsaved online evaluation whose judge provider rejects its API key
+    When the Test button judges a trace
+    Then the trace's row shows the hint and no part of the key
+
+  @integration
+  Scenario: A cost that cannot be recorded is the platform's failure, not the provider's
+    Given an evaluate call whose evaluator ran and reported a cost
+    And the cost cannot be written
+    When the call is answered
+    Then the error result has kind "evaluator_error", never a provider hint
+    And the cause is logged at error
+
+  @integration
+  Scenario: An evaluator error with no details still answers its error result
+    Given an evaluator that answers status "error" with no details
+    When an evaluate door runs it
+    Then the answer is 200 with the error result and kind "evaluator_error"
+    And the evaluator ran once, not retried as a timeout
+
+  @integration
+  Scenario: An evaluator that throws a plain object answers its message, not Internal error
+    Given an evaluator that throws an object carrying a message
+    When an evaluate door runs it
+    Then the error result carries that message and the failure kind it reads as
+
+  @integration
+  Scenario: Settings the evaluator refuses answer 400 and log a warning, not an error
+    Given an evaluate call whose settings the evaluator's schema refuses
+    When an evaluate door receives it
+    Then it answers 400 naming the settings
+    And the refusal is logged as a warning, raising no production alert
+    And the evaluator is not run
+
   @unit
   Scenario: An evaluate call outside a trace still records its cost
     Given an evaluate call from an experiment workbench, which names no trace
@@ -365,6 +453,26 @@ Feature: Evaluation service boundary
     Then executeEvaluation is delayed and deduplicated per thread and evaluator for that idle window
 
   @unit
+  Scenario: A thread-level evaluation's commands share one queue group per thread and evaluator
+    Given a monitor with a thread idle timeout and no conversation query
+    When two traces of one thread queue an evaluation
+    Then both commands sit in one queue group named by the thread and the evaluator
+    And a retry, a conversation check, a micro-batch match and a trace-level command keep a group of their own evaluation
+
+  @integration
+  Scenario: A thread-level evaluation runs once, the idle window after the thread's last trace
+    Given a monitor with a thread idle timeout
+    When a thread's first trace queues an evaluation and a second trace queues one before the window ends
+    Then the evaluation runs once, on the second trace, the idle window after the second trace
+    And not the idle window after the first trace
+
+  @integration
+  Scenario: A thread that resumes after it was judged is judged again on its new last trace
+    Given a thread judged after its idle window
+    When a new trace of the thread queues an evaluation
+    Then the evaluation runs again on the new trace, the idle window after it
+
+  @unit
   Scenario: A trace evaluation queued before the pipeline is connected is refused by name
     Given an installed evaluation module whose evaluation_processing senders are not connected
     When trace queues an evaluation
@@ -457,7 +565,7 @@ Feature: Evaluation service boundary
     Given a project API key that may manage evaluations
     When an evaluate door receives a JSON body that omits the data the evaluator scores
     Then it answers 400 with the validation sentence under error
-    And the refusal is logged with the zod issues
+    And the refusal is logged as a warning with the zod issues
     And the evaluator is not run
 
   @unit

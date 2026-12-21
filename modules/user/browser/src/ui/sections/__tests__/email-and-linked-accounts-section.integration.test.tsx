@@ -177,6 +177,44 @@ describe("given a deployment that offers several federated providers", () => {
   });
 });
 
+describe("given a deployment that offers Sign in with Claude", () => {
+  const deployment = {
+    isSaas: true,
+    appBaseUrl: "https://app.langwatch.ai",
+    passkeysEnabled: false,
+    authProvider: "google",
+    federatedProviders: ["google", "claude"],
+  };
+
+  describe("when Claude is not linked yet", () => {
+    /** @scenario "Settings links Claude with Anthropic's own button and words" */
+    it("offers Anthropic's button, worded as Anthropic allows, and links Claude with it", async () => {
+      state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
+      const { scope, host } = renderSection({ deployment });
+
+      const button = scope.getByRole("button", { name: "Link your Claude account" });
+      expect(scope.queryByRole("button", { name: "Connect Claude" })).toBeNull();
+
+      await userEvent.click(button);
+
+      await waitFor(() => expect(host.recording.linkedProviders).toEqual(["claude"]));
+    });
+  });
+
+  describe("when Claude is already linked", () => {
+    it("names it in the list and offers it no more", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "claude", providerAccountId: "pairwise-sub" },
+      ];
+      const { scope } = renderSection({ deployment });
+
+      expect(scope.getByText("Claude")).toBeTruthy();
+      expect(scope.queryByRole("button", { name: "Link your Claude account" })).toBeNull();
+    });
+  });
+});
+
 describe("given a deployment that reports no identity provider", () => {
   describe("when the page renders", () => {
     it("still manages the addresses and offers no provider link", () => {

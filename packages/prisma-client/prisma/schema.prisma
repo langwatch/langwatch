@@ -2980,9 +2980,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String
@@ -4890,6 +4890,8 @@ model Evaluator {
   engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
+  /// The workflow version a workflow evaluator runs; null runs the published one.
+  workflowVersionId     String?
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
@@ -4924,6 +4926,8 @@ model EvaluatorVersion {
   /// The engine this version snapshots (ADR-234); null for versions written before it.
   engine        Json?
   workflowId    String?
+  /// The workflow version this version runs; null runs the published one.
+  workflowVersionId String?
   commitMessage String?
   authorId      String?
   /// "user", "api_key" or "system": who wrote the version when authorId is null.

@@ -20,6 +20,7 @@ import { MemoryTraceAnalyticsRepository } from "../../repositories/memory/memory
 import {
   boundedOutcomeCommand,
   EVALUATED_TRACE_WAIT_MS,
+  EVALUATION_RUN_WAIT_MS,
   EVALUATION_CLOCK_SKEW_MS,
   LIVE_ROW_LOOKBACK_MS,
 } from "../../rules/trace-evaluation-analytics.rules.ts";
@@ -185,6 +186,51 @@ describe("TraceEvaluationOutcomeService", () => {
     });
   });
 
+  describe("given a completed evaluation whose run evaluation has not written yet", () => {
+    const completed = {
+      data: {
+        evaluationId: "evaluation-1",
+        status: "processed" as const,
+        passed: true,
+        label: null,
+      },
+      context: event("evaluation-event-6"),
+    };
+
+    /** @scenario "A completed evaluation whose run is not readable yet waits for it" */
+    it("waits for the run without failing, looking again within seconds while it is fresh", async () => {
+      const { outcomes, recorded } = await compose({ now: () => EVALUATED_AT + 2_000 });
+
+      await expect(outcomes.recordCompleted(completed)).rejects.toMatchObject({
+        name: "EvaluationRunNotYetReadableError",
+        retryable: true,
+        waiting: true,
+        retryAfterMs: 5_000,
+      });
+      expect(recorded).toEqual([]);
+    });
+
+    /** @scenario "A completed evaluation whose run is not readable yet waits for it" */
+    it("looks again a minute later once it has waited a minute", async () => {
+      const { outcomes } = await compose({ now: () => EVALUATED_AT + 2 * 60_000 });
+
+      await expect(outcomes.recordCompleted(completed)).rejects.toMatchObject({
+        waiting: true,
+        retryAfterMs: 60_000,
+      });
+    });
+
+    /** @scenario "A completed evaluation whose run is still not readable after the wait fails its delivery" */
+    it("fails as an ordinary retry past the wait, so the job ends dead-lettered, never dropped", async () => {
+      const { outcomes } = await compose({ now: () => EVALUATED_AT + EVALUATION_RUN_WAIT_MS + 1 });
+
+      const error: unknown = await outcomes.recordCompleted(completed).catch((caught) => caught);
+
+      expect(error).toMatchObject({ name: "EvaluationRunNotYetReadableError", waiting: false });
+      expect(error).not.toHaveProperty("retryAfterMs", expect.any(Number));
+    });
+  });
+
   describe("given a reported evaluation with an outsized name and label and a clock far ahead", () => {
     const reported = (occurredAt: number) => ({
       data: {
@@ -271,6 +317,16 @@ describe("TraceEvaluationOutcomeService", () => {
 
         expect(recorded).toEqual([]);
         expect(logger.warn).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "An evaluation of a trace not stored yet is retried within the wait" */
+      it("marks the retry a planned wait, so it spends no attempt and counts no failure", async () => {
+        const { outcomes } = await compose({ now: () => EVALUATED_AT + 5_000 });
+
+        await expect(outcomes.recordReported(unstored)).rejects.toMatchObject({
+          retryable: true,
+          waiting: true,
+        });
       });
 
       /** @scenario "An evaluation of a trace not stored yet looks again a minute later, then every quarter hour" */

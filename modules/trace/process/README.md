@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:223`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:224`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -441,15 +441,15 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 
 #### `readThreadsTraces`
 
-Every trace of the named threads. `maxTraces` is the ceiling across all of them together: a caller asking for many threads at once sizes it by the threads, because a ceiling below what they hold drops the rest silently.
+The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
 
-The trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
+The newest trace ids of the named threads, one list per thread, oldest first. Reads the trace summaries' keys only: no content, so it needs no protections. `maxTraces` is the ceiling across all of the threads together.
 
 ```typescript
 readThreadsTraceIds(input: { projectId: string; threadIds: string[]; maxTraces?: number; }): Promise<ThreadTraceIds[]>;
@@ -1191,6 +1191,14 @@ Sends trace_processing's assignTopic command; refuses where this process registe
 
 ```typescript
 assignTopic(input: AssignTopicCommandData): Promise<void>;
+```
+
+#### `assignEvaluationTopic`
+
+Labels one trace with a topic its project's default topic evaluation found (ADR-266).
+
+```typescript
+assignEvaluationTopic(input: AssignEvaluationTopicInput): Promise<void>;
 ```
 
 #### `deriveScenarioRoleMetrics`

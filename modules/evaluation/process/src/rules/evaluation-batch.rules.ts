@@ -20,6 +20,10 @@ import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
+import {
+  topicWindowFailureOf,
+  topicWindowFailureReasonOf,
+} from "./evaluation-topic-clustering.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -477,8 +481,13 @@ export const BATCH_STALE_REASON = "Took longer than an hour";
 export const BATCH_UNEXPLAINED_REASON =
   "The statement could not be read over this window. Test it shows the error; the next window runs on schedule.";
 
-/** A failed window's reason: a refusal names its fix, anything else points to Test it. */
+/**
+ * A failed window's reason: a topic grouping names the model that failed, a refusal names its
+ * fix, anything else points to Test it.
+ */
 export function batchFailureReasonOf(error: unknown): string {
+  const topic = topicWindowFailureOf(error);
+  if (topic.kind === "topic") return topicWindowFailureReasonOf(topic.failure);
   return error instanceof HandledError && error.fault === "customer"
     ? error.message
     : BATCH_UNEXPLAINED_REASON;

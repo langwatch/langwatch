@@ -1111,9 +1111,9 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly data: "Json";
     readonly status: "String";
-    readonly score: "Float";
+    readonly score: "Float?";
     readonly label: "String?";
-    readonly passed: "Boolean";
+    readonly passed: "Boolean?";
     readonly details: "String";
     readonly cost: "Float";
     readonly datasetSlug: "String";
@@ -1910,6 +1910,7 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly copiedFromEvaluatorId: "String?";
     readonly templateId: "String?";
     readonly templateVersion: "Int?";
@@ -1929,6 +1930,7 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
     readonly authorKind: "String?";

@@ -21,6 +21,8 @@ export type PersistEvaluatorInput = {
   /** The engine the write records; absent or null, the row and version 1 record none. */
   engine?: EvaluatorEngine | null;
   workflowId?: string;
+  /** The workflow version a workflow evaluator runs; absent or null runs the published one. */
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId?: string;
   /** The shipped template the evaluator is made from (ADR-265). */
   template?: EvaluatorTemplateRef;
@@ -37,6 +39,8 @@ export type UpdatePersistedEvaluatorInput = Pick<
   author?: EvaluatorWriteAuthor;
   /** The engine the write records; absent, the stored engine stays as it is; null clears it. */
   engine?: EvaluatorEngine | null;
+  /** The workflow version the write pins; absent keeps the stored one, null clears it. */
+  workflowVersionId?: string | null;
 };
 
 /** One immutable version row; the evaluator row itself stays the latest. */
@@ -50,6 +54,7 @@ export type EvaluatorVersionRecord = {
   config: Record<string, unknown>;
   engine: EvaluatorEngine | null;
   workflowId: string | null;
+  workflowVersionId: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: EvaluatorVersionAuthorKind | null;
@@ -131,4 +136,22 @@ export interface EvaluatorRepository {
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean>;
+  /** The version rows numbered `version` that ran `workflowId`, across the project's evaluators. */
+  findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]>;
+  /** The workflows the evaluator's versions ran that record no workflow version, each once. */
+  findUnpinnedVersionWorkflows(input: { id: string; projectId: string }): Promise<string[]>;
+  /**
+   * Records `workflowVersionId` on the row and on each version that ran `workflowId` and records
+   * none, appending no version and keeping the row's updatedAt; how many rows it wrote.
+   */
+  pinWorkflowVersion(input: {
+    id: string;
+    projectId: string;
+    workflowId: string;
+    workflowVersionId: string;
+  }): Promise<number>;
 }

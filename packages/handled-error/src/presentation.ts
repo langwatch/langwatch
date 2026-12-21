@@ -1100,6 +1100,11 @@ const presentations = {
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.
@@ -1359,6 +1364,17 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -3113,6 +3129,11 @@ const presentations = {
         : "It only takes effect at organization scope. Bind it there instead.";
     },
   },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
+  },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
     describe: () =>
@@ -4800,6 +4821,11 @@ const presentations = {
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
   },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never
@@ -5291,6 +5317,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5917,6 +5948,14 @@ const presentations = {
     describe: () =>
       "Check it against the query syntax the traces view uses. It was not " +
       "saved, so nothing has changed.",
+  },
+
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
   },
 
   graph_alert_incomplete: {

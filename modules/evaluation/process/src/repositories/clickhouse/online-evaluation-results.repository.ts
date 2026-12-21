@@ -1,8 +1,4 @@
-import {
-  type ClickHouseClientResolver,
-  ClickHouseColumns,
-  withoutRemovedTraces,
-} from "@langwatch/clickhouse-client";
+import { type ClickHouseClientResolver, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -10,8 +6,15 @@ import { Temporal, toDate } from "@langwatch/time";
 
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { DAILY_CAP_SKIP } from "../../rules/evaluation-daily-cap.rules.ts";
+import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
+  LOG_REFERENCE_RE2,
+  shownFailureReasons,
+} from "../../rules/online-evaluation-results.rules.ts";
+import {
+  type FailureReason,
   MATCHED_RESULT_LABEL,
+  type OnlineEvaluationFailureReasonQuery,
   type OnlineEvaluationBatchCountsQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -25,7 +28,10 @@ import {
   type OnlineEvaluationTopicWindow,
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
-import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+import {
+  type EvaluationClickHouseResolver,
+  lateColumnsOf,
+} from "./clickhouse.evaluation-session.store.ts";
 
 const logger = createLogger("langwatch:evaluation:clickhouse.online-evaluation-results");
 
@@ -40,19 +46,12 @@ const RESULTS_CLICKHOUSE_SETTINGS = {
 /** Goose 00137, 00141 and 00144 columns, read as NULL while the target lacks them (NO-HOLDS). */
 const LATE_COLUMNS = {
   EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
-  Origin: "CAST(NULL AS Nullable(String))",
+  ...ORIGIN_LATE_COLUMN,
   CostUsd: "CAST(NULL AS Nullable(Float64))",
   JudgeInputTokens: "CAST(NULL AS Nullable(UInt64))",
   JudgeCacheReadTokens: "CAST(NULL AS Nullable(UInt64))",
   ConversationId: "CAST(NULL AS Nullable(String))",
 } as const;
-
-/**
- * Only `online` and `backfill` count: `audit` and `evaluate` (a plain evaluate call) never do.
- * A run without an origin predates the column. Under a monitor id it is the online runtime's,
- * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
- */
-const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
 
 /** The run's second, and its zone's offset then; an hour is the run's own wall-clock hour. */
 const RUN_SECOND = "toUnixTimestamp(toDateTime(ScheduledAt))";
@@ -75,7 +74,7 @@ const clickHouseMomentOf = (epochMilliseconds: number): ReturnType<typeof toDate
  * Each run of the named monitors scheduled in the window at its latest revision. The tenant
  * predicate and the removed-trace anti-join read the raw table; `late` names the late columns.
  */
-const latestRunsSql = (late: string): string => `
+const latestRunsSql = (late: string, withMessage = false): string => `
   SELECT
     tupleElement(Latest, 1) AS EvaluatorId,
     tupleElement(Latest, 2) AS Status,
@@ -90,6 +89,7 @@ const latestRunsSql = (late: string): string => `
     tupleElement(Latest, 11) AS JudgeInputTokens,
     tupleElement(Latest, 12) AS JudgeCacheReadTokens,
     tupleElement(Latest, 13) AS ConversationId,
+    ${withMessage ? "tupleElement(Latest, 14) AS Message," : ""}
     EvaluationId
   FROM (
     SELECT
@@ -98,7 +98,7 @@ const latestRunsSql = (late: string): string => `
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
           EvaluatorVersion, Origin, CostUsd, IsGuardrail,
-          JudgeInputTokens, JudgeCacheReadTokens, ConversationId
+          JudgeInputTokens, JudgeCacheReadTokens, ConversationId${withMessage ? ", Message" : ""}
         ),
         UpdatedAt
       ) AS Latest
@@ -107,7 +107,7 @@ const latestRunsSql = (late: string): string => `
         ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
         ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
         ${RUNS}.Score AS Score, ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label,
-        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}${withMessage ? MESSAGE_COLUMN : ""}
       FROM ${TABLE_NAME} AS ${RUNS}
       WHERE TenantId = {tenantId:String}
         AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
@@ -123,7 +123,7 @@ const latestRunsSql = (late: string): string => `
  * The online runs, each marked whether its result counts: for a conversation-level evaluation
  * only the latest run of each conversation does, every run's cost still does (ADR-260).
  */
-const countedRunsSql = (late: string): string => `
+const countedRunsSql = (late: string, withMessage = false): string => `
   SELECT
     *,
     ConversationId IS NULL
@@ -136,9 +136,37 @@ const countedRunsSql = (late: string): string => `
         PARTITION BY EvaluatorId, ConversationId
         ORDER BY ScheduledAt DESC, EvaluationId DESC
       ) AS ConversationRank
-    FROM (${latestRunsSql(late)})
+    FROM (${latestRunsSql(late, withMessage)})
     WHERE ${ONLINE_ORIGINS}
   )
+`;
+
+/** Why a run did not judge: its error text when it errored, its skip details when skipped. */
+const MESSAGE_COLUMN = `,
+        multiIf(
+          ${RUNS}.Status = 'error', ${RUNS}.Error,
+          ${RUNS}.Status = 'skipped', ${RUNS}.Details,
+          CAST(NULL AS Nullable(String))
+        ) AS Message`;
+
+/**
+ * The counted errored and skipped runs grouped by their whole text less its log reference, and
+ * the `limit` most frequent texts of each kind, read whole so redaction sees every key.
+ */
+const failureReasonsSql = (late: string): string => `
+  SELECT
+    Status,
+    Text AS ReadText,
+    count() AS Count
+  FROM (
+    SELECT Status, trimBoth(replaceRegexpAll(ifNull(Message, ''), '${LOG_REFERENCE_RE2}', '')) AS Text
+    FROM (${countedRunsSql(late, true)})
+    WHERE Counted AND Status IN ('error', 'skipped')
+  )
+  WHERE Text != ''
+  GROUP BY Status, Text
+  ORDER BY Status, Count DESC, Text
+  LIMIT {limit:UInt32} BY Status
 `;
 
 const bucketsSql = ({
@@ -349,6 +377,8 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   FROM (${topicItemsSql(late)})
   GROUP BY Topic
 `;
+
+type ClickHouseFailureReasonRow = { Status: string; ReadText: string; Count: number | string };
 
 type ClickHouseTopicOverlapRow = { EvaluatorId: string; Shared: number | string };
 type ClickHouseTopicCountsRow = {
@@ -609,6 +639,34 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     }));
   }
 
+  async findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findFailureReasons",
+    );
+    const rows = await this.read<ClickHouseFailureReasonRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: failureReasonsSql(await this.lateColumns({ tenantId: input.tenantId })),
+      params: {
+        monitorIds: [input.monitorId],
+        conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        limit: input.limit,
+      },
+    });
+    return shownFailureReasons({
+      stored: rows.map((row) => ({
+        status: row.Status as FailureReason["status"],
+        message: row.ReadText,
+        count: Number(row.Count),
+      })),
+      limit: input.limit,
+    });
+  }
+
   private topicWindowParams(input: OnlineEvaluationTopicWindow): Record<string, unknown> {
     return {
       monitorId: input.monitorId,
@@ -652,19 +710,14 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
   }
 
   /** The late columns the tenant's own target answers, the missing ones as NULL. */
-  private async lateColumns({
+  private lateColumns({
     tenantId,
     columns = LATE_COLUMNS,
   }: {
     tenantId: string;
     columns?: Readonly<Record<string, string>>;
   }): Promise<string> {
-    const input = { table: TABLE_NAME, alias: RUNS, columns };
     const { resolveQueryClient } = this.options;
-    if (!resolveQueryClient) return ClickHouseColumns.named(input);
-    // An unreachable client names every column; the read itself then fails as it would have.
-    const client = await resolveQueryClient(tenantId).catch(() => undefined);
-    if (!client) return ClickHouseColumns.named(input);
-    return client.columns({ tenantId }).select(input);
+    return lateColumnsOf({ resolveQueryClient, tenantId, table: TABLE_NAME, alias: RUNS, columns });
   }
 }

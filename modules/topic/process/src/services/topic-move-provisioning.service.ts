@@ -77,6 +77,20 @@ export class TopicMoveProvisioningService {
     return isTopicMoveMonitor({ monitor, evaluatorId }) ? "live" : "changed";
   }
 
+  /** Whether the move's evaluation still exists as the move's kind and is enabled. */
+  async isActive({
+    projectId,
+    monitorId,
+    evaluatorId,
+  }: {
+    projectId: string;
+    monitorId: string;
+    evaluatorId: string;
+  }): Promise<boolean> {
+    const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
+    return monitor !== undefined && monitor.enabled && isTopicMoveMonitor({ monitor, evaluatorId });
+  }
+
   /**
    * The move's row with its evaluation created and marked, or the hold when that failed. The
    * evaluation is created only while the row is unmarked, and never again once marked, so a

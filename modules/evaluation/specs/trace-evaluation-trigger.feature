@@ -61,24 +61,35 @@ Feature: Triggering online evaluations from an ingested trace
     When the evaluation trigger reads its cap
     Then it is the same number
 
+  # A summary that folds after the settle is expected under a backlog, not a fault: counting
+  # it as a failed attempt set off retry-rate alarms for single tenants and used up attempts.
   @unit
-  Scenario: A trace whose summary has not folded retries the trigger a bounded number of times
+  Scenario: A trace whose summary has not folded makes the trigger wait without failing
     Given a span or an origin resolution for a trace
     And the trace's summary has not folded when the settle window ends
-    When the evaluation trigger runs below the retry bound, or on a delivery carrying no attempt
-    Then no evaluation is dispatched and the job fails so the queue retries it
+    When the evaluation trigger runs within half an hour of trace appending the event
+    Then no evaluation is dispatched
+    And the job throws a planned wait, so the queue re-runs it without spending an attempt or counting a failure
 
   @unit
-  Scenario: A trace whose summary never folds completes at the retry bound
+  Scenario: The trigger looks for a lagging summary less often the longer it waits
+    Given a trace whose summary has not folded
+    When the evaluation trigger waits for it
+    Then the wait it names is half the time waited since trace appended the event
+    And never less than five seconds nor more than five minutes
+    And the wait counts from when trace appended the event, not from the event's back-dated time
+
+  @unit
+  Scenario: A trace whose summary never folds completes once the wait is over
     Given a span or an origin resolution for a trace whose summary has still not folded
-    When the evaluation trigger runs on the bounding attempt
+    When the evaluation trigger runs more than half an hour after trace appended the event
     Then no evaluation is dispatched and the job completes with a warning
-    And no further retry is scheduled, because unbounded retries blocked a queue group per such trace
+    And no further wait is scheduled, because unbounded waits held a queue group per such trace
 
   @unit
-  Scenario: A trace whose summary has folded is evaluated on any attempt
+  Scenario: A trace whose summary has folded is evaluated, however long it waited
     Given a span for a trace whose summary has folded
-    When the evaluation trigger runs on a first attempt or on the bounding attempt
+    When the evaluation trigger runs on its first look or after the wait is over
     Then the evaluation is dispatched
 
   @unit
