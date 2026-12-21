@@ -117,6 +117,14 @@ function namedContentOf(prompt: string): Set<ContentKey> {
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }
 
+/** A variable the prompt names, other than input, output and contexts, that carries text. */
+function hasNamedVariableText({ prompt, data }: { prompt: string; data: Record<string, unknown> }) {
+  return [...prompt.matchAll(PLACEHOLDER)].some(([, name]) => {
+    if (!name || (CONTENT_KEYS as readonly string[]).includes(name)) return false;
+    return Object.hasOwn(data, name) && textOf(data[name]) !== "";
+  });
+}
+
 /** `{{name}}` in the prompt filled with the value of that name; unknown names stay. */
 function filledPrompt({
   prompt,
@@ -211,6 +219,11 @@ function sectionsOf({
   return sections.join("\n\n");
 }
 
+/** A score some models (gpt-6-luna on Bedrock) send as text, read as its number; else as sent. */
+function numberFromNumericText(value: unknown): unknown {
+  return typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value) ? Number(value) : value;
+}
+
 /** The verdict tool's arguments for a result type. */
 export function llmJudgeVerdictSchemaOf({
   resultType,
@@ -228,7 +241,9 @@ export function llmJudgeVerdictSchemaOf({
   if (resultType === "score") {
     return z.object({
       reasoning: REASONING,
-      score: z.number().describe("The final score the instructions ask for."),
+      score: z
+        .preprocess(numberFromNumericText, z.number())
+        .describe("The final score the instructions ask for."),
     });
   }
   const [first, ...rest] = categories.map((category) => category.name);
@@ -329,7 +344,9 @@ export function llmJudgeRequestOf({
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
   );
   const content = contentOf(perTrace);
-  const judgeable = stable.some(({ name }) => !contextOnly.includes(name));
+  const judgeable =
+    stable.some(({ name }) => !contextOnly.includes(name)) ||
+    hasNamedVariableText({ prompt: settings.prompt, data: perTrace });
   if (!content.input && !content.output && content.contexts.length === 0 && !judgeable) {
     const dropped = stableSections.some(({ name }) => !contextOnly.includes(name));
     return {

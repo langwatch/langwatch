@@ -2,7 +2,7 @@ from warnings import warn
 from .utils.module import module_property
 from .telemetry.tracing import trace
 from .telemetry.sampling import sampling_rate
-from .telemetry.context import get_current_trace, get_current_span
+from .telemetry.context import end_conversation, get_current_trace, get_current_span
 from .telemetry.span import span
 from .login import login
 from .state import get_api_key, get_endpoint
@@ -258,6 +258,7 @@ __all__ = [
     "ensure_setup",
     "get_current_trace",
     "get_current_span",
+    "end_conversation",
     "experiment",
     "workflow",
     "evaluation",  # Deprecated, use experiment

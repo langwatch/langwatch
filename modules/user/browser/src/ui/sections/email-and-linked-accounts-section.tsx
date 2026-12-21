@@ -4,6 +4,7 @@
  * Spec: specs/identity/authentication-settings.feature
  */
 
+import { ClaudeButton } from "@langwatch/design-system/claude-button";
 import {
   Box,
   Button,
@@ -179,17 +180,27 @@ function ConnectProviderButtons({ offered }: { offered: readonly string[] }) {
 
   return (
     <HStack gap={3} flexWrap="wrap">
-      {providers.map((provider) => (
-        <Button
-          key={provider}
-          size="sm"
-          variant="outline"
-          onClick={() => void connect(provider)}
-          data-testid={`link-method-${provider}`}
-        >
-          Connect {connectLabel(provider)}
-        </Button>
-      ))}
+      {providers.map((provider) =>
+        // Anthropic's button and words for Claude, never ours (ADR-268 decision 7).
+        provider === "claude" ? (
+          <ClaudeButton
+            key={provider}
+            label="Link your Claude account"
+            onClick={() => void connect(provider)}
+            testId={`link-method-${provider}`}
+          />
+        ) : (
+          <Button
+            key={provider}
+            size="sm"
+            variant="outline"
+            onClick={() => void connect(provider)}
+            data-testid={`link-method-${provider}`}
+          >
+            Connect {connectLabel(provider)}
+          </Button>
+        ),
+      )}
     </HStack>
   );
 }

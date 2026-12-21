@@ -6561,7 +6561,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `budget_exceeded` | 402 | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) with a LangWatch API key, also when the organization used its free LangWatch models allowance. | Raise the limit named in `meta`, or wait for the window to roll over. The free allowance is lifetime, so for it upgrade the organization. |
 | `credits_required` | 402 | A call to a LangWatch model, by an organization that never bought [prepaid credits](/pricing/prepaid-credits) and is not on a monthly plan. | Buy credits on Plan & billing, then retry. |
 | `credits_exhausted` | 402 | A call to a LangWatch model, by an organization whose prepaid credits are spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry. |
-| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. On System One and Decisions with a LangWatch API key, also when LangWatch models are busy. | Back off and retry. |
+| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. With a LangWatch API key, also when your organization is over its [LangWatch models limit](/ai-gateway/rate-limits#langwatch-models) or, on System One and Decisions, when LangWatch models are busy. | Back off and retry. |
 | `realtime_session_limit` | 429 | The key already holds its maximum of open realtime voice sessions. | Retry when a call ends. |
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |
@@ -12097,6 +12097,106 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 
 ---
 
+# FILE: ./ai-gateway/langwatch-models.mdx
+
+---
+title: LangWatch models
+description: Models LangWatch hosts for you. Call them with your LangWatch API key and pay per call.
+sidebarTitle: LangWatch models
+keywords: langwatch models, systemone, system one, instant, evals, pii redaction, langwatch api key, models:call, credits, pricing
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the prices and shapes may still change. While they
+  are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## What they are
+
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them.
+
+| Model                       | What it does                                                               | Call it on                                                                        |
+| --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
+
+## Get a key
+
+1. Open **Settings > API Keys** and click **Create new secret key**: a personal or service key. The Project API Key in the **Legacy** row, the one shown on the project setup page, cannot call LangWatch models.
+2. Bind it to one project. A key bound to a team, an organization or several projects is refused with `400 project_required`.
+3. Make sure it holds the `models:call` permission. Team Members and Team Admins hold it; see [RBAC](/ai-gateway/rbac).
+
+Before the first PII call, an organization admin must accept the PII Redaction 1 price; until then PII calls answer `403 pii_price_not_accepted`. See [PII detect and redact](/ai-gateway/api/pii).
+
+## Your first call
+
+Ask one question about a text:
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "text": "Customer: my parcel never arrived. Agent: I have sent a new one, it arrives Friday.",
+    "questions": [
+      { "id": "resolved", "kind": "yes_no", "question": "Did the agent resolve the issue?" }
+    ]
+  }'
+```
+
+The answer holds a verdict for each question the model answered, and what the call cost. Match verdicts to questions by `id`, not by position:
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "verdicts": [{ "id": "resolved", "probability": 0.92 }],
+  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+}
+```
+
+To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
+
+## Prices and credits
+
+Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One or Decisions call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+
+## When a call fails
+
+Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a code that says why. The ones you are most likely to meet first:
+
+| Code                | Status | What to do                                                                                                    |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
+| `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
+| `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="System One" icon="list-check" href="/ai-gateway/api/systemone">
+    Every question kind, the full response and what each failure costs.
+  </Card>
+  <Card title="PII detect and redact" icon="shield" href="/ai-gateway/api/pii">
+    Find and redact personal data with PII Redaction 1.
+  </Card>
+  <Card title="Models and prices" icon="tags" href="/ai-gateway/api/models#langwatch-models">
+    The models your key can call and what each costs.
+  </Card>
+  <Card title="Prepaid credits" icon="wallet" href="/pricing/prepaid-credits">
+    Buy credits in advance and see how they are spent.
+  </Card>
+</CardGroup>
+
+---
+
 # FILE: ./ai-gateway/model-aliases.mdx
 
 ---
@@ -12479,7 +12579,7 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | `gateway_cache_hits_total`         | counter | `outcome`                 | Prompt-cache result: `hit` when the provider reported cache-read tokens, `miss` otherwise                                                                                                                                          |
 | `gateway_cache_rule_hits_total`    | counter | `rule_id`, `mode_applied` | Cache-control rule matches. `mode_applied` is `RESPECT`, `FORCE` or `DISABLE`                                                                                                                                                      |
 | `gateway_guardrail_verdicts_total` | counter | `direction`, `verdict`    | Guardrail decisions. `direction` is `request`, `response` or `stream_chunk`; `verdict` is `allow`, `block`, `modify` or `fail_open`. `fail_open` means the guardrail service could not be reached and the traffic passed unchecked |
-| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd`                                                                                                                                                                     |
+| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd` for a virtual key's limit, keyed by `vk_id`; `models_org_rpm` for the LangWatch models limit, where `vk_id` holds the organization id                                                                                                                                                                     |
 | `gateway_client_rejects_total`     | counter | `code`, `vk_id`           | Requests the gateway itself rejected as the caller's fault after authentication, by gateway error code and virtual key                                                                                                             |
 
 `gateway_client_rejects_total` counts only what the gateway refused. Three cases stay off it on purpose, because each would make a per-key alert fire for a key doing its job:
@@ -14129,7 +14229,7 @@ Open **AI Gateway > Usage** for total spend, requests, cost per request, top vir
 
 ---
 title: Rate limits
-description: Requests per minute and requests per day on a virtual key, enforced by each LangWatch AI Gateway replica.
+description: Requests per minute and requests per day on a virtual key, and the LangWatch models limit per organization, enforced by each LangWatch AI Gateway replica.
 sidebarTitle: Rate limits
 ---
 
@@ -14179,6 +14279,26 @@ A rejected request gets HTTP 429 with the code `rate_limited`:
 The response also carries `X-LangWatch-Handled-Error: rate_limited`. It carries no `Retry-After` header and does not say whether the minute or the day limit fired.
 
 A 429 that comes from the provider is forwarded as the provider sent it, with the provider's `Retry-After` header and `X-LangWatch-Provider` naming the provider.
+
+## LangWatch models
+
+Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. Like a virtual key's limit it is a token bucket: an organization can send a burst of up to 600 calls at once, and the bucket then refills at 10 calls a second. A virtual key's rate limits do not apply to them.
+
+A call over the limit is refused before the model runs, so it is not charged. It answers HTTP 429 with the code `rate_limited` and a message that names the limit:
+
+```json
+{
+  "error": {
+    "type": "rate_limited",
+    "code": "rate_limited",
+    "message": "your organization is over its LangWatch models limit of 600 requests per minute; retry after a short wait",
+    "retryable": true,
+    "fault": "customer"
+  }
+}
+```
+
+Back off and retry. A self-hosted gateway sets the limit with `LW_GATEWAY_MODELS_ORG_RPM` (see [Configuration](/ai-gateway/self-hosting/config)).
 
 ## Permissions
 
@@ -15201,6 +15321,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `SERVER_DRAIN_DELAY_SECONDS`               | `3`                 | Wait between flipping `/readyz` to 503 and closing the listener. Must be zero or positive. The chart sets it from `shutdown.preDrainWaitSeconds`                                                                                                                                                                                                                                |
 | `SERVER_GRACEFUL_SECONDS`                  | `900`               | Budget for in-flight requests after the listener closes. Starts after the drain delay, so size the pod grace period above the sum of the two. Must be zero or positive. The chart sets it from `shutdown.timeoutSeconds`. Below 45 the gateway logs `graceful_shutdown_shorter_than_heartbeat_interval`; below 840 it logs `graceful_shutdown_shorter_than_max_stream_duration` |
 | `NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS` | `45`                | How often a non-streaming response writes a keep-alive byte while the provider call is still running, so an edge proxy does not close an idle connection. A negative value disables the heartbeat                                                                                                                                                                               |
+| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off |
 | `ENVIRONMENT`                              | `local`             | Environment label stamped on logs and returned as `version` by the probes. Any value other than `local` requires `BLOCK_LOCAL_HTTP_CALLS=true` and `REQUIRE_HTTPS_CUSTOM_ENDPOINTS=true`, or the gateway refuses to start                                                                                                                                                       |
 
 ## Provider endpoint security
@@ -22859,6 +22980,15 @@ openapi: "GET /api/v1/evaluators/{evaluatorId}/versions"
 
 ---
 
+# FILE: ./api-reference/evaluators-config/list-evaluator-templates.mdx
+
+---
+title: "List evaluator templates"
+openapi: "GET /api/v1/evaluators/templates"
+---
+
+---
+
 # FILE: ./api-reference/evaluators-config/list-evaluators.mdx
 
 ---
@@ -25173,6 +25303,15 @@ openapi: "GET /api/v1/monitors"
 
 ---
 
+# FILE: ./api-reference/monitors/list-template-span-names.mdx
+
+---
+title: "List template span names"
+openapi: "GET /api/v1/monitors/template-span-names"
+---
+
+---
+
 # FILE: ./api-reference/monitors/overview.mdx
 
 ---
@@ -25183,6 +25322,15 @@ description: "Manage online evaluation monitors that automatically evaluate trac
 ## Intro
 
 Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
+
+---
+
+# FILE: ./api-reference/monitors/turn-on-templates.mdx
+
+---
+title: "Turn on templates"
+openapi: "POST /api/v1/monitors/templates/apply"
+---
 
 ---
 
@@ -26102,6 +26250,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |
@@ -42932,6 +43081,20 @@ The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) l
   />
 </Frame>
 
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
+
+```text
+(evaluator:<monitor id> AND evaluatorVerdict:fail)
+(evaluator:<monitor id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
+
 **View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
 
 <Frame>
@@ -45574,7 +45737,7 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `conversations`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
 
 A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
@@ -45948,6 +46111,25 @@ A scheduled run with too few new traces, or too soon after the last rebuild, is 
 - **Run history**: the recent runs and their outcomes.
 
 There is no public REST, CLI or MCP endpoint to start a run or change the schedule. The topics themselves can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view) and used as trace filters.
+
+## Topics as an online evaluation
+
+Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
+
+A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
+
+When the move reaches your project:
+
+- The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
+- Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
+- The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
+
+Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
+
+Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
+
+The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
 
 ---
 
@@ -53198,6 +53380,12 @@ Set the reserved span attribute `langwatch.conversation.ended` to `true` (a bool
 
 ```typescript
 span.setAttribute("langwatch.conversation.ended", true);
+```
+
+The SDKs have helpers that set it. In Python, `langwatch.end_conversation()` marks the current span. In TypeScript, `span.endConversation()` marks the span you call it on, and the exported `endConversation()` marks the active span. A conversation-level online evaluation whose end rule includes this attribute (the default) then judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation.
+
+```python
+langwatch.end_conversation()
 ```
 
 ## SDK Examples
@@ -62630,6 +62818,24 @@ async def chat(request: ChatRequest):
 
 The `thread_id` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `langwatch.end_conversation()` inside the trace that ends it. It sets the reserved span attribute `langwatch.conversation.ended` to `true` on the current span.
+
+```python
+import langwatch
+
+@langwatch.trace()
+def handle_goodbye(thread_id: str, message: str):
+    langwatch.get_current_trace().update(metadata={"thread_id": thread_id})
+
+    # your LLM pipeline logic here...
+
+    langwatch.end_conversation()
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. `end_conversation()` is also a method on the trace and span objects. With no span recording, it sets no attribute and raises no error.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:
@@ -70277,6 +70483,28 @@ app.post("/chat", async (req, res) => {
 
 The `threadId` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `span.endConversation()` on a span of the trace that ends it, or the exported `endConversation()` to mark the active span. Both set the reserved span attribute `langwatch.conversation.ended` to `true`.
+
+```typescript
+import { endConversation, getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("my-chatbot");
+
+async function handleGoodbye(threadId: string, message: string) {
+  return await tracer.withActiveSpan("HandleGoodbye", async (span) => {
+    span.setAttributes({ "langwatch.thread.id": threadId });
+
+    // your LLM pipeline logic here...
+
+    span.endConversation(); // or endConversation() anywhere inside the active span
+  });
+}
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. With no active span, `endConversation()` sets no attribute and throws no error.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:
@@ -73477,13 +73705,21 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
-Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key and never sends it back. Type a new value to replace the key, leave the field alone or empty to keep it, or click **Remove stored value** to delete it. A required key cannot be removed, only replaced.
+
+Extra header values work the same way, except that removing one means deleting its row with the trash button. Renaming a header keeps its value.
 
 ## Set credentials from the CLI or API
 
 An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
-Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
+
+In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 
@@ -75314,6 +75550,7 @@ Instant Evals are not events. A judged query or run is charged per input token s
 - Anything you create: prompts, evaluators, scenarios, agents, datasets, dashboards, custom graphs, automations, projects, or teams.
 - Users. Seats are priced separately from events, not metered as events.
 - Retries and replays of an event you already sent (see deduplication below).
+- The skipped result an online evaluation records when it has reached its daily cap. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
 - Platform-internal work: projections, rollups, queue processing, and background jobs.
 
 ## Deduplication
@@ -80289,6 +80526,8 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 |----------|-------------|---------|
 | `ADMIN_EMAILS` | Comma-separated emails of the operators who can open the Ops pages (`/ops`), such as feature flags and migrations. Matching ignores case. Set it on both the app and the workers. | - |
 | `AUTH_PROVIDER` | Deployment-wide sign-in provider. `email` means the deployment issues its own passwords. `NEXTAUTH_PROVIDER` is the deprecated name and still works. Any other provider needs an [Enterprise license](/self-hosting/licensing#sso-requires-a-license); without one the deployment stays in email mode | `email` |
+| `CLAUDE_CLIENT_ID` | The client id of a Claude Console sign-in OAuth app. With `CLAUDE_CLIENT_SECRET` also set, and `AUTH_PROVIDER` not `email`, offers [Sign in with Claude](/self-hosting/configuration/sso#sign-in-with-claude) | - |
+| `CLAUDE_CLIENT_SECRET` | A secret: that app's client secret | - |
 | `LOCAL_PASSWORDS_ENABLED` | `on` keeps local passwords available next to a configured identity provider | `off` |
 | `PASSKEYS_ENABLED` | `off` removes passkey sign-in and its routes. Registered passkeys are kept | `on` |
 | `MFA_ENROLLMENT_OPEN` | `on` turns on two-step verification | `off` |
@@ -81440,6 +81679,51 @@ sign-in, compare the two issuers it lists. A guest user's token can carry
 their home tenant. Set the issuer on the connection to the app's tenant
 issuer.
 
+## Sign in with Claude
+
+People with a Claude account can sign in, or link Claude to their LangWatch
+account from settings, with Anthropic's
+[Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+It is a social sign-in method like Google and GitHub, not a connection, and is
+offered wherever those are.
+
+1. In Claude Console, create a sign-in OAuth app as a confidential client that
+   uses a client secret. Its name may not start with "Claude".
+2. Add this redirect URI:
+
+   ```text
+   https://<your LangWatch host>/api/auth/callback/claude
+   ```
+
+3. Set `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` on the app and the
+   workers, with `AUTH_PROVIDER` set to a provider other than `email`, and
+   restart. The "Continue with Claude" button then appears on the sign-in
+   screen, and "Link your Claude account" in settings. An installation with
+   exactly one active SSO connection still sends the sign-in page straight to
+   that connection, so the button shows only on the break-glass sign-in there.
+4. Until Anthropic approves the app, only its test users (at most 10) can sign
+   in; everyone else is told the Claude sign-in didn't complete.
+
+Keep one Claude OAuth app for the life of the installation. Claude gives each
+app a different user id for the same person, so after a switch to a new app
+each person is linked again only by a verified email address.
+
+Only an address Claude has verified signs anybody in. People whose Claude
+address is not verified, and members of a Claude Enterprise organization that
+does not allow Sign in with Claude, sign in another way.
+
+Give every account another way in: with Claude turned off, a person who only ever signed in with
+Claude gets back in by resetting a password to their address, or with another
+social method that holds the same verified address. A password reset needs local
+passwords on: with another federated provider configured, set
+`LOCAL_PASSWORDS_ENABLED=on`, and an address an organization manages through
+its own SSO signs in there instead. An installation with neither way has no way
+back for them.
+
+Anthropic's Linked Identity Terms ask you to show a privacy policy that covers
+sign-in data before an account is created, and to delete that data within 30
+days of an account closing.
+
 ## Existing email and password accounts
 
 On a self-hosted installation, a sign-in through a connection links to an
@@ -82365,6 +82649,7 @@ cd langwatch
 
 # Copy the example environment file, then replace its placeholder secrets (see Configuration)
 cp .env.example .env
+chmod 600 .env
 
 # Start all services
 docker compose -f infra/compose.yml --project-directory . up
@@ -82385,12 +82670,22 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | 5562      | Evaluators, guardrails      |
-| `postgres`      | `postgres:16`                           | 5432      | Control plane database      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
-| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 8123      | Trace and analytics storage |
+| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
 
-Services with no host port bind no port on the host's interfaces, so they do not answer on `localhost` and are not reachable from another machine. `langwatch_nlp` listens on 5561 inside the Docker network, which is what `LANGWATCH_NLP_SERVICE` points the app and the workers at. A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8123) listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `curl`, backup scripts) connect on `localhost`. For the ClickHouse native client, run `docker compose -f infra/compose.yml --project-directory . exec clickhouse clickhouse-client`.
+
+Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
+
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+
+A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+
+<Warning>
+Docker writes its own iptables rules for published ports, ahead of host firewalls such as ufw or firewalld. A port published as `"5432:5432"` is reachable from the network even when the firewall denies it. Keep the `127.0.0.1:` prefix on any datastore port you publish, and put a reverse proxy with TLS in front of port 5560.
+</Warning>
 
 ## Configuration
 
@@ -82407,6 +82702,11 @@ CREDENTIALS_SECRET=your-64-hex-character-key
 # openssl rand -hex 24. Unset, compose falls back to the published `langwatch`
 # (deprecated, warned at every boot, removed in the next major release).
 CLICKHOUSE_PASSWORD=your-clickhouse-password
+# Password of Postgres's `prisma` user. Keep it URL-safe. Generate with:
+# openssl rand -hex 24. Set it before the first start: Postgres applies it only
+# when it creates its volume. Unset, compose falls back to the published `prisma`
+# (deprecated, removed in the next major release).
+POSTGRES_PASSWORD=your-postgres-password
 
 # Optional: shared credential the app authenticates to the NLP service with.
 # Every container in the stack reads this file, so one value covers both sides.
@@ -82459,6 +82759,38 @@ docker compose -f infra/compose.yml --project-directory . up -d
 ```
 
 The workers run `pnpm task upgrade` on the new image when they start, and the app does not report ready until it completes. On a current installation it applies no step. If it fails, read `docker compose logs workers`; the exit code is explained in the [Upgrade Guide](/self-hosting/upgrade#exit-codes-and-what-to-do).
+
+### Set a Postgres password on an existing install
+
+Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An install that started without it keeps the published `prisma` password, and setting the variable afterwards makes the app fail to connect. With the stack running, save a new password in `.env`, change it inside Postgres, then recreate the services. Each step runs only if the one before it succeeded, and the password never appears in a process's arguments:
+
+```bash
+(
+  set -e
+  unset POSTGRES_PASSWORD
+  NEW_PASSWORD=$(openssl rand -hex 24)
+  printf '\nPOSTGRES_PASSWORD=%s\n' "$NEW_PASSWORD" >> .env
+  printf "ALTER USER prisma WITH PASSWORD '%s';\n" "$NEW_PASSWORD" \
+    | docker compose -f infra/compose.yml --project-directory . exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -U prisma -d mydb
+  docker compose -f infra/compose.yml --project-directory . up -d
+  docker compose -f infra/compose.yml --project-directory . logs --tail 50 workers
+)
+```
+
+A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If the script stops before or while writing `.env`, Postgres is unchanged: remove any partial `POSTGRES_PASSWORD` line from `.env` and run the script again.
+
+If it stops later, `.env` already holds the new value: run the `ALTER USER` step again with that value before `up -d`. The same applies if the workers log an authentication error.
+
+To go back to a compose file from before this setting existed, set the password back to `prisma` with the same `ALTER USER` command first, since older files always connect with `prisma`.
+
+### Reach a datastore from another machine
+
+The datastores listen on loopback only. To connect from your workstation, use an SSH tunnel rather than publishing the port:
+
+```bash
+ssh -L 5432:127.0.0.1:5432 -L 8123:127.0.0.1:8123 you@your-langwatch-host
+```
 
 ### Reset data
 
@@ -86513,6 +86845,7 @@ The `langwatch` npm package is published with [npm provenance attestations](http
 - [ ] TLS enabled on Ingress (HTTPS only)
 - [ ] Database connections use TLS (`?sslmode=require`)
 - [ ] PostgreSQL, ClickHouse, Redis in private subnets (no public access)
+- [ ] Docker Compose: datastore ports published on `127.0.0.1` only, `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD` set in `.env` (see [Docker Compose](/self-hosting/deployment/docker-compose#services))
 - [ ] Network policies restrict pod-to-pod traffic
 - [ ] S3 buckets have public access blocked
 - [ ] ClickHouse backups enabled and tested
@@ -87179,7 +87512,7 @@ services:
     environment:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-langwatch}
     ports:
-      - "8123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     deploy:
@@ -88620,7 +88953,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -88634,6 +88967,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -88758,6 +89093,8 @@ await experiment.run(dataset, async ({ item, index }) => {
 });
 ```
 
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
+
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
 ## Compare Targets to Pick a Winner
@@ -88864,6 +89201,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 ````
 
@@ -92543,7 +92881,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -92557,6 +92895,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -92636,6 +92976,8 @@ await experiment.run(dataset, async ({ item, index }) => {
   });
 });
 ```
+
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
 
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
@@ -92743,6 +93085,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 
 ---

@@ -19,6 +19,7 @@ import {
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 import { type EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 
 const evaluationAnalyticsEvents = [
@@ -162,6 +163,7 @@ export class EvaluationAnalyticsFoldProjection
     event: EvaluationCompletedEvent,
     state: EvaluationAnalyticsData,
   ): EvaluationAnalyticsData {
+    if (isFinishedRunStatus(state.status)) return state;
     return {
       ...state,
       evaluationId: state.evaluationId || event.data.evaluationId,

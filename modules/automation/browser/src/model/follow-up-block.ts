@@ -16,12 +16,17 @@ import {
   isNotifyAction,
   parseDeliveryDraft,
   type DeliveryDraft,
+  type NamedRef,
   type SlackDestination,
 } from "./delivery-draft.ts";
 import {
+  buildBatchRule,
   buildRateRule,
+  buildScoreRule,
+  DEFAULT_BATCH_WHEN,
   DEFAULT_FOLLOW_UP_CADENCE,
   normaliseStatement,
+  isDrawableWhen,
   parseFollowUpWhen,
   printDatasetStatement,
   printFailStatement,
@@ -114,7 +119,9 @@ function parseAlert({
   if (!isNotifyAction(trigger.action) || hasCustomTemplates(trigger)) return undefined;
   const when = parseFollowUpWhen({ trigger, monitorId });
   const delivery = parseDeliveryDraft(trigger);
-  if (!when || !delivery || delivery.action === "ADD_TO_DATASET") return undefined;
+  if (!when || !isDrawableWhen(when) || !delivery || delivery.action === "ADD_TO_DATASET") {
+    return undefined;
+  }
   return {
     triggerId: trigger.id,
     name: trigger.name,
@@ -281,11 +288,36 @@ function alertSaveOf({
     action: alert.delivery.action,
     query: printFollowUpStatement({ monitorId, when: alert.when }),
     actionParams: actionParamsOf(alert.delivery),
-    ...(alert.when.kind === "rate"
-      ? { valueAlert: buildRateRule(alert.when) }
-      : { notificationCadence: alert.when.cadence }),
+    ...followUpRuleOf(alert.when),
     active: true,
   };
+}
+
+/** What a save sends beside the statement: the value rule, or how every fail is grouped. */
+function followUpRuleOf(when: FollowUpWhen) {
+  if (when.kind === "rate") return { valueAlert: buildRateRule(when) };
+  if (when.kind === "score") return { valueAlert: buildScoreRule(when) };
+  if (when.kind === "batch") return { valueAlert: buildBatchRule(when) };
+  return { notificationCadence: when.cadence };
+}
+
+/**
+ * The alert as the evaluation's level allows it: at batch level it fires on settled windows, at
+ * any other level never. A stored alert of the other level saves as a replacement (ADR-263).
+ */
+export function fitFollowUpLevel({
+  state,
+  isBatch,
+}: {
+  state: FollowUpBlockState;
+  isBatch: boolean;
+}): FollowUpBlockState {
+  const isBatchWhen = state.alert.when.kind === "batch";
+  if (isBatch === isBatchWhen) return state;
+  const when: FollowUpWhen = isBatch
+    ? DEFAULT_BATCH_WHEN
+    : { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
+  return { ...state, alert: { ...state.alert, when } };
 }
 
 /** The stored alert a save rewrites, or the one it replaces after a switch of kind. */
@@ -296,9 +328,20 @@ function storedRefOf({ stored, isSameKind }: { stored: string | undefined; isSam
 
 /** The alert's name in the Automations list. */
 function alertName({ evaluationName, when }: { evaluationName: string; when: FollowUpWhen }) {
+  if (when.kind === "batch") return `${evaluationName}: batch alert`;
+  if (when.kind === "score") return `${evaluationName}: average score alert`;
   return when.kind === "rate"
     ? `${evaluationName}: pass rate alert`
     : `${evaluationName}: alert on fail`;
+}
+
+/** The stored actions this draft was read from: a save removes only these when left out. */
+export function seenFollowUpIds(state: FollowUpBlockState): string[] {
+  const drawn = [state.alert.triggerId, state.dataset.triggerId, state.label.triggerId];
+  return [
+    ...state.undrawn.map((trigger) => trigger.id),
+    ...drawn.filter((id): id is string => id !== undefined),
+  ];
 }
 
 /** The set saveFollowUpActions takes: undrawn ones kept, each drawn one saved while ticked. */
@@ -355,16 +398,33 @@ function labelIssueOf(label: FollowUpLabel): string | undefined {
   return parsed.success ? undefined : (parsed.error.issues[0]?.message ?? "Name the label.");
 }
 
+function datasetIssueOf({
+  datasetId,
+  datasets,
+}: {
+  datasetId: string;
+  datasets: readonly NamedRef[] | undefined;
+}): string | undefined {
+  if (!datasetId) return "Pick a dataset.";
+  if (datasets && !datasets.some((dataset) => dataset.id === datasetId)) {
+    return "The dataset this action added to was deleted. Pick another dataset.";
+  }
+  return undefined;
+}
+
 /** The issue of each ticked action that has no destination yet. */
 export function deriveFollowUpIssues({
   state,
   slackConnections,
   canEmail = true,
   allowsInsecureLocalUrls = false,
+  datasets,
 }: {
   state: FollowUpBlockState;
   slackConnections: readonly SlackDestination[];
   canEmail?: boolean;
+  /** The project's datasets once loaded; until then a picked dataset is taken as there. */
+  datasets?: readonly NamedRef[] | undefined;
   /** The server's dev switch: a webhook URL may then use http or a port. */
   allowsInsecureLocalUrls?: boolean;
 }): FollowUpIssues {
@@ -377,7 +437,9 @@ export function deriveFollowUpIssues({
           allowsInsecureLocalUrls,
         })
       : undefined,
-    dataset: state.dataset.on && !state.dataset.datasetId ? "Pick a dataset." : undefined,
+    dataset: state.dataset.on
+      ? datasetIssueOf({ datasetId: state.dataset.datasetId, datasets })
+      : undefined,
     label: state.label.on ? labelIssueOf(state.label) : undefined,
   };
 }

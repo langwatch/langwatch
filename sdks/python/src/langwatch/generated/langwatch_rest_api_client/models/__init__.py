@@ -1261,6 +1261,41 @@ from .get_api_evaluators_response_200_item_fields_item import GetApiEvaluatorsRe
 from .get_api_evaluators_response_200_item_labels_item import GetApiEvaluatorsResponse200ItemLabelsItem
 from .get_api_evaluators_response_200_item_output_fields_item import GetApiEvaluatorsResponse200ItemOutputFieldsItem
 from .get_api_evaluators_response_200_item_updated_by_type_0 import GetApiEvaluatorsResponse200ItemUpdatedByType0
+from .get_api_evaluators_templates_response_200_item import GetApiEvaluatorsTemplatesResponse200Item
+from .get_api_evaluators_templates_response_200_item_judge_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_0_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_categories_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_1_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_2 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType2,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3 import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3,
+)
+from .get_api_evaluators_templates_response_200_item_judge_type_3_result_type import (
+    GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType,
+)
+from .get_api_evaluators_templates_response_200_item_level import GetApiEvaluatorsTemplatesResponse200ItemLevel
+from .get_api_evaluators_templates_response_200_item_span_type_0 import (
+    GetApiEvaluatorsTemplatesResponse200ItemSpanType0,
+)
+from .get_api_evaluators_templates_response_200_item_use_cases_item import (
+    GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem,
+)
 from .get_api_evaluators_versions_response_200 import GetApiEvaluatorsVersionsResponse200
 from .get_api_evaluators_versions_response_200_data_item import GetApiEvaluatorsVersionsResponse200DataItem
 from .get_api_evaluators_versions_response_200_data_item_author_kind_type_0 import (
@@ -2898,6 +2933,10 @@ from .get_api_monitors_response_200_item_match_plan_type_0_version import (
     GetApiMonitorsResponse200ItemMatchPlanType0Version,
 )
 from .get_api_monitors_response_200_item_schedule_type_0 import GetApiMonitorsResponse200ItemScheduleType0
+from .get_api_monitors_template_span_names_response_200 import GetApiMonitorsTemplateSpanNamesResponse200
+from .get_api_monitors_template_span_names_response_200_names_item import (
+    GetApiMonitorsTemplateSpanNamesResponse200NamesItem,
+)
 from .get_api_prompts_by_id_response_200 import GetApiPromptsByIdResponse200
 from .get_api_prompts_by_id_response_200_demonstrations import GetApiPromptsByIdResponse200Demonstrations
 from .get_api_prompts_by_id_response_200_demonstrations_inline import GetApiPromptsByIdResponse200DemonstrationsInline
@@ -3546,6 +3585,12 @@ from .get_api_triggers_by_id_response_200_templates_slack_template_type_type_0 i
     GetApiTriggersByIdResponse200TemplatesSlackTemplateTypeType0,
 )
 from .get_api_triggers_by_id_response_200_value_alert_type_0 import GetApiTriggersByIdResponse200ValueAlertType0
+from .get_api_triggers_by_id_response_200_value_alert_type_0_batch import (
+    GetApiTriggersByIdResponse200ValueAlertType0Batch,
+)
+from .get_api_triggers_by_id_response_200_value_alert_type_0_batch_metric import (
+    GetApiTriggersByIdResponse200ValueAlertType0BatchMetric,
+)
 from .get_api_triggers_by_id_response_200_value_alert_type_0_operator import (
     GetApiTriggersByIdResponse200ValueAlertType0Operator,
 )
@@ -3579,6 +3624,12 @@ from .get_api_triggers_response_200_item_templates_slack_template_type_type_0 im
     GetApiTriggersResponse200ItemTemplatesSlackTemplateTypeType0,
 )
 from .get_api_triggers_response_200_item_value_alert_type_0 import GetApiTriggersResponse200ItemValueAlertType0
+from .get_api_triggers_response_200_item_value_alert_type_0_batch import (
+    GetApiTriggersResponse200ItemValueAlertType0Batch,
+)
+from .get_api_triggers_response_200_item_value_alert_type_0_batch_metric import (
+    GetApiTriggersResponse200ItemValueAlertType0BatchMetric,
+)
 from .get_api_triggers_response_200_item_value_alert_type_0_operator import (
     GetApiTriggersResponse200ItemValueAlertType0Operator,
 )
@@ -5516,6 +5567,8 @@ from .patch_api_triggers_by_id_body_templates_slack_template_type_type_0 import 
     PatchApiTriggersByIdBodyTemplatesSlackTemplateTypeType0,
 )
 from .patch_api_triggers_by_id_body_value_alert import PatchApiTriggersByIdBodyValueAlert
+from .patch_api_triggers_by_id_body_value_alert_batch import PatchApiTriggersByIdBodyValueAlertBatch
+from .patch_api_triggers_by_id_body_value_alert_batch_metric import PatchApiTriggersByIdBodyValueAlertBatchMetric
 from .patch_api_triggers_by_id_body_value_alert_operator import PatchApiTriggersByIdBodyValueAlertOperator
 from .patch_api_triggers_by_id_response_200 import PatchApiTriggersByIdResponse200
 from .patch_api_triggers_by_id_response_200_action import PatchApiTriggersByIdResponse200Action
@@ -5548,6 +5601,12 @@ from .patch_api_triggers_by_id_response_200_templates_slack_template_type_type_0
     PatchApiTriggersByIdResponse200TemplatesSlackTemplateTypeType0,
 )
 from .patch_api_triggers_by_id_response_200_value_alert_type_0 import PatchApiTriggersByIdResponse200ValueAlertType0
+from .patch_api_triggers_by_id_response_200_value_alert_type_0_batch import (
+    PatchApiTriggersByIdResponse200ValueAlertType0Batch,
+)
+from .patch_api_triggers_by_id_response_200_value_alert_type_0_batch_metric import (
+    PatchApiTriggersByIdResponse200ValueAlertType0BatchMetric,
+)
 from .patch_api_triggers_by_id_response_200_value_alert_type_0_operator import (
     PatchApiTriggersByIdResponse200ValueAlertType0Operator,
 )
@@ -7117,6 +7176,7 @@ from .post_api_dataset_evaluate_response_200_type_0_cost import PostApiDatasetEv
 from .post_api_dataset_evaluate_response_200_type_1 import PostApiDatasetEvaluateResponse200Type1
 from .post_api_dataset_evaluate_response_200_type_1_cost import PostApiDatasetEvaluateResponse200Type1Cost
 from .post_api_dataset_evaluate_response_200_type_2 import PostApiDatasetEvaluateResponse200Type2
+from .post_api_dataset_evaluate_response_200_type_2_kind import PostApiDatasetEvaluateResponse200Type2Kind
 from .post_api_dataset_evaluate_response_400 import PostApiDatasetEvaluateResponse400
 from .post_api_dataset_evaluate_response_401 import PostApiDatasetEvaluateResponse401
 from .post_api_dataset_evaluate_response_403 import PostApiDatasetEvaluateResponse403
@@ -7210,6 +7270,9 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_1_
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
+)
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_400 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400,
 )
@@ -7234,6 +7297,12 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404 import 
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta,
+)
 from .post_api_evaluations_by_evaluator_evaluate_body import PostApiEvaluationsByEvaluatorEvaluateBody
 from .post_api_evaluations_by_evaluator_evaluate_body_data import PostApiEvaluationsByEvaluatorEvaluateBodyData
 from .post_api_evaluations_by_evaluator_evaluate_body_settings_type_0 import (
@@ -7254,6 +7323,9 @@ from .post_api_evaluations_by_evaluator_evaluate_response_200_type_1_cost import
 from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2 import (
     PostApiEvaluationsByEvaluatorEvaluateResponse200Type2,
 )
+from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_kind import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind,
+)
 from .post_api_evaluations_by_evaluator_evaluate_response_400 import PostApiEvaluationsByEvaluatorEvaluateResponse400
 from .post_api_evaluations_by_evaluator_evaluate_response_400_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse400Meta,
@@ -7269,6 +7341,10 @@ from .post_api_evaluations_by_evaluator_evaluate_response_403_meta import (
 from .post_api_evaluations_by_evaluator_evaluate_response_404 import PostApiEvaluationsByEvaluatorEvaluateResponse404
 from .post_api_evaluations_by_evaluator_evaluate_response_404_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_499 import PostApiEvaluationsByEvaluatorEvaluateResponse499
+from .post_api_evaluations_by_evaluator_evaluate_response_499_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse499Meta,
 )
 from .post_api_evaluators_body import PostApiEvaluatorsBody
 from .post_api_evaluators_body_config import PostApiEvaluatorsBodyConfig
@@ -8684,6 +8760,9 @@ from .post_api_guardrails_by_evaluator_evaluate_response_200_type_1_cost import 
 from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2 import (
     PostApiGuardrailsByEvaluatorEvaluateResponse200Type2,
 )
+from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_kind import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind,
+)
 from .post_api_guardrails_by_evaluator_evaluate_response_400 import PostApiGuardrailsByEvaluatorEvaluateResponse400
 from .post_api_guardrails_by_evaluator_evaluate_response_400_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse400Meta,
@@ -8699,6 +8778,10 @@ from .post_api_guardrails_by_evaluator_evaluate_response_403_meta import (
 from .post_api_guardrails_by_evaluator_evaluate_response_404 import PostApiGuardrailsByEvaluatorEvaluateResponse404
 from .post_api_guardrails_by_evaluator_evaluate_response_404_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse404Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_499 import PostApiGuardrailsByEvaluatorEvaluateResponse499
+from .post_api_guardrails_by_evaluator_evaluate_response_499_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse499Meta,
 )
 from .post_api_model_defaults_body import PostApiModelDefaultsBody
 from .post_api_model_defaults_body_config import PostApiModelDefaultsBodyConfig
@@ -8763,6 +8846,13 @@ from .post_api_monitors_response_201_match_plan_type_0_variables_item_source_typ
 )
 from .post_api_monitors_response_201_match_plan_type_0_version import PostApiMonitorsResponse201MatchPlanType0Version
 from .post_api_monitors_response_201_schedule_type_0 import PostApiMonitorsResponse201ScheduleType0
+from .post_api_monitors_templates_apply_body import PostApiMonitorsTemplatesApplyBody
+from .post_api_monitors_templates_apply_body_models import PostApiMonitorsTemplatesApplyBodyModels
+from .post_api_monitors_templates_apply_body_templates_item import PostApiMonitorsTemplatesApplyBodyTemplatesItem
+from .post_api_monitors_templates_apply_response_201 import PostApiMonitorsTemplatesApplyResponse201
+from .post_api_monitors_templates_apply_response_201_created_item import (
+    PostApiMonitorsTemplatesApplyResponse201CreatedItem,
+)
 from .post_api_optimization_by_workflow_id_by_version_id_body import PostApiOptimizationByWorkflowIdByVersionIdBody
 from .post_api_optimization_by_workflow_id_by_version_id_response_200 import (
     PostApiOptimizationByWorkflowIdByVersionIdResponse200,
@@ -10037,6 +10127,8 @@ from .post_api_triggers_body_type_0_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType0TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_0_value_alert import PostApiTriggersBodyType0ValueAlert
+from .post_api_triggers_body_type_0_value_alert_batch import PostApiTriggersBodyType0ValueAlertBatch
+from .post_api_triggers_body_type_0_value_alert_batch_metric import PostApiTriggersBodyType0ValueAlertBatchMetric
 from .post_api_triggers_body_type_0_value_alert_operator import PostApiTriggersBodyType0ValueAlertOperator
 from .post_api_triggers_body_type_1 import PostApiTriggersBodyType1
 from .post_api_triggers_body_type_1_action_params import PostApiTriggersBodyType1ActionParams
@@ -10068,6 +10160,8 @@ from .post_api_triggers_body_type_1_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType1TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_1_value_alert import PostApiTriggersBodyType1ValueAlert
+from .post_api_triggers_body_type_1_value_alert_batch import PostApiTriggersBodyType1ValueAlertBatch
+from .post_api_triggers_body_type_1_value_alert_batch_metric import PostApiTriggersBodyType1ValueAlertBatchMetric
 from .post_api_triggers_body_type_1_value_alert_operator import PostApiTriggersBodyType1ValueAlertOperator
 from .post_api_triggers_body_type_2 import PostApiTriggersBodyType2
 from .post_api_triggers_body_type_2_action_params import PostApiTriggersBodyType2ActionParams
@@ -10098,6 +10192,8 @@ from .post_api_triggers_body_type_2_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType2TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_2_value_alert import PostApiTriggersBodyType2ValueAlert
+from .post_api_triggers_body_type_2_value_alert_batch import PostApiTriggersBodyType2ValueAlertBatch
+from .post_api_triggers_body_type_2_value_alert_batch_metric import PostApiTriggersBodyType2ValueAlertBatchMetric
 from .post_api_triggers_body_type_2_value_alert_operator import PostApiTriggersBodyType2ValueAlertOperator
 from .post_api_triggers_body_type_3 import PostApiTriggersBodyType3
 from .post_api_triggers_body_type_3_action_params import PostApiTriggersBodyType3ActionParams
@@ -10132,6 +10228,8 @@ from .post_api_triggers_body_type_3_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType3TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_3_value_alert import PostApiTriggersBodyType3ValueAlert
+from .post_api_triggers_body_type_3_value_alert_batch import PostApiTriggersBodyType3ValueAlertBatch
+from .post_api_triggers_body_type_3_value_alert_batch_metric import PostApiTriggersBodyType3ValueAlertBatchMetric
 from .post_api_triggers_body_type_3_value_alert_operator import PostApiTriggersBodyType3ValueAlertOperator
 from .post_api_triggers_body_type_4 import PostApiTriggersBodyType4
 from .post_api_triggers_body_type_4_action_params import PostApiTriggersBodyType4ActionParams
@@ -10163,6 +10261,8 @@ from .post_api_triggers_body_type_4_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType4TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_4_value_alert import PostApiTriggersBodyType4ValueAlert
+from .post_api_triggers_body_type_4_value_alert_batch import PostApiTriggersBodyType4ValueAlertBatch
+from .post_api_triggers_body_type_4_value_alert_batch_metric import PostApiTriggersBodyType4ValueAlertBatchMetric
 from .post_api_triggers_body_type_4_value_alert_operator import PostApiTriggersBodyType4ValueAlertOperator
 from .post_api_triggers_body_type_5 import PostApiTriggersBodyType5
 from .post_api_triggers_body_type_5_action_params import PostApiTriggersBodyType5ActionParams
@@ -10191,6 +10291,8 @@ from .post_api_triggers_body_type_5_templates_slack_template_type_type_0 import 
     PostApiTriggersBodyType5TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_body_type_5_value_alert import PostApiTriggersBodyType5ValueAlert
+from .post_api_triggers_body_type_5_value_alert_batch import PostApiTriggersBodyType5ValueAlertBatch
+from .post_api_triggers_body_type_5_value_alert_batch_metric import PostApiTriggersBodyType5ValueAlertBatchMetric
 from .post_api_triggers_body_type_5_value_alert_operator import PostApiTriggersBodyType5ValueAlertOperator
 from .post_api_triggers_by_id_disable_response_200 import PostApiTriggersByIdDisableResponse200
 from .post_api_triggers_by_id_disable_response_200_action import PostApiTriggersByIdDisableResponse200Action
@@ -10230,6 +10332,12 @@ from .post_api_triggers_by_id_disable_response_200_templates_slack_template_type
 )
 from .post_api_triggers_by_id_disable_response_200_value_alert_type_0 import (
     PostApiTriggersByIdDisableResponse200ValueAlertType0,
+)
+from .post_api_triggers_by_id_disable_response_200_value_alert_type_0_batch import (
+    PostApiTriggersByIdDisableResponse200ValueAlertType0Batch,
+)
+from .post_api_triggers_by_id_disable_response_200_value_alert_type_0_batch_metric import (
+    PostApiTriggersByIdDisableResponse200ValueAlertType0BatchMetric,
 )
 from .post_api_triggers_by_id_disable_response_200_value_alert_type_0_operator import (
     PostApiTriggersByIdDisableResponse200ValueAlertType0Operator,
@@ -10272,6 +10380,12 @@ from .post_api_triggers_by_id_enable_response_200_templates_slack_template_type_
 from .post_api_triggers_by_id_enable_response_200_value_alert_type_0 import (
     PostApiTriggersByIdEnableResponse200ValueAlertType0,
 )
+from .post_api_triggers_by_id_enable_response_200_value_alert_type_0_batch import (
+    PostApiTriggersByIdEnableResponse200ValueAlertType0Batch,
+)
+from .post_api_triggers_by_id_enable_response_200_value_alert_type_0_batch_metric import (
+    PostApiTriggersByIdEnableResponse200ValueAlertType0BatchMetric,
+)
 from .post_api_triggers_by_id_enable_response_200_value_alert_type_0_operator import (
     PostApiTriggersByIdEnableResponse200ValueAlertType0Operator,
 )
@@ -10302,6 +10416,10 @@ from .post_api_triggers_response_201_templates_slack_template_type_type_0 import
     PostApiTriggersResponse201TemplatesSlackTemplateTypeType0,
 )
 from .post_api_triggers_response_201_value_alert_type_0 import PostApiTriggersResponse201ValueAlertType0
+from .post_api_triggers_response_201_value_alert_type_0_batch import PostApiTriggersResponse201ValueAlertType0Batch
+from .post_api_triggers_response_201_value_alert_type_0_batch_metric import (
+    PostApiTriggersResponse201ValueAlertType0BatchMetric,
+)
 from .post_api_triggers_response_201_value_alert_type_0_operator import (
     PostApiTriggersResponse201ValueAlertType0Operator,
 )
@@ -11521,6 +11639,7 @@ from .rerun_run_plan_response_200_items_item_target_scenario_mappings_additional
     RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .rerun_run_plan_response_200_items_item_target_type import RerunRunPlanResponse200ItemsItemTargetType
+from .rerun_run_plan_response_200_shadowed_evaluators_item import RerunRunPlanResponse200ShadowedEvaluatorsItem
 from .rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 from .rerun_run_plan_response_404 import RerunRunPlanResponse404
 from .revoke_api_key_response_200 import RevokeApiKeyResponse200
@@ -11594,6 +11713,7 @@ from .run_run_plan_response_200_items_item_target_scenario_mappings_additional_p
     RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_run_plan_response_200_items_item_target_type import RunRunPlanResponse200ItemsItemTargetType
+from .run_run_plan_response_200_shadowed_evaluators_item import RunRunPlanResponse200ShadowedEvaluatorsItem
 from .run_run_plan_response_200_skipped_archived import RunRunPlanResponse200SkippedArchived
 from .run_test_suite_body import RunTestSuiteBody
 from .run_test_suite_body_parameters import RunTestSuiteBodyParameters
@@ -11632,6 +11752,7 @@ from .run_test_suite_response_200_items_item_target_scenario_mappings_additional
     RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1,
 )
 from .run_test_suite_response_200_items_item_target_type import RunTestSuiteResponse200ItemsItemTargetType
+from .run_test_suite_response_200_shadowed_evaluators_item import RunTestSuiteResponse200ShadowedEvaluatorsItem
 from .run_test_suite_response_200_skipped_archived import RunTestSuiteResponse200SkippedArchived
 from .run_test_suite_response_404 import RunTestSuiteResponse404
 from .sample_instant_eval_run_response_200 import SampleInstantEvalRunResponse200
@@ -13025,6 +13146,19 @@ __all__ = (
     "GetApiEvaluatorsResponse200ItemLabelsItem",
     "GetApiEvaluatorsResponse200ItemOutputFieldsItem",
     "GetApiEvaluatorsResponse200ItemUpdatedByType0",
+    "GetApiEvaluatorsTemplatesResponse200Item",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType0ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1CategoriesItem",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType1ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType2",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3",
+    "GetApiEvaluatorsTemplatesResponse200ItemJudgeType3ResultType",
+    "GetApiEvaluatorsTemplatesResponse200ItemLevel",
+    "GetApiEvaluatorsTemplatesResponse200ItemSpanType0",
+    "GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem",
     "GetApiEvaluatorsVersionsResponse200",
     "GetApiEvaluatorsVersionsResponse200DataItem",
     "GetApiEvaluatorsVersionsResponse200DataItemAuthorKindType0",
@@ -13908,6 +14042,8 @@ __all__ = (
     "GetApiMonitorsResponse200ItemMatchPlanType0VariablesItemSourceType0",
     "GetApiMonitorsResponse200ItemMatchPlanType0Version",
     "GetApiMonitorsResponse200ItemScheduleType0",
+    "GetApiMonitorsTemplateSpanNamesResponse200",
+    "GetApiMonitorsTemplateSpanNamesResponse200NamesItem",
     "GetApiPromptsByIdResponse200",
     "GetApiPromptsByIdResponse200Demonstrations",
     "GetApiPromptsByIdResponse200DemonstrationsInline",
@@ -14232,6 +14368,8 @@ __all__ = (
     "GetApiTriggersByIdResponse200Templates",
     "GetApiTriggersByIdResponse200TemplatesSlackTemplateTypeType0",
     "GetApiTriggersByIdResponse200ValueAlertType0",
+    "GetApiTriggersByIdResponse200ValueAlertType0Batch",
+    "GetApiTriggersByIdResponse200ValueAlertType0BatchMetric",
     "GetApiTriggersByIdResponse200ValueAlertType0Operator",
     "GetApiTriggersByIdResponse404",
     "GetApiTriggersResponse200Item",
@@ -14251,6 +14389,8 @@ __all__ = (
     "GetApiTriggersResponse200ItemTemplates",
     "GetApiTriggersResponse200ItemTemplatesSlackTemplateTypeType0",
     "GetApiTriggersResponse200ItemValueAlertType0",
+    "GetApiTriggersResponse200ItemValueAlertType0Batch",
+    "GetApiTriggersResponse200ItemValueAlertType0BatchMetric",
     "GetApiTriggersResponse200ItemValueAlertType0Operator",
     "GetApiV1AnalyticsReportsByReportIdResponse200",
     "GetApiV1AnalyticsReportsByReportIdResponse200GraphsItem",
@@ -15244,6 +15384,8 @@ __all__ = (
     "PatchApiTriggersByIdBodyTemplates",
     "PatchApiTriggersByIdBodyTemplatesSlackTemplateTypeType0",
     "PatchApiTriggersByIdBodyValueAlert",
+    "PatchApiTriggersByIdBodyValueAlertBatch",
+    "PatchApiTriggersByIdBodyValueAlertBatchMetric",
     "PatchApiTriggersByIdBodyValueAlertOperator",
     "PatchApiTriggersByIdResponse200",
     "PatchApiTriggersByIdResponse200Action",
@@ -15262,6 +15404,8 @@ __all__ = (
     "PatchApiTriggersByIdResponse200Templates",
     "PatchApiTriggersByIdResponse200TemplatesSlackTemplateTypeType0",
     "PatchApiTriggersByIdResponse200ValueAlertType0",
+    "PatchApiTriggersByIdResponse200ValueAlertType0Batch",
+    "PatchApiTriggersByIdResponse200ValueAlertType0BatchMetric",
     "PatchApiTriggersByIdResponse200ValueAlertType0Operator",
     "PatchApiTriggersByIdResponse404",
     "PatchApiV1AnalyticsReportsByReportIdBody",
@@ -15885,6 +16029,7 @@ __all__ = (
     "PostApiDatasetEvaluateResponse200Type1",
     "PostApiDatasetEvaluateResponse200Type1Cost",
     "PostApiDatasetEvaluateResponse200Type2",
+    "PostApiDatasetEvaluateResponse200Type2Kind",
     "PostApiDatasetEvaluateResponse400",
     "PostApiDatasetEvaluateResponse401",
     "PostApiDatasetEvaluateResponse403",
@@ -15938,6 +16083,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401",
@@ -15946,6 +16092,8 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta",
     "PostApiEvaluationsByEvaluatorEvaluateBody",
     "PostApiEvaluationsByEvaluatorEvaluateBodyData",
     "PostApiEvaluationsByEvaluatorEvaluateBodySettingsType0",
@@ -15954,6 +16102,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse401",
@@ -15962,6 +16111,8 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse403Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404",
     "PostApiEvaluationsByEvaluatorEvaluateResponse404Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse499Meta",
     "PostApiEvaluatorsBody",
     "PostApiEvaluatorsBodyConfig",
     "PostApiEvaluatorsBodyType",
@@ -16644,6 +16795,7 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse401",
@@ -16652,6 +16804,8 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse403Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404",
     "PostApiGuardrailsByEvaluatorEvaluateResponse404Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse499Meta",
     "PostApiModelDefaultsBody",
     "PostApiModelDefaultsBodyConfig",
     "PostApiModelDefaultsBodyScopesItem",
@@ -16691,6 +16845,11 @@ __all__ = (
     "PostApiMonitorsResponse201MatchPlanType0VariablesItemSourceType0",
     "PostApiMonitorsResponse201MatchPlanType0Version",
     "PostApiMonitorsResponse201ScheduleType0",
+    "PostApiMonitorsTemplatesApplyBody",
+    "PostApiMonitorsTemplatesApplyBodyModels",
+    "PostApiMonitorsTemplatesApplyBodyTemplatesItem",
+    "PostApiMonitorsTemplatesApplyResponse201",
+    "PostApiMonitorsTemplatesApplyResponse201CreatedItem",
     "PostApiOptimizationByWorkflowIdByVersionIdBody",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200",
     "PostApiOptimizationByWorkflowIdByVersionIdResponse200Error",
@@ -17168,6 +17327,8 @@ __all__ = (
     "PostApiTriggersBodyType0Templates",
     "PostApiTriggersBodyType0TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType0ValueAlert",
+    "PostApiTriggersBodyType0ValueAlertBatch",
+    "PostApiTriggersBodyType0ValueAlertBatchMetric",
     "PostApiTriggersBodyType0ValueAlertOperator",
     "PostApiTriggersBodyType1",
     "PostApiTriggersBodyType1ActionParams",
@@ -17189,6 +17350,8 @@ __all__ = (
     "PostApiTriggersBodyType1Templates",
     "PostApiTriggersBodyType1TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType1ValueAlert",
+    "PostApiTriggersBodyType1ValueAlertBatch",
+    "PostApiTriggersBodyType1ValueAlertBatchMetric",
     "PostApiTriggersBodyType1ValueAlertOperator",
     "PostApiTriggersBodyType2",
     "PostApiTriggersBodyType2ActionParams",
@@ -17211,6 +17374,8 @@ __all__ = (
     "PostApiTriggersBodyType2Templates",
     "PostApiTriggersBodyType2TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType2ValueAlert",
+    "PostApiTriggersBodyType2ValueAlertBatch",
+    "PostApiTriggersBodyType2ValueAlertBatchMetric",
     "PostApiTriggersBodyType2ValueAlertOperator",
     "PostApiTriggersBodyType3",
     "PostApiTriggersBodyType3ActionParams",
@@ -17233,6 +17398,8 @@ __all__ = (
     "PostApiTriggersBodyType3Templates",
     "PostApiTriggersBodyType3TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType3ValueAlert",
+    "PostApiTriggersBodyType3ValueAlertBatch",
+    "PostApiTriggersBodyType3ValueAlertBatchMetric",
     "PostApiTriggersBodyType3ValueAlertOperator",
     "PostApiTriggersBodyType4",
     "PostApiTriggersBodyType4ActionParams",
@@ -17254,6 +17421,8 @@ __all__ = (
     "PostApiTriggersBodyType4Templates",
     "PostApiTriggersBodyType4TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType4ValueAlert",
+    "PostApiTriggersBodyType4ValueAlertBatch",
+    "PostApiTriggersBodyType4ValueAlertBatchMetric",
     "PostApiTriggersBodyType4ValueAlertOperator",
     "PostApiTriggersBodyType5",
     "PostApiTriggersBodyType5ActionParams",
@@ -17274,6 +17443,8 @@ __all__ = (
     "PostApiTriggersBodyType5Templates",
     "PostApiTriggersBodyType5TemplatesSlackTemplateTypeType0",
     "PostApiTriggersBodyType5ValueAlert",
+    "PostApiTriggersBodyType5ValueAlertBatch",
+    "PostApiTriggersBodyType5ValueAlertBatchMetric",
     "PostApiTriggersBodyType5ValueAlertOperator",
     "PostApiTriggersByIdDisableResponse200",
     "PostApiTriggersByIdDisableResponse200Action",
@@ -17292,6 +17463,8 @@ __all__ = (
     "PostApiTriggersByIdDisableResponse200Templates",
     "PostApiTriggersByIdDisableResponse200TemplatesSlackTemplateTypeType0",
     "PostApiTriggersByIdDisableResponse200ValueAlertType0",
+    "PostApiTriggersByIdDisableResponse200ValueAlertType0Batch",
+    "PostApiTriggersByIdDisableResponse200ValueAlertType0BatchMetric",
     "PostApiTriggersByIdDisableResponse200ValueAlertType0Operator",
     "PostApiTriggersByIdDisableResponse404",
     "PostApiTriggersByIdEnableResponse200",
@@ -17311,6 +17484,8 @@ __all__ = (
     "PostApiTriggersByIdEnableResponse200Templates",
     "PostApiTriggersByIdEnableResponse200TemplatesSlackTemplateTypeType0",
     "PostApiTriggersByIdEnableResponse200ValueAlertType0",
+    "PostApiTriggersByIdEnableResponse200ValueAlertType0Batch",
+    "PostApiTriggersByIdEnableResponse200ValueAlertType0BatchMetric",
     "PostApiTriggersByIdEnableResponse200ValueAlertType0Operator",
     "PostApiTriggersByIdEnableResponse404",
     "PostApiTriggersByIdTestFireResponse200",
@@ -17424,6 +17599,8 @@ __all__ = (
     "PostApiTriggersResponse201Templates",
     "PostApiTriggersResponse201TemplatesSlackTemplateTypeType0",
     "PostApiTriggersResponse201ValueAlertType0",
+    "PostApiTriggersResponse201ValueAlertType0Batch",
+    "PostApiTriggersResponse201ValueAlertType0BatchMetric",
     "PostApiTriggersResponse201ValueAlertType0Operator",
     "PostApiV1AnalyticsReportsBody",
     "PostApiV1AnalyticsReportsResponse201",
@@ -18089,6 +18266,7 @@ __all__ = (
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RerunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RerunRunPlanResponse200ItemsItemTargetType",
+    "RerunRunPlanResponse200ShadowedEvaluatorsItem",
     "RerunRunPlanResponse200SkippedArchived",
     "RerunRunPlanResponse404",
     "RevokeApiKeyResponse200",
@@ -18138,6 +18316,7 @@ __all__ = (
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunRunPlanResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunRunPlanResponse200ItemsItemTargetType",
+    "RunRunPlanResponse200ShadowedEvaluatorsItem",
     "RunRunPlanResponse200SkippedArchived",
     "RunTestSuiteBody",
     "RunTestSuiteBodyParameters",
@@ -18158,6 +18337,7 @@ __all__ = (
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType0",
     "RunTestSuiteResponse200ItemsItemTargetScenarioMappingsAdditionalPropertyType1",
     "RunTestSuiteResponse200ItemsItemTargetType",
+    "RunTestSuiteResponse200ShadowedEvaluatorsItem",
     "RunTestSuiteResponse200SkippedArchived",
     "RunTestSuiteResponse404",
     "SampleInstantEvalRunResponse200",

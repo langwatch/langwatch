@@ -14,7 +14,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The online evaluations page opens the new editor
     When a member who manages evaluations opens the online evaluations page
-    Then "New online evaluation" opens /<project>/online-evaluations/new instead of the drawer
+    Then "New online evaluation" opens /<project>/online-evaluations/templates instead of the drawer
     And "More evaluation types" opens the drawer, for the kinds the editor does not write yet
 
   @integration
@@ -24,7 +24,7 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
-    When a member edits a conversation-level evaluation, one with a workflow evaluator, one with a specialised model or one set up before queries
+    When a member edits a conversation-level evaluation without a query, one with a workflow evaluator, one with a specialised model or a trace-level one set up before queries
     Then it opens in the online evaluation drawer
 
   @integration

@@ -49,7 +49,8 @@ class GetApiTriggersResponse200Item:
         query (None | str): The LangWatchQL statement this automation matches by.
         monitor_id (None | str): The online evaluation it follows up on.
         paused_with_evaluation (bool): True while the online evaluation it follows up on is paused, by hand, by its
-            error rate or until its daily cap resets. It sends nothing then. Derived, never written.
+            error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap,
+            since it reports the window the cap stopped. Derived, never written.
         kind (GetApiTriggersResponse200ItemKind): What this automation is about: matching traces, a metric crossing a
             threshold, or a schedule.
         custom_graph_id (None | str):

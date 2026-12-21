@@ -693,6 +693,11 @@ const presentations = {
     describe: () =>
       "FINAL and SAMPLE can't be used on this read or on a subquery. The datasets already keep one row per item, so remove them and run it again.",
   },
+  lwql_pass_column_missing: {
+    title: "The query needs a ConversationId column",
+    describe: () =>
+      "This evaluation runs once per conversation, so its query has to output ConversationId. Add ConversationId to the SELECT and save it again.",
+  },
   lwql_view_shadowed: {
     title: "A WITH name repeats a view's name",
     describe: () =>
@@ -1095,6 +1100,11 @@ const presentations = {
     title: "The workflow couldn't run",
     describe: () => "We've been notified. Try running it again in a moment.",
   },
+  workflow_execution_timed_out: {
+    // fault: platform. The engine never answered before the run's deadline.
+    title: "The workflow didn't finish in time",
+    describe: () => "We've been notified. Try running it again in a moment.",
+  },
   workflow_result_too_large: {
     // fault: customer. The run finished but returned more than one synchronous
     // answer can carry (6 MB), so the workflow's own output is what to shrink.
@@ -1265,6 +1275,11 @@ const presentations = {
   },
 
   // ---- evaluations & experiments ----
+  monitor_evaluator_inputs_unmapped: {
+    title: "Some evaluator inputs have no value",
+    describe: () =>
+      "This evaluator reads inputs the evaluation does not fill, so every result would score them as empty. Map each input to a trace field, then save.",
+  },
   monitor_evaluator_required: {
     title: "This evaluation needs an evaluator",
     describe: () =>
@@ -1294,7 +1309,24 @@ const presentations = {
     describe: () =>
       "Copying an online evaluation needs permission to manage evaluations in the project it comes from. Ask an administrator there for access.",
   },
+  monitor_template_needs_span: {
+    title: "This template needs a span",
+    describe: () =>
+      "Open the template in the editor and pick the span it reads, then save it from there.",
+  },
+  monitor_templates_not_enabled: {
+    title: "Templates aren't available here",
+    describe: () => "Online evaluation templates aren't turned on for this project yet.",
+  },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_id_taken: {
+    title: "That evaluator id is already in use",
+    describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
+  },
+  evaluator_template_not_found: {
+    title: "That evaluator template doesn't exist",
+    describe: () => "Pick a template from the gallery, then try again.",
+  },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
     describe: (error) => {
@@ -1332,6 +1364,17 @@ const presentations = {
     // already backs an evaluator; one workflow answers for one evaluator.
     title: "This workflow already has an evaluator",
     describe: () => "Edit the evaluator that already uses it, or pick another workflow.",
+  },
+  evaluator_workflow_not_published: {
+    // Raised when a workflow evaluator is moved to its workflow's published version and the
+    // workflow publishes none.
+    title: "This evaluator's workflow isn't published",
+    describe: () => "Publish the workflow, then update the evaluator to its version.",
+  },
+  evaluator_workflow_version_not_published: {
+    // Raised when "Use version N" names a version the workflow no longer publishes.
+    title: "The workflow publishes another version now",
+    describe: () => "Reopen the evaluator to see the published version, then update to it.",
   },
   evaluator_workflow_version_required: {
     // Raised while copying a workflow evaluator into another project: there is
@@ -1833,10 +1876,15 @@ const presentations = {
     describe: () =>
       "The ones it has can no longer be used, and saving without new ones would take them away. Type the credentials again, then save.",
   },
-  model_provider_credentials_would_be_dropped: {
-    title: "That save would delete the stored credentials",
+  model_provider_header_value_required: {
+    title: "Type the header value again",
     describe: () =>
-      "Saving this would remove the credentials already stored for this provider. Leave the credential fields as they are to keep them, or empty them yourself if removing them is what you want.",
+      "A header left without a value keeps a stored value: the one under the stored name it was renamed from (`storedKey`), otherwise the one under its own name. No stored header matches, so type its value or correct `storedKey`, then save.",
+  },
+  model_provider_key_required_for_new_endpoint: {
+    title: "Type the API key again for the new endpoint",
+    describe: () =>
+      "A stored key and stored header values are only sent to the endpoint they were saved with. Type them again or remove them to move this provider, or keep the old endpoint. Nothing was saved.",
   },
   model_provider_invalid: {
     // `endpoint_not_allowed` is the outbound policy refusing the base URL, worded as the
@@ -3080,6 +3128,11 @@ const presentations = {
         ? `"${permission}" only takes effect at organization scope. Bind it there instead.`
         : "It only takes effect at organization scope. Bind it there instead.";
     },
+  },
+  claude_address_unverified: {
+    title: "Claude didn't confirm your email",
+    describe: () =>
+      "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
   },
   auth_sign_up_restricted: {
     title: "Sign-up on this installation is by invitation",
@@ -4768,6 +4821,11 @@ const presentations = {
         : `A run judges up to ${cap.toLocaleString()} rows. Split the selection across more than one run.`;
     },
   },
+  instant_eval_spend_not_recorded: {
+    title: "The judgement couldn't be recorded",
+    describe: () =>
+      "The judgement was made, but we couldn't record it right now. Try again in a moment.",
+  },
   impersonation_cannot_change_credentials: {
     // A deliberate denial, like the admin-to-admin impersonation one: how an
     // account signs in belongs to its owner, and support access must never
@@ -5259,6 +5317,11 @@ const presentations = {
     title: "Two rows share the same identifier",
     describe: () =>
       "Every row needs its own identifier. Give one of them a different identifier, then save again.",
+  },
+  dataset_record_id_taken: {
+    title: "Another dataset already holds that row",
+    describe: () =>
+      "A row identifier can belong to one dataset only. Give the row a new identifier, then save again.",
   },
   dataset_too_large_to_export: {
     title: "This dataset is too large to export here",
@@ -5887,6 +5950,14 @@ const presentations = {
       "saved, so nothing has changed.",
   },
 
+  trigger_filter_value_unmatchable: {
+    title: "This condition can never match",
+    describe: (error) =>
+      `"${safeProse(str(error, "filterField", "This field"))}" holds a value no ` +
+      "evaluation result can have, so the automation would never fire. Pick a " +
+      "state from the list, or give a score range as two numbers, the lower first.",
+  },
+
   graph_alert_incomplete: {
     title: "This automation is missing something it needs",
     // `meta.reason` carries the sentence the service wrote for the exact
@@ -5939,14 +6010,17 @@ const presentations = {
 
   trigger_microbatch_limit: {
     title: "This project has the most once-a-minute automations it may run",
-    describe: () =>
-      "Delete one whose query only ClickHouse can check, or keep this one to conditions LangWatch " +
-      "can check as each trace settles.",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 10)} automations checked once a minute, ` +
+      "and this save would go over. Delete one on the Automations page, save fewer, or keep " +
+      "this one to conditions LangWatch can check as each trace settles.",
   },
 
   trigger_value_alert_limit: {
     title: "This project has the most value alerts it may run",
-    describe: () => "Delete an alert on a query's value before adding another one.",
+    describe: (error) =>
+      `A project can run up to ${num(error, "limit", 25)} alerts on a value, such as a pass ` +
+      "rate, and this save would go over. Delete one on the Automations page or save fewer.",
   },
 
   trigger_value_alert_action_unsupported: {
@@ -5956,10 +6030,16 @@ const presentations = {
 
   trigger_value_alert_rule_invalid: {
     title: "The value alert's rule does not match its query",
-    describe: (error) =>
-      str(error, "reason", "") === "missing"
-        ? "State valueAlert: the operator, the threshold and the window in minutes."
-        : "Leave valueAlert out, or select a value AS value in the query.",
+    describe: (error) => {
+      const reason = str(error, "reason", "");
+      if (reason === "missing") {
+        return "State valueAlert: the operator, the threshold and the window in minutes.";
+      }
+      if (reason === "batch_without_evaluation") {
+        return "A batch alert follows one online evaluation: pick the evaluation, with no graph.";
+      }
+      return "Leave valueAlert out, or select a value AS value in the query.";
+    },
   },
 
   trigger_query_conflict: {

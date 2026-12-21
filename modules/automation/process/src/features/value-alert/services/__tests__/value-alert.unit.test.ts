@@ -226,6 +226,7 @@ describe("ValueAlertEvaluatorService", () => {
   let now: Instant;
   let monitors: Monitor[];
   let refusal: unknown;
+  let latestEvaluations: TriggerLatestEvaluationService;
 
   beforeEach(() => {
     store = MemoryAutomationStore.create();
@@ -236,6 +237,10 @@ describe("ValueAlertEvaluatorService", () => {
     now = NOW;
     monitors = [];
     refusal = undefined;
+    latestEvaluations = TriggerLatestEvaluationService.create({
+      repository: MemoryTriggerLatestEvaluationRepository.create(),
+      logger: new SilentLogger(),
+    });
   });
 
   function evaluator() {
@@ -269,10 +274,7 @@ describe("ValueAlertEvaluatorService", () => {
       notifier,
       slackDestinations: createTestSlackDestinations(),
       dispatchErrors: new TestDispatchErrors(),
-      latestEvaluations: TriggerLatestEvaluationService.create({
-        repository: MemoryTriggerLatestEvaluationRepository.create(),
-        logger: new SilentLogger(),
-      }),
+      latestEvaluations,
       clock: { now: () => now },
       logger: new SilentLogger(),
       baseHost: "http://automation.test",
@@ -501,7 +503,7 @@ describe("ValueAlertEvaluatorService", () => {
       throw new Error("the second recipient's mail server is down");
     };
 
-    await expect(check()).rejects.toThrow("mail server is down");
+    expect(await check()).toMatchObject({ status: "not_delivered" });
     await check();
     const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
     if (!open) throw new Error("the retried fire opened no incident");
@@ -512,6 +514,95 @@ describe("ValueAlertEvaluatorService", () => {
     const [failed, retried, next] = notifier.sent.map((sent) => sent.fireDigest);
     expect(retried).toBe(failed);
     expect(next).not.toBe(retried);
+  });
+
+  /** @scenario "A notification that fails is recorded and tried again at the next due check, not on every sweep" */
+  it("records a failed notification as not delivered and frees the incident for the next check", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    notifier.dispatch = async () => {
+      throw new Error('Webhook for trigger "pass rate" received HTTP 500');
+    };
+    const service = evaluator();
+
+    const result = await service.evaluate({ triggerId: "trigger-1", projectId: PROJECT });
+
+    expect(result).toMatchObject({ status: "not_delivered", value: 0.5 });
+    expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toEqual([]);
+    const [latest] = await latestEvaluations.findByTriggerId({
+      projectId: PROJECT,
+      triggerId: "trigger-1",
+    });
+    expect(latest).toMatchObject({ verdict: "not_delivered", observedValue: 0.5 });
+  });
+
+  /** @scenario "A notification whose incident cannot be freed is sent again once its send lease ends" */
+  it("sends again after the send lease when the failed send's incident could not be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    const dispatch = notifier.dispatch.bind(notifier);
+    let sendFails = true;
+    notifier.dispatch = async (input) => {
+      if (!sendFails) return dispatch(input);
+      sendFails = false;
+      throw new Error("the mail server is down");
+    };
+    const release = incidents.deleteOpenClaim.bind(incidents);
+    let releaseFails = true;
+    incidents.deleteOpenClaim = async (input) => {
+      if (!releaseFails) return release(input);
+      releaseFails = false;
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    const [stuck] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(stuck?.sendPendingAt).toEqual(NOW);
+    now = NOW.add({ minutes: 1 });
+    expect(await check()).toMatchObject({ status: "not_delivered" });
+    expect(notifier.sent).toHaveLength(0);
+
+    now = NOW.add({ minutes: 3 });
+    await check();
+    now = NOW.add({ minutes: 4 });
+    await check();
+
+    expect(notifier.sent).toHaveLength(1);
+    const [open] = await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" });
+    expect(open?.sendPendingAt).toBeNull();
+  });
+
+  /** @scenario "A sent notification whose incident cannot be marked sent keeps its incident open" */
+  it("records a sent notification as fired even when its incident cannot be marked sent", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    incidents.markSent = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "fired" });
+
+    expect(notifier.sent).toHaveLength(1);
+    expect(await incidents.findOpen({ projectId: PROJECT, triggerId: "trigger-1" })).toHaveLength(
+      1,
+    );
+  });
+
+  /** @scenario "A check that sends nothing and cannot free its claim is recorded as not delivered" */
+  it("records a check that sent nothing as not delivered when its claim cannot be freed", async () => {
+    store.triggers.set("trigger-1", valueTrigger());
+    rows = [{ Model: "gpt-5", value: 0.5, n: 30 }];
+    notifier.dispatch = async () => ({
+      channel: "email",
+      didSend: false,
+      missingVariables: [],
+      renderErrors: [],
+    });
+    incidents.deleteOpenClaim = async () => {
+      throw new Error("the database is unavailable");
+    };
+
+    expect(await check()).toMatchObject({ status: "not_delivered" });
   });
 
   it("checks an ungrouped value with no count on the value alone", async () => {

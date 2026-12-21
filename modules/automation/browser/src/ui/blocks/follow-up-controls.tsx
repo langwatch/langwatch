@@ -14,9 +14,11 @@ import {
 import { useState, type ReactNode } from "react";
 
 import {
+  BATCH_METRIC_DEFAULTS,
   DEFAULT_FOLLOW_UP_CADENCE,
   DEFAULT_RATE_THRESHOLD_PERCENT,
   DEFAULT_RATE_WINDOW_MINUTES,
+  DEFAULT_SCORE_THRESHOLD,
   RATE_WINDOWS_MINUTES,
   type FollowUpWhen,
 } from "../../model/follow-up-statement.ts";
@@ -240,6 +242,143 @@ const CADENCES = [
   { value: "hourly_digest", label: "every hour" },
 ] as const;
 
+const BATCH_METRICS = [
+  { value: "pass_rate", label: "the pass rate is under" },
+  { value: "average_score", label: "the average score is under" },
+  { value: "judged", label: "fewer are judged than" },
+  { value: "stopped", label: "the batch stops early" },
+] as const;
+
+type BatchWhen = Extract<FollowUpWhen, { kind: "batch" }>;
+
+/** When a batch alert fires: its metric, and the line for all but an early stop. */
+function BatchWhenFields({
+  when,
+  onChange,
+}: {
+  when: BatchWhen;
+  onChange: (when: FollowUpWhen) => void;
+}) {
+  const isRate = when.metric === "pass_rate";
+  return (
+    <>
+      <InlinePicker
+        label="When a batch settles and"
+        value={when.metric}
+        options={BATCH_METRICS}
+        onChange={(picked) => {
+          const metric = BATCH_METRICS.find((option) => option.value === picked)?.value;
+          if (metric) onChange({ kind: "batch", metric, threshold: BATCH_METRIC_DEFAULTS[metric] });
+        }}
+      />
+      {when.metric !== "stopped" && (
+        <HStack gap={1.5}>
+          <NumberDraftInput
+            label={isRate ? "Pass rate line, percent" : "Batch line"}
+            width="64px"
+            value={when.threshold}
+            normalise={(typed) => (isRate ? Math.min(100, Math.max(0, typed)) : typed)}
+            onChange={(threshold) => onChange({ ...when, threshold })}
+          />
+          {isRate && (
+            <Text as="span" textStyle="xs" color="fg.muted">
+              %
+            </Text>
+          )}
+        </HStack>
+      )}
+    </>
+  );
+}
+
+type WindowedWhen = Extract<FollowUpWhen, { kind: "rate" | "score" }>;
+
+/** The kinds a trace-level alert fires on, and what each starts at when picked. */
+const WHEN_KINDS = [
+  { value: "every_fail", label: "every fail" },
+  { value: "rate", label: "the pass rate drops" },
+  { value: "score", label: "the average score drops" },
+] as const;
+
+function whenOfKind(kind: string): FollowUpWhen {
+  if (kind === "rate") {
+    return {
+      kind: "rate",
+      thresholdPercent: DEFAULT_RATE_THRESHOLD_PERCENT,
+      windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
+    };
+  }
+  if (kind === "score") {
+    return {
+      kind: "score",
+      threshold: DEFAULT_SCORE_THRESHOLD,
+      windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
+    };
+  }
+  return { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
+}
+
+/** The line under which a windowed alert fires, as a percent for the pass rate. */
+function LineField({
+  when,
+  onChange,
+}: {
+  when: WindowedWhen;
+  onChange: (when: FollowUpWhen) => void;
+}) {
+  if (when.kind === "score") {
+    return (
+      <NumberDraftInput
+        label="Average score line"
+        width="56px"
+        value={when.threshold}
+        onChange={(threshold) => onChange({ ...when, threshold })}
+      />
+    );
+  }
+  return (
+    <>
+      <NumberDraftInput
+        label="Pass rate line, percent"
+        width="56px"
+        value={when.thresholdPercent}
+        normalise={(typed) => Math.min(100, Math.max(0, typed))}
+        onChange={(thresholdPercent) => onChange({ ...when, thresholdPercent })}
+      />
+      <Text as="span" textStyle="xs" color="fg.muted">
+        %
+      </Text>
+    </>
+  );
+}
+
+/** A windowed alert's line and the window it reads. */
+function WindowedWhenFields({
+  when,
+  onChange,
+}: {
+  when: WindowedWhen;
+  onChange: (when: FollowUpWhen) => void;
+}) {
+  return (
+    <HStack gap={1.5}>
+      <Text as="span" textStyle="xs" color="fg.muted">
+        under
+      </Text>
+      <LineField when={when} onChange={onChange} />
+      <InlinePicker
+        label="over"
+        value={String(when.windowMinutes)}
+        options={RATE_WINDOWS_MINUTES.map((minutes) => ({
+          value: String(minutes),
+          label: windowWords(minutes),
+        }))}
+        onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
+      />
+    </HStack>
+  );
+}
+
 /** When the alert fires, and for every fail how its messages are grouped. */
 export function FollowUpWhenFields({
   when,
@@ -248,26 +387,14 @@ export function FollowUpWhenFields({
   when: FollowUpWhen;
   onChange: (when: FollowUpWhen) => void;
 }) {
+  if (when.kind === "batch") return <BatchWhenFields when={when} onChange={onChange} />;
   return (
     <>
       <InlinePicker
         label="When"
         value={when.kind}
-        options={[
-          { value: "every_fail", label: "every fail" },
-          { value: "rate", label: "the pass rate drops" },
-        ]}
-        onChange={(kind) =>
-          onChange(
-            kind === "rate"
-              ? {
-                  kind: "rate",
-                  thresholdPercent: DEFAULT_RATE_THRESHOLD_PERCENT,
-                  windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
-                }
-              : { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE },
-          )
-        }
+        options={WHEN_KINDS}
+        onChange={(kind) => onChange(whenOfKind(kind))}
       />
       {when.kind === "every_fail" ? (
         <InlinePicker
@@ -279,30 +406,7 @@ export function FollowUpWhenFields({
           }
         />
       ) : (
-        <HStack gap={1.5}>
-          <Text as="span" textStyle="xs" color="fg.muted">
-            under
-          </Text>
-          <NumberDraftInput
-            label="Pass rate line, percent"
-            width="56px"
-            value={when.thresholdPercent}
-            normalise={(typed) => Math.min(100, Math.max(0, typed))}
-            onChange={(thresholdPercent) => onChange({ ...when, thresholdPercent })}
-          />
-          <Text as="span" textStyle="xs" color="fg.muted">
-            %
-          </Text>
-          <InlinePicker
-            label="over"
-            value={String(when.windowMinutes)}
-            options={RATE_WINDOWS_MINUTES.map((minutes) => ({
-              value: String(minutes),
-              label: windowWords(minutes),
-            }))}
-            onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
-          />
-        </HStack>
+        <WindowedWhenFields when={when} onChange={onChange} />
       )}
     </>
   );
