@@ -6,7 +6,8 @@ import "@testing-library/jest-dom/vitest";
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { singleRunMetricsOf } from "../../../../model/batch-evaluation-results.single-run-metrics.ts";
 import { SingleRunMetricsStrip } from "../single-run-metrics.tsx";
@@ -21,8 +22,10 @@ const result = (evaluatorId: string, evaluatorName: string, score: number) => ({
 
 const rows = [0.2, 0.6, 1].map((score, index) => ({
   index,
+  datasetEntry: { input: `question ${index + 1}` },
   targets: {
     t1: {
+      output: { output: `answer ${index + 1}` },
       cost: 0.01 * (index + 1),
       duration: 100 * (index + 1),
       evaluatorResults: [result("judge", "Judge", score), result("length", "Length", score * 10)],
@@ -75,5 +78,29 @@ describe("SingleRunMetricsStrip", () => {
 
     rerender(<SingleRunMetricsStrip metrics={metrics} visible={false} />);
     expect(screen.queryByTestId("single-run-metrics")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Hovering a dot shows the row's summary with the metric's value" */
+  it("shows the row number, its input and output and the evaluator's value when a dot is hovered", async () => {
+    const metrics = singleRunMetricsOf({ rows, targetId: "t1" });
+    const onSelectRow = vi.fn();
+    renderWithDesignSystem(
+      <SingleRunMetricsStrip metrics={metrics} visible onSelectRow={onSelectRow} />,
+    );
+
+    const judge = screen.getByTestId("single-run-metric-judge");
+    const secondRowDot = within(judge)
+      .getAllByTestId("metric-dot")
+      .find((dot) => dot.getAttribute("data-row-index") === "1")!;
+    await userEvent.hover(secondRowDot);
+
+    const summary = await screen.findByTestId("metric-dot-summary");
+    expect(summary).toHaveTextContent("Row 2");
+    expect(summary).toHaveTextContent("Judge: 0.6");
+    expect(summary).toHaveTextContent("question 2");
+    expect(summary).toHaveTextContent("answer 2");
+
+    await userEvent.click(secondRowDot);
+    expect(onSelectRow).toHaveBeenCalledWith(1);
   });
 });

@@ -6,15 +6,18 @@
 import { formatCurrency } from "@langwatch/design-system/format-currency";
 
 import { rowCostOf, type RowCostCell } from "./batch-evaluation-results.row-cost.ts";
+import { formatTargetOutput } from "./format-target-output.ts";
 
 type MetricsRow = Readonly<{
   index: number;
+  datasetEntry?: Readonly<Record<string, unknown>>;
   targets: Readonly<
     Record<
       string,
       RowCostCell &
         Readonly<{
           duration: number | null;
+          output?: unknown;
           evaluatorResults: readonly Readonly<{
             evaluatorId: string;
             evaluatorName: string;
@@ -45,7 +48,24 @@ export type SingleRunMetrics = Readonly<{
   evaluators: readonly MetricDistribution[];
   cost: MetricDistribution | null;
   duration: MetricDistribution | null;
+  rowSummaries: ReadonlyMap<number, MetricRowSummary>;
 }>;
+
+/** What a dot's tooltip says about its row: the row's input and the target's output, as text. */
+export type MetricRowSummary = Readonly<{ input: string; output: string }>;
+
+const textOf = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+};
+
+/** The dataset's "input" column when it has one, else its first column. */
+const inputOf = (entry: MetricsRow["datasetEntry"]): string => {
+  if (!entry) return "";
+  if ("input" in entry) return textOf(entry.input);
+  const [first] = Object.values(entry);
+  return textOf(first);
+};
 
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -146,10 +166,15 @@ export const singleRunMetricsOf = ({
   const byEvaluator = new Map<string, EvaluatorAccumulator>();
   const costs: MetricPoint[] = [];
   const durations: MetricPoint[] = [];
+  const rowSummaries = new Map<number, MetricRowSummary>();
 
   for (const row of rows) {
     const cell = row.targets[targetId];
     if (!cell) continue;
+    rowSummaries.set(row.index, {
+      input: inputOf(row.datasetEntry),
+      output: formatTargetOutput(cell.output),
+    });
     const cost = rowCostOf(cell);
     if (cost) costs.push({ rowIndex: row.index, value: cost.total });
     if (isNumber(cell.duration)) durations.push({ rowIndex: row.index, value: cell.duration });
@@ -173,6 +198,7 @@ export const singleRunMetricsOf = ({
       kind: "duration",
       points: durations,
     }),
+    rowSummaries,
   };
 };
 

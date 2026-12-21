@@ -8,6 +8,7 @@ import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
 import { LIVE_RUN_READ_META } from "../../../behavior/batch-evaluation-results/live-run-read.ts";
+import type { RowFocusRequest } from "../../../behavior/batch-evaluation-results/use-focused-row.ts";
 import {
   RUN_COLORS,
   type RunWithColor,
@@ -454,6 +455,7 @@ export function BatchEvaluationResults({
     otherCharts: canShowCharts || comparing,
   });
   const chartsAvailable = canShowCharts || singleRunMetrics !== null;
+  const [focusRow, setFocusRow] = useState<RowFocusRequest | null>(null);
 
   // Charts visibility state - default to visible when available
   const defaultChartsVisible = chartsAvailable;
@@ -597,7 +599,11 @@ export function BatchEvaluationResults({
             />
           )}
 
-          <SingleRunMetricsStrip metrics={singleRunMetrics} visible={chartsVisible} />
+          <SingleRunMetricsStrip
+            metrics={singleRunMetrics}
+            visible={chartsVisible}
+            onSelectRow={(rowIndex) => setFocusRow({ rowIndex })}
+          />
 
           {/* Table container - fills remaining space */}
           {showRunsLoading && (
@@ -636,6 +642,7 @@ export function BatchEvaluationResults({
                     onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
                     renderDatasetImage={renderDatasetImage}
                     rowView={shownRowView}
+                    focusRow={focusRow}
                   />
                 </Card.Body>
               </Card.Root>

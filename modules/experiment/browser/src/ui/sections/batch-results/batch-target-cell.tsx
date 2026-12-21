@@ -185,7 +185,7 @@ const CellFailure = ({
   );
 };
 
-const OutputText = ({ text, isTruncated }: { text: string; isTruncated: boolean }) => (
+export const OutputText = ({ text, isTruncated }: { text: string; isTruncated: boolean }) => (
   <Text textStyle="bodySm" whiteSpace="pre-wrap" wordBreak="break-word">
     {text}
     {isTruncated && (

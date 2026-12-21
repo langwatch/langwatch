@@ -38,6 +38,33 @@ const scored = (score: number, extra: Partial<Result> = {}): Result => ({
 const values = (points: readonly { value: number }[]) => points.map((point) => point.value);
 
 describe("singleRunMetricsOf", () => {
+  /** @scenario "Each row carries a short summary of its input and output for its dots" */
+  it("keeps each row's input column and formatted output for its dots", () => {
+    const metrics = singleRunMetricsOf({
+      targetId: "t1",
+      rows: [
+        {
+          index: 0,
+          datasetEntry: { context: "docs", input: "What is 2+2?" },
+          targets: {
+            t1: { cost: null, duration: null, output: { output: "4" }, evaluatorResults: [] },
+          },
+        },
+        {
+          index: 1,
+          datasetEntry: { question: { text: "Capital?" } },
+          targets: {
+            t1: { cost: null, duration: null, output: { city: "Paris" }, evaluatorResults: [] },
+          },
+        },
+      ],
+    });
+
+    expect(metrics.rowSummaries.get(0)).toEqual({ input: "What is 2+2?", output: "4" });
+    expect(metrics.rowSummaries.get(1)?.input).toBe('{"text":"Capital?"}');
+    expect(metrics.rowSummaries.get(1)?.output).toContain('"city": "Paris"');
+  });
+
   /** @scenario "Each evaluator's scores, the row costs and the row durations become distributions" */
   it("turns scores, row costs and durations into dots with their average", () => {
     const metrics = singleRunMetricsOf({

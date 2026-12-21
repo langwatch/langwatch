@@ -3,6 +3,8 @@ Feature: A single run shows its metrics above the results table
   evaluator side by side, then cost and latency. Each metric is a strip of dots, one per row, with
   a faint grey average line behind the dots and the average written below the strip. A run with
   several targets, or a comparison of runs, keeps its bar charts instead. The Charts button shows and hides the strip.
+  Each dot is a row: hovering it shows that row's summary, and clicking it takes the reader to the
+  row in the table below.
 
   @unit
   Scenario: Each evaluator's scores, the row costs and the row durations become distributions
@@ -37,6 +39,30 @@ Feature: A single run shows its metrics above the results table
     Then it reads "$0.002", "$0.0003", "$0.04" and "$1.50"
     And a cost that rounds up to a dollar reads "$1.00", from $1 up costs keep cents ("$10.00")
     And a cost of zero reads "$0"
+
+  @unit
+  Scenario: Each row carries a short summary of its input and output for its dots
+    Given a run with one target whose rows have a dataset input and a target output
+    When its single-run metrics are built
+    Then each row's summary holds its input column and its formatted output
+
+  @integration
+  Scenario: Hovering a dot shows the row's summary with the metric's value
+    Given a run's metrics strip with an evaluator that scored the second row 0.6
+    When the reader hovers that row's dot
+    Then a tooltip shows the row number, the row's input and output, and "0.6" for that evaluator
+
+  @integration
+  Scenario: Clicking a dot takes the reader to the row in the table and highlights it
+    Given a run's results page with one target and two rows
+    When the reader clicks the second row's dot
+    Then the table scrolls to the second row and highlights it for a moment
+
+  @integration
+  Scenario: The dots can be reached and opened with the keyboard
+    Given a run's results page with one target
+    When the reader tabs to a row's dot and presses Enter
+    Then the table scrolls to that row and highlights it, as a click does
 
   @integration
   Scenario: A single run with one target shows every evaluator, cost and latency above the table

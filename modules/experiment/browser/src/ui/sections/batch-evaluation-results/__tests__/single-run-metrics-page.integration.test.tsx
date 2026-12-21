@@ -11,7 +11,7 @@ import { answeringUiTransport, type UiProcedureAnswer } from "@langwatch/browser
 import { datasetClient } from "@langwatch/dataset-client";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { ExperimentRunWithItems } from "@langwatch/experiment-contract";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WHOLE_RUN_COMPLETENESS } from "../../../../__tests__/run-completeness.fixture.ts";
@@ -109,7 +109,24 @@ const renderPage = (targetCount: number) => {
   );
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** jsdom lays nothing out; the virtualised table draws rows only into a viewport with a size. */
+const giveTheTableAViewport = () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1200);
+};
+
+const dotOfRow = ({ strip, rowIndex }: { strip: HTMLElement; rowIndex: number }) => {
+  const dot = within(strip)
+    .getAllByTestId("metric-dot")
+    .find((element) => element.getAttribute("data-row-index") === String(rowIndex));
+  if (!dot) throw new Error(`No dot for row ${rowIndex}`);
+  return dot;
+};
 
 describe("given a run's results page", () => {
   /** @scenario "The results page shows the strip for one target and hides it with the Charts button" */
@@ -122,6 +139,51 @@ describe("given a run's results page", () => {
 
     fireEvent.click(screen.getByTestId("toggle-charts-button"));
     expect(screen.queryByTestId("single-run-metrics")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Clicking a dot takes the reader to the row in the table and highlights it" */
+  it("scrolls the table to a clicked dot's row and highlights it for a moment", async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    giveTheTableAViewport();
+    renderPage(1);
+
+    const judge = await screen.findByTestId("single-run-metric-judge");
+    fireEvent.click(dotOfRow({ strip: judge, rowIndex: 1 }));
+
+    const row = await waitFor(() => {
+      const found = document.querySelector('tr[data-row-index="1"]');
+      expect(found).toHaveAttribute("data-highlighted", "true");
+      return found;
+    });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(scrollIntoView.mock.contexts).toContain(row);
+    expect(document.querySelector('tr[data-row-index="0"]')).not.toHaveAttribute(
+      "data-highlighted",
+    );
+    await waitFor(() => expect(row).not.toHaveAttribute("data-highlighted"), { timeout: 3000 });
+  });
+
+  /** @scenario "The dots can be reached and opened with the keyboard" */
+  it("goes to the row when a focused dot gets Enter", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    giveTheTableAViewport();
+    renderPage(1);
+
+    const judge = await screen.findByTestId("single-run-metric-judge");
+    const dot = dotOfRow({ strip: judge, rowIndex: 0 });
+    expect(dot).toHaveAttribute("tabindex", "0");
+    expect(dot).toHaveAccessibleName("Row 1: 0.4, show in the table");
+    dot.focus();
+    expect(dot).toHaveFocus();
+    fireEvent.keyDown(dot, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(document.querySelector('tr[data-row-index="0"]')).toHaveAttribute(
+        "data-highlighted",
+        "true",
+      ),
+    );
   });
 
   /** @scenario "A run with several targets keeps its bar charts and shows no strip" */

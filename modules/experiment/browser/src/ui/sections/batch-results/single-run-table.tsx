@@ -10,6 +10,10 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { Swords } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 
+import {
+  type RowFocusRequest,
+  useFocusedRow,
+} from "../../../behavior/batch-evaluation-results/use-focused-row.ts";
 import type { ResultRowViewControls } from "../../../behavior/batch-evaluation-results/use-result-row-view.ts";
 import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
 import { filterableColumnsOf } from "../../../model/batch-evaluation-results.filter-columns.ts";
@@ -93,6 +97,8 @@ type SingleRunTableProps = {
   renderDatasetImage?: RenderDatasetImage;
   /** Sort and filter state; absent draws the rows as the run holds them, with no controls. */
   rowView?: ResultRowViewControls;
+  /** A row to scroll to and highlight for a moment, such as a dot clicked on the metrics strip. */
+  focusRow?: RowFocusRequest | null;
 };
 
 // Column helper for type-safe column definitions
@@ -490,6 +496,18 @@ const columnNameOf = ({
   return data.targetColumns.length > 1 ? `${targetName} ${evaluatorName}` : evaluatorName;
 };
 
+/** A row's dataset index, and whether another part of the page just took the reader to it. */
+const rowMarksOf = ({
+  index,
+  highlightedRow,
+}: {
+  index: number;
+  highlightedRow: number | null;
+}) => ({
+  "data-row-index": index,
+  "data-highlighted": highlightedRow === index ? "true" : undefined,
+});
+
 export function SingleRunTable({
   data,
   isLoading,
@@ -507,6 +525,7 @@ export function SingleRunTable({
   onOpenTrace,
   renderDatasetImage,
   rowView,
+  focusRow,
 }: SingleRunTableProps) {
   // Check if target colors should be shown (non-empty means X-axis is "target")
   const showTargetColors = Object.keys(targetColors).length > 0;
@@ -619,6 +638,13 @@ export function SingleRunTable({
         ? (element) => element?.getBoundingClientRect().height ?? estimatedRowHeight
         : undefined,
   });
+  const highlightedRow = useFocusedRow({
+    request: focusRow,
+    rows: heldRows,
+    scrollToPosition: (position) => rowVirtualizer.scrollToIndex(position, { align: "center" }),
+    container: scrollContainer,
+  });
+  const rowMarks = (index: number) => rowMarksOf({ index, highlightedRow });
 
   // Loading state
   if (isLoading) {
@@ -689,7 +715,7 @@ export function SingleRunTable({
           {disableVirtualization ? (
             // Test mode: render all rows without virtualization
             rows.map((row) => (
-              <tr key={row.id} data-index={row.index}>
+              <tr key={row.id} data-index={row.index} {...rowMarks(row.original.index)}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id} style={{ width: cell.column.getSize() }}>
                     {renderColumnTemplate(cell.column.columnDef.cell, cell.getContext())}
@@ -718,6 +744,7 @@ export function SingleRunTable({
                     key={row.id}
                     data-index={virtualRow.index}
                     ref={rowVirtualizer.measureElement}
+                    {...rowMarks(row.original.index)}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} style={{ width: cell.column.getSize() }}>
