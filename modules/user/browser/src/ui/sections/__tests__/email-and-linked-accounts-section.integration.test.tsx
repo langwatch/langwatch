@@ -5,8 +5,11 @@
  */
 
 import { ClaudeMark } from "@langwatch/design-system/claude-mark";
+import { ProviderMark } from "@langwatch/design-system/provider-mark";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { KeyRound } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { providerDisplayName } from "../../../model/sign-in-methods.ts";
@@ -144,6 +147,71 @@ describe("given the reader's own account", () => {
       expect(
         within(section).getByText(providerDisplayName("auth0", "auth0|user-123")),
       ).toBeTruthy();
+    });
+  });
+});
+
+/** The mark drawn at the head of a linked-account row, as markup. */
+function rowMark(row: HTMLElement): string | undefined {
+  return row.querySelector('[data-testid^="provider-mark-"]')?.innerHTML;
+}
+
+describe("given an account linked to several identity providers and a password", () => {
+  const deployment = {
+    ...DEPLOYMENT,
+    authProvider: "google",
+    federatedProviders: ["google", "github", "gitlab", "azure-ad", "claude"],
+  };
+
+  describe("when the page renders", () => {
+    /** @scenario "Each linked account shows its identity provider's mark, and the key when it has none" */
+    it("heads each provider's row with its own mark and the password's with the key", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "github", providerAccountId: "gh-1" },
+        { id: "acc-3", provider: "gitlab", providerAccountId: "gl-1" },
+        { id: "acc-4", provider: "azure-ad", providerAccountId: "ms-1" },
+        { id: "acc-5", provider: "claude", providerAccountId: "cl-1" },
+        { id: "acc-6", provider: "microsoft", providerAccountId: "ms-2" },
+        { id: "acc-7", provider: "auth0", providerAccountId: "windowslive|ms-3" },
+        { id: "acc-8", provider: "credential", providerAccountId: "pw-1" },
+      ];
+      const markOf = (provider: string) =>
+        renderWithDesignSystem(<ProviderMark provider={provider} />).container.querySelector(
+          '[data-testid^="provider-mark-"]',
+        )!.innerHTML;
+      const expected = [
+        "google",
+        "github",
+        "gitlab",
+        "microsoft",
+        "claude",
+        "microsoft",
+        "microsoft",
+      ].map(markOf);
+      const key = render(<KeyRound size={16} />).container.innerHTML;
+
+      const { scope } = renderSection({ deployment });
+
+      const marks = scope.getAllByTestId("linked-account-row").map(rowMark);
+      expect(marks).toEqual([...expected, key]);
+      expect(new Set(expected).size).toBe(5);
+      expect(expected).not.toContain(key);
+    });
+  });
+
+  describe("when the rows are named", () => {
+    /** @scenario "Linked accounts are named the way each provider names itself" */
+    it("reads GitHub, GitLab and Microsoft, not the title-cased ids", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "github", providerAccountId: "gh-1" },
+        { id: "acc-2", provider: "gitlab", providerAccountId: "gl-1" },
+        { id: "acc-3", provider: "azure-ad", providerAccountId: "ms-1" },
+      ];
+      const { scope } = renderSection({ deployment });
+
+      const names = scope.getAllByTestId("linked-account-row").map((row) => row.textContent);
+      expect(names).toEqual(["GitHub", "GitLab", "Microsoft"]);
     });
   });
 });

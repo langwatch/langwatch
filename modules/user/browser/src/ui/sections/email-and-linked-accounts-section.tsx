@@ -10,7 +10,7 @@ import { ProviderMark } from "@langwatch/design-system/provider-mark";
 import { SettingsSection, SettingsSectionRow } from "@langwatch/design-system/settings-section";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { AtSign, ChevronDown, KeyRound, X } from "lucide-react";
+import { AtSign, ChevronDown, X } from "lucide-react";
 
 import { api } from "../../behavior/personal-workspace-api.ts";
 import { useSignInMethodRemoval } from "../../behavior/use-sign-in-method-removal.ts";
@@ -20,6 +20,7 @@ import { usePersonalWorkspaceHost } from "../../model/personal-workspace-host.ts
 import {
   connectableProviders,
   federatedMethodLabel,
+  linkedAccountMethodId,
   providerDisplayName,
 } from "../../model/sign-in-methods.ts";
 import { RemoveSignInMethodDialog } from "./remove-sign-in-method-dialog.tsx";
@@ -113,9 +114,7 @@ function LinkedAccountRows({ hasSsoProvider }: { hasSsoProvider: boolean }) {
         const verdict = removal.verdictFor(account.id);
         return (
           <SettingsSectionRow key={account.id} data-testid="linked-account-row">
-            <Box color="fg.muted" display="flex">
-              <KeyRound size={16} />
-            </Box>
+            <ProviderMark provider={linkedAccountMethodId(account)} />
             <Text fontSize="sm" fontWeight={500}>
               {name}
             </Text>
