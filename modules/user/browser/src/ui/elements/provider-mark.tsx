@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 const MARK_SIZE = 16;
 
-/** A provider the design system has no mark for gets the neutral key, as on the sign-in rail. */
+/** A provider the design system has no mark for (GitLab, Google, SSO) gets the neutral key. */
 const MARKS: Readonly<Record<string, ReactNode>> = {
   github: <GitHubIcon size={MARK_SIZE} />,
   "azure-ad": <MicrosoftIcon />,
