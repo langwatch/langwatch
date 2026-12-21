@@ -78,11 +78,15 @@ function doorOver({
     }),
     isInstantRouted: async () => false,
   });
-  const call = (operation: LangwatchModelsOperation, payload: unknown) =>
+  const call = (
+    operation: LangwatchModelsOperation,
+    payload: unknown,
+    virtualKeyId = "vk-models-project-1",
+  ) =>
     door.answer({
       operation,
       raw: JSON.stringify({
-        virtual_key_id: "vk-models-project-1",
+        virtual_key_id: virtualKeyId,
         organization_id: ORGANIZATION_ID,
         project_id: "project-1",
         payload,
@@ -331,5 +335,33 @@ describe("the LangWatch models door with release_model_credits off", () => {
     });
     expect(getModelCallPayer).not.toHaveBeenCalled();
     expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("billedAs");
+  });
+});
+
+describe("the LangWatch models door on a call from a virtual key", () => {
+  describe("given an organisation with prepaid credits", () => {
+    /** @scenario "The organisation's payer pays a virtual key's call" */
+    it("asks the payer for the organisation and bills the call as a model call", async () => {
+      const door = doorOver({ payers: [WITH_CREDITS] });
+
+      const answered = await door.call("systemone", SYSTEM_ONE, "vk-customer");
+
+      expect(answered.status).toBe(200);
+      expect(door.getModelCallPayer).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: ORGANIZATION_ID }),
+      );
+      expect(door.judge).toHaveBeenCalledWith(expect.objectContaining({ billedAs: "model_call" }));
+    });
+
+    /** @scenario "The door hands the key's id to the judge" */
+    it("names the key's id on the judge call, so its spend charges the key's budgets", async () => {
+      const door = doorOver({ payers: [WITH_CREDITS] });
+
+      await door.call("systemone", SYSTEM_ONE, "vk-customer");
+
+      expect(door.judge).toHaveBeenCalledWith(
+        expect.objectContaining({ virtualKeyId: "vk-customer" }),
+      );
+    });
   });
 });

@@ -1,0 +1,45 @@
+# ADR-269: A virtual key's budget caps its LangWatch models calls; the organisation's payer pays
+
+**Date:** 2026-12-21
+
+**Status:** Proposed. Draft: decision 1 waits for the owner's yes. Extends [ADR-252](./252-prepaid-credits-pay-for-langwatch-models-calls.md) to calls made with a gateway virtual key; keeps [ADR-250](./250-prepaid-credits-are-spent-first.md)'s one balance per organisation.
+
+> One line: a virtual key with **LangWatch models switched on** may call `langwatch/*` models on System One and Decisions; the **organisation's payer** (credits, monthly bill or licence) pays, exactly as for a LangWatch API key; the key's own **budget is only a cap**, charged by every call's price and refusing with **402 `budget_exceeded`** once spent. The switch is **off by default**.
+
+## Context
+
+- Teams split and cap spend per app with gateway virtual keys. LangWatch models refuse them today: only a LangWatch API key may call them (`services/aigateway/app/langwatch_models.go`, `refuseHostedModelsCall`). The reason lived only in specs ("a key made for something else can never run up paid model calls", `specs/ai-gateway/langwatch-models-api-key-door.feature`), never in an ADR.
+- Who pays a models call is decided per organisation (ADR-252 decision 2). A key's budget is a gateway budget: checked before a call (`services/aigateway/app/hosted_services.go`, `refuseOverBudget`) and charged by any spend row that names the key (`GatewayPricedSpend.virtualKeyId`).
+- The judge's spend row names no key today: the models door drops the envelope's `virtual_key_id` before the judge call. So a budget set on a LangWatch API key (itself a virtual key whose bundle keeps its budgets) is checked but never charged.
+
+## Options for who pays (decision 1)
+
+| | A. The key's budget is a cap; the organisation's payer pays (recommended) | B. The key's budget is the payer |
+|---|---|---|
+| Who is charged | Credits first, then the monthly bill or licence, as for any models call | The key's budget is a balance the call draws down; nothing else pays |
+| Balances | One per organisation (ADR-250 holds) | One per key plus the organisation's: two places money lives |
+| Invoices and VAT | Unchanged: credits and the monthly bill already collect tax | A key budget is a number an admin types, not money paid: needs its own purchase, receipt and tax, or calls are free up to it |
+| Code | Carry the key id to the spend row; admit the key in the gateway | A new payer kind, a new ledger, refunds and expiry per key |
+| What the key's budget means | The same as for any other provider: a spending limit | Something different for LangWatch models only |
+
+**Recommendation: A.** It keeps one balance, needs no new money flow, and a key's budget means the same thing for every model. B would make a typed-in limit act as prepaid money, which is either free usage or a second billing system.
+
+## Decision (draft)
+
+1. **The organisation's payer pays** (option A, owner's yes pending). A virtual key's models call asks the same payer as a LangWatch API key's: `credits`, `monthly_bill` or `licence`, else 402 `credits_required` or `credits_exhausted` (ADR-252 decisions 2 and 3). Nothing about allocation, meters or the balance changes.
+2. **The key's budget is a cap, charged by the price.** The door passes the envelope's `virtual_key_id` to the judge, the judge's priced fact carries it, and the spend row names the key, so every budget scoped to the key rises by the call's price (the customer price, never our cost). This also starts charging budgets set on LangWatch API keys, which were checked but never charged; that is a fix, not a new rule.
+3. **Refused before any model runs.** A key whose blocking budget is spent gets 402 `budget_exceeded` from the gateway's existing precheck, before the door, the payer read or the judge. Calls in flight when the cap is reached may finish and overshoot it by at most their own prices, the same rule as every other provider's calls on that key.
+4. **Opt-in per key, off by default.** `VirtualKey.config.langwatchModels` (boolean, default false, in the existing JSON column: no migration). Off, the key is refused exactly as today. On, the key's served list gains the LangWatch models beside its own providers. It is a separate switch, not an entry in `modelsAllowed`, because `modelsAllowed: null` means "every model" and must not silently start spending on LangWatch models for every existing key.
+5. **System One and Decisions only.** The gateway admits a virtual key on those two operations by name; `/v1/pii/*` keeps its Strict payer and stays LangWatch API key only, and the list served to a virtual key leaves the PII model out. Chat completions and Responses, when they land, add their operation to that list deliberately.
+6. **A project the key reaches carries the call.** The judge's spend and rate share are per project, so the switch acts only while the key has a trace project its scopes reach (the reach check agent targets use). Without one the key is offered no LangWatch models and is refused as today; the API refuses switching it on for a key with no trace project (422) and the drawer greys the switch. The gateway sends the project from the same config snapshot that admitted the key, never the one its sign-in token was made with, so a key moved between projects is never let in for one and charged to the other.
+
+## Consequences
+
+- A team uses its existing virtual keys for LangWatch models, with a per-key limit; no second kind of key to hand out.
+- A LangWatch API key with a budget on it starts being held to that budget.
+- A virtual key's own rate limit and guardrails do not apply to its LangWatch models calls, as for a LangWatch API key today; the organisation's models rate limit does. Follow-up.
+- Trade-off: the key's cap is checked before the call and charged after it, so concurrent calls at the edge can overshoot by their own prices (decision 3). A hard per-call hold would need a reservation in the gateway that no other provider has.
+
+## Revisions
+
+- v1, 2026-12-21: draft with both options and the recommendation; decision 1 open for the owner.
