@@ -1,6 +1,6 @@
 /**
- * The popover a variable is picked from: each source the trace-level runtime reads on arrival,
- * and a span's output where the micro-batch runs, which asks for the span and the path first.
+ * The popover a variable is picked from: the sources of the level, and at trace level a span's
+ * output where the micro-batch runs, which asks for the span and the path first.
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
@@ -10,8 +10,9 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   SPAN_OUTPUT_SOURCE,
   spanOutputProblem,
+  type EditorLevel,
   type SpanOutputWords,
-  VARIABLE_SOURCES,
+  variableSourcesFor,
   type VariableSourceKey,
 } from "../../model/online-evaluation-query-words.ts";
 
@@ -120,15 +121,18 @@ export function VariableMenu({
   disabled,
   onPick,
   onPickSpanOutput,
+  level = "trace",
 }: {
   trigger: ReactElement;
+  /** A span output reads one trace, so a conversation's menu leaves it out. */
+  level?: EditorLevel;
   disabled?: boolean;
   onPick: (source: VariableSourceKey) => void;
   onPickSpanOutput: (words: SpanOutputWords) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"sources" | "span_output">("sources");
-  const offersSpanOutput = useMonitorHost().isMicrobatchEnabled() === true;
+  const offersSpanOutput = useMonitorHost().isEditorEnabled() === true && level === "trace";
   const close = () => {
     setIsOpen(false);
     setView("sources");
@@ -149,7 +153,7 @@ export function VariableMenu({
         <Popover.Body padding={view === "sources" ? 1 : 3}>
           {view === "sources" ? (
             <VStack align="stretch" gap={0}>
-              {VARIABLE_SOURCES.map((source) => (
+              {variableSourcesFor(level).map((source) => (
                 <SourceButton
                   key={source.key}
                   label={source.label}

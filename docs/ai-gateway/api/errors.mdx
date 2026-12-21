@@ -58,7 +58,9 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `virtual_key_disabled` | 403 | The key was disabled. The secret is intact. | Ask an administrator to enable it. |
 | `virtual_key_expired` | 403 | The key's expiration date has passed. | Extend the expiration date, or create a new key. |
 | `budget_exceeded` | 402 | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) with a LangWatch API key, also when the organization used its free LangWatch models allowance. | Raise the limit named in `meta`, or wait for the window to roll over. The free allowance is lifetime, so for it upgrade the organization. |
-| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. On System One and Decisions with a LangWatch API key, also when LangWatch models are busy. | Back off and retry. |
+| `credits_required` | 402 | A call to a LangWatch model, by an organization that never bought [prepaid credits](/pricing/prepaid-credits) and is not on a monthly plan. | Buy credits on Plan & billing, then retry. |
+| `credits_exhausted` | 402 | A call to a LangWatch model, by an organization whose prepaid credits are spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry. |
+| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. With a LangWatch API key, also when your organization is over its [LangWatch models limit](/ai-gateway/rate-limits#langwatch-models) or, on System One and Decisions, when LangWatch models are busy. | Back off and retry. |
 | `realtime_session_limit` | 429 | The key already holds its maximum of open realtime voice sessions. | Retry when a call ends. |
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |

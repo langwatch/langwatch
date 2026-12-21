@@ -1,4 +1,6 @@
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+  evaluationBatchWindowSettledEventDataSchema,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
@@ -125,7 +127,27 @@ export type EvaluationTraceRowsEraseFailedEvent = z.infer<
   typeof evaluationTraceRowsEraseFailedEventSchema
 >;
 
+export const RECORD_BATCH_WINDOW_SETTLED_COMMAND_TYPE =
+  "lw.evaluation.record_batch_window_settled" as const;
+export const recordBatchWindowSettledCommandDataSchema =
+  evaluationBatchWindowSettledEventDataSchema;
+export type RecordBatchWindowSettledCommandData = z.infer<
+  typeof recordBatchWindowSettledCommandDataSchema
+>;
+
+/** A batch window's results settled, with its counts (ADR-263). */
+export const evaluationBatchWindowSettledEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationBatchWindowSettledEventDataSchema,
+});
+export type EvaluationBatchWindowSettledEvent = z.infer<
+  typeof evaluationBatchWindowSettledEventSchema
+>;
+
 export type EvaluationLifecycleEvent =
+  | EvaluationBatchWindowSettledEvent
   | EvaluationRanEvent
   | EvaluationLifecycleCompletedEvent
   | EvaluationMonitorErrorRateExceededEvent

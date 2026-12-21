@@ -204,10 +204,10 @@ Feature: A scenario judgement answered by the judge router
     And an unknown backend or a decision model is refused
 
   @unit
-  Scenario: Boot refuses a decision backend it cannot bill or call
+  Scenario: A decision backend this install cannot bill or call is logged and switched off, and the judge starts
     Given a configured table whose scenario decision backend has no price or no key
     When the judge boots
-    Then it refuses with an issue naming that backend
+    Then it starts, logging that backend at error, and the backend is switched off
 
   @unit
   Scenario: A gated route sends an easy criterion to the primary and a hard one to the shared call
@@ -268,11 +268,11 @@ Feature: A scenario judgement answered by the judge router
     Then it is refused naming the backend
 
   @unit
-  Scenario: Boot refuses a Gemini backend when the install holds no Gemini key
+  Scenario: A Gemini backend the install holds no Gemini key for is logged and switched off, and the judge starts
     Given a configured table that reaches a gemini_generate_content backend
     And the install holds no Gemini key
     When the judge boots
-    Then it refuses, naming the backend and its kind
+    Then it starts, logging the backend and its kind at error, and the backend is switched off
 
   @unit
   Scenario: A Gemini call on an install with no Gemini key is skipped and sends nothing

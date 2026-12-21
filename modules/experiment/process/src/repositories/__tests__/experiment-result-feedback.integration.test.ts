@@ -150,6 +150,16 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
       mine.map((row) => row.userId).toSorted((a, b) => String(a).localeCompare(String(b))),
     ).toEqual(["user_ana", "user_ben"]);
 
+    const own = { projectId, experimentId: "experiment_1", id: first.id, userId: "user_ana" };
+    expect(
+      await Promise.all([
+        repository.hasOwn(own),
+        repository.hasOwn({ ...own, experimentId: "experiment_2" }),
+        repository.hasOwn({ ...own, userId: "user_ben" }),
+        repository.hasOwn({ ...own, projectId: otherProjectId }),
+      ]),
+    ).toEqual([true, false, false, false]);
+
     const refused = await repository.removeOwn({
       projectId: otherProjectId,
       experimentId: "experiment_1",
@@ -182,6 +192,18 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
 
     expect(kept.comment).toBe("Too curt");
     expect(cleared.comment).toBeNull();
+  });
+
+  /** @scenario "A rating sent without a category keeps the saved category" */
+  it("keeps the stored category when a write sends none and clears it on null", async () => {
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: database() });
+    await repository.upsert(write({ category: "Wrong tone" }));
+
+    const kept = await repository.upsert(write({ verdict: "up", category: undefined }));
+    const cleared = await repository.upsert(write({ category: null }));
+
+    expect(kept.category).toBe("Wrong tone");
+    expect(cleared.category).toBeNull();
   });
 
   /** @scenario "Erasing a trace deletes the verdicts given on it" */

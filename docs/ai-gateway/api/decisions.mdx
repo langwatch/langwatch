@@ -1,6 +1,6 @@
 ---
 title: POST /v1/decisions
-description: OpenAI Decisions API through the LangWatch AI Gateway.
+description: OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 sidebarTitle: Decisions
 ---
 
@@ -12,7 +12,7 @@ Authorization: Bearer vk-lw-<ULID>
 Content-Type: application/json
 ```
 
-The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as OpenAI wrote it.
+The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI or Azure OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as the provider wrote it.
 
 ## Request
 
@@ -61,7 +61,12 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 ## Which providers serve it
 
-Only an OpenAI provider. A key with no OpenAI provider answers `400 model_provider_not_bound`. The request goes to the provider's base URL: with none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+An OpenAI or an Azure OpenAI provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **OpenAI:** the request goes to the provider's base URL. With none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+- **Azure OpenAI:** the request goes to `<endpoint>/openai/v1/decisions` on the resource, with the deployment name in `model` and the key in the `api-key` header. Azure serves this route for `gpt-6-luna`. See [Azure OpenAI](/ai-gateway/providers/azure-openai#decisions-api).
+
+A bare model such as `gpt-6-luna` goes to whichever of the key's providers serves it first in the key's routing order, so a key that holds both may send it to either. Prefix the model to pin one: `openai/gpt-6-luna` or `azure/gpt-6-luna`.
 
 ## Metering and tracing
 
@@ -84,6 +89,37 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## Gemini Decisions API
+
+Google's Decisions API is served on the Gemini surface, at `POST /v1beta/decisions`. The model is named in the body, not in the URL path as on other `/v1beta` routes.
+
+```bash
+curl https://gateway.langwatch.ai/v1beta/decisions \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-decision-2",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": {
+      "requester_backs_it": { "type": "noul", "instructions": "Does the requester back the request?" },
+      "release": {
+        "type": "choice",
+        "instructions": "Decide whether to release the secret.",
+        "criteria": { "allow": "Release it", "deny": "Keep it" }
+      }
+    }
+  }'
+```
+
+`Authorization: Bearer <key>` works in place of `x-goog-api-key`. The answer comes back as Google wrote it, with `usage.total_input_tokens` and no output tokens.
+
+- **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
+- **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
+- **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
+- **Streaming:** none.
+- **A LangWatch API key** cannot call this route.
 
 ## LangWatch models (preview)
 

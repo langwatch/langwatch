@@ -9,6 +9,7 @@ import {
   EvaluatorNotFoundError,
   type GuardrailCheckDirection,
   type RunTraceEvaluationInput,
+  safeEvaluatorResult,
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
@@ -18,6 +19,7 @@ import {
   type SingleEvaluationResult,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -111,7 +113,7 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
-  | { type: "default"; data: Record<string, unknown> }
+  | { type: "default"; data: Record<string, unknown>; placeholders?: Record<string, unknown> }
   | { type: "custom"; data: Record<string, unknown> };
 
 type TraceEvaluationParams = {
@@ -122,10 +124,13 @@ type TraceEvaluationParams = {
   mappings: MappingState | null;
   level?: "trace" | "thread";
   workflowId?: string | null;
+  /** The evaluator a workflow run belongs to. */
+  evaluatorId?: string | null;
   /** The evaluator version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
   variables?: Record<string, unknown>;
+  upstream?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -152,6 +157,7 @@ type RunEvaluationParams = {
   settings?: Record<string, unknown>;
   trace?: Trace;
   workflowId?: string | null;
+  evaluatorId?: string | null;
   evaluatorVersion?: number | null;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
@@ -159,7 +165,21 @@ type RunEvaluationParams = {
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
+  /** The statement's variables as selected; the LLM judge reads its stable ones here. */
+  variables?: Readonly<Record<string, unknown>> | undefined;
 };
+
+/** A re-score of a trace with no value for a field the evaluator reads answers a skip. */
+function skippedForEmptyField(error: unknown): { kind: "skipped"; details: string } {
+  if (
+    HandledError.isHandled(error) &&
+    error.code === "evaluator_missing_field" &&
+    error.meta.onTrace
+  ) {
+    return { kind: "skipped", details: error.message };
+  }
+  throw error;
+}
 
 export class EvaluationExecutionService {
   static create(deps: EvaluationExecutionDeps): EvaluationExecutionService {
@@ -209,11 +229,13 @@ export class EvaluationExecutionService {
       ...input,
       mappings: input.mappings === null ? null : mappingStateSchema.parse(input.mappings),
       protections,
-    });
-    if (scored.kind === "skipped") return { status: "skipped", details: scored.details };
+    }).catch(skippedForEmptyField);
+    if (scored.kind === "skipped") {
+      return safeEvaluatorResult({ status: "skipped" as const, details: scored.details });
+    }
 
     return {
-      ...scored.result,
+      ...safeEvaluatorResult(scored.result),
       evaluation_thread_id: scored.evaluationThreadId,
       inputs: scored.inputs,
     };
@@ -228,6 +250,7 @@ export class EvaluationExecutionService {
       mappings,
       level,
       workflowId,
+      evaluatorId,
       evaluatorVersion,
       idempotencyKey,
       protections = INTERNAL_PROTECTIONS,
@@ -245,7 +268,6 @@ export class EvaluationExecutionService {
       return { kind: "skipped", details: "Cannot evaluate trace with errors" };
     }
 
-    // 3. Determine evaluation level
     const isThreadLevel = level ? level === "thread" : hasThreadMappings(mappings);
 
     const evaluationThreadId =
@@ -261,19 +283,17 @@ export class EvaluationExecutionService {
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
-    // 4. Build evaluation data
     const data = await this.evaluationData.buildDataForEvaluation({
       evaluatorType,
       trace,
       mappings,
       variables: params.variables,
+      upstream: params.upstream,
       isThreadLevel,
       projectId,
       protections,
       renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
     });
-
-    // 5. Execute evaluation
 
     // Compute parent causality depth from the trace's spans; nlpgo
     // increments and stamps the result on every span it emits.
@@ -286,10 +306,12 @@ export class EvaluationExecutionService {
       settings: normalizedSettings,
       trace,
       workflowId,
+      evaluatorId,
       evaluatorVersion,
       parentCausalityDepth,
       idempotencyKey,
       monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+      variables: params.variables,
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
@@ -302,6 +324,7 @@ export class EvaluationExecutionService {
     data: DataForEvaluation;
     settings?: Record<string, unknown>;
     workflowId?: string | null;
+    evaluatorId?: string | null;
     evaluatorVersion?: number | null;
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
@@ -335,31 +358,10 @@ export class EvaluationExecutionService {
   }
 
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const {
-      projectId,
-      evaluatorType,
-      data,
-      settings,
-      trace,
-      workflowId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      signal,
-    } = params;
+    const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
     if (data.type === "custom") {
-      return this.customEvaluations.run({
-        projectId,
-        evaluatorType,
-        data: data.data,
-        trace,
-        workflowId,
-        evaluatorVersion,
-        parentCausalityDepth,
-        signal,
-        monitor: params.monitor,
-      });
+      return this.customEvaluations.run({ ...params, data: data.data });
     }
 
     const builtInType = evaluatorType as EvaluatorTypes;

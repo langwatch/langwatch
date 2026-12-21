@@ -217,6 +217,30 @@ describe("given gateway's Instant Evals judge spend pipeline beside the judge's 
     });
   });
 
+  describe("when the judge's fact carries the output tokens its answer reported", () => {
+    /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+    it("writes them onto the ledger row's usage at the same price, once under a repeat", async () => {
+      const { eventing, append, recorded } = harness();
+      const fact = { ...pricedFact(), outputTokens: 7, billedAs: "model_call" as const };
+
+      await append(fact, "evt-output-1");
+      await append(fact, "evt-output-2");
+      await vi.waitFor(() => expect(recorded).toHaveLength(2));
+
+      expect(recorded[0]).toMatchObject({ outputTokens: 7, costNanoUsd: fact.priceNanoUsd });
+      const confirm = confirmSpendCommandDataSchema.parse(
+        pricedSpendCommandData(recorded[0] as GatewayPricedSpend),
+      );
+      expect(confirm).toMatchObject({
+        cost_nano_usd: fact.priceNanoUsd,
+        usage: { input_tokens: fact.inputTokens, output_tokens: 7 },
+      });
+      const [first, second] = await Promise.all(recorded.map(confirmKeyOf));
+      expect(second).toBe(first);
+      await eventing.close();
+    });
+  });
+
   describe("when a second priced event with a new event id carries the same request id", () => {
     it("sends the same confirm twice, which the spend spine keeps as one row", async () => {
       const { eventing, append, recorded } = harness();

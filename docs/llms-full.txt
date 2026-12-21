@@ -5988,7 +5988,7 @@ A provider's own error is forwarded with the provider's status and body, under `
 
 ---
 title: POST /v1/decisions
-description: OpenAI Decisions API through the LangWatch AI Gateway.
+description: OpenAI and Gemini Decisions APIs through the LangWatch AI Gateway.
 sidebarTitle: Decisions
 ---
 
@@ -6000,7 +6000,7 @@ Authorization: Bearer vk-lw-<ULID>
 Content-Type: application/json
 ```
 
-The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as OpenAI wrote it.
+The body is an OpenAI Decisions API request: an `input` and a list of typed `questions`. The gateway resolves `model` through the virtual key, then forwards the body to the OpenAI or Azure OpenAI provider bound to the key, with the resolved model and the provider's API key in place of the virtual key. The answer comes back as the provider wrote it.
 
 ## Request
 
@@ -6049,7 +6049,12 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 ## Which providers serve it
 
-Only an OpenAI provider. A key with no OpenAI provider answers `400 model_provider_not_bound`. The request goes to the provider's base URL: with none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+An OpenAI or an Azure OpenAI provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **OpenAI:** the request goes to the provider's base URL. With none set it goes to `https://api.openai.com`, and with `https://eu.api.openai.com` (with or without `/v1`) it goes to OpenAI's EU endpoint.
+- **Azure OpenAI:** the request goes to `<endpoint>/openai/v1/decisions` on the resource, with the deployment name in `model` and the key in the `api-key` header. Azure serves this route for `gpt-6-luna`. See [Azure OpenAI](/ai-gateway/providers/azure-openai#decisions-api).
+
+A bare model such as `gpt-6-luna` goes to whichever of the key's providers serves it first in the key's routing order, so a key that holds both may send it to either. Prefix the model to pin one: `openai/gpt-6-luna` or `azure/gpt-6-luna`.
 
 ## Metering and tracing
 
@@ -6072,6 +6077,37 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## Gemini Decisions API
+
+Google's Decisions API is served on the Gemini surface, at `POST /v1beta/decisions`. The model is named in the body, not in the URL path as on other `/v1beta` routes.
+
+```bash
+curl https://gateway.langwatch.ai/v1beta/decisions \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-decision-2",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": {
+      "requester_backs_it": { "type": "noul", "instructions": "Does the requester back the request?" },
+      "release": {
+        "type": "choice",
+        "instructions": "Decide whether to release the secret.",
+        "criteria": { "allow": "Release it", "deny": "Keep it" }
+      }
+    }
+  }'
+```
+
+`Authorization: Bearer <key>` works in place of `x-goog-api-key`. The answer comes back as Google wrote it, with `usage.total_input_tokens` and no output tokens.
+
+- **Providers:** only a Gemini provider. A key with none answers `400 model_provider_not_bound`. Vertex does not serve these models.
+- **Models:** `gemini-decision-1` and `gemini-decision-2`. The key's model allowlist applies. A model Google does not serve on this route, or does not know, is refused by Google, and its status and message reach you unchanged.
+- **Metering:** the call is charged on `usage.total_input_tokens` alone, at $0.10 per 1M input tokens, with no output charge. Budgets, spend records, guardrails and the trace span work as above, and the span never records the input or the answers.
+- **What is forwarded:** the body, with `model` set to the resolved model id. The query string and client headers are dropped, unlike other `/v1beta` paths.
+- **Streaming:** none.
+- **A LangWatch API key** cannot call this route.
 
 ## LangWatch models (preview)
 
@@ -6528,7 +6564,9 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `virtual_key_disabled` | 403 | The key was disabled. The secret is intact. | Ask an administrator to enable it. |
 | `virtual_key_expired` | 403 | The key's expiration date has passed. | Extend the expiration date, or create a new key. |
 | `budget_exceeded` | 402 | A budget that applies to this request is over its limit. On [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) with a LangWatch API key, also when the organization used its free LangWatch models allowance. | Raise the limit named in `meta`, or wait for the window to roll over. The free allowance is lifetime, so for it upgrade the organization. |
-| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. On System One and Decisions with a LangWatch API key, also when LangWatch models are busy. | Back off and retry. |
+| `credits_required` | 402 | A call to a LangWatch model, by an organization that never bought [prepaid credits](/pricing/prepaid-credits) and is not on a monthly plan. | Buy credits on Plan & billing, then retry. |
+| `credits_exhausted` | 402 | A call to a LangWatch model, by an organization whose prepaid credits are spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry. |
+| `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. With a LangWatch API key, also when your organization is over its [LangWatch models limit](/ai-gateway/rate-limits#langwatch-models) or, on System One and Decisions, when LangWatch models are busy. | Back off and retry. |
 | `realtime_session_limit` | 429 | The key already holds its maximum of open realtime voice sessions. | Retry when a call ends. |
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |
@@ -6650,6 +6688,8 @@ x-goog-api-key: vk-lw-<ULID>
 ```
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
+
+The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -12062,6 +12102,106 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 
 ---
 
+# FILE: ./ai-gateway/langwatch-models.mdx
+
+---
+title: LangWatch models
+description: Models LangWatch hosts for you. Call them with your LangWatch API key and pay per call.
+sidebarTitle: LangWatch models
+keywords: langwatch models, systemone, system one, instant, evals, pii redaction, langwatch api key, models:call, credits, pricing
+tag: "Preview"
+---
+
+<Note>
+  LangWatch models are in preview. They are off unless LangWatch turned them on
+  for your organization, and the prices and shapes may still change. While they
+  are off, a LangWatch API key is refused with `401 invalid_api_key`.
+</Note>
+
+## What they are
+
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them.
+
+| Model                       | What it does                                                               | Call it on                                                                        |
+| --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
+
+## Get a key
+
+1. Open **Settings > API Keys** and click **Create new secret key**: a personal or service key. The Project API Key in the **Legacy** row, the one shown on the project setup page, cannot call LangWatch models.
+2. Bind it to one project. A key bound to a team, an organization or several projects is refused with `400 project_required`.
+3. Make sure it holds the `models:call` permission. Team Members and Team Admins hold it; see [RBAC](/ai-gateway/rbac).
+
+Before the first PII call, an organization admin must accept the PII Redaction 1 price; until then PII calls answer `403 pii_price_not_accepted`. See [PII detect and redact](/ai-gateway/api/pii).
+
+## Your first call
+
+Ask one question about a text:
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "text": "Customer: my parcel never arrived. Agent: I have sent a new one, it arrives Friday.",
+    "questions": [
+      { "id": "resolved", "kind": "yes_no", "question": "Did the agent resolve the issue?" }
+    ]
+  }'
+```
+
+The answer holds a verdict for each question the model answered, and what the call cost. Match verdicts to questions by `id`, not by position:
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "verdicts": [{ "id": "resolved", "probability": 0.92 }],
+  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+}
+```
+
+To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
+
+## Prices and credits
+
+Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One or Decisions call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+
+## When a call fails
+
+Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a code that says why. The ones you are most likely to meet first:
+
+| Code                | Status | What to do                                                                                                    |
+| ------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
+| `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
+| `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="System One" icon="list-check" href="/ai-gateway/api/systemone">
+    Every question kind, the full response and what each failure costs.
+  </Card>
+  <Card title="PII detect and redact" icon="shield" href="/ai-gateway/api/pii">
+    Find and redact personal data with PII Redaction 1.
+  </Card>
+  <Card title="Models and prices" icon="tags" href="/ai-gateway/api/models#langwatch-models">
+    The models your key can call and what each costs.
+  </Card>
+  <Card title="Prepaid credits" icon="wallet" href="/pricing/prepaid-credits">
+    Buy credits in advance and see how they are spent.
+  </Card>
+</CardGroup>
+
+---
+
 # FILE: ./ai-gateway/model-aliases.mdx
 
 ---
@@ -12444,7 +12584,7 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | `gateway_cache_hits_total`         | counter | `outcome`                 | Prompt-cache result: `hit` when the provider reported cache-read tokens, `miss` otherwise                                                                                                                                          |
 | `gateway_cache_rule_hits_total`    | counter | `rule_id`, `mode_applied` | Cache-control rule matches. `mode_applied` is `RESPECT`, `FORCE` or `DISABLE`                                                                                                                                                      |
 | `gateway_guardrail_verdicts_total` | counter | `direction`, `verdict`    | Guardrail decisions. `direction` is `request`, `response` or `stream_chunk`; `verdict` is `allow`, `block`, `modify` or `fail_open`. `fail_open` means the guardrail service could not be reached and the traffic passed unchecked |
-| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd`                                                                                                                                                                     |
+| `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd` for a virtual key's limit, keyed by `vk_id`; `models_org_rpm` for the LangWatch models limit, where `vk_id` holds the organization id                                                                                                                                                                     |
 | `gateway_client_rejects_total`     | counter | `code`, `vk_id`           | Requests the gateway itself rejected as the caller's fault after authentication, by gateway error code and virtual key                                                                                                             |
 
 `gateway_client_rejects_total` counts only what the gateway refused. Three cases stay off it on purpose, because each would make a per-key alert fire for a key doing its job:
@@ -12554,6 +12694,7 @@ The gateway then gives you, on every request it authenticates:
 | Messages                     | `POST /v1/messages`                                             | Anthropic   |
 | Embeddings                   | `POST /v1/embeddings`                                           | OpenAI      |
 | Decisions                    | `POST /v1/decisions`                                            | OpenAI      |
+| Gemini decisions             | `POST /v1beta/decisions`                                        | Google      |
 | Speech                       | `POST /v1/audio/speech`                                         | OpenAI      |
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
@@ -13024,7 +13165,24 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
   }'
 ```
 
-The gateway sends the request to `<endpoint>/openai/deployments/<deployment>/chat/completions?api-version=<version>` with the key in the `api-key` header.
+The gateway sends the request to Azure's v1 API at `<endpoint>/openai/v1/chat/completions`, with the deployment name in the body's `model` field and the key in the `api-key` header. An endpoint copied from the Azure portal with `/openai/v1/` on the end works too: on an Azure resource host the gateway drops that suffix and joins every route to the resource root. An API Management or proxy endpoint is used as written.
+
+## Decisions API
+
+`POST /v1/decisions` relays an OpenAI Decisions call to the resource's `<endpoint>/openai/v1/decisions`, the route Azure serves for `gpt-6-luna`. The v1 API takes no `api-version`. Deploy `gpt-6-luna` on the resource, add the deployment name under **Custom Models**, and call it with the OpenAI client pointed at the gateway:
+
+```bash
+curl https://gateway.langwatch.ai/v1/decisions \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "azure/gpt-6-luna",
+    "input": "Refund requested 40 days after delivery.",
+    "questions": [{"type": "predicate", "name": "in_policy", "instructions": "Is the refund within a 30-day policy?"}]
+  }'
+```
+
+When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the call to Azure.
 
 ## Endpoints
 
@@ -13034,6 +13192,7 @@ The gateway sends the request to `<endpoint>/openai/deployments/<deployment>/cha
 | `POST /v1/responses`                                   | Yes                                                                                                               |
 | `POST /v1/messages`                                    | Yes, translated                                                                                                   |
 | `POST /v1/embeddings`                                  | Yes                                                                                                               |
+| `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -14093,7 +14252,7 @@ Open **AI Gateway > Usage** for total spend, requests, cost per request, top vir
 
 ---
 title: Rate limits
-description: Requests per minute and requests per day on a virtual key, enforced by each LangWatch AI Gateway replica.
+description: Requests per minute and requests per day on a virtual key, and the LangWatch models limit per organization, enforced by each LangWatch AI Gateway replica.
 sidebarTitle: Rate limits
 ---
 
@@ -14143,6 +14302,26 @@ A rejected request gets HTTP 429 with the code `rate_limited`:
 The response also carries `X-LangWatch-Handled-Error: rate_limited`. It carries no `Retry-After` header and does not say whether the minute or the day limit fired.
 
 A 429 that comes from the provider is forwarded as the provider sent it, with the provider's `Retry-After` header and `X-LangWatch-Provider` naming the provider.
+
+## LangWatch models
+
+Calls to [LangWatch models](/ai-gateway/api/models#langwatch-models) with a LangWatch API key have one more limit: 600 requests per minute for each organization, counted on each gateway replica and shared by every key and project in the organization. Like a virtual key's limit it is a token bucket: an organization can send a burst of up to 600 calls at once, and the bucket then refills at 10 calls a second. A virtual key's rate limits do not apply to them.
+
+A call over the limit is refused before the model runs, so it is not charged. It answers HTTP 429 with the code `rate_limited` and a message that names the limit:
+
+```json
+{
+  "error": {
+    "type": "rate_limited",
+    "code": "rate_limited",
+    "message": "your organization is over its LangWatch models limit of 600 requests per minute; retry after a short wait",
+    "retryable": true,
+    "fault": "customer"
+  }
+}
+```
+
+Back off and retry. A self-hosted gateway sets the limit with `LW_GATEWAY_MODELS_ORG_RPM` (see [Configuration](/ai-gateway/self-hosting/config)).
 
 ## Permissions
 
@@ -15165,6 +15344,7 @@ Time spans are a plain count of seconds on a `_SECONDS` or `_S` variable: `300`,
 | `SERVER_DRAIN_DELAY_SECONDS`               | `3`                 | Wait between flipping `/readyz` to 503 and closing the listener. Must be zero or positive. The chart sets it from `shutdown.preDrainWaitSeconds`                                                                                                                                                                                                                                |
 | `SERVER_GRACEFUL_SECONDS`                  | `900`               | Budget for in-flight requests after the listener closes. Starts after the drain delay, so size the pod grace period above the sum of the two. Must be zero or positive. The chart sets it from `shutdown.timeoutSeconds`. Below 45 the gateway logs `graceful_shutdown_shorter_than_heartbeat_interval`; below 840 it logs `graceful_shutdown_shorter_than_max_stream_duration` |
 | `NON_STREAMING_HEARTBEAT_INTERVAL_SECONDS` | `45`                | How often a non-streaming response writes a keep-alive byte while the provider call is still running, so an edge proxy does not close an idle connection. A negative value disables the heartbeat                                                                                                                                                                               |
+| `LW_GATEWAY_MODELS_ORG_RPM` | `600` | Requests per minute each organization may send to LangWatch models (System One, Decisions, PII), counted on each gateway replica, so with N replicas an organization can send up to N times it. A token bucket: a burst of up to the limit, refilled at the limit divided by 60 each second. A call over it answers `429 rate_limited`. `0` turns the limit off |
 | `ENVIRONMENT`                              | `local`             | Environment label stamped on logs and returned as `version` by the probes. Any value other than `local` requires `BLOCK_LOCAL_HTTP_CALLS=true` and `REQUIRE_HTTPS_CUSTOM_ENDPOINTS=true`, or the gateway refuses to start                                                                                                                                                       |
 
 ## Provider endpoint security
@@ -15178,6 +15358,7 @@ These apply to the base URLs customers configure on their own provider credentia
 | `ALLOWED_PROXY_HOSTS`            | empty   | Comma-separated hosts, matched case-insensitively, allowed to reach a private address while `BLOCK_LOCAL_HTTP_CALLS` is on, at the endpoint check and at dispatch. See the matching rule below |
 | `SSL_CERT_DIR`                   | unset   | Colon-separated directories of PEM CA certificates trusted beside the public roots, for provider endpoints on a private CA            |
 | `BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS` | `false` | Let a Bedrock provider with no access key pair sign with the gateway's own AWS identity. Single-organization installs only; see [Bedrock](/ai-gateway/providers/bedrock) |
+| `BEDROCK_ALLOWED_REGIONS`        | empty   | Comma-separated AWS regions the platform's own Bedrock credential may use, such as `eu-central-1,eu-west-1`. Set, a platform credential in another region is refused, and so is a model id for another geography: a `us.`, `global.` or `apac.` profile, or an ARN in another region. The check is by geography, not by destination: an allowed `eu-` region admits every `eu.` profile, which AWS may serve from any region in its EU destination list. Customer credentials are not affected |
 
 An `ALLOWED_PROXY_HOSTS` entry matches the host a URL names, as written: a hostname entry admits that hostname and every address it resolves to, and an IP address entry admits a URL whose host is that IP address. The address a hostname resolves to is never matched, so listing `127.0.0.1` admits `https://127.0.0.1` but not `https://localhost`. Provider endpoints and A2A targets follow the same rule.
 
@@ -22822,6 +23003,15 @@ openapi: "GET /api/v1/evaluators/{evaluatorId}/versions"
 
 ---
 
+# FILE: ./api-reference/evaluators-config/list-evaluator-templates.mdx
+
+---
+title: "List evaluator templates"
+openapi: "GET /api/v1/evaluators/templates"
+---
+
+---
+
 # FILE: ./api-reference/evaluators-config/list-evaluators.mdx
 
 ---
@@ -25136,6 +25326,15 @@ openapi: "GET /api/v1/monitors"
 
 ---
 
+# FILE: ./api-reference/monitors/list-template-span-names.mdx
+
+---
+title: "List template span names"
+openapi: "GET /api/v1/monitors/template-span-names"
+---
+
+---
+
 # FILE: ./api-reference/monitors/overview.mdx
 
 ---
@@ -25146,6 +25345,15 @@ description: "Manage online evaluation monitors that automatically evaluate trac
 ## Intro
 
 Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
+
+---
+
+# FILE: ./api-reference/monitors/turn-on-templates.mdx
+
+---
+title: "Turn on templates"
+openapi: "POST /api/v1/monitors/templates/apply"
+---
 
 ---
 
@@ -25791,6 +25999,7 @@ The first argument is the key and can be any expression the query already allows
 | `llm_messages_span(trace_id, span_id)`                         | JSON `{input, output}` for one named span rather than the chosen one.                                                                                                                                                                                             | 1,000 spans per run       |
 | `span_output(trace_id, span_name, json_path)` | The output of the span with this exact name, read at a JSON path (`'$'` for the whole output). Text comes back as it is, any other value as JSON text. | 1,000 traces per run |
 | `max_tool_repeats(trace_id)` | A number: how many times the trace called one tool with the same input, for its most repeated call. 0 when it called no tool. | 1,000 traces per run |
+| `tool_names(trace_id)` | The names of the tools the trace called, each once, in the order it first called them, joined by a comma and a space. Null when it called no tool. | 1,000 traces per run |
 | `trace_json(trace_id)`                                         | The whole trace as one JSON object, spans included.                                                                                                                                                                                                               | 1,000 traces per run      |
 
 The schema endpoint publishes each function's `encoding`. A function marked `json` returns a string whose contents are JSON, so parse it back rather than treating it as prose.
@@ -25817,7 +26026,7 @@ For one trace rather than a whole thread, use `llm_readable_trace`.
 
 Every function that returns captured content requires the same permissions as the columns holding that content. Your key needs the captured input permission, the captured output permission, or both, depending on the function. A key missing one gets `APP_FUNCTION_GATED`, naming the permission to ask for.
 
-`thread_traces` carries no captured content and needs no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
+`thread_traces` and `tool_names` carry no captured content and need no content permission. `span_output` needs only the captured output permission. `first_user_message` and `max_tool_repeats` need only the captured input permission: `max_tool_repeats` returns a count, but it compares the tools' inputs to make it.
 
 ## How Many Rows One Run Reads
 
@@ -26011,6 +26220,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 | `metric_ingestion_usage` | Per-tenant metric ingestion usage estimates | None | one row per (OrganizationId, PointId), latest version only | `AcceptedAt` |
 | `objects` | Stored file objects: what was captured, its size and hash. | None | one row per id | `created_at` |
 | `annotations` | One row per human annotation of a trace, with the reviewer's thumbs verdict. | None | one row per AnnotationId | `CreatedAt` |
+| `trace_platform_labels` | Labels the platform wrote on a trace, such as an automation's, beside the labels the SDK sent. A row with Removed = 1 took the label off for its Source. | None | one row per (TenantId, TraceId, Label, Source), latest version only | `UpdatedAt` |
 | `langy_conversation_messages` | Langy conversation turns, one row per message. | `output` | one row per (TenantId, ConversationId, MessageId) | `CreatedAt` |
 | `langy_usage_events` | Langy usage telemetry: tool calls, outcomes and durations. | None | one row per (TenantId, OccurredAt, EventId) | `OccurredAt` |
 
@@ -26063,6 +26273,7 @@ Rollup views (`_by_minute`, `_rollups`) return **finalised values only**: figure
 | `evaluation_metrics_by_minute` | Evaluation outcomes summed per minute, per evaluator type and terminal status. Every measure is a sum: pass rate is PassCount over PassCount plus FailCount. | `costs` | one merged row per (TenantId, BucketStart, EvaluatorType, Status), every measure summed | `BucketStart` |
 | `trace_evaluation_metrics` | One row per evaluation of a trace, its live outcome, carrying the evaluated trace's time, source and dimensions, so a read by the trace's period needs no join. | None | one row per (TenantId, TraceId, EvaluationId): each revision grouped with its retractions, kept while its signs sum above zero | `OccurredAt` |
 | `trace_evaluation_checks` | Live evaluations of traces counted per trace, evaluator and outcome, carrying the evaluated trace's time and source. Sum Evaluations to count evaluations. | None | one row per (TenantId, TraceId, OccurredAt, TraceOccurredAt, EvaluatorName, Passed, IsGuardrail, Source, TraceSource), Evaluations summed | `OccurredAt` |
+| `conversations` | One row per conversation: the traces sharing a ConversationId, keyed by the latest trace. Traces without a conversation are left out. Under a lower bound on LastTraceAt, only the traces from that bound on count. An upper bound filters the grouped LastTraceAt, so a conversation with a trace after it is left out. | None | one row per (TenantId, ConversationId), traces without a conversation left out | `LastTraceAt` |
 | `metric_rollups` | Time-bucketed rollups of a metric series: per-bucket min, max, sum, count and histogram buckets. | None | one row per (SeriesId, BucketStart) | `BucketStart` |
 | `session_metrics` | Per-session time-series metrics with aggregate statistics | None | one row per (SessionId, SeriesId) | `AsOf` |
 | `simulation_metric_rollups` | Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps. | `costs` | one row per (TenantId, ScenarioRunId, TraceId), latest version only | `OccurredAt` |
@@ -32222,10 +32433,21 @@ Run a session, do some work, then open [/coding-agents/sessions](https://app.lan
 
 ```bash
 langwatch ingest context
-# Declared github.com/acme/shop@feat/checkout for claude_code session 6f2e...
+# Declared github.com/acme/shop@feat/checkout for codex session 6f2e...
 ```
 
 The command prints one line saying what it declared, or why it declared no attribution. It never interrupts the session.
+
+Inside Claude Code the declaration is recorded when the Bash call that ran it ends, so it can name the subagent that ran it:
+
+```bash
+langwatch ingest context
+# Declaring github.com/acme/shop@feat/checkout for claude_code session 6f2e...; it is recorded when this command ends. [langwatch-ref 3f9c...]
+```
+
+The LangWatch plugin's hook records it for the thread that ran the call, the main thread or one subagent. Telling subagents apart needs an up-to-date plugin.
+
+Without the plugin hook, or when you interrupt the Bash call, the declaration is recorded for the main thread about 30 seconds after the Bash call ends. If the CLI cannot see the Bash call's process (it reads it from `/proc`, or from `ps` on macOS), it waits 10 minutes, Claude Code's longest Bash call, before those 30 seconds.
 
 **Also check:** [Pull request cost](/coding-agents/pull-requests) for what the join buys you, and each agent's setup page for agent-specific mechanics, for example [Codex in a sandbox](/coding-agents/openai-codex).
 
@@ -36239,6 +36461,18 @@ The mapping is stored on the automation as `actionParams.datasetMapping`. Each c
 ```
 
 A `source` is one of `trace_id`, `thread_id`, `timestamp`, `input`, `output`, `contexts`, `contexts.string_list`, `metrics.total_cost`, `metrics.first_token_ms`, `metrics.total_time_ms`, `metrics.prompt_tokens`, `metrics.completion_tokens`, `metrics.total_tokens`, `spans`, `spans.llm.input`, `spans.llm.output`, `metadata`, `evaluations`, `annotations` or `events`.
+
+### A row from a query
+
+An automation whose condition is a LangWatchQL rows query can leave out `datasetMapping`. Each matched trace then appends the columns the query selects, read for that trace alone. On a query over `evaluations`, the row also carries the evaluation's variables, such as `input` and `output`, read from the inputs the evaluation was judged on.
+
+If the query read returns no row for the matched trace, for example because the trace no longer matches by the time it is read, the row carries only the `TraceId` column. Give the dataset a `TraceId` column so that row is kept; a dataset without one may refuse it.
+
+`sampleRate` keeps a share of the matches, from above 0 up to 1. The choice is made per trace id, so the same trace is always kept or always left out:
+
+```json
+{ "datasetId": "<datasetId>", "sampleRate": 0.1 }
+```
 
 ### Changing the mapping later
 
@@ -42881,6 +43115,20 @@ The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) l
   />
 </Frame>
 
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
+
+```text
+(evaluator:<monitor id> AND evaluatorVerdict:fail)
+(evaluator:<monitor id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
+
 **View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
 
 <Frame>
@@ -43047,7 +43295,7 @@ description: Configure Alerts and Automations in LangWatch to detect regressions
 
 An automation watches something in your project and acts when it happens. There are three kinds:
 
-- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, or send it to an annotation queue.
+- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, send it to an annotation queue, or add a label to it.
 - **Alerts** watch a series on a custom graph and fire when it crosses a threshold, for example p95 latency above 8 seconds.
 - **Reports** send a dashboard, a single graph or a table of traces on a schedule, for example every Monday at 09:00.
 
@@ -43081,6 +43329,12 @@ A condition on an evaluation result names the **monitor** that ran the evaluatio
 <Frame>
   <img className="block" src="/images/trigger-screenshot-settings.png" alt="LangWatch" />
 </Frame>
+
+## Add a label
+
+An automation with the **Add a label** action (`ADD_LABEL`) writes a label on each trace it matches. Filter on it in the traces view with `label:<name>`, the same filter that reads the labels your SDK sends. Over the API, `actionParams` is `{"label": "needs-review"}`. A label automation needs a `query`: one saved with filters only, or an update that clears its query, is refused with `automation_label_query_required`.
+
+On a query over evaluations, the label comes off again when a later result of the same evaluation on that trace passes. Send `"removeOnPass": false` to keep it. In LangWatchQL, the labels automations write are the `trace_platform_labels` view.
 
 ## Slack
 
@@ -45189,7 +45443,7 @@ The first is the per-minute rate limit (429): wait the number of seconds in `met
 ---
 title: "LangWatchQL extraction and eval functions"
 sidebarTitle: Extraction and eval functions
-keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, eval, eval_passed, eval_score, eval_category, judge in sql
+keywords: langwatch, langwatchql, lwql, conversation, transcript, llm_messages, trace_json, span_output, first_user_message, max_tool_repeats, tool_names, eval, eval_passed, eval_score, eval_category, judge in sql
 description: Pull conversation transcripts, model calls and whole traces into a query result, and ask a question of each one with an eval function.
 ---
 
@@ -45215,12 +45469,13 @@ Write each one in the top-level `SELECT` list, with an alias (`AS transcript`). 
 | The model call of one span | `llm_messages_span(trace_id, span_id)` | 1,000 spans |
 | One field of a named span's output, such as a tool result | `span_output(trace_id, span_name, json_path)` | 1,000 traces |
 | How many times the agent called one tool with the same input | `max_tool_repeats(trace_id)` | 1,000 traces |
+| Which tools the agent called | `tool_names(trace_id)` | 1,000 traces |
 | The whole trace as JSON | `trace_json(trace_id)` | 1,000 traces |
 {/* lwql-key-caps-end */}
 
 The cap counts distinct conversations, traces or spans, not rows. A row that repeats a key does not count again, so a query grouping ten thousand rows onto 50 conversations reads 50. A query that needs more keys than the cap is refused with `lwql_app_function_key_cap`.
 
-These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` returns only ids and needs neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
+These functions return message content, so the project's [data privacy policy](/platform/data-privacy) must let you see both **Input** and **Output**. The exceptions: `llm_input_messages`, `first_user_message` and `max_tool_repeats` need only **Input**, `span_output` needs only **Output**, and `thread_traces` and `tool_names` return only ids or tool names and need neither. Content set to **Restricted** is shown only to the audience of the rule, and **Dropped** content is never stored.
 
 ## Export a week of conversations
 
@@ -45516,7 +45771,7 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics` and `traces`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `conversations`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics`, `trace_platform_labels` and `traces`.
 
 A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
@@ -45890,6 +46145,25 @@ A scheduled run with too few new traces, or too soon after the last rebuild, is 
 - **Run history**: the recent runs and their outcomes.
 
 There is no public REST, CLI or MCP endpoint to start a run or change the schedule. The topics themselves can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view) and used as trace filters.
+
+## Topics as an online evaluation
+
+Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
+
+A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
+
+When the move reaches your project:
+
+- The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
+- Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
+- The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
+
+Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
+
+Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
+
+The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
 
 ---
 
@@ -53140,6 +53414,12 @@ Set the reserved span attribute `langwatch.conversation.ended` to `true` (a bool
 
 ```typescript
 span.setAttribute("langwatch.conversation.ended", true);
+```
+
+The SDKs have helpers that set it. In Python, `langwatch.end_conversation()` marks the current span. In TypeScript, `span.endConversation()` marks the span you call it on, and the exported `endConversation()` marks the active span. A conversation-level online evaluation whose end rule includes this attribute (the default) then judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation.
+
+```python
+langwatch.end_conversation()
 ```
 
 ## SDK Examples
@@ -62572,6 +62852,24 @@ async def chat(request: ChatRequest):
 
 The `thread_id` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `langwatch.end_conversation()` inside the trace that ends it. It sets the reserved span attribute `langwatch.conversation.ended` to `true` on the current span.
+
+```python
+import langwatch
+
+@langwatch.trace()
+def handle_goodbye(thread_id: str, message: str):
+    langwatch.get_current_trace().update(metadata={"thread_id": thread_id})
+
+    # your LLM pipeline logic here...
+
+    langwatch.end_conversation()
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. `end_conversation()` is also a method on the trace and span objects. With no span recording, it sets no attribute and raises no error.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:
@@ -70219,6 +70517,28 @@ app.post("/chat", async (req, res) => {
 
 The `threadId` is typically the conversation or session ID from your application. It can be any string, as long as it's consistent across all messages in the same conversation.
 
+## Ending a conversation
+
+When your application knows a conversation is over, call `span.endConversation()` on a span of the trace that ends it, or the exported `endConversation()` to mark the active span. Both set the reserved span attribute `langwatch.conversation.ended` to `true`.
+
+```typescript
+import { endConversation, getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("my-chatbot");
+
+async function handleGoodbye(threadId: string, message: string) {
+  return await tracer.withActiveSpan("HandleGoodbye", async (span) => {
+    span.setAttributes({ "langwatch.thread.id": threadId });
+
+    // your LLM pipeline logic here...
+
+    span.endConversation(); // or endConversation() anywhere inside the active span
+  });
+}
+```
+
+A conversation-level online evaluation whose end rule includes `langwatch.conversation.ended` (the default) judges the conversation when this trace arrives, instead of waiting for the quiet minutes, if its query matches the conversation. With no active span, `endConversation()` sets no attribute and throws no error.
+
 ## What You Get
 
 Once traces share a `thread_id`, you can:
@@ -71311,7 +71631,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
-- A command stops after 5 minutes unless Langy asks for a longer limit, up to 15 minutes.
+- A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
 - Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.
@@ -71637,6 +71957,8 @@ The table lists each limit's current value; the **Kind** column marks which ones
 | Max concurrent workers                 | 20 (default)                   | Configurable    | `LANGY_MAX_WORKERS`                                              |
 | Idle worker reap                       | 10 minutes (600000 ms default) | Configurable    | `LANGY_WORKER_IDLE_MS`                                           |
 | Max worker age                         | 5 hours (18000000 ms default)  | Configurable    | `LANGY_WORKER_MAX_AGE_MS`                                        |
+| Max turn duration                      | 4 hours (14400000 ms default)  | Configurable    | `LANGY_MAX_TURN_MS`                                              |
+| Turn idle limit                        | 20 minutes (1200000 ms default) | Configurable   | `LANGY_TURN_IDLE_MS`                                             |
 | Per-session LangWatch API key lifetime | Short-lived, auto-expiring     | Fixed by design | Minted per chat, owned by the requesting user                    |
 | GitHub installation token lifetime     | 1 hour                         | Fixed by GitHub | Minted per turn, cached in Redis just under 1 hour, self-expires |
 
@@ -71653,6 +71975,12 @@ Langy runs one isolated worker per conversation. `LANGY_MAX_WORKERS` caps how ma
 ### Idle worker reap
 
 A worker with no activity for longer than `LANGY_WORKER_IDLE_MS` (default 600000 ms, 10 minutes) is reaped. Its clone and per-worker home are deleted, so no sensitive data stays at rest worker-side. A later turn in the same conversation spawns a fresh worker. A worker older than `LANGY_WORKER_MAX_AGE_MS` (default 5 hours) is replaced between turns, never during one, so its session key never expires mid-conversation; the next turn gets a fresh worker and key and resumes the session. See [Sandbox](/langy/security/sandbox).
+
+### Turn duration
+
+One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped. An open tool call pauses that idle check, but the turn limit still applies. A turn stopped by either limit ends with a timeout error.
+
+`LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, counting the time before the worker is ready, so with the defaults a worker is replaced between turns after about 1 hour 55 minutes.
 
 ### Per-session LangWatch API key
 
@@ -73008,6 +73336,10 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Strict c
 
 When the deep detection service cannot be reached, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
 
+Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
+
+To follow one person across a trace, replace the name with your own stable pseudonym before you send the span. Use one with letters, not only digits, since a run of digits can be redacted as a phone number. Check on a test trace that your PII level keeps it.
+
 ### Strict with the LangWatch PII Redaction Model
 
 On LangWatch Cloud, an organization that has the model turned on sees an **Essential** or **Strict** picker on the page. Strict then runs the LangWatch PII Redaction Model, which finds names, places and other personal data that rule-based detection misses.
@@ -73018,7 +73350,7 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost \$0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
 - **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
-- **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
+- **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. An organization can also pay from [prepaid credits](#prepaid-credits-for-strict) first. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged. An organization that has Strict included sees it as "Included for your organization", with no price.
 - **Already on Strict:** an organization on Strict without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based (Presidio), no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
@@ -73026,6 +73358,18 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
 **Exceptions** are regular expressions that must not be redacted, for example an internal id format like `00[0-9]{12}`. A rule holds up to 50. LangWatch refuses a pattern that would also match ordinary data such as a card number, an email or a phone number.
+
+### Prepaid credits for Strict
+
+Any organization on LangWatch Cloud can buy prepaid credits and use them for Strict checks. Credits are rolling out and are not on for every organization yet. [Prepaid credits](/pricing/prepaid-credits) explains buying, expiry, refunds and where to see the balance.
+
+- **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros you pay the same number in euros: €10 buys $10 of credits, before tax. Where VAT applies it is added on top and shown on your receipt.
+- **Expiry:** each purchase lasts 12 months.
+- **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
+- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
+- **One balance:** the same credits also pay for API calls to LangWatch models. They do not pay for Instant Evals run inside LangWatch.
+
+Self-hosted deployments are unchanged.
 
 ## Secrets redaction
 
@@ -73407,13 +73751,21 @@ Bedrock, Vertex AI, Azure OpenAI, Azure Safety, Voyage AI and Codex cannot be te
 
 Scope is fixed after creation. To move a configuration to another scope, delete it and create it again at the new scope.
 
-Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
+Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key and never sends it back. Type a new value to replace the key, leave the field alone or empty to keep it, or click **Remove stored value** to delete it. A required key cannot be removed, only replaced.
+
+Extra header values work the same way, except that removing one means deleting its row with the trash button. Renaming a header keeps its value.
 
 ## Set credentials from the CLI or API
 
 An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
 
-Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization.
+
+Secret fields you leave out keep their stored value while the endpoint stays the same. To delete a stored secret, name it in `clearedSecrets`. A secret the provider requires cannot be deleted this way, only replaced, and the save is refused.
+
+In `extraHeaders`, an entry with a non-empty `value` sets it; an entry without one, or with an empty value, keeps the stored value of the header with the same `key`, or of the header named in `storedKey` when you rename it. An entry without a value that matches no stored header is refused with `model_provider_header_value_required`. Sending `extraHeaders` replaces the list, so a stored header you leave out is removed.
+
+A stored key and stored header values are only sent to the endpoint they were saved with. A save that changes the base URL or endpoint must send the API key and the extra header values again; otherwise it is refused with `model_provider_key_required_for_new_endpoint` and the stored provider stays as it was. Remove a secret you no longer need instead of sending it again. In the drawer, type the key again in the same save as the new endpoint.
 
 ## Custom models
 
@@ -75076,6 +75428,8 @@ Strict PII redaction with the LangWatch PII Redaction Model is priced separately
 
 There is no free monthly amount and no minimum per record, and a record the model does not answer is not charged. See [Strict with the LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) for what is billed and how to turn it on.
 
+You can pay for Strict with prepaid credits, from $10 to $5,000 a time, valid for 12 months. They are spent first, and the same balance pays for API calls to LangWatch models. See [Prepaid credits](/pricing/prepaid-credits).
+
 ## Custom data retention
 
 Retention controls how long your events are kept before they're automatically removed. Every plan keeps events for 49 days by default. Paid plans change the window in **Settings → Data Retention**, per organization, team or project:
@@ -75242,6 +75596,7 @@ Instant Evals are not events. A judged query or run is charged per input token s
 - Anything you create: prompts, evaluators, scenarios, agents, datasets, dashboards, custom graphs, automations, projects, or teams.
 - Users. Seats are priced separately from events, not metered as events.
 - Retries and replays of an event you already sent (see deduplication below).
+- The skipped result an online evaluation records when it has reached its daily cap. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
 - Platform-internal work: projections, rollups, queue processing, and background jobs.
 
 ## Deduplication
@@ -75255,6 +75610,142 @@ Your current billing-period count is on **Settings → Usage** in the platform. 
 ## Retention
 
 The event count and how long events are kept are separate levers. Each plan includes a default retention window; any paid plan or self-hosted license can change it, from 7 days up to 1 year on paid cloud plans below Enterprise, and up to 65,534 days on Enterprise and licensed self-hosted installs. See [Pricing](/pricing#custom-data-retention).
+
+---
+
+# FILE: ./pricing/prepaid-credits.mdx
+
+---
+title: Prepaid credits
+description: "Buy LangWatch Cloud credits in advance and spend them on Strict PII checks and LangWatch models API calls before the monthly bill"
+sidebarTitle: Prepaid credits
+keywords: credits, prepaid credits, balance, top up, strict, pii, langwatch models, system one, decisions, credits_required, credits_exhausted, refund, dispute, expiry, vat
+---
+
+Prepaid credits are money you put on your LangWatch Cloud organisation in advance. LangWatch keeps the balance and spends it for you, before anything reaches your monthly bill.
+
+<Note>
+  Credits are on LangWatch Cloud only, and they are rolling out: not every organisation sees them
+  yet. Self-hosted deployments do not use credits.
+</Note>
+
+## What credits pay for
+
+One balance pays for two things:
+
+- **Strict PII checks** made by the [LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model), from the moment an organisation admin accepts the Strict price.
+- **API calls to LangWatch models**: System One (`POST /v1/systemone`) and Decisions (`POST /v1/decisions`) calls on a `langwatch/*` model.
+
+Each use is charged at its normal price. The balance falls by exactly what each check or call costs.
+
+Credits do not pay for the monthly plan, for events, or for Instant Evals you run inside LangWatch. An organisation that has Strict included at no charge never spends credits on it.
+
+## Buying credits
+
+Open **Settings → Plan & billing** and press **Add credits** in the Credits box.
+
+- **Who can buy:** organisation admins and Billing members. Other members see the balance but cannot add credits.
+- **How much:** from \$10 to \$5,000 for each purchase. You can buy as often as you like.
+- **Currency:** you pay in the currency chosen on Plan & billing. In euros you pay the same number in euros: €25 buys \$25 of credit, and VAT is added on top.
+- **Tax and receipt:** the payment is a one-off Stripe Checkout payment, not a subscription. Where VAT applies it is added on top, and you get a receipt with the VAT shown.
+
+Credits appear once the payment is confirmed. A card payment is confirmed within seconds. A bank payment can take a few days; until then the Credits box says the payment is not confirmed yet.
+
+If a payment is declined or fails, no credits are added and you are not charged. If a bank payment fails after checkout, the person who bought and the people who manage billing get one email saying so, with a link to try again. If you cancel at checkout, you are not charged and the Credits box says the checkout was cancelled.
+
+## How credits are spent
+
+Credits are always spent before the monthly bill. A check or call is paid by credits or by the bill, never both.
+
+- **Oldest purchase first:** each use is paid from the oldest purchase that still has money left, so credits that expire soonest are used first.
+- **Day by day, in time order:** Strict checks and model calls are paid in the order they happened. Within one day, that day's Strict checks are paid before that day's model calls.
+- **Split payments:** when a check or call costs more than what is left, credits pay what is left and the rest is treated as described in [Running out](#running-out).
+
+The balance can take up to a minute to catch up with recent use. Use in that minute after the balance reaches \$0 is not taken from a later purchase: on a monthly plan it goes on the bill, otherwise LangWatch absorbs it. The balance never shows below \$0.00.
+
+## Expiry
+
+Each purchase expires 12 months after it is recorded. Whatever is left of it then is no longer spendable, and the unused amount is not refunded.
+
+The Credits box lists each purchase with its expiry date and shows the amount that expires in the next 30 days.
+
+## Running low and running out
+
+The Credits box says **Running low** when the balance is \$2 or less.
+
+### Running out
+
+When the balance reaches \$0, what happens depends on your plan and the use:
+
+| Your organisation | Strict PII checks | API calls to LangWatch models |
+| --- | --- | --- |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
+
+Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
+
+### Before your first purchase
+
+An organisation that is not on a monthly plan and has never bought credits:
+
+- gets `402 credits_required` on API calls to LangWatch models;
+- keeps the free basic check for Strict, and is asked to add credits when it turns Strict on.
+
+The free \$1 Instant Evals allowance never pays for API calls, so an organisation that has not bought credits cannot make paid model calls with it. It stays available for Instant Evals run inside LangWatch.
+
+### The API answer
+
+Both refusals use the gateway's [error envelope](/ai-gateway/api/errors) with HTTP status 402, and tell you to buy credits on Plan & billing. A refused call is never charged.
+
+```json
+{
+  "error": {
+    "type": "credits_exhausted",
+    "code": "credits_exhausted",
+    "message": "...",
+    "fault": "customer"
+  }
+}
+```
+
+| `code`              | When                                                                               | What to do                                          |
+| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `credits_required`  | The organisation never bought credits and is not on a monthly plan.                | Buy credits on Plan & billing, then retry.          |
+| `credits_exhausted` | The organisation bought credits, but none are left: spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry.     |
+
+If LangWatch cannot read your balance for a moment, the call is refused with `503 hosted_service_unavailable` and is not charged. Retry it.
+
+The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) answer `402 pii_credits_required` when there is no one to pay for a Strict check.
+
+## On a monthly plan
+
+Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
+
+- The Strict PII line on your invoice shows Strict use minus the part credits paid.
+- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+
+When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+
+## Refunds and disputes
+
+- **Refunds:** if a payment for credits is refunded, in full or in part, whatever is left of that purchase stops counting from the moment the refund is recorded. Use it already paid for stays paid.
+- **Disputes:** if you dispute a payment with your bank (a chargeback), whatever is left of that purchase stops counting while the dispute is open. A bank enquiry that does not take the money back stops no credit.
+- **Dispute outcome:** if the dispute is decided in LangWatch's favour, the remaining credit becomes usable again for use from then on. If it is decided in your favour, the purchase stays stopped.
+
+Expired credit is not refunded.
+
+## Where to see your balance
+
+- **Settings → Plan & billing**, in the Credits box: the current balance, what was spent from credits, credits expiring in the next 30 days, and each purchase with its date, expiry and status (for example refunded or disputed).
+- **Settings → Usage**: how much was used from credits this month, for Strict checks and model calls together.
+
+Your receipts are in your Stripe receipt email and with your invoices on Plan & billing.
+
+## Related
+
+- [Pricing](/pricing)
+- [Data privacy: Strict with the LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model)
+- [AI Gateway error envelope](/ai-gateway/api/errors)
 
 ---
 
@@ -78878,6 +79369,7 @@ The last section shows the exact usage report the install sends to LangWatch onc
 | Row | Result | What to do |
 |-----|--------|------------|
 | Reach the connect host | Fail | The install cannot open `connect.langwatch.ai:443`. It needs that only with a license that names hosted services. See [Connect](/self-hosting/connect). |
+| LangWatch Instant Evals judge, LangWatch managed models | Not checked | The organization cannot use this LangWatch model yet, and the row names the one reason: the license does not include it (an admin activates one in **Settings > License**), an admin switched it off (switch it back on in **Settings > Connect**), Connect is switched off for the install (unset `LANGWATCH_CONNECT_DISABLED`), or, for the judge, the install is set to judge without LangWatch's model. See [Connect](/self-hosting/connect). |
 | AI Gateway control plane | Fail | The gateway reports a control plane that is not this install. Point `GATEWAY_CONTROL_PLANE_URL` on the gateway at this app and restart it. |
 | Model provider connection | Not checked | No stored key could be tested. The row names the reason for each provider. |
 | Postgres migrations, ClickHouse migrations | Fail | A migration is pending or failed. Run `pnpm task upgrade` from the app image, then restart; the failed row names the step. Follow it on **Ops > Upgrades** (`/ops/upgrades`). See [Run the upgrade](/self-hosting/upgrade#run-the-upgrade). |
@@ -80081,6 +80573,8 @@ The AI Gateway uses three more secrets, `LW_GATEWAY_INTERNAL_SECRET`, `LW_GATEWA
 |----------|-------------|---------|
 | `ADMIN_EMAILS` | Comma-separated emails of the operators who can open the Ops pages (`/ops`), such as feature flags and migrations. Matching ignores case. Set it on both the app and the workers. | - |
 | `AUTH_PROVIDER` | Deployment-wide sign-in provider. `email` means the deployment issues its own passwords. `NEXTAUTH_PROVIDER` is the deprecated name and still works. Any other provider needs an [Enterprise license](/self-hosting/licensing#sso-requires-a-license); without one the deployment stays in email mode | `email` |
+| `CLAUDE_CLIENT_ID` | The client id of a Claude Console sign-in OAuth app. With `CLAUDE_CLIENT_SECRET` also set, and `AUTH_PROVIDER` not `email`, offers [Sign in with Claude](/self-hosting/configuration/sso#sign-in-with-claude) | - |
+| `CLAUDE_CLIENT_SECRET` | A secret: that app's client secret | - |
 | `LOCAL_PASSWORDS_ENABLED` | `on` keeps local passwords available next to a configured identity provider | `off` |
 | `PASSKEYS_ENABLED` | `off` removes passkey sign-in and its routes. Registered passkeys are kept | `on` |
 | `MFA_ENROLLMENT_OPEN` | `on` turns on two-step verification | `off` |
@@ -80158,6 +80652,7 @@ Single sign-on, CLI sign-in, the second sign-in step, password reset and adding 
 | `TRUST_CLOUDFLARE_CLIENT_IP` | `true` reads the caller from `CF-Connecting-IP`, only from a peer inside `TRUSTED_PROXY_ADDRESSES` (set it to Cloudflare's published ranges). The header must hold a single valid IP; otherwise the caller comes from `X-Forwarded-For`. The app refuses to start with this on and no trusted proxy addresses | `false` |
 | `INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY` | `true` answers `/api/internal/*` (the AI gateway's and the Langy agent's calls to the app) only from a socket address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1` or `fc00::/7`. It answers 403 with reason `internal_route_via_proxy` to a call carrying a proxy header (`CF-Ray`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`), `internal_route_public_peer` to a call from any other address, and `internal_route_unknown_peer` when the socket address is unknown. The Helm chart's ingress already blocks `/api/internal`; if you publish the app another way, block `/api/internal` and every path beneath it at your own edge too. Set `false` when your gateway or Langy agent reaches the app through a proxy or load balancer, or runs outside your install. `false` turns off every one of these checks for all callers; the shared secrets still apply. It does not lift the chart ingress block: a caller that goes through the chart's ingress also needs `/api/internal` removed from `ingress.blockedPaths` | `true` |
 | `INTERNAL_ROUTES_EXTRA_NETWORKS` | Comma-separated IPv4/IPv6 addresses or CIDR ranges added to the set `/api/internal/*` answers. Set it to your pod range when pods use addresses outside it, such as EKS IPv6 or GKE dual-stack (global IPv6) or a privately used public IPv4 range; otherwise the gateway and Langy agent get a 403 with reason `internal_route_public_peer`. An entry that is not an address or range stops the app from starting | - |
+| `INTERNAL_ROUTES_NETWORKS` | Comma-separated IPv4/IPv6 addresses or CIDR ranges that replace the built-in private set `/api/internal/*` answers; loopback always stays, and `INTERNAL_ROUTES_EXTRA_NETWORKS` still adds to it. Set it to narrow internal routes to the ranges your gateway and Langy agent run in; a call from any other address gets a 403 with reason `internal_route_public_peer`. An entry that is not an address or range stops the app from starting | - |
 | `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY` | Base64 of the AI gateway's raw 32-byte X25519 public key. The app seals the gateway's config and Codex refresh answers to it whenever the gateway offers that key, so they never cross the network in plain. Empty answers in plain; `LW_GATEWAY_INTERNAL_STRICT` needs it set. Steps on [Helm chart](/ai-gateway/self-hosting/helm#seal-control-plane-answers) | |
 | `LW_GATEWAY_INTERNAL_STRICT` | `true` refuses an AI gateway internal call that carries no v2 signature, and a config or Codex refresh ask that offers no matching sealing key. The query binding and the one-time nonce of the v2 signature only protect calls once it is on, since a v1-only call carries neither. Even then GET and HEAD calls skip the one-time check, and a call is admitted with a `nonce_store_unavailable` warning when the nonce claim in Redis fails, does not answer within 250 ms, or finds the connection not ready. Needs `LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY`. Set it only once every gateway runs a release that signs v2 and holds the sealing key, and turn it off before rolling a gateway back | `false` |
 | `SSO_TRUSTED_IDP_ORIGINS` | Comma or whitespace separated origins of identity providers inside a private network. Without an entry here, sign-in refuses a provider whose address is not publicly routable                                                   | -       |
@@ -81232,6 +81727,52 @@ sign-in, compare the two issuers it lists. A guest user's token can carry
 their home tenant. Set the issuer on the connection to the app's tenant
 issuer.
 
+## Sign in with Claude
+
+People with a Claude account can sign in, or link Claude to their LangWatch
+account from settings, with Anthropic's
+[Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+It is a social sign-in method like Google and GitHub, not a connection, and is
+offered wherever those are.
+
+1. In Claude Console, create a sign-in OAuth app as a confidential client that
+   uses a client secret. Its name may not start with "Claude".
+2. Add this redirect URI:
+
+   ```text
+   https://<your LangWatch host>/api/auth/callback/claude
+   ```
+
+3. Set `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` on the app and the
+   workers, with `AUTH_PROVIDER` set to a provider other than `email`, and
+   restart. The "Continue with Claude" button then appears on the sign-in
+   screen, and Claude joins the "Connect" menu under Linked Accounts in
+   settings. An installation with
+   exactly one active SSO connection still sends the sign-in page straight to
+   that connection, so the button shows only on the break-glass sign-in there.
+4. Until Anthropic approves the app, only its test users (at most 10) can sign
+   in; everyone else is told the Claude sign-in didn't complete.
+
+Keep one Claude OAuth app for the life of the installation. Claude gives each
+app a different user id for the same person, so after a switch to a new app
+each person is linked again only by a verified email address.
+
+Only an address Claude has verified signs anybody in. People whose Claude
+address is not verified, and members of a Claude Enterprise organization that
+does not allow Sign in with Claude, sign in another way.
+
+Give every account another way in: with Claude turned off, a person who only ever signed in with
+Claude gets back in by resetting a password to their address, or with another
+social method that holds the same verified address. A password reset needs local
+passwords on: with another federated provider configured, set
+`LOCAL_PASSWORDS_ENABLED=on`, and an address an organization manages through
+its own SSO signs in there instead. An installation with neither way has no way
+back for them.
+
+Anthropic's Linked Identity Terms ask you to show a privacy policy that covers
+sign-in data before an account is created, and to delete that data within 30
+days of an account closing.
+
 ## Existing email and password accounts
 
 On a self-hosted installation, a sign-in through a connection links to an
@@ -81974,7 +82515,7 @@ spec:
   source:
     repoURL: https://langwatch.github.io/langwatch
     chart: langwatch
-    targetRevision: 3.35.0 # x-release-please-version
+    targetRevision: 3.37.0 # x-release-please-version
     helm:
       releaseName: langwatch
       values: |
@@ -82029,7 +82570,7 @@ spec:
   sources:
     - repoURL: https://langwatch.github.io/langwatch
       chart: langwatch
-      targetRevision: 3.35.0 # x-release-please-version
+      targetRevision: 3.37.0 # x-release-please-version
       helm:
         releaseName: langwatch
         valueFiles:
@@ -82157,6 +82698,7 @@ cd langwatch
 
 # Copy the example environment file, then replace its placeholder secrets (see Configuration)
 cp .env.example .env
+chmod 600 .env
 
 # Start all services
 docker compose -f infra/compose.yml --project-directory . up
@@ -82177,12 +82719,22 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | 5562      | Evaluators, guardrails      |
-| `postgres`      | `postgres:16`                           | 5432      | Control plane database      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
-| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 8123      | Trace and analytics storage |
+| `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
 
-Services with no host port bind no port on the host's interfaces, so they do not answer on `localhost` and are not reachable from another machine. `langwatch_nlp` listens on 5561 inside the Docker network, which is what `LANGWATCH_NLP_SERVICE` points the app and the workers at. A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8123) listen on the loopback address, so tools on the Docker host (`psql`, `pg_dump`, `curl`, backup scripts) connect on `localhost`. For the ClickHouse native client, run `docker compose -f infra/compose.yml --project-directory . exec clickhouse clickhouse-client`.
+
+Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
+
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+
+A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
+
+<Warning>
+Docker writes its own iptables rules for published ports, ahead of host firewalls such as ufw or firewalld. A port published as `"5432:5432"` is reachable from the network even when the firewall denies it. Keep the `127.0.0.1:` prefix on any datastore port you publish, and put a reverse proxy with TLS in front of port 5560.
+</Warning>
 
 ## Configuration
 
@@ -82199,6 +82751,11 @@ CREDENTIALS_SECRET=your-64-hex-character-key
 # openssl rand -hex 24. Unset, compose falls back to the published `langwatch`
 # (deprecated, warned at every boot, removed in the next major release).
 CLICKHOUSE_PASSWORD=your-clickhouse-password
+# Password of Postgres's `prisma` user. Keep it URL-safe. Generate with:
+# openssl rand -hex 24. Set it before the first start: Postgres applies it only
+# when it creates its volume. Unset, compose falls back to the published `prisma`
+# (deprecated, removed in the next major release).
+POSTGRES_PASSWORD=your-postgres-password
 
 # Optional: shared credential the app authenticates to the NLP service with.
 # Every container in the stack reads this file, so one value covers both sides.
@@ -82251,6 +82808,38 @@ docker compose -f infra/compose.yml --project-directory . up -d
 ```
 
 The workers run `pnpm task upgrade` on the new image when they start, and the app does not report ready until it completes. On a current installation it applies no step. If it fails, read `docker compose logs workers`; the exit code is explained in the [Upgrade Guide](/self-hosting/upgrade#exit-codes-and-what-to-do).
+
+### Set a Postgres password on an existing install
+
+Postgres reads `POSTGRES_PASSWORD` only when it creates its data volume. An install that started without it keeps the published `prisma` password, and setting the variable afterwards makes the app fail to connect. With the stack running, save a new password in `.env`, change it inside Postgres, then recreate the services. Each step runs only if the one before it succeeded, and the password never appears in a process's arguments:
+
+```bash
+(
+  set -e
+  unset POSTGRES_PASSWORD
+  NEW_PASSWORD=$(openssl rand -hex 24)
+  printf '\nPOSTGRES_PASSWORD=%s\n' "$NEW_PASSWORD" >> .env
+  printf "ALTER USER prisma WITH PASSWORD '%s';\n" "$NEW_PASSWORD" \
+    | docker compose -f infra/compose.yml --project-directory . exec -T postgres \
+      psql -v ON_ERROR_STOP=1 -U prisma -d mydb
+  docker compose -f infra/compose.yml --project-directory . up -d
+  docker compose -f infra/compose.yml --project-directory . logs --tail 50 workers
+)
+```
+
+A `POSTGRES_PASSWORD` exported in your shell overrides `.env`, which is why the script unsets it; unset it in your own shell too before later `docker compose` commands. If the script stops before or while writing `.env`, Postgres is unchanged: remove any partial `POSTGRES_PASSWORD` line from `.env` and run the script again.
+
+If it stops later, `.env` already holds the new value: run the `ALTER USER` step again with that value before `up -d`. The same applies if the workers log an authentication error.
+
+To go back to a compose file from before this setting existed, set the password back to `prisma` with the same `ALTER USER` command first, since older files always connect with `prisma`.
+
+### Reach a datastore from another machine
+
+The datastores listen on loopback only. To connect from your workstation, use an SSH tunnel rather than publishing the port:
+
+```bash
+ssh -L 5432:127.0.0.1:5432 -L 8123:127.0.0.1:8123 you@your-langwatch-host
+```
 
 ### Reset data
 
@@ -82444,7 +83033,7 @@ For air-gapped or private environments, mirror the images to your own registry:
 ```bash
 # The release you are mirroring. Every tag below follows it, so set it once.
 # Pick the version from https://github.com/langwatch/langwatch/releases
-VERSION=3.35.0 # x-release-please-version
+VERSION=3.37.0 # x-release-please-version
 REGISTRY=registry.example.com
 
 for image in langwatch langwatch_nlp langevals; do
@@ -82460,13 +83049,13 @@ Then configure the Helm chart, giving every tag the version you mirrored:
 images:
   app:
     repository: registry.example.com/langwatch/langwatch
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
   langwatch_nlp:
     repository: registry.example.com/langwatch/langwatch_nlp
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
   langevals:
     repository: registry.example.com/langwatch/langevals
-    tag: "3.35.0" # x-release-please-version
+    tag: "3.37.0" # x-release-please-version
 ```
 
 Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run).
@@ -83893,6 +84482,8 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 | `LANGY_MAX_WORKERS` | Max concurrent worker subprocesses before the pod returns 503. | No | `20` |
 | `LANGY_WORKER_IDLE_MS` | Idle-worker reap timeout. | No | `600000` (10 min) |
 | `LANGY_WORKER_MAX_AGE_MS` | Max worker age. A worker older than this is replaced between turns, so its session key (6 hours) never expires mid-conversation. | No | `18000000` (5 hours) |
+| `LANGY_MAX_TURN_MS` | Longest one turn may run end to end, at most 4 hours. Workers are retired between turns early enough that a full turn ends inside the 6 hour session key. | No | `14400000` (4 hours) |
+| `LANGY_TURN_IDLE_MS` | A turn that produces only heartbeats this long, with no tool call open, is stopped. | No | `1200000` (20 min) |
 | `LANGY_READINESS_TIMEOUT_MS` | How long to wait for a freshly spawned worker to report ready. The Go default is 15000; the chart raises it to 60000 for gVisor cold boot. | No | `60000` (chart) |
 | `LANGY_WORKSPACE_ROOT` | Writable workspace root (an `emptyDir` mount). | No | `/workspace` |
 
@@ -86305,6 +86896,7 @@ The `langwatch` npm package is published with [npm provenance attestations](http
 - [ ] TLS enabled on Ingress (HTTPS only)
 - [ ] Database connections use TLS (`?sslmode=require`)
 - [ ] PostgreSQL, ClickHouse, Redis in private subnets (no public access)
+- [ ] Docker Compose: datastore ports published on `127.0.0.1` only, `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD` set in `.env` (see [Docker Compose](/self-hosting/deployment/docker-compose#services))
 - [ ] Network policies restrict pod-to-pod traffic
 - [ ] S3 buckets have public access blocked
 - [ ] ClickHouse backups enabled and tested
@@ -86971,7 +87563,7 @@ services:
     environment:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-langwatch}
     ports:
-      - "8123:8123"
+      - "127.0.0.1:8123:8123"
     volumes:
       - clickhouse-data:/var/lib/clickhouse
     deploy:
@@ -87503,7 +88095,7 @@ helm search repo langwatch/langwatch --versions
 # x-release-please-start-version
 helm upgrade langwatch langwatch/langwatch \
   --namespace langwatch \
-  --version 3.35.0 \
+  --version 3.37.0 \
   -f values-production.yaml
 # x-release-please-end
 ```
@@ -88412,7 +89004,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -88426,6 +89018,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -88550,6 +89144,8 @@ await experiment.run(dataset, async ({ item, index }) => {
 });
 ```
 
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
+
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
 ## Compare Targets to Pick a Winner
@@ -88626,11 +89222,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -88656,6 +89253,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 ````
 
@@ -89115,11 +89713,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -89988,6 +90587,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
@@ -92319,7 +92934,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -92333,6 +92948,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -92413,6 +93030,8 @@ await experiment.run(dataset, async ({ item, index }) => {
 });
 ```
 
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
+
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
 ## Compare Targets to Pick a Winner
@@ -92489,11 +93108,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -92519,6 +93139,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 
 ---
@@ -93552,6 +94173,22 @@ Hand over the link instead of narrating what the run is doing. Every run answer 
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
 
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
+
 ### Fields and evaluators on a test suite
 
 A test suite reads like a dataset. It declares **fields** (typed columns beyond the situation and the criteria) and every scenario in it carries one value per field. **Evaluators** attach to the suite with **mappings** from each evaluator input to a source: the conversation, the scenario (situation, criteria, a field) or the trace (a tool call's input or output, the retrieved contexts). After a scenario run finishes, the platform runs the evaluators and stores one result per evaluator on the run. A **required** pass/fail evaluator that fails fails the scenario. A score-only evaluator reports beside the verdict and never gates.
@@ -93861,11 +94498,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -94694,7 +95332,7 @@ Before blaming the agent, rule out the scorer:
 
 1. Compare the failing run against the last passing one: what changed (prompt version, model, dataset, code)? `git log` on prompts and agent code usually answers this directly.
 2. If rows fail on retrieval or context: inspect a production trace of the same path (`langwatch trace search` / `langwatch trace get`; see the `debug-with-langwatch` recipe).
-3. If the dataset itself looks wrong (stale expected outputs, bad rows), fix the dataset. Use `langwatch dataset get <slugOrId>` to inspect it.
+3. If the dataset itself looks wrong (stale expected outputs, bad rows), inspect it with `langwatch dataset get <slugOrId>`. Report a wrong row in the diagnosis below, and edit the dataset only after the user has seen it.
 4. Apply the fix as a measured change, never as a single re-run that happens to come back green:
 
 ```bash
@@ -94707,11 +95345,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -96777,11 +97416,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -97650,6 +98290,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 

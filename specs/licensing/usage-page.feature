@@ -41,6 +41,13 @@ Feature: Usage page
     And a bar is drawn for each day of the month
     And it says when the count resets
 
+  @integration @regression
+  Scenario: The events card says what counts as an event and links the full list
+    Given the organization is metered on events
+    When I open the Usage page
+    Then "Events this month" says spans, logs, metrics, evaluation results, experiment results and simulations count as events
+    And a "What counts as an event" link opens the billable events page
+
   @integration
   Scenario: A Growth organization sees the overage price instead of a meter
     Given the organization is on Growth

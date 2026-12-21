@@ -5,6 +5,7 @@ import type {
 } from "@langwatch/automation-contract";
 import { toDate } from "@langwatch/time";
 
+import { isValueQueryTrigger } from "../../../rules/value-alert.rules.ts";
 import type {
   GraphEvaluationPlan,
   GraphTriggerEvaluationDeps,
@@ -56,6 +57,9 @@ export class GraphTriggerEvaluatorService {
     projectId: string;
     reason: GraphTriggerEvaluationReason;
   }): Promise<GraphTriggerEvaluationResult> {
+    if (await this.runsOnValueSweep(input)) {
+      return { ...input, status: "skipped", detail: "checked by the value alert sweep" };
+    }
     const plan = await this.plans.createPlan({ ...input, deps: this.deps });
     if ("status" in plan) {
       await this.record(this.evaluationOf({ result: plan }));
@@ -65,6 +69,16 @@ export class GraphTriggerEvaluatorService {
     const result = await this.decide(plan);
     await this.record(this.evaluationOf({ result, plan }));
     return result;
+  }
+
+  /** Recorded nothing: the value sweep's own check is the trigger's latest evaluation. */
+  private async runsOnValueSweep(input: {
+    triggerId: string;
+    projectId: string;
+  }): Promise<boolean> {
+    const trigger = await this.deps.triggers.findById(input);
+    if (!trigger || !isValueQueryTrigger(trigger)) return false;
+    return this.deps.queryFlag.isOn(input.projectId);
   }
 
   private async decide(plan: GraphEvaluationPlan): Promise<GraphTriggerEvaluationResult> {

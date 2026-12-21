@@ -1,0 +1,370 @@
+Feature: Moving an organization's ClickHouse data to its own server
+
+  An organization moves from the shared ClickHouse to a server of its own in two steps. First the
+  new server is staged: it gets the schema, LangWatchQL provisioning and a copy of the
+  organization's rows, while every request and job still reads and writes the shared server.
+  Then the route goes live and the organization's statements go to the new server.
+
+  A staged server is named by CLICKHOUSE_STAGED_URL__<label>__<orgId>=<connectionUrl>, beside the
+  live family CLICKHOUSE_URL__<label>__<orgId>. Going live renames the variable.
+
+  The copy runs on the target server: it pulls rows from the shared server with remote() or
+  remoteSecure() over the native protocol, filtered to the organization's id and its project ids.
+  The shared URL's credentials go into those statements only, never into a log or an error.
+
+  Materialized views: a view's target table is not copied when the view's source table is copied.
+  The target server's own view fires on every copied insert and refills it, so copying the view's
+  target as well would count each row twice in a rollup. A view whose source table is not copied
+  has its target copied like any other table.
+
+  Verification counts each table on both sides after the copy, with FINAL where the engine
+  collapses rows. Without --until, rows the shared server takes after the copy began show as a
+  shortfall in the report, and a delta copy with --since takes them. With --until the window is
+  closed, and a shortfall fails the task.
+
+  A delta copy filters each table by the time its writer stamps on a row, never the time an event
+  happened, and may overlap the previous copy: a versioned ReplacingMergeTree whose views count a
+  repeated row once takes the overlap without counting it twice. A table that cannot take its rows
+  twice is replaced in full while the route is staged, and refused once the route is live.
+
+  Moving back is the same copy with the two servers swapped. clickhouse-copy-organization-back
+  reads the organization's own server and writes shared, which pulls the rows with remote(). Shared
+  serves every other organization, so every delete and insert it takes is filtered to the moved
+  organization's tenant ids. Before the flip back the live route CLICKHOUSE_URL__<label>__<orgId>
+  names the source, and shared takes none of the organization's writes. The flip renames it to
+  CLICKHOUSE_RETIRED_URL__<label>__<orgId>, which nothing routes to. Its name tells the stores the
+  organization moved back from that label, so they serve it from shared at once, and the run after
+  the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
+  full copy back refuses them unless --replace-existing deletes them first.
+
+  Background:
+    Given a shared ClickHouse configured via CLICKHOUSE_URL
+    And the organization "org_1" with projects "project_a" and "project_b"
+
+  # ---------------------------------------------------------------------------
+  # Staged routes
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A staged route is parsed apart from the live routes
+    Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server
+    When the routing variables are parsed
+    Then the staged family maps "org_1" to that server
+    And the live family has no route for "org_1"
+
+  @unit
+  Scenario: The stores never route to a staged server
+    Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server beside a shared CLICKHOUSE_URL
+    When the process opens its stores
+    Then the clickhouse member has no private route for "org_1"
+
+  @unit
+  Scenario: Migrations reach a staged server
+    Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server
+    When the clickhouse-migrate task or the upgrade runner resolves its endpoints
+    Then the staged server is not among them
+    And the copy task migrates it before a real copy writes to it
+
+  @unit
+  Scenario: A broken staged route never blocks live maintenance
+    Given two staged variables name "org_1" beside a live private route for another organization
+    When the upgrade runner or LangWatchQL provisioning resolves its live endpoints
+    Then the shared server and the live private route resolve as before
+    And only the staged family is skipped
+
+  @unit
+  Scenario: LangWatchQL provisioning reaches a staged server
+    Given CLICKHOUSE_STAGED_URL__acme__org_1 names a server
+    When LangWatchQL provisioning lists its private targets
+    Then the staged server is among them
+
+  # ---------------------------------------------------------------------------
+  # Planning the copy
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: The copy plan reads each table's fate from the catalogue
+    Given the shared database holds tenant tables, a materialized view and its target table
+    When the copy is planned
+    Then each table with a tenant column is copied
+    And the materialized view itself is skipped
+    And the view's target table is refilled by the view, not copied
+    And goose's history and the LangWatchQL key map are skipped
+
+  # The view fires on every copied row of its source whatever --exclude says, so an excluded target
+  # would keep the organization's old rows beside the ones the view adds again.
+  @unit @integration
+  Scenario: Excluding a view's target while its source is copied is refused
+    Given a materialized view writing into a target table from a copied source table
+    When the copy is planned with --exclude naming only the target table
+    Then the target table is refused before any row is written or deleted, naming the source to exclude too
+    And excluding both the source and the target skips both
+
+  @unit
+  Scenario: A view whose source table is not copied has its target copied
+    Given a materialized view reading a table with no tenant column
+    When the copy is planned
+    Then the view's target table is copied
+
+  @unit
+  Scenario: A windowed copy filters each table by its write-time column
+    Given a copy window with --since and --until
+    When the copy is planned
+    Then each copied table is filtered by the first write-time column it has
+
+  @unit
+  Scenario: A windowed copy refuses a table it cannot window and cannot repeat
+    Given a copy window and a table with no write-time column that does not collapse repeats
+    When the copy is planned
+    Then that table is refused, telling the operator to run the delta while the route is still staged
+    And --exclude <table> leaves it out of the copy instead
+
+  @unit
+  # The shared server merges a cancel row away with the row it cancels, so a later window misses
+  # the cancel and the target keeps the old row.
+  Scenario: A windowed copy never windows a table whose rows cancel each other
+    Given a copy window and a CollapsingMergeTree or VersionedCollapsingMergeTree table
+    When the copy is planned
+    Then that table is not filtered by a write-time column
+    And a staged target replaces the organization's rows in it, while a live target refuses it
+
+  @unit
+  Scenario: The target comes from the staged route, or the live one after cut-over
+    Given CLICKHOUSE_STAGED_URL__acme__org_1 or CLICKHOUSE_URL__acme__org_1 names the target
+    When the copy resolves its endpoints for "org_1" under the label "acme"
+    Then it copies to that server
+    And it refuses when both are set, when neither is, when a route names "org_1" under another label, or when the target is the shared server at the same host, port and database
+
+  @unit @integration
+  Scenario: The task is a dry run unless told otherwise
+    Given clickhouse-copy-organization --org org_1 --label acme
+    When the arguments are parsed
+    Then it is a dry run
+    And a dry run leaves the target without a table, since only a real copy migrates it
+    And --dry-run=false makes it write
+
+  @integration
+  Scenario: The copy takes the organization and every project in its teams
+    Given "org_1" with an application project, an archived project and a governance project
+    And another organization with a project of its own
+    When the task plans the copy of "org_1"
+    Then it counts the rows of "org_1" and of each of its three projects
+    And none of the other organization's
+
+  @integration
+  Scenario: An empty shared password file is refused
+    Given CLICKHOUSE_PASSWORD_FILE names an empty file
+    When the task runs
+    Then it fails with the file named, before it reads Postgres or ClickHouse
+
+  # ---------------------------------------------------------------------------
+  # Copying
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A dry run prints the plan and writes nothing
+    Given a migrated source database holding rows for "org_1" and another organization
+    And a migrated, empty target database
+    When the copy runs as a dry run
+    Then each copied table reports the source rows it would copy
+    And the target holds no rows
+
+  @integration
+  Scenario: The copy moves only the organization's rows and verifies them
+    Given a migrated source database holding rows for "org_1" and another organization
+    And a migrated, empty target database
+    When the copy runs
+    Then the target holds every "org_1" row of each copied table and none of the other organization's
+    And each copied table reports a matching row count
+    And a view's target table on the target is refilled from the copied rows, once
+
+  @integration
+  Scenario: A second full copy is refused before it writes
+    Given a target that already holds the organization's rows in a table that does not collapse repeats
+    When the copy runs again without a window
+    Then it is refused before any row is written
+
+  @integration
+  Scenario: A delta copy takes only rows written inside its window
+    Given rows written on the shared server after the first copy
+    And a row the first copy already took that falls inside the delta's window
+    When the copy runs with --since set before the first copy's start
+    Then it is refused while a rollup with no write-time column is left in the copy
+    And with those tables excluded the target gains the new rows and nothing is counted twice
+
+  @integration
+  Scenario: A closed window that ends short fails the copy
+    Given a copy with --since and --until
+    When the target ends up with fewer of a table's rows than the source
+    Then the copy fails with the table named as short
+
+  @integration
+  Scenario: A target missing a column is refused before any row is written
+    Given a source table with a column the target lacks
+    When the copy runs
+    Then it is refused, naming the table and the column
+
+  @unit @integration
+  Scenario: A delta copy to a staged server replaces the tables it cannot window
+    Given the target is still staged, so no request or job writes to it
+    And a table that cannot take its rows twice, such as a rollup with no write-time column
+    When the copy runs with --since
+    Then the organization's rows in that table on the target are deleted and copied again in full
+    And the tables its views write into are emptied with it and refilled once by those views
+    And running the delta again leaves the same totals
+
+  # A staged replace keeps the rows it copied in a base table beside the table on the target. After
+  # the flip the shared server takes no more of the organization's writes, so what it gained since
+  # the last staged delta is its rows now less the base.
+  @unit @integration
+  Scenario: A live delta catches up from the base the last staged delta left
+    Given a staged delta replaced a rollup and a table whose rows cancel by Sign, leaving their bases
+    And the route went live, the target took rows of its own and shared took more before the flip
+    When a delta runs against the live route
+    Then each table gains what shared gained since the base, and keeps the rows the target wrote
+    And a sum goes in negated from the base, a Sign flipped, and a versioned table takes only new rows
+    And the catch-up marks each table done, so a second run skips it instead of adding its rows again
+
+  @unit
+  Scenario: The source password never reaches an error
+    Given the target server rejects a copy statement and echoes it
+    When the copy fails
+    Then the error names the table and carries no source password
+
+  # ---------------------------------------------------------------------------
+  # Copying back to shared
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A retired route is never routed to
+    Given CLICKHOUSE_RETIRED_URL__acme__org_1 names a server beside a shared CLICKHOUSE_URL
+    When the routing variables are parsed and the process opens its stores
+    Then the retired family maps "org_1" to that server
+    And the clickhouse member has no private route for "org_1"
+
+  @unit
+  Scenario: The copy back reads the live route before the flip and the retired one after
+    Given CLICKHOUSE_URL__acme__org_1 or CLICKHOUSE_RETIRED_URL__acme__org_1 names the organization's server
+    When the copy back resolves its endpoints for "org_1" under the label "acme"
+    Then it reads that server and writes the shared database
+    And shared dials that server with the server's own credentials
+    And it refuses when both are set, when neither is, when only a staged route is, when any route names "org_1" under another label, when a malformed live route sits beside a retired one, or when the source is the shared server at the same host, port and database
+
+  @unit
+  Scenario: The copy back is a dry run that refuses old rows on shared unless told to replace them
+    Given clickhouse-copy-organization-back --org org_1 --label acme
+    When the arguments are parsed
+    Then it is a dry run that does not replace existing rows
+    And --replace-existing with --since or --until is refused
+    And the copy to the organization's own server takes no --replace-existing
+
+  @unit @integration
+  Scenario: Every write to shared is scoped to the organization's tenant ids
+    Given shared holds rows of "org_1" and of another organization "org_2"
+    When the copy back deletes, inserts and catches up rows on shared
+    Then every statement filters on the tenant ids of "org_1"
+    And an empty tenant id is refused before any statement runs
+    And the rows of "org_2" in every table on shared are unchanged, counted and hashed before and after
+
+  # Shared keeps the rows it had when the organization moved. Copying over them would keep rows the
+  # organization's server deleted since, and would count rollups twice.
+  @unit @integration
+  Scenario: A copy back refuses the organization's old rows on shared unless told to replace them
+    Given shared still holds the rows "org_1" had when it moved
+    When the full copy back runs without --replace-existing
+    Then every table holding them is refused, naming --replace-existing, before any row is written
+    And --replace-existing is refused with a window, or once shared takes the organization's writes
+
+  @integration
+  Scenario: A copy back that cannot reach the organization's server deletes nothing
+    Given shared cannot reach the native address of the organization's server
+    When the full copy back runs with --replace-existing
+    Then it fails, naming the table it probed and no password, before any row is deleted
+    And so does a native address that reaches a server whose table is not the source's own, by the id each server gives it, or a source table with no id to compare
+
+  @integration
+  Scenario: A full copy back with --replace-existing leaves shared holding exactly the organization's server's rows
+    Given shared still holds the rows "org_1" had when it moved, one of them deleted on its server since
+    And the organization's server holds a row of another organization
+    When the full copy back runs with --replace-existing while the live route still routes "org_1"
+    Then the rows of "org_1" on shared are deleted in every planned table, view targets included
+    And shared then holds exactly the rows of "org_1" its server holds, verified by count
+    And the deleted row does not come back and the other organization's row is never copied
+    And the recorded label of "org_1" stays set
+    And every base and catch-up mark of "org_1" on shared is dropped, so no catch-up starts from them
+
+  @integration
+  Scenario: A delta copy back before the flip takes new rows and replaces the rollups on shared
+    Given the organization's server took rows after the full copy back
+    When the copy back runs with --since while the live route still routes "org_1"
+    Then shared gains the new rows, taking an overlap without counting it twice
+    And the rollups of "org_1" on shared are replaced in full and keep a base, as often as it runs
+
+  # After the flip shared takes the organization's writes, and workers that had not flipped yet may
+  # have written late rows to the organization's server.
+  @integration
+  Scenario: A copy back after the flip catches shared up from the base the last delta left
+    Given CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    And shared took rows of its own and the organization's server took late rows before every worker flipped
+    When the copy back runs with --since
+    Then each table gains the late rows once and keeps the rows shared wrote
+    And the catch-up marks each table done, so a second run skips it instead of adding its rows again
+
+  # A catch-up writes to a server that serves the organization, so a failure must never leave half
+  # of it applied or let a retry apply it twice.
+  @integration
+  Scenario: A catch-up that fails while reading the organization's server changes nothing
+    Given the route flipped back and a base is on shared
+    When the catch-up fails while it reads the late rows from the organization's server
+    Then shared's rows of "org_1" and the base are as they were
+    And the next catch-up adds the late rows once
+
+  # The insert runs under a query id taken from its pending table, so the query log tells a retry
+  # whether it reached shared.
+  @integration
+  Scenario: A catch-up that stopped while adding its rows resumes from the query log
+    Given a catch-up stopped while it added its rows to a table on shared
+    When the catch-up runs again
+    Then a table whose insert finished is marked done and gains nothing more
+    And a table whose insert failed before it started catches up again from its base, adding its rows once
+
+  @integration
+  Scenario: A catch-up that stopped while adding its rows is refused, never repeated
+    Given a catch-up stopped while it added its rows to a table on shared
+    And the query log has no answer for its insert, or shows it failed after it started, since blocks commit one by one
+    When the catch-up runs again
+    Then that table is refused, naming how to put it back as a base or mark it done
+    And no row is added to it
+
+  # In a Replicated database only a Replicated engine's rows reach every replica, and each
+  # statement may reach another replica than the one before it.
+  @unit @integration
+  Scenario: On a Replicated shared database the copy's helper tables replicate
+    Given shared's database uses the Replicated engine
+    When the copy back creates a base or a pending table
+    Then the table uses ReplicatedMergeTree, as the migrations do
+    And every insert into a helper table waits for a quorum of replicas, and every read of one is sequentially consistent
+    And a replace fills the base from the source and the live table from the base, so both hold one read
+    And with CLICKHOUSE_CLUSTER set, a stopped catch-up reads the query log of every replica
+
+  # The stores refuse an organization recorded as private whose route is gone, never serving it from
+  # shared. A retired route naming the recorded label is the operator's flip back: it lifts that
+  # refusal on every process that reads it, so no write is refused between the flip and the run.
+  @unit
+  Scenario: The flip back serves the organization from shared at once
+    Given "org_1" is recorded on the ClickHouse label "acme"
+    And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    When a process with that variable routes a tenant of "org_1"
+    Then it serves it from shared and does not report it as recorded private
+    And a retired route naming another label is still refused, never shared
+    And an organization with a live route keeps it, whatever retired route it also has
+
+  @integration
+  Scenario: The flip back releases the recorded label so shared serves the organization
+    Given "org_1" is recorded on the ClickHouse label "acme"
+    And CLICKHOUSE_URL__acme__org_1 is renamed to CLICKHOUSE_RETIRED_URL__acme__org_1
+    When the copy back runs with --dry-run=false
+    Then it clears the recorded label after its plan is accepted and before it writes
+    And a running process without the retired variable serves "org_1" from shared within a minute
+    And a dry run reports the release and keeps the label
+    And a label other than "acme" is refused, and kept

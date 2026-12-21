@@ -53,7 +53,7 @@ export class PrismaExperimentResultFeedbackRepository
       where: {
         projectId_experimentId_resultKey_userId: { projectId, experimentId, resultKey, userId },
       },
-      create: { ...input, comment: input.comment ?? null },
+      create: { ...input, comment: input.comment ?? null, category: input.category ?? null },
       update: {
         runId: changeable.runId,
         rowIndex: changeable.rowIndex,
@@ -62,6 +62,7 @@ export class PrismaExperimentResultFeedbackRepository
         verdict: changeable.verdict,
         // Undefined leaves the stored comment alone.
         comment: changeable.comment,
+        category: changeable.category,
       },
     });
     return toRow(row);
@@ -75,6 +76,19 @@ export class PrismaExperimentResultFeedbackRepository
   }): Promise<boolean> {
     const { count } = await this.database.experimentResultFeedback.deleteMany({ where: input });
     return count > 0;
+  }
+
+  async hasOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean> {
+    const row = await this.database.experimentResultFeedback.findFirst({
+      where: input,
+      select: { id: true },
+    });
+    return row !== null;
   }
 
   async findOfExperiment(input: {

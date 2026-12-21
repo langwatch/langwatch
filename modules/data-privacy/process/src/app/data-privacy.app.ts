@@ -29,6 +29,7 @@ import {
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTenantId, type EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -71,8 +72,12 @@ import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
+import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../services/pii-redaction-policy.service.ts";
-import { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
+import {
+  PiiRedactionSpendService,
+  PiiRedactionSpendNotConnectedError,
+} from "../services/pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** A project's place in the organization chain, plus the name it renders under. */
@@ -157,6 +162,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     entitlements: EntitlementApi,
     /** Keeps an organization admin's acceptance of the PII Redaction Model's price (ADR-201). */
     organizations: OrganizationApi,
+    /** Who pays for a priced Strict check once prepaid credits are released (ADR-250). */
+    billing: BillingApi,
   };
   static readonly config = dataPrivacyConfig;
   static readonly secrets = {
@@ -243,7 +250,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
       recordSpendPriced: async (fact) => {
         if (!spendCommands.current) {
-          throw new Error("the PII redaction spend pipeline is not connected");
+          throw new PiiRedactionSpendNotConnectedError(
+            "the PII redaction spend pipeline is not connected",
+          );
         }
         await spendCommands.current.recordSpendPriced.send(fact);
       },
@@ -266,6 +275,11 @@ export class DataPrivacyModule implements DataPrivacyApi {
       model: config.piiRedactionModelEndpoint ?? "",
       metrics,
     });
+    // One payer read a minute per organization, shared by traces and the /v1/pii door.
+    const payers = PiiRedactionPayerService.create({
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+    });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
       pieceAnswers,
@@ -274,6 +288,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       scopes: projectScopes,
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
+      payers,
       spend,
       metrics,
     });
@@ -337,6 +352,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
+        payers,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
@@ -509,12 +525,30 @@ export class DataPrivacyModule implements DataPrivacyApi {
     });
   }
 
+  async redactSpans(input: {
+    spans: {
+      span: OtlpSpan;
+      resource: OtlpResource | null;
+      piiRedactionLevel: DataPrivacyPiiRedactionLevel;
+    }[];
+    tenantId: string;
+  }): Promise<void> {
+    await this.#redaction.redactSpans({
+      spans: input.spans,
+      tenantId: createTenantId(input.tenantId),
+    });
+  }
+
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
   }
 
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {
     return this.#piiModel.evaluationAccessOf(input);
+  }
+
+  turnOnPiiRedaction(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel> {
+    return this.#privacy.turnOnPiiRedaction(input);
   }
 
   dropSpanContent(input: { span: OtlpSpan; projectId: string }): Promise<SpanContentDropResult> {

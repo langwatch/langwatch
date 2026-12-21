@@ -305,7 +305,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -319,6 +319,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -443,6 +445,8 @@ await experiment.run(dataset, async ({ item, index }) => {
 });
 ```
 
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
+
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
 ## Compare Targets to Pick a Winner
@@ -519,11 +523,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -549,6 +554,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 ````
 
@@ -1008,11 +1014,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -1881,6 +1888,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
@@ -4212,7 +4235,7 @@ Do not configure a monitor or guardrail from this skill.
 
 ## Experiments and Scenarios
 
-Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences.
+Use experiments for many single input and output examples with measurable results. Use the `scenarios` skill for end-to-end, multi-turn behavior and tool-calling sequences. When the code under test is a single input and output call, such as one classification or extraction call, build an experiment, not a scenario test, even if the user asks to "set up evals".
 
 ## Determine Scope
 
@@ -4226,6 +4249,8 @@ For a general request such as "test my agent":
 6. Interpret the results and recommend concrete improvements.
 
 For a targeted request, focus on that behavior and still run the resulting experiment.
+
+For either kind of request, tell the user in one line why each evaluator you pick fits this application.
 
 ## Plan Limits
 
@@ -4306,6 +4331,8 @@ await experiment.run(dataset, async ({ item, index }) => {
 });
 ```
 
+`experiment.evaluate` runs the evaluator and records its result on the row in one call. Do not call `experiment.log` for the same result afterwards: the result would then be logged twice. No separate wait step is needed either, because the loop already waits for each evaluation.
+
 Read `langwatch docs evaluations/evaluators/list` before choosing an evaluator, and take the type slug from `langwatch evaluator types --format json`, never from memory. If an evaluation fails with a `validation_error` naming the slug and an `expected` list, correct it from that list and retry once. Reuse project evaluators when appropriate. A scoring function is part of the experiment, not the experiment itself.
 
 ## Compare Targets to Pick a Winner
@@ -4382,11 +4409,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -4412,6 +4440,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do not report an inconclusive or errored comparison as a tie.
 - Do not guess SDK APIs when the installed documentation is available.
 - Do not stop after writing the experiment. Run it and inspect the real result.
+- Do not follow `experiment.evaluate` with `experiment.log` for the same result; `evaluate` already records it.
 - Do not declare a winner from one run of each version when outputs vary; compare repeated runs per row.
 
 ---
@@ -5445,6 +5474,22 @@ Hand over the link instead of narrating what the run is doing. Every run answer 
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
 
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read a sample of its rows with `langwatch dataset records list <idOrSlug> --limit 20 --format json` and look at the columns and values before deciding anything; this reads one page, not the whole dataset.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
+
 ### Fields and evaluators on a test suite
 
 A test suite reads like a dataset. It declares **fields** (typed columns beyond the situation and the criteria) and every scenario in it carries one value per field. **Evaluators** attach to the suite with **mappings** from each evaluator input to a source: the conversation, the scenario (situation, criteria, a field) or the trace (a tool call's input or output, the retrieved contexts). After a scenario run finishes, the platform runs the evaluators and stores one result per evaluator on the run. A **required** pass/fail evaluator that fails fails the scenario. A score-only evaluator reports beside the verdict and never gates.
@@ -5754,11 +5799,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 
@@ -6587,7 +6633,7 @@ Before blaming the agent, rule out the scorer:
 
 1. Compare the failing run against the last passing one: what changed (prompt version, model, dataset, code)? `git log` on prompts and agent code usually answers this directly.
 2. If rows fail on retrieval or context: inspect a production trace of the same path (`langwatch trace search` / `langwatch trace get`; see the `debug-with-langwatch` recipe).
-3. If the dataset itself looks wrong (stale expected outputs, bad rows), fix the dataset. Use `langwatch dataset get <slugOrId>` to inspect it.
+3. If the dataset itself looks wrong (stale expected outputs, bad rows), inspect it with `langwatch dataset get <slugOrId>`. Report a wrong row in the diagnosis below, and edit the dataset only after the user has seen it.
 4. Apply the fix as a measured change, never as a single re-run that happens to come back green:
 
 ```bash
@@ -6600,11 +6646,12 @@ Improving an agent works like an experiment, whatever the layer you change: a pr
 1. **Set an attempts budget.** Before the first change, decide how many hypotheses the problem is worth, given what one measurement costs (a dataset run, a scenario suite, a CI cycle). Say the number and the reason in one line. Revise it as you learn: a cheap measurement or a promising lead earns more attempts, an expensive or flat one fewer.
 2. **Measure the baseline first,** with what the environment offers: a platform experiment, a scenario run with `--repeat`, the repository's own tests and linters, its CI. That measurement is the yardstick for every attempt, so note the items, the number of runs and the evaluators.
 3. **Read the variation before you call anything a failure.** A model sampling at non-zero temperature, a simulated user and an LLM judge all vary between runs. Run each item more than once and read its pass rate ("failed 3 of 3", "failed 1 of 3"), not a single verdict. Diagnose the items that fail consistently first. An item that passes on some runs and fails on others is an unstable behaviour: look for what makes it unstable (an ambiguous instruction, a retrieval step that sometimes misses), never patch the one bad output.
-4. **State the hypothesis before the change:** the cause, the change, and what it predicts will move. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
-5. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
-6. **Keep some items out of the loop.** Build the fix from part of the failing items and check it on items you did not read. A fix that lifts only the items it was built from is fitted to them.
-7. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
-8. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
+4. **Diagnose each failing item from its trace.** Set the holdout items of step 7 aside first and do not open them. For every other item that fails consistently, open its trace and write one line: what it retrieved or called, where the answer went wrong, the layer that owns the failure (retrieval, a tool, the prompt, the model, the data or the test), and the trace or span id as evidence. When the measurement leaves no trace (a unit test, a linter, CI), the test name and its output or the CI link are the evidence. An item with no evidence to read is listed as undiagnosed, not guessed at; it supports no change, and the diagnosed items still can. Post these lines to the user before you change anything, data and expected answers included. A diagnosis with no safe fix (a wrong golden answer, a gap in the source documents) is a valid result: report it as one.
+5. **State the hypothesis before the change,** citing the diagnosis lines it explains: the cause, the change, and what it predicts will move. A change that no diagnosed item points to is not allowed. For example: "refund answers quote the old policy because retrieval ranks the outdated page first; ranking recent pages higher should raise the pass rate on policy questions and leave the rest unchanged." Rank the hypotheses you considered and say why you chose this one. When the user is there to answer, let them choose. When no one can answer (an in-product assistant, an unattended run), write the ranking and your choice with its reason, then proceed.
+6. **Change one thing on a branch and measure the candidate exactly like the baseline:** same items, same number of runs, same evaluators. Compare per item, not only the total.
+7. **Keep some items out of the loop.** Build the fix from the items you diagnosed and check it on the holdout items you set aside unread. A fix that lifts only the items it was built from is fitted to them.
+8. **Open a pull request only on a measured win.** Its description carries the hypothesis, the baseline and candidate results over the same items, and the runs that produced them. When the candidate does not win, open nothing: say what the result taught you, adjust, and take the next hypothesis. When nothing in reach can measure the change (the agent cannot run here and no platform run reaches the branch), say so and present the change as untested, never as an improvement.
+9. **Stop when the budget is spent or the results stop moving,** and report every attempt: hypothesis, result, verdict. "Nothing beat the baseline, and this is what we learned" is a result.
 
 **Fix the class, in every layer.** Code that recognises the evaluation questions (a keyword check, a hardcoded answer, a special case for one input) is not a fix. It passes the items it names and breaks the ones that look like them. Ask whether the change would help a new question of the same kind, one not in the test set. If not, keep diagnosing.
 

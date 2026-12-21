@@ -1448,7 +1448,7 @@ Feature: Dashboards v2 polish and bring-your-own-AI
 
   # A Lite Member seat reads boards but holds no analytics:create, so it cannot make one.
   @integration
-  Scenario: AC160c A member who cannot make boards lands on a board the project lists
+  Scenario: AC160f A member who cannot make boards lands on a board the project lists
     Given a member with analytics:view but not analytics:create, and no My dashboard
     And the project lists the board "Weekly review"
     When they open /[project]/dashboards
@@ -1464,13 +1464,22 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then "Company costs" opens
     And no board is made
 
+  # The From LangWatch boards read every project's data, so a reader always has one to open.
   @integration
-  Scenario: AC160d A member who cannot make boards, in a project with none, is told so
+  Scenario: AC160d A member who cannot make boards, in a project with none, lands on a From LangWatch board
     Given a member with analytics:view but not analytics:create, and no My dashboard
     And the project lists no board
     When they open /[project]/dashboards
-    Then the page says the project has no dashboards yet and to ask a teammate to make one
-    And no board is made
+    Then "Ready to ship?", the first From LangWatch board, opens
+    And no board is made, and no "no dashboards" page shows
+
+  @integration
+  Scenario: AC160g A member who cannot make boards and has none listed sees no empty Your dashboards heading
+    Given a member with analytics:view but not analytics:create
+    And the project lists no board of its own
+    When they look at the Dashboards sidebar
+    Then there is no "Your dashboards" heading and no "+"
+    And From LangWatch is still listed
 
   @unit
   Scenario: AC160c A member who unpins My dashboard keeps it unpinned

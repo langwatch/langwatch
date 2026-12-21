@@ -369,13 +369,20 @@ export function SavedDashboardsSection({ openPath }: SavedDashboardsProps) {
 
   return (
     <VStack align="stretch" gap={0.5} width="full" marginTop={3.5}>
-      <HStack paddingX={2} marginBottom={0.5} gap={1}>
-        <Text {...GROUP_LABEL_STYLE}>Your dashboards</Text>
-        {/* A new board at once, stored on its first edit; it offers the templates, so no menu. */}
-        {mayCreate && (
-          <NewDashboardButton onCreate={() => startDraft({ projectId, projectSlug })} />
-        )}
-      </HStack>
+      {showsYours({
+        groups,
+        place,
+        mayCreate,
+        isSettled: !saved.isLoading && !saved.loadError,
+      }) && (
+        <HStack paddingX={2} marginBottom={0.5} gap={1}>
+          <Text {...GROUP_LABEL_STYLE}>Your dashboards</Text>
+          {/* A new board at once, stored on its first edit; it offers the templates: no menu. */}
+          {mayCreate && (
+            <NewDashboardButton onCreate={() => startDraft({ projectId, projectSlug })} />
+          )}
+        </HStack>
+      )}
 
       <BoardGroups
         groups={groups}
@@ -443,6 +450,22 @@ export function SavedDashboardsSection({ openPath }: SavedDashboardsProps) {
       />
     </VStack>
   );
+}
+
+/** A member who cannot make boards sees no empty "Your dashboards" heading (Lite). */
+function showsYours({
+  groups,
+  place,
+  mayCreate,
+  isSettled,
+}: {
+  groups: SidebarGroups;
+  place: DashboardsPlace;
+  mayCreate: boolean;
+  isSettled: boolean;
+}): boolean {
+  if (mayCreate || !isSettled) return true;
+  return groups.myBoard !== void 0 || groups.yourBoards.length > 0 || place.kind === "draft";
 }
 
 function GroupLabel({ title, children }: { title?: string; children: ReactNode }) {

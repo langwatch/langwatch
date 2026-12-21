@@ -89,6 +89,14 @@ Feature: Platform administration package boundary
     Then the queue-metrics writer contends for the snapshot lease
     And stopping the process hands the lease back before the stores close
 
+  # A tasks pass (`pnpm task upgrade` included) runs once and exits. Scanning every queue there
+  # held gigabytes of heap on a busy Redis and ran the upgrade out of memory.
+  @unit
+  Scenario: A tasks pass never runs the queue-metrics writer
+    Given Ops is installed in a tasks process
+    When the process starts
+    Then the queue-metrics writer never contends for the snapshot lease
+
   @unit
   Scenario: The daily usage report is one report for the whole install
     Given a self-hosted install carrying two organizations

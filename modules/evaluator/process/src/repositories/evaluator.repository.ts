@@ -3,6 +3,7 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
   EvaluatorWriteAuthor,
@@ -20,7 +21,11 @@ export type PersistEvaluatorInput = {
   /** The engine the write records; absent or null, the row and version 1 record none. */
   engine?: EvaluatorEngine | null;
   workflowId?: string;
+  /** The workflow version a workflow evaluator runs; absent or null runs the published one. */
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId?: string;
+  /** The shipped template the evaluator is made from (ADR-265). */
+  template?: EvaluatorTemplateRef;
   /** Authors version 1 and is recorded as the creator. */
   author?: EvaluatorWriteAuthor;
 };
@@ -34,7 +39,17 @@ export type UpdatePersistedEvaluatorInput = Pick<
   author?: EvaluatorWriteAuthor;
   /** The engine the write records; absent, the stored engine stays as it is; null clears it. */
   engine?: EvaluatorEngine | null;
+  /** The workflow version the write pins; absent keeps the stored one, null clears it. */
+  workflowVersionId?: string | null;
+  /** Refuses the write unless the row is still a workflow evaluator on this workflow. */
+  onWorkflowId?: string;
 };
+
+/**
+ * One page of evaluators scanned for workflow pins: the pinned ones, and the last id scanned so a
+ * caller can checkpoint a page that held none. `lastId` is null once the table is done.
+ */
+export type WorkflowPinPage = { evaluators: Evaluator[]; lastId: string | null };
 
 /** One immutable version row; the evaluator row itself stays the latest. */
 export type EvaluatorVersionRecord = {
@@ -47,6 +62,7 @@ export type EvaluatorVersionRecord = {
   config: Record<string, unknown>;
   engine: EvaluatorEngine | null;
   workflowId: string | null;
+  workflowVersionId: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: EvaluatorVersionAuthorKind | null;
@@ -84,8 +100,11 @@ export interface EvaluatorRepository {
   /** The public address: the id, and failing that the project-unique slug. */
   findByIdOrSlug(input: { idOrSlug: string; projectId: string }): Promise<Evaluator | undefined>;
   findAll(input: { projectId: string }): Promise<Evaluator[]>;
-  /** Active evaluators across the projects, which the cloud Free evaluator cap counts. */
-  countActiveByProjects(input: { projectIds: string[] }): Promise<number>;
+  /** Active evaluators across the projects, but those with the given slugs: the evaluator cap. */
+  countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**
@@ -125,4 +144,22 @@ export interface EvaluatorRepository {
     evaluator: Evaluator;
     createdById: string | null;
   }): Promise<boolean>;
+  /** The version rows numbered `version` that ran `workflowId`, across the project's evaluators. */
+  findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]>;
+  /** A page of evaluators by id, across projects, kept when the row or a version holds a pin. */
+  findWithWorkflowPins(input: { afterId: string | null; limit: number }): Promise<WorkflowPinPage>;
+  /**
+   * Clears the named pins, each only while it still holds the value read, appending no version
+   * and keeping the row's updatedAt. The row clears only while its updatedAt is unchanged.
+   */
+  clearWorkflowPins(input: {
+    id: string;
+    projectId: string;
+    row: { workflowVersionId: string; updatedAt: Instant } | null;
+    versions: { id: string; workflowVersionId: string }[];
+  }): Promise<{ row: boolean; versions: number }>;
 }

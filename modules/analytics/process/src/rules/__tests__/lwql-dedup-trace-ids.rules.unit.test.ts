@@ -52,9 +52,10 @@ function render(name: string) {
 describe("given the shipped catalogue", () => {
   describe("when its trace-ids twins are listed", () => {
     /** @scenario "A latest-in-order view keyed by trace gets a trace-ids twin cut before LIMIT 1 BY" */
-    it("names one per latest-in-order view keyed by TraceId", () => {
+    it("names one per latest-in-order view keyed by TraceId or cut by the keys on it", () => {
       expect(traceIdsViewNames(LWQL_VIEW_CATALOG)).toEqual([
         "traces__ids",
+        "evaluations__ids",
         "trace_metrics__ids",
         "simulation_trace_metrics__ids",
       ]);
@@ -84,7 +85,7 @@ describe("given the shipped catalogue", () => {
     /** @scenario "A latest-in-order view keyed by trace gets a trace-ids twin cut before LIMIT 1 BY" */
     it("gives no twin to a view a caller's filter already reaches, or one not keyed by trace", () => {
       expect(render("spans").twins).toEqual([]);
-      expect(render("evaluations").twins).toEqual([]);
+      expect(render("simulations").twins).toEqual([]);
     });
   });
 
@@ -137,17 +138,95 @@ describe("given a pass statement over a twin-able view", () => {
       "SELECT * FROM trace_metrics WHERE TotalCost > 0",
       `SELECT * FROM trace_metrics__ids(lwql_trace_ids = ${IDS}) AS trace_metrics WHERE TotalCost > 0`,
     ],
-    [
-      "a subquery in WHERE, which is left reading the view",
-      "SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM traces WHERE SpanCount > 3)",
-      `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceId IN (SELECT TraceId FROM traces WHERE SpanCount > 3)`,
-    ],
   ];
 
   describe("when its rows are the view's rows, one each, with the view's own TraceId", () => {
     /** @scenario "A pass statement the cut cannot change reads the trace-ids twin" */
     it.each(REWRITTEN)("reads the twin for %s", (_shape, sql, expected) => {
       expect(send(sql)).toBe(expected);
+    });
+  });
+
+  const SUBQUERIES_CUT: readonly (readonly [string, string, string])[] = [
+    [
+      "a spans subquery, which has no twin and gains the trace condition",
+      "SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'refund')",
+      `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceId IN (SELECT TraceId FROM spans WHERE TraceId IN (${IDS}) AND (SpanName = 'refund'))`,
+    ],
+    [
+      "an evaluations subquery, read through its twin",
+      "SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM lwql.evaluations WHERE EvaluatorId = 'e1' AND Passed = 0)",
+      `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceId IN (SELECT TraceId FROM lwql.evaluations__ids(lwql_trace_ids = ${IDS}) AS evaluations WHERE TraceId IN (${IDS}) AND (EvaluatorId = 'e1' AND Passed = 0))`,
+    ],
+    [
+      "a traces subquery under NOT IN beside another condition",
+      "SELECT TraceId FROM traces WHERE SpanCount > 1 AND TraceId NOT IN (SELECT TraceId FROM traces WHERE SpanCount > 3)",
+      `SELECT TraceId FROM ${TWIN} AS traces WHERE SpanCount > 1 AND TraceId NOT IN (SELECT TraceId FROM ${TWIN} AS traces WHERE TraceId IN (${IDS}) AND (SpanCount > 3))`,
+    ],
+    [
+      "a subquery under OR, through the outer alias",
+      "SELECT t.TraceId FROM traces AS t WHERE t.SpanCount > 9 OR t.TraceId IN (SELECT TraceId FROM spans WHERE SpanKind = 3 OR SpanName = 'a')",
+      `SELECT t.TraceId FROM ${TWIN} AS t WHERE t.SpanCount > 9 OR t.TraceId IN (SELECT TraceId FROM spans WHERE TraceId IN (${IDS}) AND (SpanKind = 3 OR SpanName = 'a'))`,
+    ],
+  ];
+
+  describe("when its WHERE keeps traces by a subquery of trace ids", () => {
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it.each(SUBQUERIES_CUT)("cuts %s", (_shape, sql, expected) => {
+      expect(send(sql)).toBe(expected);
+    });
+
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it("names every twin the statement reads", () => {
+      const sql =
+        "SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM evaluations WHERE Passed = 0)";
+      expect(
+        restrictLangWatchQLToTraceIds({
+          sql,
+          database: "lwql",
+          views: LWQL_VIEW_CATALOG,
+          traceIds: IDS,
+        }).twins,
+      ).toEqual(["lwql.traces__ids", "lwql.evaluations__ids"]);
+    });
+  });
+
+  const SUBQUERIES_AS_WRITTEN: readonly (readonly [string, string])[] = [
+    ["one that groups", "SELECT TraceId FROM spans WHERE SpanName = 'a' GROUP BY TraceId"],
+    ["one with a LIMIT", "SELECT TraceId FROM spans WHERE SpanName = 'a' LIMIT 5"],
+    ["one with no WHERE", "SELECT TraceId FROM spans"],
+    [
+      "one that joins",
+      "SELECT s.TraceId FROM spans AS s JOIN traces AS t ON s.TraceId = t.TraceId WHERE s.SpanName = 'a'",
+    ],
+  ];
+
+  describe("when its trace subquery could change under the cut", () => {
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it.each(SUBQUERIES_AS_WRITTEN)("leaves %s as written", (_shape, subquery) => {
+      const sql = `SELECT TraceId FROM traces WHERE TraceId IN (${subquery})`;
+      const cut = send(sql);
+      const outer = `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceId IN (`;
+      expect(cut.startsWith(outer)).toBe(true);
+      expect(cut.slice(outer.length, -1)).toBe(subquery);
+    });
+
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it("leaves a subquery whose left side is not the outer trace as written", () => {
+      const sql =
+        "SELECT TraceId FROM traces WHERE TraceName IN (SELECT TraceId FROM spans WHERE SpanName = 'a')";
+      expect(send(sql)).toBe(
+        `SELECT TraceId FROM ${TWIN} AS traces WHERE TraceName IN (SELECT TraceId FROM spans WHERE SpanName = 'a')`,
+      );
+    });
+
+    /** @scenario "A trace subquery in a pass statement is cut to the pass's traces" */
+    it("leaves a subquery inside a lambda, whose TraceId is the lambda's own, as written", () => {
+      const subquery = "SELECT s.TraceId FROM spans AS s WHERE s.SpanName = 'refund'";
+      const sql = `SELECT TraceId FROM traces WHERE arrayExists(TraceId -> TraceId IN (${subquery}), Models)`;
+      const cut = send(sql);
+      expect(cut).toContain(`(${subquery})`);
+      expect(cut).not.toContain("spans__ids");
     });
   });
 
@@ -176,7 +255,7 @@ describe("given a pass statement over a twin-able view", () => {
       "WITH traces AS (SELECT * FROM lwql.traces) SELECT TraceId FROM traces",
     ],
     ["a three-part column", "SELECT lwql.traces.TraceId FROM lwql.traces"],
-    ["a view with no twin", "SELECT TraceId FROM evaluations"],
+    ["a view with no twin", "SELECT TraceId FROM spans"],
     ["a view a caller's filter already reaches", "SELECT TraceId FROM spans"],
     ["a FROM subquery", "SELECT TraceId FROM (SELECT TraceId FROM traces) AS s"],
     ["a statement that does not parse", "SELECT TraceId FROM traces WHERE ("],

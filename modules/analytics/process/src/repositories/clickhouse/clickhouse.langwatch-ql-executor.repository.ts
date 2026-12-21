@@ -34,6 +34,7 @@ import {
   type LangWatchQLExecutionRequest,
   type LangWatchQLExecutionResult,
   LangWatchQLExecutorRepository,
+  type LangWatchQLTarget,
 } from "../langwatch-ql-executor.repository.ts";
 import {
   extractBadQueryParameter,
@@ -91,9 +92,6 @@ function elapsedMs(elapsedSeconds: number | undefined): number {
 function namesAnAppFunction(sql: string): boolean {
   return lwqlAppFunctionNames().some((name) => new RegExp(`\\b${name}\\s*\\(`, "i").test(sql));
 }
-
-/** Which ClickHouse an executor dials: the shared one, or one organization's own. */
-export type LangWatchQLTarget = "shared" | "private";
 
 /**
  * On an organization's own ClickHouse, an unknown identity or a missing LangWatchQL object means
@@ -272,7 +270,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
 
   private constructor(
     private readonly connection: LangWatchQLConnection,
-    private readonly target: LangWatchQLTarget,
+    override readonly target: LangWatchQLTarget,
     private readonly client: ClickHouseClient,
   ) {
     super();

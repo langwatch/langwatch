@@ -4,8 +4,12 @@
  * Email address and linked accounts. Scoped with `within`, see the handoff.
  */
 
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { ClaudeMark } from "@langwatch/design-system/claude-mark";
+import { ProviderMark } from "@langwatch/design-system/provider-mark";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { KeyRound } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { providerDisplayName } from "../../../model/sign-in-methods.ts";
@@ -119,10 +123,23 @@ function renderSection(options: Parameters<typeof fakePersonalWorkspaceHost>[0] 
   return { host, scope: within(view.container) };
 }
 
+const DEPLOYMENT = { isSaas: true, appBaseUrl: "https://app.langwatch.ai", passkeysEnabled: false };
+
+/** The section's title row: the heading and whatever sits beside it. */
+function sectionHeader(scope: ReturnType<typeof within>) {
+  return within(scope.getByRole("heading", { name: "Linked Accounts" }).parentElement!);
+}
+
+/** Opens the header's Connect menu and reads its items, top to bottom. */
+async function openConnectMenu(scope: ReturnType<typeof within>) {
+  await userEvent.click(sectionHeader(scope).getByRole("button", { name: "Connect" }));
+  return screen.findAllByRole("menuitem");
+}
+
 describe("given the reader's own account", () => {
   describe("when the page renders", () => {
     /** @scenario "Email addresses and linked accounts sit under one heading" */
-    it("lists the address and the linked providers under one heading, with one row of offers", () => {
+    it("lists the address and the linked providers under one heading", () => {
       const { scope } = renderSection();
 
       const section = scope.getByTestId("email-and-linked-accounts-section");
@@ -130,49 +147,205 @@ describe("given the reader's own account", () => {
       expect(
         within(section).getByText(providerDisplayName("auth0", "auth0|user-123")),
       ).toBeTruthy();
-      const offers = within(scope.getByTestId("identifier-action-row"));
-      expect(offers.getByTestId("add-address")).toBeTruthy();
-      expect(offers.getByRole("button", { name: /Connect single sign-on/i })).toBeTruthy();
+    });
+  });
+});
+
+/** The mark drawn at the head of a linked-account row, as markup. */
+function rowMark(row: HTMLElement): string | undefined {
+  return row.querySelector('[data-testid^="provider-mark-"]')?.innerHTML;
+}
+
+describe("given an account linked to several identity providers and a password", () => {
+  const deployment = {
+    ...DEPLOYMENT,
+    authProvider: "google",
+    federatedProviders: ["google", "github", "gitlab", "azure-ad", "claude"],
+  };
+
+  describe("when the page renders", () => {
+    /** @scenario "Each linked account shows its identity provider's mark, and the key when it has none" */
+    it("heads each provider's row with its own mark and the password's with the key", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "github", providerAccountId: "gh-1" },
+        { id: "acc-3", provider: "gitlab", providerAccountId: "gl-1" },
+        { id: "acc-4", provider: "azure-ad", providerAccountId: "ms-1" },
+        { id: "acc-5", provider: "claude", providerAccountId: "cl-1" },
+        { id: "acc-6", provider: "microsoft", providerAccountId: "ms-2" },
+        { id: "acc-7", provider: "auth0", providerAccountId: "windowslive|ms-3" },
+        { id: "acc-8", provider: "credential", providerAccountId: "pw-1" },
+      ];
+      const markOf = (provider: string) =>
+        renderWithDesignSystem(<ProviderMark provider={provider} />).container.querySelector(
+          '[data-testid^="provider-mark-"]',
+        )!.innerHTML;
+      const expected = [
+        "google",
+        "github",
+        "gitlab",
+        "microsoft",
+        "claude",
+        "microsoft",
+        "microsoft",
+      ].map(markOf);
+      const key = render(<KeyRound size={16} />).container.innerHTML;
+
+      const { scope } = renderSection({ deployment });
+
+      const marks = scope.getAllByTestId("linked-account-row").map(rowMark);
+      expect(marks).toEqual([...expected, key]);
+      expect(new Set(expected).size).toBe(5);
+      expect(expected).not.toContain(key);
+    });
+  });
+
+  describe("when the rows are named", () => {
+    /** @scenario "Linked accounts are named the way each provider names itself" */
+    it("reads GitHub, GitLab and Microsoft, not the title-cased ids", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "github", providerAccountId: "gh-1" },
+        { id: "acc-2", provider: "gitlab", providerAccountId: "gl-1" },
+        { id: "acc-3", provider: "azure-ad", providerAccountId: "ms-1" },
+      ];
+      const { scope } = renderSection({ deployment });
+
+      const names = scope.getAllByTestId("linked-account-row").map((row) => row.textContent);
+      expect(names).toEqual(["GitHub", "GitLab", "Microsoft"]);
     });
   });
 });
 
 describe("given a deployment that offers several federated providers", () => {
-  describe("when the page renders", () => {
-    /** @scenario "Each provider that can still be linked has its own connect button" */
-    it("offers one named button per provider not yet linked", () => {
-      state.linkedAccounts = [
-        { id: "acc-1", provider: "auth0", providerAccountId: "auth0|user-123" },
-        { id: "acc-2", provider: "google", providerAccountId: "g-1" },
-      ];
-      const { scope } = renderSection({
+  const deployment = {
+    ...DEPLOYMENT,
+    authProvider: "google",
+    federatedProviders: ["google", "github", "gitlab", "azure-ad", "claude"],
+  };
+
+  describe("when the reader opens the Connect menu", () => {
+    /** @scenario "The Connect menu lists only the configured providers not linked yet, in the sign-in rail's order" */
+    it("lists only the providers not linked yet, in the rail's order", async () => {
+      state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
+      const { scope } = renderSection({ deployment });
+
+      const items = await openConnectMenu(scope);
+
+      expect(items.map((item) => item.textContent)).toEqual([
+        "GitHub",
+        "GitLab",
+        "Microsoft",
+        "Claude",
+      ]);
+    });
+
+    /** @scenario "Picking a provider from the Connect menu starts its link flow" */
+    it("starts the picked provider's link flow", async () => {
+      state.linkedAccounts = [];
+      const { scope, host } = renderSection({
         deployment: {
-          isSaas: true,
-          appBaseUrl: "https://app.langwatch.ai",
-          passkeysEnabled: false,
-          authProvider: "auth0",
-          federatedProviders: ["github", "google", "auth0"],
+          ...DEPLOYMENT,
+          authProvider: "github",
+          federatedProviders: ["github", "gitlab"],
         },
       });
 
-      expect(scope.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
-      expect(scope.getByRole("button", { name: "Connect single sign-on" })).toBeTruthy();
-      expect(scope.queryByRole("button", { name: "Connect Google" })).toBeNull();
-    });
+      await openConnectMenu(scope);
+      await userEvent.click(screen.getByRole("menuitem", { name: "GitLab" }));
 
-    /** @scenario "A deployment with no federated providers offers no connect buttons" */
-    it("offers no connect button when the deployment lists no provider", () => {
+      await waitFor(() => expect(host.recording.linkedProviders).toEqual(["gitlab"]));
+    });
+  });
+
+  describe("when every offered provider is already linked", () => {
+    /** @scenario "With nothing left to link, the Connect button is hidden" */
+    it("hides the Connect button it showed while GitHub was unlinked", () => {
+      const offered = { ...deployment, federatedProviders: ["google", "github"] };
+      state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
+      expect(
+        sectionHeader(renderSection({ deployment: offered }).scope).getByRole("button", {
+          name: "Connect",
+        }),
+      ).toBeTruthy();
+      cleanup();
+
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "github", providerAccountId: "gh-1" },
+      ];
+      const { scope } = renderSection({ deployment: offered });
+
+      expect(scope.getAllByTestId("linked-account-row")).toHaveLength(2);
+      expect(scope.queryByRole("button", { name: "Connect" })).toBeNull();
+    });
+  });
+
+  describe("when a provider is still unlinked", () => {
+    /** @scenario 'Connecting a provider is offered only in the header, never beside "Add email address"' */
+    it("offers it only in the header, leaving Add email address alone at the foot", () => {
+      state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
       const { scope } = renderSection({
-        deployment: {
-          isSaas: true,
-          appBaseUrl: "https://app.langwatch.ai",
-          passkeysEnabled: false,
-          authProvider: "auth0",
-          federatedProviders: [],
-        },
+        deployment: { ...deployment, federatedProviders: ["google", "github"] },
+      });
+
+      const footRow = scope.getByTestId("identifier-action-row");
+      const listRow = scope.getByTestId("linked-account-row");
+      expect(
+        listRow.compareDocumentPosition(footRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(within(footRow).getByTestId("add-address")).toBeTruthy();
+      expect(within(footRow).queryByRole("button", { name: /Connect/ })).toBeNull();
+      expect(sectionHeader(scope).getByRole("button", { name: "Connect" })).toBeTruthy();
+    });
+  });
+
+  describe("when the deployment lists no provider", () => {
+    /** @scenario "A deployment with no federated providers offers no connect buttons" */
+    it("offers no connect button", () => {
+      const { scope } = renderSection({
+        deployment: { ...DEPLOYMENT, authProvider: "auth0", federatedProviders: [] },
       });
 
       expect(scope.queryByRole("button", { name: /^Connect/ })).toBeNull();
+    });
+  });
+});
+
+describe("given a deployment that offers Sign in with Claude", () => {
+  const deployment = {
+    ...DEPLOYMENT,
+    authProvider: "google",
+    federatedProviders: ["google", "claude"],
+  };
+
+  describe("when Claude is not linked yet", () => {
+    /** @scenario "Settings offers Claude in the Connect menu with Claude's mark" */
+    it("lists Claude with its mark and links Claude when picked", async () => {
+      state.linkedAccounts = [{ id: "acc-1", provider: "google", providerAccountId: "g-1" }];
+      const { scope, host } = renderSection({ deployment });
+
+      await openConnectMenu(scope);
+      const claude = screen.getByRole("menuitem", { name: "Claude" });
+      const mark = within(claude).getByTestId("provider-mark-claude");
+      const designSystemMark = render(<ClaudeMark size="16px" />).container;
+      expect(mark.innerHTML).toBe(designSystemMark.innerHTML);
+
+      await userEvent.click(claude);
+
+      await waitFor(() => expect(host.recording.linkedProviders).toEqual(["claude"]));
+    });
+  });
+
+  describe("when Claude is already linked", () => {
+    it("names it in the list and offers nothing more to connect", () => {
+      state.linkedAccounts = [
+        { id: "acc-1", provider: "google", providerAccountId: "g-1" },
+        { id: "acc-2", provider: "claude", providerAccountId: "pairwise-sub" },
+      ];
+      const { scope } = renderSection({ deployment });
+
+      expect(scope.getByText("Claude")).toBeTruthy();
+      expect(scope.queryByRole("button", { name: "Connect" })).toBeNull();
     });
   });
 });
@@ -184,7 +357,7 @@ describe("given a deployment that reports no identity provider", () => {
       const { scope } = renderSection();
 
       expect(scope.getByTestId("add-address")).toBeTruthy();
-      expect(scope.queryByRole("button", { name: /Connect single sign-on/i })).toBeNull();
+      expect(scope.queryByRole("button", { name: "Connect" })).toBeNull();
     });
   });
 });
@@ -198,7 +371,7 @@ describe("given an organization pinned to a single sign-on provider", () => {
       });
 
       expect(scope.getByText(/company's SSO provider/i)).toBeTruthy();
-      expect(scope.queryByRole("button", { name: /Connect single sign-on/i })).toBeNull();
+      expect(scope.queryByRole("button", { name: "Connect" })).toBeNull();
     });
   });
 
@@ -294,7 +467,8 @@ describe("given an organization with no single sign-on and two linked methods", 
       state.linkedAccounts = [{ id: "acc-1", provider: "auth0", providerAccountId: "okta|a" }];
       const { scope, host } = renderSection();
 
-      await userEvent.click(scope.getByRole("button", { name: /Connect single sign-on/i }));
+      await openConnectMenu(scope);
+      await userEvent.click(screen.getByRole("menuitem", { name: "Single sign-on" }));
 
       await waitFor(() => expect(host.recording.linkedProviders).toEqual(["auth0"]));
     });

@@ -98,6 +98,8 @@ type BifrostRouter struct {
 	openAIBaseURL string
 	// ambientAWS is BifrostOptions.AllowAmbientBedrockCredentials.
 	ambientAWS bool
+	// allowedBedrockRegions is BifrostOptions.BedrockAllowedRegions.
+	allowedBedrockRegions []string
 	// privateProxy tunnels calls pinned to a private endpoint (ADR-203);
 	// see private_endpoint_bifrost.go. Shared with the account.
 	privateProxy *privateEndpointProxy
@@ -128,6 +130,10 @@ type BifrostOptions struct {
 	// pair sign with this process's own AWS identity (instance role, IRSA, env).
 	// Only for an install that serves one organization.
 	AllowAmbientBedrockCredentials bool
+	// BedrockAllowedRegions bounds the platform's own Bedrock credentials:
+	// set, a platform credential in another region, or a model routed outside
+	// these regions, is refused before dispatch. Customer credentials are not bound.
+	BedrockAllowedRegions []string
 	// lookup replaces the system resolver for the endpoint check and the
 	// egress proxy alike (tests only).
 	lookup ssrf.Lookup
@@ -213,8 +219,10 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
 		openAIBaseURL:    opts.OpenAIBackendURL,
 		ambientAWS:       opts.AllowAmbientBedrockCredentials,
-		privateProxy:     privateProxy,
-		privateClients:   newPrivateEndpointClients(opts.privateEndpointSeam),
+
+		allowedBedrockRegions: opts.BedrockAllowedRegions,
+		privateProxy:          privateProxy,
+		privateClients:        newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
 }
 
@@ -354,7 +362,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS, allowedBedrockRegions: r.allowedBedrockRegions}); err != nil {
 		return nil, err
 	}
 
@@ -780,7 +788,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 
 	provider := r.mapProviderForDispatch(cred)
-	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS}); err != nil {
+	if err := credentialGap(ctx, credentialTarget{cred: cred, provider: provider, model: model, ambientAWS: r.ambientAWS, allowedBedrockRegions: r.allowedBedrockRegions}); err != nil {
 		return nil, err
 	}
 
@@ -1613,7 +1621,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// only "endpoint" left every Azure scenario/playground call dispatching
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
-		endpoint := credExtra(cred, "endpoint", "api_base")
+		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 		// bifrost v1.5 dropped the per-key api-version field; the Azure
 		// provider now injects its own and a caller-supplied override is
 		// no longer forwarded (see the warning below).
@@ -1736,6 +1744,9 @@ func (r *BifrostRouter) responsesProvider(cred domain.Credential, provider bfsch
 // its key selection): a keyless endpoint and the providers that authenticate
 // without an API key are left alone.
 func credentialGap(ctx context.Context, target credentialTarget) error {
+	if err := bedrockResidencyGap(ctx, target); err != nil {
+		return err
+	}
 	problem := credentialProblem(target.cred, target.provider, target.ambientAWS)
 	if problem == "" {
 		return nil
@@ -1757,6 +1768,8 @@ type credentialTarget struct {
 	model    string
 	// ambientAWS lets a Bedrock credential with no key pair sign as this process.
 	ambientAWS bool
+	// allowedBedrockRegions bounds the platform's own Bedrock credentials.
+	allowedBedrockRegions []string
 }
 
 // credentialProblem names what a credential is missing. A Bedrock credential with

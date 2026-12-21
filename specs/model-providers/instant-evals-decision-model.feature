@@ -315,6 +315,13 @@ Feature: Instant Evals decision model column in Default models
     When the provider answers 503 on every attempt
     Then the text is skipped as "classifier_provider_unavailable"
 
+  @unit
+  Scenario: A transcript past 64k tokens is cut to fit and judged, never skipped for its length
+    Given a conversation whose text runs past 64,000 tokens, its deciding reply last
+    When an own decision model judges it
+    Then one request is sent, within the text budget, keeping the first and the last turns
+    And the verdict is read, with the text marked as truncated
+
   # --- Metering ---
 
   # ADR-223's gateway revision: the sign-up screening sends its decision model through
@@ -382,6 +389,14 @@ Feature: Instant Evals decision model column in Default models
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
 
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
+
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model
     Given the project resolves to an own decision model
@@ -435,6 +450,14 @@ Feature: Instant Evals decision model column in Default models
     Then the Instant Evals column reads "Not set", as the table does
     And it never reads "LangWatch Instant (preview)"
 
+  @integration
+  Scenario: Without LangWatch Instant (preview), the drawer says why and how to turn it on
+    Given a self-hosted install whose answer is not in the license, switched off, not connected, or off for the operator
+    When I edit the Instant Evals column
+    Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
+    And no LangWatch Instant (preview) row is listed
+    And where it is one switch away, or the answer is a word with us, no line is shown
+
   @unit
   Scenario: LangWatch Instant (preview) is offered where it is released or one switch away
     Given what the server answers about Instant Evals for my project
@@ -442,6 +465,11 @@ Feature: Instant Evals decision model column in Default models
     And when my organization, or its admin, can switch Instant Evals on
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
+
+  @unit
+  Scenario: A decision model is described in a line a picker can show whole
+    When Gemini Decision 2 is listed in a picker
+    Then it reads as Gemini Decision 1 does, with no release date
 
   @unit
   Scenario: A decision model's full name opens with its provider

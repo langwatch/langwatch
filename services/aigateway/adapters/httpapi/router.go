@@ -258,6 +258,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
+		// Google's Decisions API names its model in the body, so it cannot go
+		// through the path-model passthrough below. chi matches the static
+		// route before the wildcard.
+		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -485,6 +489,25 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		answerHostedModelsCall(deps, domain.HostedModelsDecisions, call)
+	}
+}
+
+// geminiDecisionsHandler terminates POST /v1beta/decisions (Google's Decisions
+// API) the way decisionsHandler terminates its OpenAI twin: the model comes
+// from the body, the call runs the shared auth, budget, spend, guardrail and
+// trace path, and the key's Gemini provider answers it as it came. A LangWatch
+// key never gets here: the reach middleware refuses it first. Never streams.
+func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		body, ok := readFullBody(deps.Logger, w, r, deps.MaxRequestBodyBytes)
+		if !ok {
+			return
+		}
+		answerRelayedJSON(deps, deps.App.HandleGeminiDecisions, readCall{w: w, r: r, bundle: bundle, body: body})
 	}
 }
 
@@ -2364,6 +2387,8 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrHostedServiceUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrRateLimited, http.StatusTooManyRequests)
 	herr.RegisterStatus(domain.ErrBudgetExceeded, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsRequired, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsExhausted, http.StatusPaymentRequired)
 	herr.RegisterStatus(domain.ErrGuardrailBlocked, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)

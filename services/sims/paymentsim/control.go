@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,9 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /_sim/api/checkout", s.handleSessions)
 	mux.HandleFunc("GET /_sim/api/invoices", s.handleInvoices)
 	mux.HandleFunc("GET /_sim/api/refunds", s.handleRefunds)
+	mux.HandleFunc("GET /_sim/api/payment-methods", s.handlePaymentMethods)
+	mux.HandleFunc("GET /_sim/api/tax", s.handleTax)
+	mux.HandleFunc("POST /_sim/api/tax", s.handleSetTax)
 	mux.HandleFunc("POST /_sim/api/catalog", s.handleCatalog)
 	mux.HandleFunc("POST /_sim/api/prices", s.handleSeedPrice)
 	mux.HandleFunc("POST /_sim/api/meters", s.handleSeedMeter)
@@ -28,6 +32,11 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /_sim/api/payment-failures", s.handleArmFailure)
 	mux.HandleFunc("DELETE /_sim/api/payment-failures", s.handleClearFailures)
 	mux.HandleFunc("POST /_sim/api/checkout/{id}/complete", s.handleComplete)
+	mux.HandleFunc("POST /_sim/api/checkout/{id}/settle", s.handleSettle)
+	mux.HandleFunc("POST /_sim/api/charges/{id}/dispute", s.handleDispute)
+	mux.HandleFunc("POST /_sim/api/charges/{id}/refund", s.handleRefund)
+	mux.HandleFunc("POST /_sim/api/disputes/{id}/close", s.handleCloseDispute)
+	mux.HandleFunc("GET /_sim/api/disputes", s.handleDisputes)
 	mux.HandleFunc("POST /_sim/api/invoices/{id}/retry", s.handleRetry)
 	mux.HandleFunc("GET /_sim/api/events", s.handleEvents)
 	mux.HandleFunc("POST /_sim/api/events/deliver", s.handleDeliver)
@@ -140,7 +149,8 @@ func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleArmFailure fails the customer's next {"times"} charges (default 1; -1 is every
-// charge) as {"kind"}: decline (default) or requires_action.
+// charge) as {"kind"}: decline (default), insufficient_funds, requires_action, or delayed
+// (a payment-mode checkout completes unpaid until POST checkout/{id}/settle).
 func (s *Server) handleArmFailure(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Customer string `json:"customer"`
@@ -157,8 +167,8 @@ func (s *Server) handleArmFailure(w http.ResponseWriter, r *http.Request) {
 	if in.Kind == "" {
 		in.Kind = faultDecline
 	}
-	if in.Kind != faultDecline && in.Kind != faultRequiresAction {
-		controlError(w, http.StatusBadRequest, "kind is %q or %q, not %q", faultDecline, faultRequiresAction, in.Kind)
+	if !slices.Contains(faultKinds, in.Kind) {
+		controlError(w, http.StatusBadRequest, "kind is one of %s, not %q", strings.Join(faultKinds, ", "), in.Kind)
 		return
 	}
 	if in.Times == 0 {
@@ -185,12 +195,15 @@ func (s *Server) handleComplete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, noSuch("checkout.session", r.PathValue("id")).body())
 		return
 	}
-	var buyer struct{ Email, Name string }
+	var buyer struct{ Email, Name, Country string }
 	if r.ContentLength > 0 {
 		if err := json.NewDecoder(r.Body).Decode(&buyer); err != nil {
 			controlError(w, http.StatusBadRequest, "body: %v", err)
 			return
 		}
+	}
+	if sess.Status == "open" && buyer.Country != "" {
+		sess.buyerCountry = buyer.Country
 	}
 	if sess.Status == "open" && (buyer.Email != "" || buyer.Name != "") {
 		email := buyer.Email
@@ -324,25 +337,34 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html><met
 <body style="font-family:system-ui;max-width:32rem;margin:4rem auto">
 <h1>paymentsim {{.Title}}</h1>{{if .Error}}<p style="color:#b00">{{.Error}}</p>{{end}}
 <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
+{{if .Note}}<p data-testid="submit-text">{{.Note}}</p>{{end}}
 {{if .Action}}<form method="post" action="{{.Action}}"><button>Pay</button></form>{{end}}
 {{if .Back}}<p><a href="{{.Back}}">Back</a></p>{{end}}</body>`))
 
 type pageData struct {
-	Title, Error, Action, Back string
-	Lines                      []string
+	Title, Error, Action, Back, Note string
+	Lines                            []string
 }
 
 func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	sess := s.st.sessions[r.PathValue("id")]
-	s.mu.Unlock()
 	if sess == nil {
 		http.NotFound(w, r)
 		return
 	}
-	data := pageData{Title: "checkout", Action: "/checkout/" + sess.ID, Back: sess.CancelURL}
+	data := pageData{Title: "checkout", Action: "/checkout/" + sess.ID, Back: sess.CancelURL, Note: sess.submitText}
 	for _, l := range sess.lines {
-		data.Lines = append(data.Lines, fmt.Sprintf("%s × %d", l.Price.ID, orZero(l.Quantity)))
+		data.Lines = append(data.Lines, lineLabel(l))
+	}
+	if sess.Mode == "payment" {
+		currency := strings.ToUpper(deref(sess.Currency))
+		data.Lines = append(data.Lines, fmt.Sprintf("Amount: %.2f %s", float64(sess.AmountSubtotal)/100, currency))
+		if tax, _ := s.sessionTax(sess); sess.AutomaticTax != nil && sess.AutomaticTax.Enabled {
+			data.Lines = append(data.Lines, fmt.Sprintf("Tax: %.2f %s", float64(tax)/100, currency),
+				fmt.Sprintf("Total: %.2f %s", float64(sess.AmountSubtotal+tax)/100, currency))
+		}
 	}
 	_ = pageTemplate.Execute(w, data)
 }
@@ -369,6 +391,10 @@ func invoicePage(inv *Invoice, errMsg string) pageData {
 	data := pageData{Title: "invoice " + deref(inv.Number), Error: errMsg, Lines: []string{
 		fmt.Sprintf("Amount due: %.2f %s", float64(inv.AmountDue)/100, strings.ToUpper(inv.Currency)),
 	}}
+	if inv.Tax != nil {
+		data.Lines = append(data.Lines, fmt.Sprintf("Tax: %.2f %s", float64(*inv.Tax)/100, strings.ToUpper(inv.Currency)),
+			fmt.Sprintf("Total: %.2f %s", float64(inv.Total)/100, strings.ToUpper(inv.Currency)))
+	}
 	switch deref(inv.Status) {
 	case "open":
 		data.Action = "/invoice/" + inv.ID
