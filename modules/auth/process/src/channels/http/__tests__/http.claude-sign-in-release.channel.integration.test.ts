@@ -163,14 +163,17 @@ describe("a Claude start posted straight to better-auth", () => {
   });
 
   describe("given the generic OAuth spellings of a start", () => {
-    /** @scenario "With the flag off, a Claude sign-in or link started directly is refused" */
-    it.each(GENERIC_OAUTH_STARTS)("$route sends nothing to Claude", async (request) => {
-      const built = buildAuth({ offered: ["google"] });
+    /** Not the gate: these routes are absent here; the rule's unit test holds their spelling. */
+    it.each(GENERIC_OAUTH_STARTS)(
+      "$route is no door to Claude in this better-auth",
+      async (request) => {
+        const built = buildAuth({ offered: ["google"] });
 
-      const { response, statesWritten } = await start({ built, ...request });
+        const { response, statesWritten } = await start({ built, ...request });
 
-      expect(response.status).not.toBe(200);
-      expect(statesWritten).toBe(0);
-    });
+        expect(response.status).not.toBe(200);
+        expect(statesWritten).toBe(0);
+      },
+    );
   });
 });

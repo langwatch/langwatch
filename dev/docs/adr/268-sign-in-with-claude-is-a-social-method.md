@@ -94,7 +94,9 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
     refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. It is resolved per request for the whole
     deployment, so Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
     self-hosted installs (`selfHostedDefaultValue`), which register their own app;
-    `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either.
+    `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either. Only the deployment-wide switch counts: the
+    rail and the start routes ask with no person in view, so a targeting rule that turns it on for
+    some people shows them Claude in settings and then refuses their link.
 
 ## Constants
 
@@ -170,6 +172,8 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
   account is created, and deletion within 30 days of an account closing: the owner confirms both
   for Cloud before turning the keys on.
 - Neutral: Claude rides the genericOAuth plugin, so better-auth upgrades to that plugin touch it.
+- Negative (v4): the rail no longer uses Anthropic's own Claude button. Anthropic's review of the
+  Cloud app may ask for it; then decision 7 goes back to a Claude-only button.
 
 ## Open questions
 
