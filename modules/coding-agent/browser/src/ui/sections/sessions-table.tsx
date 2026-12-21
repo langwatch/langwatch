@@ -76,7 +76,8 @@ export function SessionsTable({
     );
   }
 
-  if (rows.length === 0) {
+  // A picked period with nothing in it keeps the toolbar, so the period can be changed back.
+  if (rows.length === 0 && periodSelection === null) {
     return (
       <NoDataInfoBlock
         title="No sessions recorded yet"
@@ -137,6 +138,7 @@ const ListedSessions: React.FC<{
         (row) =>
           matchesSessionSearch({ row, query: search }) &&
           isWithinPeriod({
+            startedAtMs: row.startedAtMs,
             lastUpdateAtMs: row.lastUpdateAtMs,
             period: periodSelection?.period ?? null,
           }),

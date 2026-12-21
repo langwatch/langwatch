@@ -7,9 +7,8 @@ import type { PeriodSelection } from "../../model/session-filters.ts";
 import { computeRelativeWindow, PeriodSelector } from "./period-selector.tsx";
 
 /**
- * The window the period control shows while no period has been picked. It is
- * a placeholder for the control's own inputs; the trigger reads "All time" and
- * nothing is filtered until the reader chooses a range.
+ * Where a custom range starts from while no period has been picked. The control
+ * reads and marks "All time", and nothing is filtered until the reader chooses a range.
  */
 const PLACEHOLDER_PERIOD_PRESET = "30d";
 
@@ -37,7 +36,7 @@ export const SessionsToolbar: React.FC<{
         computeRelativeWindow(PLACEHOLDER_PERIOD_PRESET, nowInstant().epochMilliseconds)
       }
       mode={periodSelection?.mode ?? "relative"}
-      label={periodSelection ? undefined : "All time"}
+      isAllTime={periodSelection === null}
       setPeriod={(startDate, endDate) =>
         onPeriodChange({ period: { startDate, endDate }, mode: "absolute" })
       }

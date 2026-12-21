@@ -40,6 +40,9 @@ const RELATIVE_PRESETS = [
   { key: "1y", label: "Last 1 year", minutes: null, days: 365 },
 ] as const;
 
+/** What the trigger reads while no range is applied. */
+const ALL_TIME_LABEL = "All time";
+
 export type RelativePresetKey = (typeof RELATIVE_PRESETS)[number]["key"];
 
 const RELATIVE_PRESETS_BY_KEY = new Map(RELATIVE_PRESETS.map((preset) => [preset.key, preset]));
@@ -90,6 +93,7 @@ export function PeriodSelector({
   period: { startDate, endDate },
   mode,
   label,
+  isAllTime = false,
   setPeriod,
   setRelativePeriod,
   clearPeriod,
@@ -105,6 +109,11 @@ export function PeriodSelector({
    * applying.
    */
   label?: string;
+  /**
+   * No range is applied yet: the trigger reads "All time" and the open list marks "All time",
+   * not the preset `period` happens to match. `period` is then only where an edit starts from.
+   */
+  isAllTime?: boolean;
   setPeriod: (startDate: ReadableDate, endDate: ReadableDate) => void;
   setRelativePeriod: (presetKey: RelativePresetKey) => void;
   /**
@@ -137,12 +146,16 @@ export function PeriodSelector({
       startValue={format(startDate, "yyyy-MM-dd'T'HH:mm")}
       endValue={format(endDate, "yyyy-MM-dd'T'HH:mm")}
       triggerLabel={
-        label ?? preset?.label ?? `${format(startDate, "MMM d")} - ${format(endDate, "MMM d")}`
+        label ??
+        (isAllTime ? ALL_TIME_LABEL : undefined) ??
+        preset?.label ??
+        `${format(startDate, "MMM d")} - ${format(endDate, "MMM d")}`
       }
       onStartChange={(text) => setPeriod(readableDate(text), endDate)}
       onEndChange={(text) => setPeriod(startDate, readableDate(text))}
       onPresetSelect={setRelativePeriod}
       onClear={clearPeriod}
+      isAllTime={isAllTime}
       size={size}
       triggerVariant={triggerVariant}
       placement={placement}
