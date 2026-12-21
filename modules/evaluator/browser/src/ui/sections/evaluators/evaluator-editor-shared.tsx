@@ -27,6 +27,7 @@ import {
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
   ComparisonEvaluatorConfig,
@@ -368,7 +369,8 @@ export function useEvaluatorEditorController(
     // Only reset form on first data load for this evaluator, not on refetches
     if (initializedForEvaluatorRef.current === evaluator.id) return;
     initializedForEvaluatorRef.current = evaluator.id;
-    form.reset(openingValues(savedValues, initialLocalConfig));
+    const savedType = (evaluator.config as { evaluatorType?: string } | null)?.evaluatorType;
+    form.reset(openingValues({ savedValues, initialLocalConfig, evaluatorType: savedType }));
     setHasUnsavedChanges(!!initialLocalConfig);
   }, [evaluatorQuery.data, form, initialLocalConfig]);
 
@@ -1257,19 +1259,35 @@ function effectiveFieldsOf(
 }
 
 function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorFormValues {
-  const config = evaluator.config as { settings?: Record<string, unknown> } | null;
-  return { name: evaluator.name, settings: config?.settings ?? {} };
+  const config = evaluator.config as {
+    evaluatorType?: string;
+    settings?: Record<string, unknown>;
+  } | null;
+  return {
+    name: evaluator.name,
+    settings: savedSettingsForEditing({
+      evaluatorType: config?.evaluatorType,
+      settings: config?.settings,
+    }),
+  };
 }
 
 /** A local draft the caller kept wins over the saved evaluator. */
-function openingValues(
-  savedValues: EvaluatorFormValues,
-  initialLocalConfig: LocalEvaluatorConfig | undefined,
-): EvaluatorFormValues {
+function openingValues({
+  savedValues,
+  initialLocalConfig,
+  evaluatorType,
+}: {
+  savedValues: EvaluatorFormValues;
+  initialLocalConfig: LocalEvaluatorConfig | undefined;
+  evaluatorType: string | undefined;
+}): EvaluatorFormValues {
   if (!initialLocalConfig) return savedValues;
   return {
     name: initialLocalConfig.name,
-    settings: initialLocalConfig.settings ?? savedValues.settings,
+    settings: initialLocalConfig.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: initialLocalConfig.settings })
+      : savedValues.settings,
   };
 }
 
