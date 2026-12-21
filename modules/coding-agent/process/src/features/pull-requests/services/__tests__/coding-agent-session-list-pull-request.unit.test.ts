@@ -26,6 +26,7 @@ import {
   type CodingAgentSessionState,
 } from "../../../../eventing/coding-agent-session.projection.ts";
 import { toCodingAgentSessionRow } from "../../../../rules/coding-agent-session-row-mapper.rules.ts";
+import { codingAgentSessionStateFromRow } from "../../../../rules/coding-agent-session-state-mapper.rules.ts";
 import { CodingAgentPullRequestAssignmentService } from "../coding-agent-pull-request-assignment.service.ts";
 import {
   CodingAgentSessionListPullRequestService,
@@ -36,7 +37,8 @@ const TENANT_ID = "project-1";
 const SESSION_ID = "session-across-repositories";
 const STARTED_AT_MS = TEST_NOW_MS - 120_000;
 
-type Declaration = { repositoryName: string; branch?: string; subagentId?: string };
+/** A declaration with no `repositoryName` names no repository at all. */
+type Declaration = { repositoryName?: string; branch?: string; subagentId?: string };
 
 function createProjection(): CodingAgentSessionFoldProjection {
   return CodingAgentSessionFoldProjection.create({
@@ -113,9 +115,13 @@ function declarationEvent({
       scopeName: "com.anthropic.claude_code.events",
       facts: {
         "event.name": "langwatch.session_context",
-        "vcs.repository.host": "github.com",
-        "vcs.repository.owner": "acme",
-        "vcs.repository.name": declaration.repositoryName,
+        ...(declaration.repositoryName === undefined
+          ? {}
+          : {
+              "vcs.repository.host": "github.com",
+              "vcs.repository.owner": "acme",
+              "vcs.repository.name": declaration.repositoryName,
+            }),
         ...(declaration.branch === undefined ? {} : { "vcs.ref.head.name": declaration.branch }),
         ...(declaration.subagentId === undefined ? {} : { agent_id: declaration.subagentId }),
       },
@@ -289,8 +295,8 @@ describe("CodingAgentSessionListPullRequestService", () => {
   });
 
   describe("when a session moves repositories without naming a branch", () => {
-    /** @scenario A move to another repository keeps the repository of the branches before it */
-    it("still asks GitHub about the earlier branches in the repository they were driven in", async () => {
+    /** @scenario A branch with no recorded repository is looked up in the session's current repository */
+    it("asks GitHub about the earlier branch in the session's current repository", async () => {
       const folded = foldedSession(
         [{ repositoryName: "gadgets" }],
         stateCachedBeforePairs(["feat/old"]),
@@ -299,7 +305,85 @@ describe("CodingAgentSessionListPullRequestService", () => {
       const { keys } = await listLookups({ sessions: [folded] });
 
       expect(folded.repositoryName).toBe("gadgets");
-      expect(keys).toEqual(["acme/widgets@feat/old"]);
+      expect(folded.gitBranchRepositories).toEqual([]);
+      expect(keys).toEqual(["acme/gadgets@feat/old"]);
+    });
+  });
+
+  describe("when a session has no repository of its own but a subagent declared one", () => {
+    /** @scenario A session with no repository of its own still looks up its subagent's branch */
+    it("asks GitHub about the subagent's branch in the subagent's repository", async () => {
+      const github = new TestGithubService();
+      github.pullRequests = [
+        pullRequest({
+          repositoryFullName: "acme/gadgets",
+          headBranch: "feat/subagent-work",
+          prNumber: 7,
+          htmlUrl: "https://github.com/acme/gadgets/pull/7",
+        }),
+      ];
+      const folded = foldedSession([
+        { repositoryName: "gadgets", branch: "feat/subagent-work", subagentId: "agent-a" },
+      ]);
+
+      const { keys, linked } = await listLookups({ sessions: [folded], github });
+
+      expect(folded.repositoryName).toBe("");
+      expect(keys).toEqual(["acme/gadgets@feat/subagent-work"]);
+      expect(linked.get(sessionListKey(folded))?.map((row) => row.url)).toEqual([
+        "https://github.com/acme/gadgets/pull/7",
+      ]);
+    });
+  });
+
+  describe("when one branch was declared with no repository and later ones with theirs", () => {
+    /** @scenario A branch declared with no repository is looked up in the session's, beside paired ones */
+    it("asks GitHub about the bare branch in the session's repository and the others in theirs", async () => {
+      const folded = foldedSession([
+        { branch: "feat/bare" },
+        { repositoryName: "widgets", branch: "feat/first" },
+        { repositoryName: "gadgets", branch: "feat/subagent-work", subagentId: "agent-a" },
+      ]);
+
+      const { keys } = await listLookups({ sessions: [folded] });
+
+      expect(folded.repositoryName).toBe("widgets");
+      expect(folded.gitBranches).toEqual(["feat/bare", "feat/first", "feat/subagent-work"]);
+      expect(keys.toSorted()).toEqual([
+        "acme/gadgets@feat/subagent-work",
+        "acme/widgets@feat/bare",
+        "acme/widgets@feat/first",
+      ]);
+    });
+  });
+
+  describe("when an older image re-folded the row and dropped the pairs", () => {
+    /** @scenario A row an older image re-folded never stores its branches with the wrong repository */
+    it("keeps the subagent's branch out of the session's repository on the next declaration", () => {
+      const declared = foldedSession([
+        { repositoryName: "widgets", branch: "main" },
+        { repositoryName: "gadgets", branch: "feat/subagent-work", subagentId: "agent-a" },
+      ]);
+      // What an older image writes back: the names it knows, the new column at its DEFAULT [].
+      const refolded = codingAgentSessionStateFromRow({ ...declared, gitBranchRepositories: [] });
+
+      const next = foldedSession([{ repositoryName: "widgets", branch: "feat/next" }], refolded);
+
+      expect(next.gitBranchRepositories).not.toContainEqual(
+        expect.objectContaining({ repositoryName: "widgets", branch: "feat/subagent-work" }),
+      );
+      expect(next.gitBranchRepositories).toContainEqual({
+        repositoryHost: "",
+        repositoryOwner: "",
+        repositoryName: "",
+        branch: "feat/subagent-work",
+      });
+      expect(next.gitBranchRepositories).toContainEqual({
+        repositoryHost: "github.com",
+        repositoryOwner: "acme",
+        repositoryName: "widgets",
+        branch: "feat/next",
+      });
     });
   });
 });

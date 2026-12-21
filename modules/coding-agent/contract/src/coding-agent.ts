@@ -55,7 +55,10 @@ export const codingAgentSessionContextUsageSchema: CodingAgentSessionContextUsag
   codingAgentSessionContextUsageSchemaDefinition;
 export type CodingAgentSessionContextUsage = z.infer<typeof codingAgentSessionContextUsageSchema>;
 
-/** One branch of a session's branch set with the repository it was declared in. */
+/**
+ * One branch of a session's branch set with the repository it was declared in. An empty
+ * repository is unknown (a name kept before the pairs existed): readers give it the session's.
+ */
 const codingAgentSessionBranchRepositorySchemaDefinition = z
   .object({
     repositoryHost: z.string(),

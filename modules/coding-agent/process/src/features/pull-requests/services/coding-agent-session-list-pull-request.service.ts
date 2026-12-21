@@ -55,10 +55,6 @@ export class CodingAgentSessionListPullRequestService {
   private listBranchDrives(sessions: readonly CodingAgentSession[]): ListBranchDrive[] {
     const drives: ListBranchDrive[] = [];
     for (const session of sessions) {
-      if (!session.repositoryOwner || !session.repositoryName) {
-        continue;
-      }
-
       for (const branch of this.branchRepositoriesOf(session)) {
         drives.push({
           tenantId: session.tenantId,
@@ -76,21 +72,25 @@ export class CodingAgentSessionListPullRequestService {
 
   /**
    * Each branch with the repository it was declared in. A branch with none on record (a row
-   * folded before 00149, or a declaration that named no repository) takes the session's.
+   * folded before 00149 or by an older image, or a declaration that named no repository) takes
+   * the session's, and is dropped when the session has none either.
    */
   private branchRepositoriesOf(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
     const declared = new Set(session.gitBranchRepositories.map((entry) => entry.branch));
-    const undeclared = this.dependencies.assignments
-      .branchesOf(session)
-      .filter((branch) => !declared.has(branch))
-      .map((branch) => ({
-        repositoryHost: session.repositoryHost,
-        repositoryOwner: session.repositoryOwner,
-        repositoryName: session.repositoryName,
-        branch,
-      }));
+    const unknown = [
+      ...session.gitBranchRepositories.filter((entry) => !hasRepository(entry)).map(nameOf),
+      ...this.dependencies.assignments.branchesOf(session).filter((name) => !declared.has(name)),
+    ];
+    const inSession = hasRepository(session)
+      ? unknown.map((branch) => ({
+          repositoryHost: session.repositoryHost,
+          repositoryOwner: session.repositoryOwner,
+          repositoryName: session.repositoryName,
+          branch,
+        }))
+      : [];
 
-    return [...session.gitBranchRepositories, ...undeclared];
+    return [...session.gitBranchRepositories.filter(hasRepository), ...inSession];
   }
 
   private uniqueBranchKeys(
@@ -186,3 +186,11 @@ type ListBranchDrive = {
   repositoryFullName: string;
   headBranch: string;
 };
+
+function hasRepository(entry: { repositoryOwner: string; repositoryName: string }): boolean {
+  return entry.repositoryOwner !== "" && entry.repositoryName !== "";
+}
+
+function nameOf(entry: CodingAgentSessionBranchRepository): string {
+  return entry.branch;
+}

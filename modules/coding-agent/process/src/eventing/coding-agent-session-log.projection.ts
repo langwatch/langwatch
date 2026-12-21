@@ -336,7 +336,7 @@ export class CodingAgentSessionLogProjection {
       gitBranchRepositories:
         branch !== null
           ? this.withBranchRepository({ base, branch, repository })
-          : this.pairsSeededFromNames(base),
+          : (base.gitBranchRepositories ?? []),
     };
     // The context title is codex's prompt-derived name and fills an empty row only. The session
     // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
@@ -364,7 +364,7 @@ export class CodingAgentSessionLogProjection {
     };
   }
 
-  /** A branch with no known repository stays a bare name; readers give it the session's. */
+  /** A branch with no known repository keeps an unknown one; readers give it the session's. */
   private withBranchRepository({
     base,
     branch,
@@ -374,36 +374,37 @@ export class CodingAgentSessionLogProjection {
     branch: string;
     repository: DeclaredRepository;
   }): CodingAgentSessionBranchRepository[] {
-    const pairs = this.pairsSeededFromNames(base);
-    if (repository.repositoryOwner === null || repository.repositoryName === null) {
-      return pairs;
-    }
-    return this.stateProjection.addBranchRepository(pairs, {
-      repositoryHost: repository.repositoryHost ?? "",
-      repositoryOwner: repository.repositoryOwner,
-      repositoryName: repository.repositoryName,
+    const known = repository.repositoryOwner !== null && repository.repositoryName !== null;
+    return this.stateProjection.addBranchRepository(this.pairsKeepingUnpairedNames(base), {
+      repositoryHost: known ? (repository.repositoryHost ?? "") : "",
+      repositoryOwner: known ? (repository.repositoryOwner ?? "") : "",
+      repositoryName: known ? (repository.repositoryName ?? "") : "",
       branch,
     });
   }
 
   /**
-   * The pairs a fold extends. State folded before 00149 holds names only, absent from a cached
-   * entry; those names were driven in the session's repository, so they take it before a new pair.
+   * Names with no pair (cached before 00149, re-folded by an older image, declared with no
+   * repository) keep an unknown repository before a new pair can cover them. Never the
+   * session's: it may have moved, or the name may be a subagent's (pull-request-linkage.feature).
    */
-  private pairsSeededFromNames(base: CodingAgentSessionData): CodingAgentSessionBranchRepository[] {
+  private pairsKeepingUnpairedNames(
+    base: CodingAgentSessionData,
+  ): CodingAgentSessionBranchRepository[] {
     const pairs = base.gitBranchRepositories ?? [];
-    const { repositoryHost, repositoryOwner, repositoryName } = base;
-    if (pairs.length > 0 || repositoryOwner === null || repositoryName === null) return pairs;
-    return base.gitBranches.reduce(
-      (seeded, branch) =>
-        this.stateProjection.addBranchRepository(seeded, {
-          repositoryHost: repositoryHost ?? "",
-          repositoryOwner,
-          repositoryName,
-          branch,
-        }),
-      pairs,
-    );
+    const paired = new Set(pairs.map((entry) => entry.branch));
+    return base.gitBranches
+      .filter((branch) => !paired.has(branch))
+      .reduce(
+        (kept, branch) =>
+          this.stateProjection.addBranchRepository(kept, {
+            repositoryHost: "",
+            repositoryOwner: "",
+            repositoryName: "",
+            branch,
+          }),
+        pairs,
+      );
   }
 
   private foldToolResult({
