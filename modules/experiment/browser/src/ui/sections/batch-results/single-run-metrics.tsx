@@ -1,6 +1,6 @@
 /**
  * The metrics above a single run's table: every evaluator side by side, then cost and latency.
- * Each metric is a strip of dots, one per row, with its average written below it.
+ * Each metric is a strip of dots over a faint average line, with the average written below.
  * Spec: modules/experiment/specs/experiment-single-run-metrics.feature
  */
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
@@ -21,6 +21,7 @@ const DOT_RADIUS = 4;
 const DOT_COLOR = system.token.var("colors.chart.2");
 const SURFACE = system.token.var("colors.bg.subtle");
 const AXIS_COLOR = system.token.var("colors.border");
+const AVERAGE_COLOR = system.token.var("colors.fg.subtle");
 const PAD_Y = 8;
 
 const roundScore = (value: number) => String(Number(value.toFixed(2)));
@@ -46,6 +47,7 @@ const DotStrip = ({ metric }: { metric: MetricDistribution }) => {
   const yOf = (value: number) =>
     PAD_Y + (1 - positionOnAxis({ value, domain: metric.domain })) * plotHeight;
   const spread = STRIP_WIDTH - DOT_RADIUS * 4;
+  const averageY = yOf(metric.average);
   const [low, high] = metric.domain;
   const label = `${metric.name}: average ${formatMetricValue({ kind: metric.kind, value: metric.average })} over ${metric.points.length} rows`;
 
@@ -62,6 +64,17 @@ const DotStrip = ({ metric }: { metric: MetricDistribution }) => {
       <svg width={STRIP_WIDTH} height={STRIP_HEIGHT} style={{ flexShrink: 0 }}>
         <title>{label}</title>
         <line x1={0} x2={0} y1={PAD_Y} y2={STRIP_HEIGHT - PAD_Y} stroke={AXIS_COLOR} />
+        <line
+          x1={2}
+          x2={STRIP_WIDTH - 2}
+          y1={averageY}
+          y2={averageY}
+          stroke={AVERAGE_COLOR}
+          strokeOpacity={0.6}
+          strokeWidth={1}
+          strokeLinecap="round"
+          data-testid="metric-average-line"
+        />
         {metric.points.map((point, index) => (
           <circle
             key={point.rowIndex}
