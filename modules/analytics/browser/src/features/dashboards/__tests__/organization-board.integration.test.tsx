@@ -368,6 +368,22 @@ describe("a board opened at /dashboards/<id>", () => {
           { organizationSlug: BETA.slug, path: "/dashboards/board-org?range=7d" },
         ]);
       });
+
+      /** @scenario "A board of another organization I belong to offers to switch and open it" */
+      it("leaves the old organization's team behind when it switches", async () => {
+        const { host, user } = renderBoard({
+          answer: NOT_HERE,
+          memberships: [ACME, BETA],
+          elsewhere: { [BETA.id]: OPENS_IN_BETA },
+          query: { team: "old", range: "7d" },
+        });
+
+        await user.click(await screen.findByRole("button", { name: "Switch to Beta and open" }));
+
+        expect(host.organizationSwitches).toEqual([
+          { organizationSlug: BETA.slug, path: "/dashboards/board-org?range=7d" },
+        ]);
+      });
     });
 
     describe("given it cannot be opened there either", () => {

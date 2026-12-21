@@ -49,6 +49,9 @@ function DraftBoard() {
   );
 }
 
+/** Query keys naming a place in the organization left: kept, they would send the reader back. */
+const LEFT_BEHIND_KEYS: ReadonlySet<string> = new Set(["org", "team", "project"]);
+
 /** Another organization of the member's may open it; any other answer reads as not found. */
 function NotInThisOrganization() {
   const host = useAnalyticsHost();
@@ -59,7 +62,7 @@ function NotInThisOrganization() {
   const { slug, name } = elsewhere.organization;
   const path = withQueryString({
     path: organizationBoardPath({ dashboardId: params.dashboardId ?? "" }),
-    query,
+    query: Object.fromEntries(Object.entries(query).filter(([key]) => !LEFT_BEHIND_KEYS.has(key))),
   });
   return (
     <OrganizationBoardElsewhere

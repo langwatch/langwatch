@@ -22,8 +22,11 @@ export function useBoardElsewhere(): BoardElsewhere {
     graph: graph.data ?? [],
     organizationId: host.organizationId(),
   });
+  // Not retried: a failing organization would hold the not-available page on a spinner.
   const tries = analyticsApi.useQueries((t) =>
-    organizations.map(({ id }) => t.boards.resolve({ organizationId: id, dashboardId })),
+    organizations.map(({ id }) =>
+      t.boards.resolve({ organizationId: id, dashboardId }, { retry: false }),
+    ),
   );
 
   if (graph.isError) return { kind: "nowhere" };
