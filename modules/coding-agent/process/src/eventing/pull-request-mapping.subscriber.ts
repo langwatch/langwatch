@@ -1,4 +1,8 @@
-import type { CodingAgentProcessingEvent } from "@langwatch/coding-agent-contract";
+import {
+  type CodingAgentProcessingEvent,
+  LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
+  SESSION_CONTEXT_ATTR,
+} from "@langwatch/coding-agent-contract";
 import { throttledWindow, type SubscriberSpec, type TriggerContext } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -30,8 +34,60 @@ const pullRequestMappingStateSchema = z.object({
   repositoryOwner: z.string().nullable(),
   repositoryName: z.string().nullable(),
   gitBranch: z.string().nullable(),
+  // Absent from fold state cached before 00149.
+  gitBranchRepositories: z
+    .array(
+      z.object({
+        repositoryHost: z.string(),
+        repositoryOwner: z.string(),
+        repositoryName: z.string(),
+        branch: z.string(),
+      }),
+    )
+    .optional()
+    .default([]),
 });
 type PullRequestMappingState = z.infer<typeof pullRequestMappingStateSchema>;
+
+/** One repository and branch to map. */
+type PullRequestMappingTarget = Pick<
+  PullRequestMappingState,
+  "repositoryHost" | "repositoryOwner" | "repositoryName" | "gitBranch"
+>;
+
+/** A declared fact's string value, or "" when the record does not carry it. */
+const declaredFact = (facts: Record<string, unknown>, key: string): string => {
+  const value = facts[key];
+  return typeof value === "string" ? value : "";
+};
+
+/**
+ * What one fold maps: the branch this record declared, with the repository the fold kept it in
+ * (a subagent's may differ from the session's), when that pair is mappable; otherwise the
+ * session's own repository and branch, as every other record asks.
+ */
+export function pullRequestMappingTarget(
+  input: { event: CodingAgentProcessingEvent; state: unknown },
+  github: CodingAgentPullRequestMapping,
+): PullRequestMappingTarget {
+  const state = pullRequestMappingStateSchema.parse(input.state);
+  if (input.event.type !== LOG_FACTS_CONTRIBUTED_EVENT_TYPE) return state;
+  const facts = input.event.data.facts;
+  const branch = declaredFact(facts, SESSION_CONTEXT_ATTR.BRANCH);
+  const owner = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_OWNER) || state.repositoryOwner;
+  const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME) || state.repositoryName;
+  const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST) || state.repositoryHost;
+  const kept = state.gitBranchRepositories.find(
+    (pair) =>
+      pair.branch === branch &&
+      pair.repositoryOwner === owner &&
+      pair.repositoryName === name &&
+      pair.repositoryHost === (host ?? ""),
+  );
+  if (kept === undefined) return state;
+  const declared = { ...kept, gitBranch: kept.branch };
+  return shouldMapPullRequests(declared, github) ? declared : state;
+}
 
 /**
  * Pure hot-path guard: most sessions carry no git context (only agents with a
@@ -64,7 +120,7 @@ function pullRequestMappingJobId({
   state,
 }: {
   tenantId: string;
-  state: PullRequestMappingState;
+  state: PullRequestMappingTarget;
 }): string {
   const repository = `${state.repositoryOwner}/${state.repositoryName}`.toLowerCase();
   return `prmap:${tenantId}:${repository}:${state.gitBranch}`;
@@ -76,47 +132,39 @@ function pullRequestMappingGroupKey({
   state,
 }: {
   tenantId: string;
-  state: PullRequestMappingState;
+  state: PullRequestMappingTarget;
 }): string {
   return pullRequestMappingJobId({ tenantId, state });
 }
 
-/** Handler asks GitHub which PRs hosted this session's branch; errors logged/swallowed. */
+/** Handler asks GitHub which PRs hosted the fold's target branch; errors logged/swallowed. */
 export function createPullRequestMappingHandler(
   github: CodingAgentPullRequestMapping,
 ): (
   event: CodingAgentProcessingEvent,
   context: TriggerContext<CodingAgentSessionState>,
 ) => Promise<void> {
-  return async (_event, context) => {
-    const { tenantId, state: foldState } = context;
-    const mapsPullRequests = shouldMapPullRequests(
-      {
-        repositoryHost: foldState.repositoryHost ?? "",
-        repositoryOwner: foldState.repositoryOwner ?? "",
-        repositoryName: foldState.repositoryName ?? "",
-        gitBranch: foldState.gitBranch ?? "",
-      },
-      github,
-    );
-    if (!mapsPullRequests) return;
+  return async (event, context) => {
+    const { tenantId } = context;
+    const target = pullRequestMappingTarget({ event, state: context.state }, github);
+    if (!shouldMapPullRequests(target, github)) return;
 
     try {
       await github.requestBranchMapping({
         tenantId,
-        repositoryHost: foldState.repositoryHost ?? "",
-        repositoryOwner: foldState.repositoryOwner!,
-        repositoryName: foldState.repositoryName!,
-        headBranch: foldState.gitBranch!,
+        repositoryHost: target.repositoryHost ?? "",
+        repositoryOwner: target.repositoryOwner!,
+        repositoryName: target.repositoryName!,
+        headBranch: target.gitBranch!,
       });
     } catch (error) {
       logger.warn(
         {
           error,
           tenantId,
-          repositoryOwner: foldState.repositoryOwner,
-          repositoryName: foldState.repositoryName,
-          gitBranch: foldState.gitBranch,
+          repositoryOwner: target.repositoryOwner,
+          repositoryName: target.repositoryName,
+          gitBranch: target.gitBranch,
         },
         "pull-request mapping failed, non-fatal, the next fold retries it",
       );
@@ -131,22 +179,17 @@ export function createPullRequestMappingSubscriber(
   fold: "codingAgentSession";
   map?: never;
 } {
+  const targetOf = (event: CodingAgentProcessingEvent, state: unknown) =>
+    pullRequestMappingTarget({ event, state }, github);
   return {
     fold: "codingAgentSession",
     runIn: ["worker"],
-    when: (_event, context) =>
-      shouldMapPullRequests(pullRequestMappingStateSchema.parse(context.state), github),
+    when: (event, context) => shouldMapPullRequests(targetOf(event, context.state), github),
     groupKeyFn: (event, state) =>
-      pullRequestMappingGroupKey({
-        tenantId: event.tenantId,
-        state: pullRequestMappingStateSchema.parse(state),
-      }),
+      pullRequestMappingGroupKey({ tenantId: event.tenantId, state: targetOf(event, state) }),
     ...throttledWindow<CodingAgentProcessingEvent>({
       makeId: (event, state) =>
-        pullRequestMappingJobId({
-          tenantId: event.tenantId,
-          state: pullRequestMappingStateSchema.parse(state),
-        }),
+        pullRequestMappingJobId({ tenantId: event.tenantId, state: targetOf(event, state) }),
       windowMs: PULL_REQUEST_MAPPING_WINDOW_MS,
       // Backlogged events can be immediately dispatchable. Keep the live TTL
       // so their identical branch re-asks still collapse after dispatch.

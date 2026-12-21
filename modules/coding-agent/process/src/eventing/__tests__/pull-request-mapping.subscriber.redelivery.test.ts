@@ -10,9 +10,16 @@ import { createTenantId } from "@langwatch/eventing";
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { buildTestCodingAgentProcessingPipeline } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
+import {
+  TestModelProviderService,
+  buildTestCodingAgentProcessingPipeline,
+} from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import { TestGithubService } from "../../__tests__/fixtures/coding-agent.fixture.ts";
-import type { CodingAgentSessionState } from "../coding-agent-session.projection.ts";
+import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
+import {
+  CodingAgentSessionFoldProjection,
+  type CodingAgentSessionState,
+} from "../coding-agent-session.projection.ts";
 import {
   createPullRequestMappingHandler,
   createPullRequestMappingSubscriber,
@@ -54,6 +61,54 @@ const event: CodingAgentProcessingEvent = {
     facts: {},
   },
 };
+
+/** A `langwatch ingest context` declaration, from the main thread or a subagent. */
+function declaration(input: {
+  repositoryName: string;
+  branch: string;
+  subagentId?: string;
+  timeMs: number;
+}): CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE } {
+  const declared = {
+    ...event,
+    id: `evt-${input.timeMs}`,
+    createdAt: input.timeMs,
+    occurredAt: input.timeMs,
+  } as CodingAgentProcessingEvent & { type: typeof LOG_FACTS_CONTRIBUTED_EVENT_TYPE };
+  return {
+    ...declared,
+    data: {
+      ...declared.data,
+      occurredAt: input.timeMs,
+      recordId: `rec-${input.timeMs}`,
+      timeUnixMs: input.timeMs,
+      facts: {
+        "event.name": "langwatch.session_context",
+        "vcs.repository.host": "github.com",
+        "vcs.repository.owner": "acme",
+        "vcs.repository.name": input.repositoryName,
+        "vcs.ref.head.name": input.branch,
+        ...(input.subagentId === undefined ? {} : { agent_id: input.subagentId }),
+      },
+    },
+  };
+}
+
+/** Folds the declarations with the real session projection; returns each event and its state. */
+function foldDeclarations(
+  declarations: readonly ReturnType<typeof declaration>[],
+): { event: ReturnType<typeof declaration>; state: CodingAgentSessionState }[] {
+  const projection = CodingAgentSessionFoldProjection.create({
+    store: { store: async () => {}, get: async () => ({ kind: "empty" as const }) },
+    traceCanonicalisation: ClaudeAnswersTraceCanonicalisation.create(),
+    modelProviders: new TestModelProviderService(() => 0),
+  });
+  let state = projection.init();
+  return declarations.map((declared) => {
+    state = projection.handleCodingAgentSessionLogFactsContributed(declared, state);
+    return { event: declared, state };
+  });
+}
 
 function contextFor(state: CodingAgentSessionState) {
   return {
@@ -285,6 +340,91 @@ describe("pullRequestMapping subscriber", () => {
       const options = registrationWith().options;
 
       expect(options?.deduplication?.shouldSurviveDispatch).toBe(true);
+    });
+  });
+
+  describe("when a subagent declares a branch in another repository", () => {
+    const folds = () =>
+      foldDeclarations([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/subagent-work",
+          subagentId: "agent-a",
+          timeMs: 2_000,
+        }),
+      ]);
+
+    /** @scenario A subagent's branch in another repository has its pull requests mapped */
+    it("requests the mapping for the subagent's repository and branch", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+
+      for (const { event: declared, state } of folds()) {
+        await handler(declared, contextFor(state));
+      }
+
+      expect(github.mappingRequests).toEqual([
+        {
+          tenantId: "project-1",
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "widgets",
+          headBranch: "main",
+        },
+        {
+          tenantId: "project-1",
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "gadgets",
+          headBranch: "feat/subagent-work",
+        },
+      ]);
+    });
+
+    /** @scenario A subagent's branch in another repository has its pull requests mapped */
+    it("keys and groups that job on the subagent's repository and branch", () => {
+      const registration = registrationWith();
+      const [, subagent] = folds();
+      const job = { event: subagent!.event, foldState: subagent!.state };
+
+      expect(registration.options?.makeJobId?.(job)).toBe(
+        "subscriber:pullRequestMapping:prmap:project-1:acme/gadgets:feat/subagent-work",
+      );
+      expect(registration.options?.groupKeyFn?.(job)).toBe(
+        "prmap:project-1:acme/gadgets:feat/subagent-work",
+      );
+    });
+
+    it("maps the session's own branch again on a later record that declares nothing", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const [, subagent] = folds();
+
+      await handler(event, contextFor(subagent!.state));
+
+      expect(github.mappingRequests.map((request) => request.repositoryName)).toEqual(["widgets"]);
+    });
+
+    it("requests no mapping for a subagent's repository on a host this instance cannot answer for", async () => {
+      const github = TestGithubService.create();
+      const handler = createPullRequestMappingHandler(github);
+      const [first] = folds();
+      const elsewhere = declaration({
+        repositoryName: "gadgets",
+        branch: "feat/elsewhere",
+        subagentId: "agent-b",
+        timeMs: 3_000,
+      });
+      elsewhere.data.facts["vcs.repository.host"] = "gitlab.example.com";
+      const [, folded] = foldDeclarations([first!.event, elsewhere]);
+
+      expect(
+        registrationWith().options?.makeJobId?.({ event: elsewhere, foldState: folded!.state }),
+      ).toBe("subscriber:pullRequestMapping:prmap:project-1:acme/widgets:main");
+      await handler(elsewhere, contextFor(folded!.state));
+
+      expect(github.mappingRequests.map((request) => request.headBranch)).toEqual(["main"]);
     });
   });
 });
