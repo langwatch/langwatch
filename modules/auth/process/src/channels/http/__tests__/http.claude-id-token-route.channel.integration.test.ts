@@ -27,8 +27,8 @@ let signingKey: KeyObject;
 const base64urlJson = (value: unknown): string =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
 
-/** Claude's ID token for an address it did not vouch for: `email_verified` left out. */
-const unvouchedIdToken = (nonce: string): string => {
+/** Claude's ID token; unvouched leaves `email_verified` out, as Claude does for an unproven one. */
+const claudeIdToken = ({ nonce, vouched }: { nonce: string; vouched: boolean }): string => {
   const now = Math.floor(Date.now() / 1_000);
   const header = base64urlJson({ alg: "ES256", kid: "claude-key", typ: "JWT" });
   const payload = base64urlJson({
@@ -37,6 +37,7 @@ const unvouchedIdToken = (nonce: string): string => {
     sub: randomUUID(),
     email: "sam@acme.test",
     name: "Sam",
+    ...(vouched ? { email_verified: true } : {}),
     nonce,
     iat: now,
     nbf: now,
@@ -87,6 +88,7 @@ function buildAuth({ guarded }: { guarded: boolean }) {
     baseURL: BASE_URL,
     secret: "test-secret-test-secret-test-secret",
     database: memoryAdapter(db),
+    emailAndPassword: { enabled: true },
     plugins: [
       genericOAuth({
         config: [
@@ -121,7 +123,7 @@ const postIdToken = (auth: ReturnType<typeof buildAuth>["auth"]) => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         provider: "claude",
-        idToken: { token: unvouchedIdToken(nonce), nonce },
+        idToken: { token: claudeIdToken({ nonce, vouched: false }), nonce },
       }),
     }),
   );
@@ -151,6 +153,70 @@ describe("a Claude ID token posted to better-auth's social sign-in", () => {
       expect(db.user).toHaveLength(0);
       expect(db.account).toHaveLength(0);
       expect(db.session).toHaveLength(0);
+    });
+  });
+});
+
+const signedInCookie = async ({ auth, db }: ReturnType<typeof buildAuth>) => {
+  const response = await auth.handler(
+    new Request(`${BASE_URL}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "sam@acme.test", password: "a-long-password-1", name: "Sam" }),
+    }),
+  );
+  for (const user of db.user) user.emailVerified = true;
+  return response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+};
+
+const postLinkIdToken = ({
+  auth,
+  cookie,
+}: {
+  auth: ReturnType<typeof buildAuth>["auth"];
+  cookie: string;
+}) => {
+  const nonce = randomUUID();
+  return auth.handler(
+    new Request(`${BASE_URL}/api/auth/link-social`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        provider: "claude",
+        idToken: { token: claudeIdToken({ nonce, vouched: true }), nonce },
+      }),
+    }),
+  );
+};
+
+describe("a Claude ID token posted to better-auth's link-social", () => {
+  describe("given better-auth on its own", () => {
+    it("would link a Claude account from it, which is the route this hook closes", async () => {
+      const { auth, db } = buildAuth({ guarded: false });
+      const cookie = await signedInCookie({ auth, db });
+
+      const response = await postLinkIdToken({ auth, cookie });
+
+      expect(response.status).toBe(200);
+      expect(db.account.some((account) => account.providerId === "claude")).toBe(true);
+    });
+  });
+
+  describe("given the before-hook this channel mounts", () => {
+    /** @scenario "A Claude ID token handed to better-auth directly is refused" */
+    it("refuses it for a signed-in person and links nothing", async () => {
+      const { auth, db } = buildAuth({ guarded: true });
+      const cookie = await signedInCookie({ auth, db });
+      const accountsBefore = db.account.length;
+      const response = await postLinkIdToken({ auth, cookie });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "CLAUDE_ID_TOKEN_UNSUPPORTED" });
+      expect(db.account).toHaveLength(accountsBefore);
+      expect(db.account.some((account) => account.providerId === "claude")).toBe(false);
     });
   });
 });
