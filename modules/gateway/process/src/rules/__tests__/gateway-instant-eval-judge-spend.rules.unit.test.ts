@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { gatewayPricedSpendOfJudge } from "../gateway-instant-eval-judge-spend.rules.ts";
+import { pricedSpendCommandData } from "../gateway-spend-command.rules.ts";
 
 const FACT: InstantEvalJudgeSpendPricedEventData = {
   tenantId: "organization-1",
@@ -36,6 +37,32 @@ describe("given a judge's priced fact", () => {
 
       expect(row.requestType).toBe(LANGWATCH_MODELS_REQUEST_TYPE);
       expect(row.costNanoUsd).toBe(FACT.priceNanoUsd);
+    });
+  });
+
+  describe("when it carries the output tokens the answer reported", () => {
+    /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+    it("keeps them on the row, beside the input tokens, at the same price", () => {
+      const row = gatewayPricedSpendOfJudge({
+        fact: { ...FACT, outputTokens: 7, billedAs: "model_call" },
+        teamId: "team-1",
+      });
+
+      expect(row).toMatchObject({ inputTokens: 1_000, outputTokens: 7 });
+      expect(row.costNanoUsd).toBe(FACT.priceNanoUsd);
+    });
+  });
+
+  describe("when it was written before facts carried output tokens", () => {
+    /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+    it("writes a row with no output tokens, which the ledger stores as 0", () => {
+      const row = gatewayPricedSpendOfJudge({ fact: FACT, teamId: "team-1" });
+
+      expect(row.outputTokens ?? 0).toBe(0);
+      expect(pricedSpendCommandData(row)).toMatchObject({
+        cost_nano_usd: FACT.priceNanoUsd,
+        usage: { input_tokens: FACT.inputTokens, output_tokens: 0 },
+      });
     });
   });
 
