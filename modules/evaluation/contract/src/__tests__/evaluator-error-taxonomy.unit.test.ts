@@ -1,0 +1,131 @@
+/** @see modules/evaluation/specs/evaluator-error-taxonomy.feature */
+import { describe, expect, it } from "vitest";
+
+import {
+  evaluatorErrorTextOf,
+  evaluatorFailureCauseSchema,
+  evaluatorFailureHintOf,
+  evaluatorFailureKindSchema,
+  evaluatorFailureOf,
+  scrubbedErrorText,
+} from "../evaluator-failure.ts";
+
+/** Real provider and evaluator texts; the 401 bodies were captured from OpenAI and Gemini. */
+const CASES = [
+  [
+    "Error code: 401 - {'error': {'message': 'Incorrect API key provided: sk-bogus******7890. You can find your API key at https://platform.openai.com/account/api-keys.', 'type': 'invalid_request_error', 'code': 'invalid_api_key'}}",
+    "evaluator_credential_invalid",
+  ],
+  [
+    '400 {"error":{"message":"API key not valid. Please pass a valid API key."}}',
+    "evaluator_credential_invalid",
+  ],
+  ["Provider openai is not enabled", "evaluator_model_disabled"],
+  [
+    "Model openai/gpt-5-nano is not in the models list for openai, please select another model for running this evaluation",
+    "evaluator_model_disabled",
+  ],
+  [
+    "litellm.NotFoundError: OpenAIException - The model `gpt-5-nano` has been deprecated, learn more here: https://platform.openai.com/docs/deprecations",
+    "evaluator_model_retired",
+  ],
+  [
+    "litellm.NotFoundError: The model `gpt-nonexistent` does not exist or you do not have access to it.",
+    "evaluator_model_retired",
+  ],
+  ["This model version has reached the end of its life.", "evaluator_model_retired"],
+  [
+    "Error code: 429 - {'error': {'message': 'You exceeded your current quota, please check your plan and billing details.', 'code': 'insufficient_quota'}}",
+    "evaluator_out_of_credit",
+  ],
+  [
+    "Error code: 400 - Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+    "evaluator_out_of_credit",
+  ],
+  ["402 budget_exceeded: the virtual key's monthly budget is spent", "evaluator_out_of_credit"],
+  ["Error code: 429 - Rate limit reached for gpt-6-luna in organization", "evaluator_rate_limited"],
+  [
+    "Evaluator input is too large, shorten the text sent to this evaluator",
+    "evaluator_input_too_large",
+  ],
+  ["This model's maximum context length is 128000 tokens", "evaluator_input_too_large"],
+  ["This trace has no contexts, so the evaluator skipped it", "evaluator_missing_field"],
+  ["answer is required for ragas/faithfulness evaluator", "evaluator_missing_field"],
+  [
+    '400 {"detail":[{"type":"string_type","loc":["body","data",0,"output"],"msg":"Input should be a valid string"}]}',
+    "evaluator_output_format",
+  ],
+  ["The judge model answered without calling the verdict tool", "evaluator_no_verdict"],
+  [
+    "The evaluator model openai/gpt-6-luna answered without calling the function, so no verdict could be read from the `evaluation` function call.",
+    "evaluator_no_verdict",
+  ],
+  ['500 {"detail":"Internal Server Error"}', "evaluator_internal_error"],
+  ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
+  ["Request timed out", "evaluator_timeout"],
+] as const;
+
+describe("evaluatorFailureOf", () => {
+  /** @scenario "Each failure cause lands in its own category with a plain message" */
+  it.each(CASES)("files %j under %s, stored as its plain sentence", (raw, cause) => {
+    expect(evaluatorFailureOf(raw).cause).toBe(cause);
+
+    const stored = evaluatorErrorTextOf(raw);
+    expect(stored).toBe(evaluatorFailureHintOf(cause));
+    expect(stored).not.toMatch(/sk-|Error code|litellm|\{|https?:/);
+    expect(stored).not.toMatch(/—/);
+  });
+
+  /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */
+  it.each(CASES)("reads the stored text of %j back as %s", (raw, cause) => {
+    const stored = evaluatorErrorTextOf(raw);
+
+    expect(evaluatorFailureOf(stored).cause).toBe(cause);
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
+  /** @scenario "An unnamed failure keeps one plain line of its own message" */
+  it("keeps one plain line of an unnamed failure, with no address or host", () => {
+    const raw =
+      'ValueError: boom\n  File "/app/evaluator.py", line 3\nwhile calling http://langevals.svc.cluster.local:5562/evaluate';
+    const stored = evaluatorErrorTextOf(raw);
+
+    expect(evaluatorFailureOf(raw).cause).toBe("evaluator_error");
+    expect(stored).toBe("ValueError: boom");
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    expect(evaluatorErrorTextOf("failed against langevals.default.svc:5562")).toBe(
+      "failed against [host]",
+    );
+    expect(scrubbedErrorText("failed against langevals.default.svc.")).toBe(
+      "failed against [host].",
+    );
+    expect(evaluatorErrorTextOf("ECONNREFUSED http://10.0.0.4:5562/evaluate")).toBe(
+      evaluatorFailureHintOf("evaluator_provider_unavailable"),
+    );
+  });
+
+  /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */
+  it("names the cause a JSON message only shows once its newline is read", () => {
+    const stored = evaluatorErrorTextOf('{"message":"rate\\nlimit"}');
+
+    expect(stored).toBe(evaluatorFailureHintOf("evaluator_rate_limited"));
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
+  it("scrubs a long dotted message in linear time", () => {
+    const raw = `${"a.".repeat(40_000)}com`;
+    const started = performance.now();
+
+    expect(scrubbedErrorText(raw)).toBe(raw);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  /** @scenario "The evaluate API's kind never grows past the names its SDKs know" */
+  it("maps every cause to one of the six published kinds", () => {
+    expect(evaluatorFailureKindSchema.options).toHaveLength(6);
+    for (const cause of evaluatorFailureCauseSchema.options) {
+      const { kind } = evaluatorFailureOf(evaluatorFailureHintOf(cause));
+      expect(evaluatorFailureKindSchema.options).toContain(kind);
+    }
+  });
+});

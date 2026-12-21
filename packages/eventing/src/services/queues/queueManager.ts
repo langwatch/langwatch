@@ -342,6 +342,7 @@ export class QueueManager<EventType extends Event = Event> {
     string,
     EventSourcedQueueProcessor<Record<string, unknown>>
   >();
+  private readonly commandDefaultDelays = new Map<string, number | undefined>();
   private readonly jobQueueClosers = new Map<string, () => Promise<void>>();
   private handlerCount = 0;
   private subscriberCount = 0;
@@ -485,6 +486,7 @@ export class QueueManager<EventType extends Event = Event> {
         queued: {
           delay: options?.delay ?? lane.delay,
           deduplication: deduplication ? routedDeduplication(deduplication) : undefined,
+          exemptFromBacklogBound: options?.exemptFromBacklogBound ?? lane.exemptFromBacklogBound,
         },
       };
     };
@@ -833,6 +835,7 @@ export class QueueManager<EventType extends Event = Event> {
       getTenantId,
       preflightGroupKey: this.buildPreflightGroupKey(jobPath),
       scoreFn: () => nowEpochMs(),
+      exemptFromBacklogBound: true,
       process: (job) => onRefold(projectionName, job),
       spanAttributes: (job) => ({
         "projection.name": projectionName,
@@ -942,6 +945,7 @@ export class QueueManager<EventType extends Event = Event> {
       this.registerPreflightAggregateTargets(identities),
     );
     this.commandQueues.set(this.key("command", cmdName), validatingFacade);
+    this.commandDefaultDelays.set(cmdName, lane.delay);
   }
 
   /** Builds the job lane (parse, group key, score, process/processBatch) for one command. */
@@ -1060,6 +1064,7 @@ export class QueueManager<EventType extends Event = Event> {
           disabled?: boolean;
           delay?: number;
           deduplication?: DeduplicationStrategy<FullSubscriberJob<EventType>>;
+          onExhausted?: ExhaustedOutcome;
         };
       }
     >,
@@ -1108,6 +1113,7 @@ export class QueueManager<EventType extends Event = Event> {
           });
         },
         delay: subscriberDef.options?.delay,
+        onExhausted: subscriberDef.options?.onExhausted,
         deduplication: dedupOverEitherBody({
           deduplication: resolveDeduplicationStrategy(
             subscriberDef.options?.deduplication,
@@ -1197,6 +1203,11 @@ export class QueueManager<EventType extends Event = Event> {
     return this.commandQueues.get(this.key("command", commandName)) as
       | EventSourcedQueueProcessor<Payload>
       | undefined;
+  }
+
+  /** The delay a command's lane applies when a send names none. */
+  getCommandDefaultDelay(commandName: string): number | undefined {
+    return this.commandDefaultDelays.get(commandName);
   }
 
   getCommandQueues(): Map<string, EventSourcedQueueProcessor<Record<string, unknown>>> {

@@ -46,6 +46,10 @@ import { z } from "zod";
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
+import {
+  type WorkflowVersionNotice as WorkflowVersionNoticeModel,
+  workflowVersionNoticeOf,
+} from "../../../model/workflow-version-notice.ts";
 import { DEFAULT_EMBEDDINGS_MODEL } from "../../../model/workflow/platform-defaults.ts";
 import type { EvaluatorCategoryId } from "../../blocks/evaluator-category-picker.tsx";
 import {
@@ -57,6 +61,7 @@ import { FormServerError } from "../../elements/workflow/studio-host/errors.tsx"
 import { WorkflowCardLink } from "../../elements/workflow/workflow-card.tsx";
 import DynamicZodForm from "../checks/dynamic-zod-form.tsx";
 import { EvaluatorMappingsSection } from "./evaluator-mappings-section.tsx";
+import { WorkflowVersionNotice } from "./workflow-version-notice.tsx";
 
 // Stable module-level reference (not an inline JSX literal): ComparisonConfigForm
 // re-syncs its draft whenever this `value` prop's REFERENCE changes, so a fresh
@@ -155,9 +160,12 @@ export type EvaluatorEditorController = {
       }
     | undefined;
   isWorkflowEvaluator: boolean;
+  /** Whether the workflow publishes a version other than the one the evaluator runs. */
+  workflowVersionNotice: WorkflowVersionNoticeModel;
   hasSettings: boolean;
   settingsSchema: z.ZodTypeAny | undefined;
   projectSlug: string | undefined;
+  projectId: string | undefined;
   hasUnsavedChanges: boolean;
   isSaving: boolean;
   isValid: boolean;
@@ -546,9 +554,11 @@ export function useEvaluatorEditorController(
     isLoadingEvaluator: evaluatorQuery.isLoading || (!evaluatorId && resolvedDefaultsLoading),
     workflowCard,
     isWorkflowEvaluator,
+    workflowVersionNotice: workflowVersionNoticeOf(evaluatorQuery.data),
     hasSettings,
     settingsSchema,
     projectSlug: project?.slug,
+    projectId: project?.id,
     hasUnsavedChanges,
     isSaving,
     isValid,
@@ -619,6 +629,9 @@ export function EvaluatorGateSection({
 export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEditorController }) {
   const {
     form,
+    evaluatorId,
+    projectId,
+    workflowVersionNotice,
     evaluatorType,
     evaluatorDef,
     effectiveEvaluatorDef,
@@ -747,6 +760,13 @@ export function EvaluatorEditorBody({ controller }: { controller: EvaluatorEdito
                 />
               }
             />
+            {evaluatorId && projectId && (
+              <WorkflowVersionNotice
+                notice={workflowVersionNotice}
+                evaluatorId={evaluatorId}
+                projectId={projectId}
+              />
+            )}
           </VStack>
         )}
 

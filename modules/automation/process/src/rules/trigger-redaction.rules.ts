@@ -5,6 +5,7 @@
  */
 import {
   annotationQueueProvider,
+  labelProvider,
   datasetProvider,
   emailProvider,
   InvalidActionParamsError,
@@ -60,6 +61,7 @@ const CHANNEL_SCHEMAS: Record<TriggerActionValue, ZodType> = {
   [TriggerAction.SEND_WEBHOOK]: webhookProvider.actionParamsSchema,
   [TriggerAction.ADD_TO_DATASET]: datasetProvider.actionParamsSchema,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueProvider.actionParamsSchema,
+  [TriggerAction.ADD_LABEL]: labelProvider.actionParamsSchema,
 };
 
 /** Every field name any channel delivers by: one channel's field is delivery wherever found. */

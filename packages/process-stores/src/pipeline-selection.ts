@@ -16,6 +16,8 @@ export interface PipelineSettings {
   readonly queueTenantCap?: string | undefined;
   /** LANGWATCH_DISPATCH_GLOBAL_BUDGET as written; absent or "0" keeps the fixed cap. */
   readonly queueGlobalBudget?: string | undefined;
+  /** LANGWATCH_DISPATCH_TENANT_BACKLOG_BOUND as written; absent keeps 20000, "0" turns it off. */
+  readonly queueTenantBacklogBound?: string | undefined;
 }
 
 /** Only the settings the operator stated; an absent one leaves the queue's own default. */
@@ -24,6 +26,7 @@ function queuePolicyOf(settings: PipelineSettings): GroupQueuePolicy {
     globalConcurrency: settings.queueConcurrency,
     tenantConcurrencyCap: settings.queueTenantCap,
     globalConcurrencyBudget: settings.queueGlobalBudget,
+    tenantBacklogBound: settings.queueTenantBacklogBound,
   });
   return {
     ...(resolved.globalConcurrency === undefined
@@ -35,6 +38,9 @@ function queuePolicyOf(settings: PipelineSettings): GroupQueuePolicy {
     ...(resolved.globalConcurrencyBudget === undefined
       ? {}
       : { globalConcurrencyBudget: resolved.globalConcurrencyBudget }),
+    ...(resolved.tenantBacklogBound === undefined
+      ? {}
+      : { tenantBacklogBound: resolved.tenantBacklogBound }),
     ...(settings.queueDrainTimeoutMs === undefined
       ? {}
       : { drainTimeoutMs: settings.queueDrainTimeoutMs }),

@@ -414,16 +414,42 @@ describe("useModelProviderForm()", () => {
       });
     });
 
-    describe("when the key field is cleared", () => {
-      /** @scenario Clearing a stored API key enables Save */
-      it("marks the form dirty, so the credential can be removed", () => {
+    describe("when the key field is emptied", () => {
+      /** @scenario An emptied secret field keeps the stored secret */
+      it("is no edit: the stored key stays and Save stays off", () => {
         const { result } = openForm();
 
         act(() => {
           result.current[1].setCustomKey("OPENAI_API_KEY", "");
         });
 
+        expect(result.current[0].isDirty).toBe(false);
+      });
+    });
+
+    describe("when the stored key is removed", () => {
+      /** @scenario Removing a stored secret is an explicit action */
+      it("marks the form dirty and lists the key as removed", () => {
+        const { result } = openForm();
+
+        act(() => {
+          result.current[1].removeSecret("OPENAI_API_KEY");
+        });
+
         expect(result.current[0].isDirty).toBe(true);
+        expect(result.current[0].removedSecrets).toEqual(["OPENAI_API_KEY"]);
+      });
+    });
+
+    describe("when the user types into the masked key field", () => {
+      it("keeps only what was typed, never the mask", () => {
+        const { result } = openForm();
+
+        act(() => {
+          result.current[1].setCustomKey("OPENAI_API_KEY", `${MASKED_KEY_PLACEHOLDER}sk-typed`);
+        });
+
+        expect(result.current[0].customKeys.OPENAI_API_KEY).toBe("sk-typed");
       });
     });
 

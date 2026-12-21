@@ -70,6 +70,7 @@ type tenantView struct {
 	LastProvisioning *ProvisioningOutcome `json:"lastProvisioning"`
 	Scale            scaleView            `json:"scale"`
 	Signing          signingView          `json:"signing"`
+	Claude           ClaudeSettings       `json:"claude"`
 }
 
 func (s *Server) handleAPITenant(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +95,7 @@ func (s *Server) handleAPITenant(w http.ResponseWriter, r *http.Request) {
 		LastProvisioning: t.LastProvisioning(),
 		Scale:            scaleViewOf(t),
 		Signing:          signingViewOf(t),
+		Claude:           t.Claude(),
 	})
 }
 
@@ -104,6 +106,8 @@ type signInUser struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 	Href  string `json:"href"`
+	// Note is what the provider will do with this person, when that is not simply "sign in".
+	Note string `json:"note,omitempty"`
 }
 
 // signInView is the account picker, or the reason authorize refused to show it.
@@ -143,16 +147,18 @@ func (s *Server) handleAPISignIn(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, view)
 		return
 	}
+	claude := t.Claude()
 	for _, u := range t.Users() {
 		if !u.Active {
 			continue
 		}
 		hinted := maps.Clone(query)
 		hinted.Set("login_hint", u.ID)
-		view.Users = append(view.Users, signInUser{
-			Name: u.DisplayName(), Email: u.Email,
-			Href: authorizePath + "?" + hinted.Encode(),
-		})
+		user := signInUser{Name: u.DisplayName(), Email: u.Email, Href: authorizePath + "?" + hinted.Encode()}
+		if view.Provider == "claude" {
+			user.Note = claude.claudeNote(u)
+		}
+		view.Users = append(view.Users, user)
 	}
 	cancelled := maps.Clone(query)
 	cancelled.Set("cancel", "1")

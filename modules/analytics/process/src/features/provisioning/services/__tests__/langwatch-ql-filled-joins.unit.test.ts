@@ -94,19 +94,19 @@ describe("given a server whose declarations copy is not marked filled", () => {
 describe("given a server whose declarations copy is marked filled", () => {
   /** @scenario "coding_session_events reads the declarations copy once coding-agent marks it filled" */
   it("joins the declarations from the copy, read FINAL", () => {
-    expect(statements([CODING_AGENT_SESSION_DECLARATIONS_TABLE]).get(EVENTS_VIEW)).toContain(
-      `FROM ${COPY} FINAL\n  WHERE EventKind IN `,
-    );
+    const sql = statements([CODING_AGENT_SESSION_DECLARATIONS_TABLE]).get(EVENTS_VIEW);
+    expect(sql?.replace(/\s+/g, " ")).toContain(`FROM ${COPY} FINAL WHERE EventKind IN `);
   });
 
   /** @scenario "coding_session_events reads the declarations copy once coding-agent marks it filled" */
   it("bounds the floored twin's copy read to the sessions the session events hold from the floor", () => {
-    expect(
-      statements([CODING_AGENT_SESSION_DECLARATIONS_TABLE]).get(flooredViewName(EVENTS_VIEW)),
-    ).toContain(
-      `FROM ${COPY} FINAL\n  WHERE EventKind IN ` +
-        "('user_prompt', 'attributes_declared', 'prompt_attributes_declared')\n" +
-        "    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM " +
+    const sql = statements([CODING_AGENT_SESSION_DECLARATIONS_TABLE]).get(
+      flooredViewName(EVENTS_VIEW),
+    );
+    expect(sql?.replace(/\s+/g, " ")).toContain(
+      `FROM ${COPY} FINAL WHERE EventKind IN ` +
+        "('user_prompt', 'attributes_declared', 'prompt_attributes_declared') " +
+        "AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM " +
         `${DATABASE}.coding_agent_session_events WHERE TimeUnixMs >= ${FLOOR})`,
     );
   });

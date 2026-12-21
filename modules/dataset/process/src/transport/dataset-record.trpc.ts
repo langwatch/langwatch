@@ -65,6 +65,8 @@ export const datasetRecordTrpcTransport: TrpcRouterDeclaration<
       page: input.page,
       limit: input.limit,
       search: input.search,
+      columnFilters: input.columnFilters,
+      sort: input.sort,
     }),
   )
 

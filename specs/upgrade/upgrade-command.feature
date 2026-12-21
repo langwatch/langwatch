@@ -491,6 +491,16 @@ Feature: The upgrade command
     And a provisioning that exits non-zero fails the reconciler "langwatchql"
 
   @integration
+  Scenario: The session view upgrade step triggers LangWatchQL reconciliation on worker startup
+    Given the ledger is current for the previous worker image
+    And the new image adds only the blocking session view refresh step
+    When the new worker asks to serve
+    Then it runs the in-process upgrade and becomes eligible to serve once the step is done
+    And that run invokes LangWatchQL provisioning once through the tasks app
+    And a provisioning failure is recorded on the run without reopening the step
+    And a worker on the current ledger does not retry reconciliation just by asking to serve again
+
+  @integration
   Scenario: Running an older image marks completed background steps pending again
     Given the ledger records a succeeded upgrade to 3.22.0 with a done background step of 3.22.0
     When the upgrade runs from a 3.21.0 image

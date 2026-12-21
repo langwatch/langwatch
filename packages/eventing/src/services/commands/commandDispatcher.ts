@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 
+import { GroupQueueError } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 
 import type { Command, CommandHandler } from "../../commands/command.ts";
@@ -13,7 +14,11 @@ import type { TenantId } from "../../domain/tenantId.ts";
 import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { EventSchema } from "../../domain/types.ts";
-import { incrementEsCommandTotal, observeEsCommandDuration } from "../../metrics.ts";
+import {
+  type CommandOutcome,
+  incrementEsCommandTotal,
+  observeEsCommandDuration,
+} from "../../metrics.ts";
 import type { CommandSerializationOptions } from "../../pipeline/staticBuilder.types.ts";
 import type { DeduplicationStrategy } from "../../queues/index.ts";
 import type { EventStoreReadContext } from "../../stores/eventStore.types.ts";
@@ -22,6 +27,13 @@ import { EventUtils } from "../../utils/event.utils.ts";
 import { QueuedCommandPayloadInvalidError, ValidationError } from "../errorHandling.ts";
 
 const dispatchLogger = createLogger("langwatch:event-sourcing:command-dispatcher");
+
+/** A planned wait the queue re-runs (group-queue specs/planned-wait.feature) counts as waiting. */
+function failedOutcomeOf(error: unknown): CommandOutcome {
+  return error instanceof GroupQueueError && error.waiting && error.retryable
+    ? "waiting"
+    : "failed";
+}
 
 /**
  * Parameters for the extracted processCommand function.
@@ -69,7 +81,10 @@ function keyEventsByJob<EventType extends Event>({
  * {@link ValidationError} otherwise. Shared by {@link processCommand} and
  * {@link processCommandBatch} so they reject malformed output identically.
  */
-function validateHandlerEvents(events: unknown, commandType: CommandType): void {
+function validateHandlerEvents<E>(
+  events: readonly E[] | undefined,
+  commandType: CommandType,
+): asserts events is readonly E[] {
   if (!events) {
     throw new ValidationError({
       reason: `Command handler for "${commandType}" returned undefined. Handler must return an array of events.`,
@@ -233,7 +248,7 @@ export async function processCommand<EventType extends Event, Payload extends Te
     observeEsCommandDuration(pipelineName, commandType, durationMs);
   } catch (error) {
     const durationMs = performance.now() - commandStartTime;
-    incrementEsCommandTotal(pipelineName, commandType, "failed");
+    incrementEsCommandTotal(pipelineName, commandType, failedOutcomeOf(error));
     observeEsCommandDuration(pipelineName, commandType, durationMs);
     throw error;
   }
@@ -286,6 +301,27 @@ function resolveBatchTenantId(args: {
   return tenantId;
 }
 
+/** Runs a handler's own batch path once, counting every command as attempted before it runs. */
+async function handleWhole<EventType extends Event, Payload>({
+  handler,
+  commands,
+  progress,
+}: {
+  handler: (commands: readonly Command<Payload>[]) => Promise<EventType[][]>;
+  commands: readonly Command<Payload>[];
+  progress: BatchProgress;
+}): Promise<EventType[][]> {
+  progress.attempted += commands.length;
+  const handled = await handler(commands);
+  if (!Array.isArray(handled) || handled.length !== commands.length) {
+    throw new ValidationError({
+      reason: `Batch handler answered ${Array.isArray(handled) ? handled.length : "no"} results for ${commands.length} commands`,
+      field: "events",
+    });
+  }
+  return handled;
+}
+
 /**
  * Handle and collect events for every validated payload in dispatch order.
  * `progress.attempted` counts validated payloads so the
@@ -304,18 +340,22 @@ async function handleBatchCommands<
 
   const handledCommands: Command<Payload>[] = [];
   const allEvents: EventType[] = [];
-  for (const [position, validated] of validatedPayloads.entries()) {
-    const payloadTenantId = createTenantId(String(validated.tenantId));
-    const aggregateId = getAggregateId(validated);
-
-    progress.attempted++;
-    const command = createCommand({
-      tenantId: payloadTenantId,
-      aggregateId,
+  const commands = validatedPayloads.map((validated) =>
+    createCommand({
+      tenantId: createTenantId(String(validated.tenantId)),
+      aggregateId: getAggregateId(validated),
       type: commandType,
       data: validated,
-    });
-    const handled = await handler.handle(command);
+    }),
+  );
+  // Asked with `in`, so a handler without a batch path (a test fixture too) is called per command.
+  const batched =
+    "handleBatch" in handler && handler.handleBatch
+      ? await handleWhole({ handler: handler.handleBatch.bind(handler), commands, progress })
+      : undefined;
+  for (const [position, command] of commands.entries()) {
+    if (!batched) progress.attempted++;
+    const handled = batched ? batched[position] : await handler.handle(command);
     validateHandlerEvents(handled, commandType);
     const events = keyEventsByJob({ events: handled, jobId: params.jobIds?.[position] });
     // Only a command that contributed events is "handled" for cleanup,
@@ -377,7 +417,7 @@ async function persistBatch<EventType extends Event, Payload extends TenantScope
  */
 function emitBatchMetrics<EventType extends Event, Payload extends TenantScopedPayload>(args: {
   params: ProcessCommandBatchParams<EventType, Payload>;
-  outcome: "completed" | "failed";
+  outcome: CommandOutcome;
   attempted: number;
   durationMs: number;
 }): void {
@@ -426,7 +466,7 @@ export async function processCommandBatch<
   } catch (error) {
     emitBatchMetrics({
       params,
-      outcome: "failed",
+      outcome: failedOutcomeOf(error),
       attempted: progress.attempted,
       durationMs: performance.now() - batchStartTime,
     });

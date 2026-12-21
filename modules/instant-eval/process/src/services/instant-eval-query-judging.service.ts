@@ -11,12 +11,12 @@ import type {
 } from "@langwatch/instant-eval-contract";
 import type {
   InstantEvalJudgeCostCeiling,
-  InstantEvalJudgeRouteRequest,
   InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   INSTANT_EVAL_PRICING,
   NANO_USD_PER_USD,
+  SEARCH_ROUTE,
   instantEvalCostUsd,
   instantEvalPriceUsd,
   instantEvalRoutedQueryCeilingNanoUsd,
@@ -26,7 +26,10 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import { instantEvalRunQuestions } from "../rules/instant-eval-run-questions.rules.ts";
+import {
+  type InstantEvalRunQuestion,
+  instantEvalRunQuestions,
+} from "../rules/instant-eval-run-questions.rules.ts";
 import { instantEvalQueryReservationId } from "../rules/instant-eval-spend-outcome.rules.ts";
 import type { InstantEvalDecisionModelJudgeService } from "./instant-eval-decision-model-judge.service.ts";
 import type { InstantEvalFreeBudgetService } from "./instant-eval-free-budget.service.ts";
@@ -38,9 +41,6 @@ import type {
 import type { InstantEvalJudgedSpendService } from "./instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 import type { InstantEvalSearchRoutingService } from "./instant-eval-search-routing.service.ts";
-
-/** The route a routed judged query sends: the table picks its slot and mode. */
-const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
 /** How one query is judged: unrouted, or routed under its cost ceiling. */
 type InstantEvalQueryRouting =
@@ -58,7 +58,7 @@ export class InstantEvalQueryJudgingService {
       spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
       holdPricing: () => Promise<InstantEvalPricing>;
       queryTokenBudget: number;
-      searchRouting: Pick<InstantEvalSearchRoutingService, "isRouted">;
+      searchRouting: Pick<InstantEvalSearchRoutingService, "isQueryRouted">;
       ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
       now: () => Instant;
     },
@@ -84,7 +84,7 @@ export class InstantEvalQueryJudgingService {
     /** Input tokens one query may send: the ceiling it is held at and refused past. */
     queryTokenBudget: number;
     /** Whether a project's queries send the search route, behind its own flag. */
-    searchRouting: Pick<InstantEvalSearchRoutingService, "isRouted">;
+    searchRouting: Pick<InstantEvalSearchRoutingService, "isQueryRouted">;
     /** Whether a project judges on its own decision model, which never sends the route. */
     ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
     now?: () => Instant;
@@ -116,7 +116,7 @@ export class InstantEvalQueryJudgingService {
     const { budget, gatewayBudget, queryTokenBudget } = this.options;
     await gatewayBudget.assertWithinGatewayBudget({ projectId });
     const reservationId = instantEvalQueryReservationId();
-    const routing = await this.#routingOf({ projectId });
+    const routing = await this.#routingOf({ projectId, questions });
     const priceUsd = routing.isRouted
       ? this.#ceilingPriceOf(routing.ceilingNanoUsd)
       : await this.#holdPriceOf(queryTokenBudget);
@@ -147,11 +147,21 @@ export class InstantEvalQueryJudgingService {
   }
 
   /**
-   * Routed behind the project's own flag, under a fresh ceiling for this query alone. A project on
-   * its own decision model is never routed (ADR-190 decision 13), so it is not held at the ceiling.
+   * Routed behind the queries flag, or the routed flag where the leaf says the questions route,
+   * under a fresh ceiling for this query alone. A project on its own decision model
+   * is never routed (ADR-190 decision 13), so it is not held at the ceiling.
    */
-  async #routingOf({ projectId }: { projectId: string }): Promise<InstantEvalQueryRouting> {
-    if (!(await this.options.searchRouting.isRouted({ projectId }))) return { isRouted: false };
+  async #routingOf({
+    projectId,
+    questions,
+  }: {
+    projectId: string;
+    questions: readonly InstantEvalRunQuestion[];
+  }): Promise<InstantEvalQueryRouting> {
+    const asked = questions.map(({ question }) => question);
+    if (!(await this.options.searchRouting.isQueryRouted({ projectId, questions: asked }))) {
+      return { isRouted: false };
+    }
     if (await this.options.ownModels.isOwnDecisionModel({ projectId })) return { isRouted: false };
     const ceilingNanoUsd = instantEvalRoutedQueryCeilingNanoUsd({
       queryTokenBudget: this.options.queryTokenBudget,

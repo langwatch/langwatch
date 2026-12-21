@@ -183,3 +183,46 @@ export function llmJudgeOmissionNoteOf({
 }): string {
   return `${omittedTokens} tokens were omitted from the middle of the content to fit the maximum of ${budget} tokens.`;
 }
+
+/** For the stable heading, the section headings and the task's pointers to them. */
+const STABLE_OVERHEAD_TOKENS = 64;
+/** Below this much room per stable value, the stable block is left out. */
+const MIN_STABLE_SECTION_TOKENS = 64;
+
+/**
+ * The stable values cut, keeping both ends, to half of the room the text every run sends leaves
+ * (the system turn, the task as written), so the cut is the same on every trace (ADR-249).
+ */
+export function llmJudgeFittedStableOf<Section extends { text: string }>({
+  sections,
+  budget,
+  reservedTexts,
+  perTraceContent = true,
+}: {
+  sections: readonly Section[];
+  budget: number;
+  reservedTexts: readonly string[];
+  /** False when the run has no per-trace content: a block too large to keep may take the room. */
+  perTraceContent?: boolean;
+}): Section[] {
+  if (sections.length === 0) return [];
+  const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
+  const room = (budget - reserved - STABLE_OVERHEAD_TOKENS) * (1 - TOKEN_COUNT_SLACK);
+  // The per-trace content keeps half the room, and never less than its minimum.
+  const contentFloor = Math.ceil(MIN_CONTENT_TOKENS / (1 - TOKEN_COUNT_SLACK));
+  const shareOf = (stableRoom: number) =>
+    Math.floor(stableRoom / sections.length) - FIELD_OVERHEAD_TOKENS;
+  const traceIndependent = shareOf(Math.min(room / 2, room - contentFloor));
+  // Only a stable-only run that would otherwise lose the block takes the whole room.
+  const share =
+    traceIndependent < MIN_STABLE_SECTION_TOKENS && !perTraceContent
+      ? shareOf(room)
+      : traceIndependent;
+  // Too little room for a useful stable block: the run judges as if nothing were stable.
+  if (share < MIN_STABLE_SECTION_TOKENS) return [];
+  return sections.map((section) =>
+    estimateTokensFromBytes(section.text) <= share
+      ? section
+      : { ...section, text: cutKeepingEnds({ text: section.text, maxTokens: share }).text },
+  );
+}

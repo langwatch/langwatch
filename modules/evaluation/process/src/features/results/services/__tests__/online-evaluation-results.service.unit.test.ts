@@ -127,7 +127,7 @@ async function serviceOver({
     listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
     getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
   };
-  return { service: reads, findBuckets };
+  return { service: reads, findBuckets, repository };
 }
 
 describe("OnlineEvaluationResultsService", () => {
@@ -166,6 +166,22 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.totals.costUsd).toBeCloseTo(1);
       expect(summary?.costPerDayUsd).toBeCloseTo(0.5);
       expect(summary?.runsPerDay).toBeCloseTo(1);
+    });
+
+    /** @scenario "The list says when each evaluation last ran" */
+    it("reads the newest run of the week, and none for an evaluation that did not run", async () => {
+      const yesterday = NOW_MS - DAY_MS;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "idle" })],
+        runs: [
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday - DAY_MS }),
+          run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
     });
 
     /** @scenario "A caller without cost:view reads every cost as null" */
@@ -210,6 +226,33 @@ describe("OnlineEvaluationResultsService", () => {
 
       expect(summary?.totals.costUsd).toBeNull();
       expect(summary?.costPerDayUsd).toBeNull();
+    });
+
+    /** @scenario "The list reports the share of judge input the prompt cache served" */
+    it("reads the cache read tokens over every judge input token of the week", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", judgeInputTokens: 2500, judgeCacheReadTokens: 2000 }),
+          run({ evaluatorId: "judge", judgeInputTokens: 1500, judgeCacheReadTokens: 1000 }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.promptCacheShare).toBeCloseTo(0.75);
+    });
+
+    /** @scenario "An evaluation whose runs recorded no judge tokens has no prompt cache share" */
+    it("leaves the share unknown when no run recorded judge tokens", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "quiet" })],
+        runs: [run({ evaluatorId: "judge", passed: true, judgeInputTokens: null })],
+      });
+
+      const evaluations = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(evaluations.map((summary) => summary.promptCacheShare)).toEqual([null, null]);
     });
 
     /** @scenario "A capped evaluation shows when it runs again" */
@@ -394,6 +437,80 @@ describe("OnlineEvaluationResultsService", () => {
         }),
       ).rejects.toBeInstanceOf(MonitorNotFoundError);
       expect(findBuckets).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
+    it("reads the memory twin's error and skip reasons, most frequent first, cut at 200", async () => {
+      const refused = "The judge model refused the request.";
+      const long = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          ...Array.from({ length: 3 }, () =>
+            run({ evaluatorId: "judge", status: "error", error: refused }),
+          ),
+          run({ evaluatorId: "judge", status: "error", error: ` ${long} ` }),
+          run({ evaluatorId: "judge", status: "skipped", details: "No output to judge." }),
+          run({ evaluatorId: "judge", status: "processed", passed: true, details: "Fine." }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons).toEqual([
+        { status: "error", message: refused, count: 3 },
+        { status: "error", message: `${long.slice(0, 200)}…`, count: 1 },
+        { status: "skipped", message: "No output to judge.", count: 1 },
+      ]);
+    });
+
+    /** @scenario "Texts that read the same once cut count as one reason" */
+    it("counts texts that read the same once cut as one reason, and shows no key text", async () => {
+      const shared = `The judge answered in a shape it could not read. ${"x".repeat(250)}`;
+      // Built at run time so secret scanners do not read a fixture as a real key.
+      const fakeKey = ["sk", "proj", "abcdefghijklmnop1234"].join("-");
+      const leaked = `Error code: 401 - Incorrect API key provided: ${fakeKey}`;
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", status: "error", error: `${shared} first` }),
+          run({ evaluatorId: "judge", status: "error", error: `${shared} second` }),
+          run({ evaluatorId: "judge", status: "error", error: leaked }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.failureReasons?.map((reason) => reason.count)).toEqual([2, 1]);
+      expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
+    });
+
+    it("reads the rest of the tab when the failure reasons cannot be read", async () => {
+      const { service, repository } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+      });
+      vi.spyOn(repository, "findFailureReasons").mockRejectedValue(new Error("query timed out"));
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      expect(results.totals).toBeDefined();
+      expect(results.failureReasons).toBeUndefined();
     });
 
     it("charts a week by the day, each version apart and all together", async () => {

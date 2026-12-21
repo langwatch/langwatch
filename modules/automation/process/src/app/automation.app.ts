@@ -8,6 +8,7 @@ import { AuthzApi } from "@langwatch/authz-contract";
  * @see adrs/001-automation-service-boundary.md
  */
 import {
+  automationBrowserConfig,
   automationServerConfig,
   AutomationApi as AutomationApiToken,
   InvalidUnsubscribeTokenError,
@@ -24,6 +25,10 @@ import {
   automationApiDeactivateProjectTriggersInputSchema,
   type AutomationApiUpdateTriggerFiltersInput,
   type AutomationApiUpsertInput,
+  type AutomationApiCopyFollowUpActionsInput,
+  type AutomationApiDescribeQueryInput,
+  type AutomationApiSaveFollowUpActionsInput,
+  type TriggerQueryDescription,
   type AutomationApiFireHistoryInput,
   type AutomationApiTriggerScope,
   type NextFiring,
@@ -36,6 +41,7 @@ import {
   type AutomationTestFireAuthor,
   type UnsubscribeChannel,
   type AutomationListRow,
+  type PublicTrigger,
   type AutomationPersistCapCount,
   type AutomationServerConfig,
   type CreateTriggerCommand,
@@ -67,6 +73,7 @@ import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands, ProcessStore, RetentionPolicyResolver } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import type { ResolvedTokens } from "@langwatch/module";
 import {
@@ -91,6 +98,7 @@ import type { AutomationTestFire } from "../channels/automation-test-fire.channe
 import type { AutomationChannels } from "../channels/automation.channels.ts";
 import { SlackWebApiDeliveryChannel } from "../channels/slack/slack.web-api-delivery.channel.ts";
 import { OutboxAutomationAuditSink } from "../eventing/automation-audit.intent.ts";
+import type { AutomationMicrobatchPipeline } from "../eventing/automation-microbatch.pipeline.ts";
 import type { AutomationTraceErasurePipeline } from "../eventing/automation-trace-erasure.pipeline.ts";
 import {
   createAutomationsPipeline,
@@ -99,10 +107,16 @@ import {
 import type { AutomationScheduledIntent } from "../eventing/graph-alert-sweep.intent.ts";
 import type { ReportDispatcher } from "../eventing/report-schedule.intent.ts";
 import type { AutomationSettlementExecutor } from "../eventing/trigger-settlement.intent.ts";
+import { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
+import { TriggerQueryRowsService } from "../features/dataset-rows/services/trigger-query-rows.service.ts";
 import type { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphAlertNotifierService } from "../features/graph-alert/services/automation-graph-alert-notifier.service.ts";
 import { GraphTriggerHeartbeatService } from "../features/graph-alert/services/graph-trigger-heartbeat.service.ts";
 import { AutomationGraphService } from "../features/graph-alert/services/trigger-graph.service.ts";
+import { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
+import { AutomationMicrobatchClockService } from "../features/microbatch/services/automation-microbatch-clock.service.ts";
+import { AutomationMicrobatchQueueService } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
+import { AutomationMicrobatchRunService } from "../features/microbatch/services/automation-microbatch-run.service.ts";
 import { ReportDispatcherService } from "../features/report/services/report-dispatcher.service.ts";
 import { ReportScheduleService } from "../features/report/services/report-schedule.service.ts";
 import { AutomationMatchRecordMetricsService } from "../features/runaway/services/automation-match-record-metrics.service.ts";
@@ -135,6 +149,9 @@ import { AutomationSlackConnectionService } from "../features/slack/services/aut
 import { AutomationSlackDirectoryUnavailableService } from "../features/slack/services/automation-slack-directory-unavailable.service.ts";
 import { SlackConnectionMigrationService } from "../features/slack/services/slack-connection-migration.service.ts";
 import { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
+import { ValueAlertDeliveryService } from "../features/value-alert/services/value-alert-delivery.service.ts";
+import { ValueAlertEvaluatorService } from "../features/value-alert/services/value-alert-evaluator.service.ts";
+import { ValueAlertSweepService } from "../features/value-alert/services/value-alert-sweep.service.ts";
 import { SlackConnectionMigration } from "../migrations/legacy-import.slack-connection.migration.ts";
 import type { AutomationPersistCapRepository } from "../repositories/automation-persist-cap.repository.ts";
 import type { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
@@ -149,6 +166,7 @@ import { AutomationAuditSinkService } from "../services/automation-audit-sink.se
 import { AutomationAuthoringService } from "../services/automation-authoring.service.ts";
 import { AutomationEvaluationSubscriberService } from "../services/automation-evaluation-subscriber.service.ts";
 import { AutomationEvaluationTriggerFilterService } from "../services/automation-evaluation-trigger-filter.service.ts";
+import { AutomationFollowUpActionsService } from "../services/automation-follow-up-actions.service.ts";
 import { AutomationNotificationDeliveryUnavailableService } from "../services/automation-notification-delivery-unavailable.service.ts";
 import { AutomationNotificationDeliveryService } from "../services/automation-notification-delivery.service.ts";
 import { AutomationOpsReadsService } from "../services/automation-ops-reads.service.ts";
@@ -164,6 +182,7 @@ import { AutomationTestFireService } from "../services/automation-test-fire.serv
 import { AutomationTraceErasureService } from "../services/automation-trace-erasure.service.ts";
 import { AutomationTraceFilterCompilerService } from "../services/automation-trace-filter-compiler.service.ts";
 import { AutomationTraceTriggerCatalogueService } from "../services/automation-trace-trigger-catalogue.service.ts";
+import { AutomationUpsertService } from "../services/automation-upsert.service.ts";
 import {
   type AutomationWebhookStoredParams,
   AutomationWebhookSecretsService,
@@ -171,12 +190,21 @@ import {
 import { AutomationService, type AutomationLogger } from "../services/automation.service.ts";
 import { DatasetTraceMapperService } from "../services/dataset-trace-mapper.service.ts";
 import { TriggerFilterValidationService } from "../services/trigger-filter-validation.service.ts";
+import { TriggerFollowUpLifecycleService } from "../services/trigger-follow-up-lifecycle.service.ts";
 import {
   TriggerJsonTextUnwrapService,
   type TriggerJsonTextCounts,
   type TriggerJsonTextUnwrapInput,
 } from "../services/trigger-json-text-unwrap.service.ts";
 import { TriggerLatestEvaluationService } from "../services/trigger-latest-evaluation.service.ts";
+import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
+import { TriggerQueryFlagService } from "../services/trigger-query-flag.service.ts";
+import {
+  TriggerQueryMigrationService,
+  type TriggerQueryMigrationCheckpoint,
+  type TriggerQueryMigrationCounts,
+} from "../services/trigger-query-migration.service.ts";
+import { TriggerQueryService } from "../services/trigger-query.service.ts";
 import {
   HmacUnsubscribeTokenAdapter,
   type UnsubscribeTokenVerifier,
@@ -326,6 +354,7 @@ type AutomationComposedInfrastructure = AutomationInfrastructure &
 type AutomationSettlement = Readonly<{
   settlement: AutomationSettlementExecutor;
   scheduledIntents: AutomationScheduledIntent;
+  batchAlerts: BatchAlertService;
 }>;
 
 /** How often the unauthenticated unsubscribe pair may be asked, per caller. */
@@ -357,6 +386,8 @@ type AutomationDependencies = Readonly<{
   /** Where a webhook action's attempt is sent and logged; webhook owns the log (ADR-167). */
   webhooks: typeof WebhookApi;
   retention: typeof DataRetentionApi;
+  /** Whether a project's triggers may hold a query (release_online_evaluations_editor). */
+  flags: typeof FeatureFlagApi;
 }>;
 
 /** Peers only `create` composes (settlement's and mail's); `fromInfrastructure` never sees them. */
@@ -396,11 +427,19 @@ interface AutomationAppCollaborators {
   publicBaseUrl: string | undefined;
   evaluations: AutomationEvaluationSubscriberService;
   triggerMatches: AutomationTriggerMatchDispatcherService;
+  /** The one-minute micro-batch of triggers only ClickHouse can check (actions.md 6.4). */
+  microbatch: AutomationMicrobatchClockService;
   reportSchedules: ReportScheduleService;
   settlement: AutomationSettlement | undefined;
   traceErasure: AutomationTraceErasureService;
   /** Staff investigation reads over sent alerts (ADR-202). */
   opsReads: AutomationOpsReadsService;
+  /** An online evaluation's follow-up actions: counted, and deleted with it (actions.md 6.7). */
+  followUps: TriggerFollowUpLifecycleService;
+  /** Follow-up actions read, saved as a set and copied by the evaluation editor. */
+  followUpActions: AutomationFollowUpActionsService;
+  /** Plans and describes a trigger's query (trigger-query.feature). */
+  triggerQueries: TriggerQueryService;
 }
 
 /** The stored row as the operator table renders it: no project id, plus the automation's name. */
@@ -439,8 +478,11 @@ export class AutomationModule implements AutomationApi {
     webhooks: WebhookApi,
     /** Each tenant's retention, which the trigger event rows are stamped with. */
     retention: DataRetentionApi,
+    /** Whether a project's triggers may hold a query (release_online_evaluations_editor). */
+    flags: FeatureFlagApi,
   };
   static readonly config = automationServerConfig;
+  static readonly publicConfig = automationBrowserConfig.project;
   /** Unsubscribe links are signed with auth's session key, as main signed them (§6). */
   static readonly secrets = { unsubscribe: sessionSecret } as const;
 
@@ -518,6 +560,12 @@ export class AutomationModule implements AutomationApi {
         slackConnections,
       });
       automation.#triggerJsonText = TriggerJsonTextUnwrapService.create({ triggers });
+      automation.#triggerQueryMigration = TriggerQueryMigrationService.create({
+        traces: setup.dependencies.traces,
+        analytics: setup.dependencies.analytics,
+        triggers,
+        clock: { now: () => nowInstant() },
+      });
       return automation;
     });
   }
@@ -656,9 +704,18 @@ export class AutomationModule implements AutomationApi {
       slackConnections: infrastructure.slackConnections,
     });
 
+    const { batchAlerts, ...valueAlerts } = AutomationModule.#composeValueAlerts(
+      setup,
+      infrastructure,
+    );
     return {
       settlement: AutomationSettlementDispatchService.create({
         automation: ledger,
+        notifyCaps: repositories.notifyCaps,
+        monitorGate: TriggerMonitorGateService.create({
+          monitors: dependencies.monitors,
+          now: () => clock.now(),
+        }),
         projects: dependencies.projects,
         traces: dependencies.traces,
         baseHost,
@@ -667,6 +724,11 @@ export class AutomationModule implements AutomationApi {
           traces: dependencies.traces,
           traceFilters: dependencies.traces,
           evaluationFilters: dependencies.evaluations,
+          spans: dependencies.traces,
+          queryFlag: TriggerQueryFlagService.create({
+            flags: dependencies.flags,
+            projects: dependencies.projects,
+          }),
         }),
         persistActions: AutomationPersistActionService.create({
           automation: ledger,
@@ -676,7 +738,13 @@ export class AutomationModule implements AutomationApi {
           writer: PersistActionWriterService.create({
             datasets: dependencies.datasets,
             annotations: dependencies.annotations,
+            labels: dependencies.traces,
           }),
+          queryRows: TriggerQueryRowsService.create({
+            analytics: dependencies.analytics,
+            evaluations: dependencies.evaluations,
+          }),
+          evaluations: dependencies.evaluations,
         }),
         delivery: infrastructure.delivery,
         emailCaps: infrastructure.emailCaps,
@@ -701,6 +769,71 @@ export class AutomationModule implements AutomationApi {
           logger,
         }),
         graphActivity: automation.#automation,
+        valueAlerts,
+      }),
+      batchAlerts,
+    };
+  }
+
+  /**
+   * The alerts on a query's value the graph alert sweep checks, and the alerts on a batch-level
+   * evaluation's settled windows, which share their delivery and incidents (ADR-263).
+   */
+  static #composeValueAlerts(
+    setup: AutomationSetup,
+    infrastructure: AutomationComposedInfrastructure,
+  ): {
+    sweep: ValueAlertSweepService;
+    evaluator: ValueAlertEvaluatorService;
+    batchAlerts: BatchAlertService;
+  } {
+    const { dependencies, repositories } = setup;
+    const latestEvaluations = TriggerLatestEvaluationService.create({
+      repository: repositories.latestEvaluations,
+      logger,
+    });
+    const flag = TriggerQueryFlagService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
+    const monitorGate = TriggerMonitorGateService.create({
+      monitors: dependencies.monitors,
+      now: () => infrastructure.clock.now(),
+    });
+    const delivery = {
+      incidents: repositories.valueAlertIncidents,
+      projects: dependencies.projects,
+      notifier: infrastructure.notifier,
+      slackDestinations: infrastructure.slackDestinations,
+      dispatchErrors: infrastructure.dispatchErrors,
+      logger,
+      baseHost: infrastructure.publicBaseUrl ?? "",
+    };
+    return {
+      sweep: ValueAlertSweepService.create({
+        incidents: repositories.valueAlertIncidents,
+        triggers: repositories.triggers,
+        latestEvaluations,
+        flag,
+        logger,
+      }),
+      evaluator: ValueAlertEvaluatorService.create({
+        ...delivery,
+        triggers: repositories.triggers,
+        monitorGate,
+        analytics: dependencies.analytics,
+        latestEvaluations,
+        clock: infrastructure.clock,
+      }),
+      batchAlerts: BatchAlertService.create({
+        flag,
+        triggers: repositories.triggers,
+        monitorGate,
+        incidents: repositories.valueAlertIncidents,
+        delivery: ValueAlertDeliveryService.create(delivery),
+        latestEvaluations,
+        clock: infrastructure.clock,
+        logger,
       }),
     };
   }
@@ -744,6 +877,10 @@ export class AutomationModule implements AutomationApi {
       slackConnections: infrastructure.slackConnections,
       dispatchErrors: infrastructure.dispatchErrors,
       latestEvaluations,
+      queryFlag: TriggerQueryFlagService.create({
+        flags: dependencies.flags,
+        projects: dependencies.projects,
+      }),
       runaway: infrastructure.runaway,
       clock: infrastructure.clock,
       baseHost: infrastructure.publicBaseUrl ?? "",
@@ -777,34 +914,86 @@ export class AutomationModule implements AutomationApi {
     });
 
     const triggerMatches = AutomationTriggerMatchDispatcherService.create();
+    const triggerQueryFlag = TriggerQueryFlagService.create({
+      flags: dependencies.flags,
+      projects: dependencies.projects,
+    });
     const filterValidation = TriggerFilterValidationService.create({
       evaluators: dependencies.evaluators,
       monitors: dependencies.monitors,
+    });
+    const triggerCatalogue = AutomationTraceTriggerCatalogueService.create({
+      triggers: repositories.triggers,
+      clock: infrastructure.clock,
+    });
+    const monitorGate = TriggerMonitorGateService.create({
+      monitors: dependencies.monitors,
+      now: () => infrastructure.clock.now(),
+    });
+    const triggerQueries = TriggerQueryService.create({
+      analytics: dependencies.analytics,
+      monitors: dependencies.monitors,
+      triggers: repositories.triggers,
+      flag: triggerQueryFlag,
+    });
+    const authoringCollaborators = {
+      automation,
+      rules,
+      monitors: dependencies.monitors,
+      monitorGate,
+      providers: infrastructure.providers,
+      slackChannels: infrastructure.slackChannels,
+      slackDestinations: infrastructure.slackDestinations,
+      slackConnections: infrastructure.slackConnections,
+      traceFilters: infrastructure.traceFilters,
+      limits: infrastructure.limits,
+      filterValidation,
+      logger: infrastructure.logger,
+      queries: triggerQueries,
+    };
+    const authoring = AutomationAuthoringService.create(authoringCollaborators);
+    const followUpActions = AutomationFollowUpActionsService.create({
+      triggers: repositories.triggers,
+      upserts: AutomationUpsertService.create(authoringCollaborators),
+      authoring,
+      automation,
+      queries: triggerQueries,
+      logger: infrastructure.logger,
+    });
+    const microbatch = AutomationMicrobatchClockService.create({
+      runner: AutomationMicrobatchRunService.create({
+        queue: repositories.microbatchQueue,
+        triggers: triggerCatalogue,
+        monitorGate,
+        queryFlag: triggerQueryFlag,
+        analytics: dependencies.analytics,
+        traces: dependencies.traces,
+        triggerMatches,
+      }),
     });
 
     return new AutomationModule({
       automation,
       rules,
-      authoring: AutomationAuthoringService.create({
-        automation,
-        rules,
-        monitors: dependencies.monitors,
-        providers: infrastructure.providers,
-        slackChannels: infrastructure.slackChannels,
-        slackDestinations: infrastructure.slackDestinations,
-        slackConnections: infrastructure.slackConnections,
-        traceFilters: infrastructure.traceFilters,
-        limits: infrastructure.limits,
-        filterValidation,
-        logger: infrastructure.logger,
-      }),
+      authoring,
+      followUpActions,
+      triggerQueries,
       publicApi: AutomationPublicApiService.create({
         automation,
+        monitorGate,
         rules,
         providers: infrastructure.providers,
         slackConnections: infrastructure.slackConnections,
         slackDestinations: infrastructure.slackDestinations,
         filterValidation,
+        queries: triggerQueries,
+        queryMigration: TriggerQueryMigrationService.create({
+          traces: dependencies.traces,
+          analytics: dependencies.analytics,
+          triggers: repositories.triggers,
+          clock: infrastructure.clock,
+        }),
+        queryFlag: triggerQueryFlag,
         history: repositories.history,
         traceFilters: infrastructure.traceFilters,
         limits: infrastructure.limits,
@@ -817,18 +1006,22 @@ export class AutomationModule implements AutomationApi {
       limits: infrastructure.limits,
       publicBaseUrl: infrastructure.publicBaseUrl,
       evaluations: AutomationEvaluationSubscriberService.create({
-        triggers: AutomationTraceTriggerCatalogueService.create({
-          triggers: repositories.triggers,
-          clock: infrastructure.clock,
-        }),
+        triggers: triggerCatalogue,
         graphActivity: automation,
         traces: dependencies.traces,
         evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
         triggerMatches,
         matchRecordMetrics: AutomationMatchRecordMetricsService.create(),
         runs: dependencies.evaluations,
+        queryFlag: triggerQueryFlag,
+        microbatchQueue: AutomationMicrobatchQueueService.create({
+          queue: repositories.microbatchQueue,
+        }),
+        monitorGate,
+        labels: TriggerLabelRemovalService.create({ labels: dependencies.traces }),
       }),
       triggerMatches,
+      microbatch,
       reportSchedules,
       settlement: undefined,
       traceErasure: AutomationTraceErasureService.create({ sends: repositories.triggers }),
@@ -837,6 +1030,11 @@ export class AutomationModule implements AutomationApi {
         processStore: repositories.processStore,
         evaluationFilters: AutomationEvaluationTriggerFilterService.create(dependencies.traces),
         now: () => infrastructure.clock.now(),
+      }),
+      followUps: TriggerFollowUpLifecycleService.create({
+        triggers: repositories.triggers,
+        automation,
+        copies: followUpActions,
       }),
     });
   }
@@ -854,9 +1052,11 @@ export class AutomationModule implements AutomationApi {
   readonly #publicBaseUrl: string | undefined;
   readonly #evaluations: AutomationEvaluationSubscriberService;
   readonly #triggerMatches: AutomationTriggerMatchDispatcherService;
+  readonly #microbatch: AutomationMicrobatchClockService;
   readonly #reportSchedules: ReportScheduleService;
   #slackClaims: AutomationSlackClaimReconcileService | undefined;
   #triggerJsonText: TriggerJsonTextUnwrapService | undefined;
+  #triggerQueryMigration: TriggerQueryMigrationService | undefined;
   #settlement: AutomationSettlement | undefined;
   #reportDispatcher: ReportDispatcher | undefined;
   #tenantRetention: RetentionPolicyResolver | undefined;
@@ -864,6 +1064,9 @@ export class AutomationModule implements AutomationApi {
   #reportInstances: Pick<ProcessStore, "findByRef"> | undefined;
   readonly #traceErasure: AutomationTraceErasureService;
   readonly #opsReads: AutomationOpsReadsService;
+  readonly #followUpActions: AutomationFollowUpActionsService;
+  readonly #triggerQueries: TriggerQueryService;
+  readonly #followUps: TriggerFollowUpLifecycleService;
 
   private constructor(collaborators: AutomationAppCollaborators) {
     this.#automation = collaborators.automation;
@@ -878,10 +1081,14 @@ export class AutomationModule implements AutomationApi {
     this.#publicBaseUrl = collaborators.publicBaseUrl;
     this.#evaluations = collaborators.evaluations;
     this.#triggerMatches = collaborators.triggerMatches;
+    this.#microbatch = collaborators.microbatch;
     this.#reportSchedules = collaborators.reportSchedules;
     this.#settlement = collaborators.settlement;
     this.#traceErasure = collaborators.traceErasure;
     this.#opsReads = collaborators.opsReads;
+    this.#followUpActions = collaborators.followUpActions;
+    this.#triggerQueries = collaborators.triggerQueries;
+    this.#followUps = collaborators.followUps;
   }
 
   /** automation_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -914,8 +1121,21 @@ export class AutomationModule implements AutomationApi {
       reports: this.#reportDispatcher,
       reportRuns: this.#reportSchedules,
       peerReactions: this.#evaluations,
+      followUps: this.#followUps,
       tenantRetention: this.#tenantRetention,
     });
+  }
+
+  /** The pipeline `automation_microbatch` registers: the one-minute clock and its runs. */
+  microbatchPipeline(input: {
+    deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  }): AutomationMicrobatchPipeline {
+    return this.#microbatch.pipeline(input);
+  }
+
+  /** Binds the micro-batch pipeline's own sender. */
+  connectMicrobatchCommands(commands: EventingCommands<AutomationMicrobatchPipeline>): void {
+    this.#microbatch.connect(commands);
   }
 
   /** Binds the registered `automations` pipeline's own senders. */
@@ -954,6 +1174,22 @@ export class AutomationModule implements AutomationApi {
     return this.#triggerJsonText.unwrap(input);
   }
 
+  /** Moves old trigger conditions onto statements where they prove equal (ADR-258). */
+  migrateTriggersToQueries(input: {
+    from?: TriggerQueryMigrationCheckpoint;
+    dryRun: boolean;
+    signal?: AbortSignal;
+    onPage?: (checkpoint: TriggerQueryMigrationCheckpoint) => Promise<void>;
+  }): Promise<TriggerQueryMigrationCounts> {
+    if (!this.#triggerQueryMigration) {
+      throw new Error(
+        "This AutomationModule was composed from already-built services, so it holds no trigger " +
+          "query migration: compose it through AutomationModule.create to run that step.",
+      );
+    }
+    return this.#triggerQueryMigration.migrate(input);
+  }
+
   // -- reads -----------------------------------------------------------------
 
   /** Every automation in the project, deleted rows excluded by the service. */
@@ -964,6 +1200,13 @@ export class AutomationModule implements AutomationApi {
   /** Every automation the list renders, redacted and enriched. */
   listAutomations(input: { projectId: string }): Promise<AutomationListRow[]> {
     return this.#authoring.listRows(input);
+  }
+
+  findPausedWithEvaluation(input: {
+    projectId: string;
+    triggers: readonly { id: string; monitorId?: string | null }[];
+  }): Promise<string[]> {
+    return this.#authoring.findPausedWithEvaluation(input);
   }
 
   /** One automation, or null when the project does not have it. */
@@ -1022,6 +1265,11 @@ export class AutomationModule implements AutomationApi {
   /** The monitors an automation's conditions name. */
   getMonitorsByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {
     return this.#monitors.getAllByIds(input);
+  }
+
+  /** How many automations go with an online evaluation when it is deleted. */
+  countFollowUpActions(input: { projectId: string; monitorId: string }): Promise<number> {
+    return this.#followUps.count(input);
   }
 
   /** The plan's daily ceiling on persist actions. */
@@ -1121,6 +1369,31 @@ export class AutomationModule implements AutomationApi {
     return this.#authoring.save({ input, author });
   }
 
+  /** Parse only: the plan a save of this query would store, or why it would be refused. */
+  describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription> {
+    return this.#triggerQueries.describe(input);
+  }
+
+  /** An online evaluation's live follow-up actions, redacted, oldest first. */
+  findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]> {
+    return this.#followUpActions.findFollowUpActions(input);
+  }
+
+  /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
+  saveFollowUpActions(
+    input: AutomationApiSaveFollowUpActionsInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger[]> {
+    return this.#followUpActions.saveFollowUpActions(input, author);
+  }
+
+  /** A replicated evaluation's copy of its source's follow-up actions. */
+  copyFollowUpActions(
+    input: AutomationApiCopyFollowUpActionsInput,
+  ): Promise<{ copied: number; skipped: number }> {
+    return this.#followUpActions.copyFollowUpActions(input);
+  }
+
   /** Pausing and resuming, including the report's calendar entry. */
   setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
     return this.#authoring.setActive(input);
@@ -1148,7 +1421,7 @@ export class AutomationModule implements AutomationApi {
    * scheduled-report entry, always both. A calendar entry left behind keeps
    * waking the scheduler forever. Idempotent for one that was never a report.
    */
-  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<Trigger> {
+  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<PublicTrigger> {
     return this.#publicApi.getRedactedById(input);
   }
 
@@ -1160,7 +1433,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     actorId: string;
     input: AutomationRestCreateInput;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.create(input);
   }
 
@@ -1169,7 +1442,7 @@ export class AutomationModule implements AutomationApi {
     triggerId: string;
     actorId: string;
     input: AutomationRestUpdateInput;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.update(input);
   }
 
@@ -1177,7 +1450,7 @@ export class AutomationModule implements AutomationApi {
     projectId: string;
     triggerId: string;
     active: boolean;
-  }): Promise<Trigger> {
+  }): Promise<PublicTrigger> {
     return this.#publicApi.setActive(input);
   }
 

@@ -16,6 +16,7 @@ export const KSUID_RESOURCES = {
   EVENT: "event",
   EXPERIMENT: "experiment",
   EXPERIMENT_RUN_RESULT: "exprunresult",
+  EXPERIMENT_RESULT_FEEDBACK: "expresultfb",
   MODEL_DEFAULT_CONFIG: "mdcfg",
   MODEL_DEFAULT_CONFIG_SCOPE: "mdcs",
   MODEL_PROVIDER: "provider",

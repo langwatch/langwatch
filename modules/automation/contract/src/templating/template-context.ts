@@ -37,8 +37,12 @@ export interface TemplateProjectVars {
 }
 
 export interface TemplateDigestVars {
-  /** Number of matches in this dispatch. 1 for immediate, N for a digest. */
+  /** Matches in this dispatch, unlisted ones included. 1 for immediate, N for a digest. */
   count: number;
+  /** Matches past the automation's daily ceiling: counted here, never listed in `matches`. */
+  unlisted: number;
+  /** Where the unlisted matches can be looked at; null when nothing is unlisted. */
+  tracesUrl: string | null;
   /** ISO-8601 window bounds for a digest; null for an immediate dispatch. */
   windowStart: string | null;
   windowEnd: string | null;
@@ -109,9 +113,9 @@ export interface GraphAlertTemplateContext {
   /** ISO-8601 timestamp the evaluator considered to be "now". */
   occurredAt: string;
   /** Same enum the evaluator carries (`real-time` / `heartbeat-absence`
-   *  / `heartbeat-resolve`). Surfaced so a custom template can branch on
-   *  it if needed. */
-  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve";
+   *  / `heartbeat-resolve` / `scheduled-check` for a query's value).
+   *  Surfaced so a custom template can branch on it if needed. */
+  reason: "real-time" | "heartbeat-absence" | "heartbeat-resolve" | "scheduled-check";
   /** The metric's recent numeric history (chronological, oldest first) —
    *  the buckets the evaluator read around the alert window. Templates can
    *  iterate this to render their own representation (a table, an ASCII
@@ -274,12 +278,15 @@ export function buildGraphAlertTemplateContext({
     name: string;
     alertType: "INFO" | "WARNING" | "CRITICAL" | null;
   };
-  graph: { id: string; name: string };
+  /** `url` links an alert with no graph to the page it watches; a graph links to the graph. */
+  graph: { id: string; name: string; url?: string };
   metric: { label: string; seriesName: string };
   condition: {
     operator: string;
     threshold: number;
     timePeriodMinutes: number;
+    /** Names the period when it is not a rolling one, e.g. a batch's own window. */
+    periodLabel?: string;
   };
   currentValue: number;
   occurredAt: Instant;
@@ -295,11 +302,13 @@ export function buildGraphAlertTemplateContext({
   baseHost: string;
 }): GraphAlertTemplateContext {
   const projectUrl = `${baseHost}/${project.slug}`;
-  const baseGraphUrl = matchUrl({
-    baseHost,
-    projectSlug: project.slug,
-    graphId: graph.id,
-  });
+  const baseGraphUrl =
+    graph.url ??
+    matchUrl({
+      baseHost,
+      projectSlug: project.slug,
+      graphId: graph.id,
+    });
   const graphUrl = window
     ? `${baseGraphUrl}?startDate=${encodeURIComponent(toDate(window.start).toISOString())}&endDate=${encodeURIComponent(toDate(window.end).toISOString())}`
     : baseGraphUrl;
@@ -334,7 +343,7 @@ export function buildGraphAlertTemplateContext({
       operatorLabel: operatorLabel(condition.operator),
       threshold: condition.threshold,
       timePeriodMinutes: condition.timePeriodMinutes,
-      timePeriodLabel: timePeriodLabel(condition.timePeriodMinutes),
+      timePeriodLabel: condition.periodLabel ?? timePeriodLabel(condition.timePeriodMinutes),
     },
     currentValue,
     occurredAt: toDate(occurredAt).toISOString(),
@@ -427,6 +436,8 @@ export function buildTemplateContext({
   baseHost,
   matches,
   window,
+  unlisted = 0,
+  unlistedTracesUrl,
 }: {
   /** Caller-supplied trigger vars *without* `editUrl` — we derive it here
    *  from `baseHost` + project slug + trigger id so the template author
@@ -440,6 +451,10 @@ export function buildTemplateContext({
   baseHost: string;
   matches: TemplateMatchInput[];
   window?: { start?: Instant | null; end?: Instant | null };
+  /** How many more matched past the daily ceiling; they are counted, never listed. */
+  unlisted?: number;
+  /** The traces page filtered to what the trigger matched; absent, the page unfiltered. */
+  unlistedTracesUrl?: string;
 }): TemplateContext {
   const mapped: TemplateMatchVars[] = matches.map((match) => ({
     trace: {
@@ -471,7 +486,9 @@ export function buildTemplateContext({
       url: projectUrl,
     },
     digest: {
-      count: matches.length,
+      count: matches.length + unlisted,
+      unlisted,
+      tracesUrl: unlisted > 0 ? (unlistedTracesUrl ?? `${projectUrl}/traces`) : null,
       windowStart: window?.start ? toDate(window.start).toISOString() : null,
       windowEnd: window?.end ? toDate(window.end).toISOString() : null,
     },

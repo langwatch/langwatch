@@ -156,6 +156,7 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
         expect(flagReads).toEqual([
           "instant_evals_hosted_disabled",
           "release_instant_evals_judge_router",
+          "release_instant_evals_routed",
           INSTANT_EVAL_RESULTS_FLAG,
         ]);
         expect(calls).toHaveLength(1);

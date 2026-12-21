@@ -139,6 +139,7 @@ async function pipeline({
   const cancellation = new Cancellation();
   const readAhead = InstantEvalReadAheadService.create();
   const service = InstantEvalJudgePageService.create({
+    routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
     context: InstantEvalRunContextService.create({
       runs,
       peers: {

@@ -52,6 +52,12 @@ export interface LangWatchQLViewDedup {
    */
   readonly aggregating?: boolean;
   /**
+   * With `aggregating`, on a source whose versions supersede each other: the view groups it by a
+   * grain the source does not sort by, which `keyColumns` names, and every measure holds however
+   * many versions of a row it reads (analytics ADR-011).
+   */
+  readonly regroups?: boolean;
+  /**
    * Under `settled`: the source's sign column (+1 a row, -1 its retraction). The view keeps the
    * rows whose signs sum above zero and never exposes it (analytics ADR-007).
    */
@@ -70,6 +76,11 @@ export interface LangWatchQLViewDedup {
   readonly floorKind?: "stable" | "keyed";
   /** The release flag that opens a keyed floor; absent, the floor is always open. */
   readonly floorFlag?: LangWatchQLKeyedFloorFlag;
+  /**
+   * Under `latest-in-order`, for a view keyed by another id whose rows carry a `TraceId`: its
+   * trace-ids twin keeps every version of each key with any version on those traces.
+   */
+  readonly traceIdsCut?: "keyed";
   /**
    * Why a bounded read of this view may still read history before the window: it has no floor,
    * or its floor bounds memory only. The catalog rule refuses a view with neither.

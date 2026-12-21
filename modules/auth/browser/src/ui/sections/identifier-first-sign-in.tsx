@@ -45,6 +45,7 @@ import {
 import { useTwoStepChallenge } from "../../model/two-step-challenge.ts";
 import { AuthCard } from "../elements/auth-card.tsx";
 import { CheckYourEmail } from "../elements/check-your-email.tsx";
+import { ClaudeMethodButton } from "../elements/claude-method-button.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
 import { SecondaryActionLink } from "../elements/secondary-action-link.tsx";
@@ -683,11 +684,17 @@ export function RoutedToConnection({
         </Text>
       </HStack>
       {looksLikeSsoConnectionId(method.id) ? null : <ProviderSignInChallenge />}
-      <FrontDoorPrimaryButton
-        onClick={() => watchHandOff({ handOff: onContinue(method), setRefusal })}
-      >
-        {signInMethodActionLabel(method)}
-      </FrontDoorPrimaryButton>
+      {method.id === "claude" ? (
+        <ClaudeMethodButton
+          onClick={() => watchHandOff({ handOff: onContinue(method), setRefusal })}
+        />
+      ) : (
+        <FrontDoorPrimaryButton
+          onClick={() => watchHandOff({ handOff: onContinue(method), setRefusal })}
+        >
+          {signInMethodActionLabel(method)}
+        </FrontDoorPrimaryButton>
+      )}
       {/* The way to the other screen, on this stage as on every other. */}
       {footer ?? <SignUpLink callbackUrl={callbackUrl} label="Or create an account instead" />}
     </AuthCard>

@@ -454,6 +454,7 @@ export class PipelineBuilder<
           delay: spec.delay,
           groupKeyFn: spec.groupKeyFn,
           disabled: spec.disabled,
+          onExhausted: spec.onExhausted,
           deduplication:
             deduplication && deduplication !== "aggregate"
               ? {
@@ -961,6 +962,7 @@ function buildProjectionSubscriberDefinition<E extends Event>(
       groupKeyFn: spec.groupKeyFn
         ? (payload: SubscriberJobPayload) => spec.groupKeyFn!(payload.event as E, payload.foldState)
         : undefined,
+      onExhausted: spec.onExhausted,
     },
     // Pre-enqueue rejection: a filtered event never pays serialization.
     // The committed projection state is in hand at guard time, so

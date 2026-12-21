@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { billingSecrets, type BillingServerConfig } from "@langwatch/enterprise-billing-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MailSender } from "@langwatch/mail";
 import { NotificationService as NotificationApi } from "@langwatch/notification-contract";
 import type { BoundApis } from "@langwatch/process";
@@ -10,6 +11,9 @@ import type { BillingChannels } from "../billing.channels.ts";
 import { HubspotFormChannel, type HubspotFormReceipt } from "../hubspot-form.channel.ts";
 import { SesBillingFixedEmailChannel } from "../ses/ses.billing-fixed-email.channel.ts";
 import { SesConnectedStatementMailChannel } from "../ses/ses.connected-statement-mail.channel.ts";
+import { SesCreditPaymentFailedEmailChannel } from "../ses/ses.credit-payment-failed-email.channel.ts";
+import { SesCreditsAutoTopUpEmailChannel } from "../ses/ses.credits-auto-top-up-email.channel.ts";
+import { SesCreditsRanOutEmailChannel } from "../ses/ses.credits-ran-out-email.channel.ts";
 import { SesLicenseEmailChannel } from "../ses/ses.license-email.channel.ts";
 import { SesPaymentRecoveryEmailChannel } from "../ses/ses.payment-recovery-email.channel.ts";
 import { SesUsageLimitEmailChannel } from "../ses/ses.usage-limit-email.channel.ts";
@@ -17,10 +21,10 @@ import { SlackBillingAlertChannel } from "../slack/slack.billing-alert.channel.t
 import { StripeWebhooksChannel } from "../stripe-webhooks.channel.ts";
 import { composeHttpBillingStripe } from "./http.billing-stripe.channels.ts";
 
-/** Stripe over its secret key, Slack and HubSpot over HTTP, mail through notification (§5 binding). */
+/** Stripe over its secret key, Slack and HubSpot over HTTP; mail and flags bound to peers (§5). */
 export class HttpBillingChannels {
   static readonly requires = [] as const;
-  static readonly binds = { notifications: NotificationApi } as const;
+  static readonly binds = { notifications: NotificationApi, flags: FeatureFlagApi } as const;
 
   static async create({
     config,
@@ -45,11 +49,15 @@ export class HttpBillingChannels {
       stripe,
       alerts: SlackBillingAlertChannel.create(),
       billingFixedEmail: SesBillingFixedEmailChannel.create(mailer),
+      creditsAutoTopUpEmail: SesCreditsAutoTopUpEmailChannel.create(mailer),
+      creditPaymentFailedEmail: SesCreditPaymentFailedEmailChannel.create(mailer),
+      creditsRanOutEmail: SesCreditsRanOutEmailChannel.create(mailer),
       hubspotForms: HttpHubspotFormChannel.create(),
       licenseEmail: SesLicenseEmailChannel.create(mailer),
       paymentRecoveryEmail: SesPaymentRecoveryEmailChannel.create(mailer),
       statementMail: SesConnectedStatementMailChannel.create(mailer),
       usageLimitEmail: SesUsageLimitEmailChannel.create(mailer),
+      flags: bound.flags,
     };
   }
 }

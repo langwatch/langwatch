@@ -152,6 +152,25 @@ describe("given a flag marked off when unreadable and the store read fails", () 
   });
 });
 
+describe("given the store read fails and the caller asks for the flag's state", () => {
+  /** @scenario "A caller that retries can tell an unreadable flag from an off one" */
+  it("answers unreadable instead of the registry default, and on or off once it reads", async () => {
+    const { service, repository } = buildGraph();
+    const failed = vi
+      .spyOn(repository, "findByKey")
+      .mockRejectedValue(new Error("connection terminated"));
+    const target = { kind: "project", projectId: PROJECT_ID } as const;
+
+    await expect(service.resolveEnabledState(BLOB_OFFLOAD, target)).resolves.toBe("unreadable");
+    await expect(service.resolveEnabledState(DEFAULT_OFF_FLAG, target)).resolves.toBe("unreadable");
+
+    failed.mockRestore();
+    const { service: healthy } = buildGraph();
+    await expect(healthy.resolveEnabledState(BLOB_OFFLOAD, target)).resolves.toBe("on");
+    await expect(healthy.resolveEnabledState(DEFAULT_OFF_FLAG, target)).resolves.toBe("off");
+  });
+});
+
 describe("given an operator clears a flag", () => {
   describe("when the flag is resolved again", () => {
     it("returns to the registry default", async () => {

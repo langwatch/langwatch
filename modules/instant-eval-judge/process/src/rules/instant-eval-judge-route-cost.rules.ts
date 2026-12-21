@@ -5,6 +5,8 @@
  */
 
 import {
+  INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS,
+  instantEvalClassifierSendWorstCaseTokens,
   instantEvalCostUsd,
   type InstantEvalJudgeJob,
   type InstantEvalPricing,
@@ -54,8 +56,12 @@ export function instantEvalJudgeCallCostOf({
   return { outcome: "priced", costNanoUsd: Math.round(nano) };
 }
 
-/** What a judgement's calls have spent so far: the input tokens and their cost. */
-export type InstantEvalJudgeSpend = Readonly<{ inputTokens: number; costNanoUsd: number }>;
+/** What a judgement's calls have spent so far: the tokens they reported and their cost. */
+export type InstantEvalJudgeSpend = Readonly<{
+  inputTokens: number;
+  outputTokens: number;
+  costNanoUsd: number;
+}>;
 
 /**
  * The spend after one more call, and whether that call had no price. A call that billed no
@@ -80,6 +86,7 @@ export function instantEvalJudgeSpendAfterCall({
   return {
     spend: {
       inputTokens: spend.inputTokens + inputTokens,
+      outputTokens: spend.outputTokens + outputTokens,
       costNanoUsd: spend.costNanoUsd + costNanoUsd,
     },
     isUnpriced: cost.outcome === "unpriced",
@@ -109,12 +116,6 @@ export function instantEvalJudgeClassifierCostOf({
   }
   return Math.round(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
 }
-
-/**
- * Tokens one send may bill beyond the UTF-8 bytes it is built from (a token is at least one
- * byte): message framing and a request's fixed part, which the classifier measured at about 200.
- */
-const INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS = 1_024;
 
 /**
  * Output tokens a decision model is allowed per question: it answers a probability or a label,
@@ -150,7 +151,7 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
   const inputRate = Math.max(...rates.map((rate) => rate.usdPerMillionInputTokens));
   const outputRate = Math.max(...rates.map((rate) => rate.usdPerMillionOutputTokens));
   const costOf = ({ bytes, outputTokens }: { bytes: number; outputTokens: number }) =>
-    ((bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS) * inputRate + outputTokens * outputRate) *
+    ((bytes + INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS) * inputRate + outputTokens * outputRate) *
     NANO_USD_PER_MILLION_TOKENS_PER_USD;
   if (isInstantEvalJudgeLlmKind(config.kind)) {
     const outputTokens = instantEvalLlmJudgeMaxOutputTokensOf({
@@ -226,7 +227,7 @@ export function instantEvalJudgeLlmCallWorstCaseNanoUsd({
   });
   const bytes = utf8BytesOf(system) + utf8BytesOf(user) + utf8BytesOf(JSON.stringify(tools));
   return ceilNanoUsd(
-    ((bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS) * inputRate + outputTokens * outputRate) *
+    ((bytes + INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS) * inputRate + outputTokens * outputRate) *
       NANO_USD_PER_MILLION_TOKENS_PER_USD,
   );
 }
@@ -265,9 +266,10 @@ export function instantEvalJudgeUnroutedWorstCaseNanoUsd({
   questions: readonly InstantEvalQuestion[];
   pricing?: InstantEvalPricing | undefined;
 }): number {
-  const bytes =
-    fittedClassifierBytesOf({ text, questions }) + utf8BytesOf(JSON.stringify(questions));
-  const inputTokens = bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS;
+  const inputTokens = instantEvalClassifierSendWorstCaseTokens({
+    textBytes: fittedClassifierBytesOf({ text, questions }),
+    questionsBytes: utf8BytesOf(JSON.stringify(questions)),
+  });
   return ceilNanoUsd(
     instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) }) * NANO_USD_PER_USD,
   );

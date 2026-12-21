@@ -34,6 +34,8 @@ export interface InstantEvalRunCommands {
     parameters: Record<string, unknown>;
     questions: unknown[];
     rowLimit: number;
+    /** Present only for a run created routed: its frozen cost ceiling in nano-USD. */
+    routedCeilingNanoUsd?: number;
   }): Promise<unknown>;
 }
 
@@ -75,12 +77,15 @@ export class InstantEvalCreateService {
     name,
     accepted,
     rowLimit,
+    routedCeilingNanoUsd,
   }: {
     projectId: string;
     runId?: string;
     name: string | null;
     accepted: AcceptedInstantEvalStatement;
     rowLimit: number;
+    /** The cost ceiling a routed run is created with; the key is left out when unrouted. */
+    routedCeilingNanoUsd?: number;
   }): Promise<InstantEvalRunRow> {
     const definition: InstantEvalRunDefinition = {
       id: runId,
@@ -104,6 +109,7 @@ export class InstantEvalCreateService {
         parameters: { ...accepted.parameters },
         questions: [...accepted.questions],
         rowLimit,
+        ...(routedCeilingNanoUsd === undefined ? {} : { routedCeilingNanoUsd }),
       });
     } catch (error) {
       await this.#failUndispatched({ projectId, runId, error });

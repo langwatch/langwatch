@@ -128,8 +128,12 @@ function renderSection({
   stars?: Star[];
   listFails?: boolean;
   boards?: ReturnType<typeof board>[];
+  permissions?: readonly string[];
 } = {}) {
-  const host = new StubAnalyticsHost({ flags: { release_dashboards: true } });
+  const host = new StubAnalyticsHost({
+    flags: { release_dashboards: true },
+    ...(options.permissions ? { permissions: options.permissions } : {}),
+  });
   const { calls, answer } = project(options);
   renderDashboards({ element: <SavedDashboardsSection openPath={openPath} />, host, answer });
   return { host, calls, user: userEvent.setup({ pointerEventsCheck: 0 }) };
@@ -190,6 +194,32 @@ describe("the Dashboards sidebar", () => {
       await listNamed("Your dashboards");
       expect(screen.queryByText("Pinned")).toBeNull();
       expect(await namesIn("From LangWatch")).toHaveLength(3);
+    });
+  });
+
+  describe("given a member who cannot make boards and no board of the project listed", () => {
+    /** @scenario "AC160g A member who cannot make boards and has none listed sees no empty Your dashboards heading" */
+    it("shows no Your dashboards heading or '+', and keeps From LangWatch", async () => {
+      renderSection({
+        boards: [],
+        stars: [],
+        permissions: ["analytics:view", "cost:view", "traces:view"],
+      });
+
+      expect(await namesIn("From LangWatch")).toHaveLength(3);
+      await waitFor(() => expect(screen.queryByText("Your dashboards")).toBeNull());
+      expect(screen.queryByRole("button", { name: "New dashboard" })).toBeNull();
+    });
+
+    it("keeps the heading once the project lists a board they can read", async () => {
+      renderSection({
+        boards: [WEEKLY],
+        stars: [],
+        permissions: ["analytics:view", "cost:view", "traces:view"],
+      });
+
+      expect(await namesIn("Your dashboards")).toEqual(["Weekly review"]);
+      expect(screen.getByText("Your dashboards")).toBeInTheDocument();
     });
   });
 

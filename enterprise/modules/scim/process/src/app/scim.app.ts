@@ -493,7 +493,7 @@ export class ScimModule implements ScimApiContract {
   ): Promise<IssuedScimToken> {
     await this.#minting.assertMayMint({ organizationId: input.organizationId, by });
 
-    return this.#scim.generateToken(input);
+    return this.#scim.generateToken({ ...input, mintedByApiKeyId: by.apiKeyId ?? null });
   }
 
   revokeToken(input: { organizationId: string; tokenId: string }): Promise<{ success: true }> {
@@ -968,6 +968,7 @@ export class ScimModule implements ScimApiContract {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null | undefined;
+    tokenId?: string | null | undefined;
     body: string;
   }): Promise<ScimGroup> {
     const { body, ...scope } = input;
@@ -992,6 +993,7 @@ export class ScimModule implements ScimApiContract {
     organizationId: string;
     externalScimId: string;
     connectionId?: string | null | undefined;
+    tokenId?: string | null | undefined;
     body: string;
   }): Promise<ScimGroup> {
     const { body, ...scope } = input;
