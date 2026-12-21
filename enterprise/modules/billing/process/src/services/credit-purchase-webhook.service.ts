@@ -38,12 +38,7 @@ export type CreditWebhookRouting =
 type CreditPurchaseWebhookOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    | "recordPaid"
-    | "markDisputes"
-    | "markDisputeOpened"
-    | "markDisputeWon"
-    | "markRefunded"
-    | "findByPaymentIntent"
+    "recordPaid" | "markDisputes" | "markRefunded" | "findByPaymentIntent"
   >;
   /** Stripe's word on the payment when it is recorded: a refund or chargeback may come first. */
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
@@ -124,7 +119,7 @@ export class CreditPurchaseWebhookService {
         const dispute = event.data.object;
         // An inquiry stops nothing until it turns into a chargeback (decision 11).
         if (!disputeStopsCredit(dispute.status)) return HANDLED;
-        const stamped = await this.stamp({ event, mark: "markDisputeOpened", dispute });
+        const stamped = await this.stamp({ event, source: dispute, mark: "disputeOpened" });
         await this.alertEach({
           purchases: stamped,
           event: "dispute_opened",
@@ -138,11 +133,7 @@ export class CreditPurchaseWebhookService {
       case "invoice.paid":
         return this.topUpInvoicePaid({ eventId: event.id, invoice: event.data.object });
       case "charge.refunded": {
-        const stamped = await this.stamp({
-          event,
-          mark: "markRefunded",
-          paymentIntent: event.data.object,
-        });
+        const stamped = await this.stamp({ event, source: event.data.object, mark: "refunded" });
         await this.alertEach({ purchases: stamped, event: "refunded" });
         await this.endAutoTopUps({ paymentIntent: event.data.object });
         return HANDLED;
@@ -382,7 +373,7 @@ export class CreditPurchaseWebhookService {
     dispute: Stripe.Dispute;
   }): Promise<CreditWebhookRouting> {
     if (dispute.status === "won") {
-      const kept = await this.stamp({ event, mark: "markDisputeWon", dispute });
+      const kept = await this.stamp({ event, source: dispute, mark: "disputeWon" });
       await this.alertEach({ purchases: kept, event: "dispute_won" });
       // Reading Stripe for an older purchase may have found another chargeback still open.
       await this.endAutoTopUps({ paymentIntent: dispute });
@@ -390,7 +381,7 @@ export class CreditPurchaseWebhookService {
     }
     // warning_closed was an inquiry and never stopped the credit.
     if (!disputeStopsCredit(dispute.status)) return HANDLED;
-    await this.stamp({ event, mark: "markDisputeOpened", dispute });
+    await this.stamp({ event, source: dispute, mark: "disputeOpened" });
     const intentId =
       typeof dispute.payment_intent === "string"
         ? dispute.payment_intent
@@ -467,36 +458,28 @@ export class CreditPurchaseWebhookService {
     }
   }
 
-  /**
-   * Stamps a refund, or one dispute by its Stripe id at our clock. A purchase disputed before each
-   * dispute was kept apart is reconciled from Stripe first (ADR-250 decision 18).
-   */
-  private async stamp(
-    input: { event: Stripe.Event } & (
-      | { mark: "markRefunded"; paymentIntent: Pick<Stripe.Charge, "payment_intent"> }
-      | {
-          mark: "markDisputeOpened" | "markDisputeWon";
-          dispute: Pick<Stripe.Dispute, "id" | "payment_intent">;
-        }
-    ),
-  ): Promise<CreditPurchaseRecord[]> {
-    const { event } = input;
-    const { payment_intent: intent } =
-      input.mark === "markRefunded" ? input.paymentIntent : input.dispute;
+  /** A refund, or the dispute `source` by its Stripe id at our clock, reconciled first (ADR-250 d18). */
+  private async stamp({
+    event,
+    source,
+    mark,
+  }: {
+    event: Stripe.Event;
+    source: Pick<Stripe.Charge | Stripe.Dispute, "id" | "payment_intent">;
+    mark: "refunded" | "disputeOpened" | "disputeWon";
+  }): Promise<CreditPurchaseRecord[]> {
+    const intent = source.payment_intent;
     const stripePaymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
     if (!stripePaymentIntentId) return [];
     const at = this.now();
-    let stamped: CreditPurchaseRecord[];
-    if (input.mark === "markRefunded") {
-      stamped = await this.options.purchases.markRefunded({ stripePaymentIntentId, at });
-    } else {
+    if (mark !== "refunded") {
       await this.recorder.reconcileDisputes({ eventId: event.id, stripePaymentIntentId });
-      stamped = await this.options.purchases[input.mark]({
-        stripePaymentIntentId,
-        stripeDisputeId: input.dispute.id,
-        at,
-      });
     }
+    const disputes = [{ stripeDisputeId: source.id, won: mark === "disputeWon" }];
+    const stamped =
+      mark === "refunded"
+        ? await this.options.purchases.markRefunded({ stripePaymentIntentId, at })
+        : await this.options.purchases.markDisputes({ stripePaymentIntentId, disputes, at });
     for (const purchase of stamped) {
       logger.warn(
         { eventId: event.id, eventType: event.type, organizationId: purchase.organizationId },

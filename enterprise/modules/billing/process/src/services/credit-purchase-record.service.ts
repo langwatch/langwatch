@@ -36,12 +36,7 @@ export type PaidPurchase = Readonly<{
 type CreditPurchaseRecordOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    | "recordPaid"
-    | "markDisputes"
-    | "markDisputeOpened"
-    | "markDisputeWon"
-    | "markRefunded"
-    | "findByPaymentIntent"
+    "recordPaid" | "markDisputes" | "markRefunded" | "findByPaymentIntent"
   >;
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
   alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
