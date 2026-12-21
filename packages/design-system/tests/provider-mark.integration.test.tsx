@@ -12,9 +12,16 @@ afterEach(() => cleanup());
 describe("ProviderMark", () => {
   describe("given a provider the design system holds a mark for", () => {
     /** @scenario A known provider wears its own mark at the size it is given */
-    it.each(["google", "github", "gitlab", "azure-ad", "microsoft", "claude"])(
-      "draws the %s mark with its box and svg at the size given",
-      (provider) => {
+    it.each([
+      ["google", "0 0 24 24", "#4285F4"],
+      ["github", "0 0 98 96", "currentColor"],
+      ["gitlab", "0 0 24 24", "#FC6D26"],
+      ["azure-ad", "0 0 21 21", "#F25022"],
+      ["microsoft", "0 0 21 21", "#F25022"],
+      ["claude", "0 0 24 24", "#D97757"],
+    ])(
+      "draws the %s mark, its own drawing, with box and svg at the size given",
+      (provider, viewBox, fill) => {
         renderWithDesignSystem(<ProviderMark provider={provider} size={18} />);
 
         const box = screen.getByTestId(`provider-mark-${provider}`);
@@ -23,7 +30,8 @@ describe("ProviderMark", () => {
         const svg = box.querySelector("svg");
         expect(svg?.getAttribute("width")).toMatch(/^18(px)?$/);
         expect(svg?.getAttribute("height")).toMatch(/^18(px)?$/);
-        expect(svg?.classList.contains("lucide-key-round")).toBe(false);
+        expect(svg?.getAttribute("viewBox")).toBe(viewBox);
+        expect(svg?.querySelector("[fill]")?.getAttribute("fill")).toBe(fill);
       },
     );
   });
