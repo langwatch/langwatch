@@ -309,16 +309,35 @@ export class CodingAgentSessionStateProjection {
   }
 
   /**
-   * Keeps a branch with its repository once, first seen first. Past `MAX_BRANCH_REPOSITORIES` the
-   * oldest pair makes room, so the newest declaration is always kept and mapped.
+   * Keeps a branch with its repository once, first seen first. Past `MAX_BRANCH_REPOSITORIES` a
+   * pair makes room so the newest declaration is always kept and mapped, never one whose loss
+   * would send its branch to the session's repository (`namesReadAlone`: names readers look up).
    */
   addBranchRepository(
     set: CodingAgentSessionBranchRepository[],
     value: CodingAgentSessionBranchRepository,
+    namesReadAlone: readonly string[] = [],
   ): CodingAgentSessionBranchRepository[] {
     const key = contextUsageKey(value);
     if (set.some((entry) => contextUsageKey(entry) === key)) return set;
-    return [...set.slice(Math.max(0, set.length - MAX_BRANCH_REPOSITORIES + 1)), value];
+    if (set.length < MAX_BRANCH_REPOSITORIES) return [...set, value];
+    const evicted = this.pairToEvict(set, new Set(namesReadAlone));
+    return [...set.filter((_, index) => index !== evicted), value];
+  }
+
+  /** An unknown pair, else one whose name no reader looks up, else one whose name stays paired. */
+  private pairToEvict(
+    set: CodingAgentSessionBranchRepository[],
+    namesReadAlone: ReadonlySet<string>,
+  ): number {
+    const unknown = set.findIndex((entry) => entry.repositoryName === "");
+    if (unknown >= 0) return unknown;
+    const unread = set.findIndex((entry) => !namesReadAlone.has(entry.branch));
+    if (unread >= 0) return unread;
+    const stillPaired = set.findIndex((entry, index) =>
+      set.some((other, at) => at !== index && other.branch === entry.branch),
+    );
+    return Math.max(0, stillPaired);
   }
 
   /**

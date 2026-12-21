@@ -95,7 +95,7 @@ export function pullRequestMappingTarget(
   const name = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_NAME);
   const host = declaredFact(facts, SESSION_CONTEXT_ATTR.REPOSITORY_HOST);
   // Each field the record names must match; a field it leaves out matches any kept pair.
-  const candidates = state.gitBranchRepositories
+  const matching = state.gitBranchRepositories
     .filter((pair) => pair.branch === branch)
     .map((pair) => asListReadsIt(pair, state))
     .filter(
@@ -106,6 +106,15 @@ export function pullRequestMappingTarget(
           github.normalizeRepositoryHost(pair.repositoryHost) ===
             github.normalizeRepositoryHost(host)),
     );
+  // A pair kept once with no host and once with github.com is one repository, not two.
+  const candidates = [
+    ...new Map(
+      matching.map((pair) => [
+        `${github.normalizeRepositoryHost(pair.repositoryHost)}/${pair.repositoryOwner}/${pair.repositoryName}`.toLowerCase(),
+        pair,
+      ]),
+    ).values(),
+  ];
   const kept =
     candidates.find(
       (pair) =>

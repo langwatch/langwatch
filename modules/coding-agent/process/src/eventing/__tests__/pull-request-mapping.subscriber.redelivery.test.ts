@@ -501,6 +501,28 @@ describe("pullRequestMapping subscriber", () => {
     });
 
     /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
+    it("maps a branch kept once with no host and once with github.com as one repository", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({
+          repositoryName: "gadgets",
+          host: null,
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 2_000,
+        }),
+        declaration({
+          repositoryName: "gadgets",
+          branch: "feat/sub",
+          subagentId: "a",
+          timeMs: 3_000,
+        }),
+      ]);
+
+      expect(requests).toEqual(["acme/gadgets:feat/sub", "acme/gadgets:feat/sub"]);
+    });
+
+    /** @scenario A branch declared in a batch is mapped where it was kept, never a later record's */
     it("maps a branch declared with only github.com as its host where the session left it out", async () => {
       const requests = await mapBatch([
         declaration({ repositoryName: "widgets", host: null, branch: "main", timeMs: 1_000 }),
@@ -537,6 +559,26 @@ describe("pullRequestMapping subscriber", () => {
 
       expect(github.mappingRequests.map((request) => request.headBranch)).toEqual(["feat/newest"]);
       expect(github.mappingRequests[0]?.repositoryName).toBe("gadgets");
+    });
+
+    /** @scenario The newest declared branch is kept when the session holds the most pairs */
+    it("never makes room by dropping a branch that would then be read in the session's repository", () => {
+      const first = declaration({ repositoryName: "gadgets", branch: "feat/old", timeMs: 500 });
+      const moved = Array.from({ length: MAX_BRANCH_REPOSITORIES - 1 }, (_, index) =>
+        declaration({ repositoryName: "widgets", branch: `feat/${index}`, timeMs: 1_000 + index }),
+      );
+      const newest = declaration({
+        repositoryName: "widgets",
+        branch: "feat/newest",
+        timeMs: 9_000,
+      });
+      const pairs = foldDeclarations([first, ...moved, newest]).at(-1)!.state.gitBranchRepositories;
+
+      expect(pairs).toHaveLength(MAX_BRANCH_REPOSITORIES);
+      expect(pairs).toContainEqual(
+        expect.objectContaining({ repositoryName: "gadgets", branch: "feat/old" }),
+      );
+      expect(pairs.at(-1)).toMatchObject({ repositoryName: "widgets", branch: "feat/newest" });
     });
 
     /** @scenario The newest declared branch is kept when the session holds the most pairs */

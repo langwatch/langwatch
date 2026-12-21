@@ -383,7 +383,8 @@ Rule: The Sessions list looks each branch up in the repository it was declared i
   Scenario: The newest declared branch is kept when the session holds the most pairs
     Given a session that already keeps the most branches with their repositories it holds
     When a subagent declares another branch in another repository
-    Then the oldest kept pair makes room and the new branch is mapped in its repository
+    Then the new branch is mapped in its repository
+    And the pair that makes room never sends its branch to the session's repository
 
   @unit
   Scenario: Connecting GitHub backfills the branches a session's subagents declared

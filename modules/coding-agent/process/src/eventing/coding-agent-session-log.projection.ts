@@ -382,12 +382,16 @@ export class CodingAgentSessionLogProjection {
     repository: DeclaredRepository;
   }): CodingAgentSessionBranchRepository[] {
     const known = repository.repositoryOwner !== null && repository.repositoryName !== null;
-    return this.stateProjection.addBranchRepository(this.pairsKeepingUnpairedNames(base), {
-      repositoryHost: known ? (repository.repositoryHost ?? "") : "",
-      repositoryOwner: known ? (repository.repositoryOwner ?? "") : "",
-      repositoryName: known ? (repository.repositoryName ?? "") : "",
-      branch,
-    });
+    return this.stateProjection.addBranchRepository(
+      this.pairsKeepingUnpairedNames(base),
+      {
+        repositoryHost: known ? (repository.repositoryHost ?? "") : "",
+        repositoryOwner: known ? (repository.repositoryOwner ?? "") : "",
+        repositoryName: known ? (repository.repositoryName ?? "") : "",
+        branch,
+      },
+      base.gitBranch === null ? base.gitBranches : [...base.gitBranches, base.gitBranch],
+    );
   }
 
   /**
