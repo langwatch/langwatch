@@ -6249,9 +6249,14 @@ const presentations = {
     describe: () => "Refresh to see the conversation as it stands.",
   },
   langy_turn_timeout: {
-    title: "That took too long",
+    title: "Langy hit its time limit",
     describe: () =>
-      "Langy didn't finish in time. Try again, or ask for a narrower slice: a shorter time range, or a single trace.",
+      "This reply ran out of time. What Langy said and did so far is kept. Send a follow-up to continue.",
+  },
+  langy_turn_idle: {
+    title: "Langy stopped responding",
+    describe: () =>
+      "This reply produced nothing for too long, so it was stopped. What Langy said and did so far is kept. Send a follow-up to continue.",
   },
   langy_turns_rate_limited: {
     // Per project, not per person: a turn loop spends against the project's
@@ -6392,6 +6397,11 @@ const presentations = {
     title: "Langy restarted",
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
+  },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
   },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The

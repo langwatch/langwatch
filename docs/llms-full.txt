@@ -71597,7 +71597,7 @@ The same choice is visible in **Settings > Integrations**, next to the GitHub co
 
 - The connection is outbound only, from your machine to LangWatch. The CLI opens no listening port and accepts no inbound connection.
 - The CLI receives a key scoped to the one conversation. Ctrl-C ends it. You can also disconnect from the chat.
-- A command stops after 5 minutes unless Langy asks for a longer limit, up to 15 minutes.
+- A command stops after 5 minutes unless Langy asks for a longer limit, up to 60 minutes.
 - Command output returns to Langy when the command ends, capped at 64 KiB. Longer output is kept in a log file under `.langwatch/langy-logs/` in the folder, and Langy gets the path.
 - Processes Langy starts in the background, such as a development server, keep running after the CLI exits. Langy reports the process id and the log path.
 - You do not install the CLI globally: `npx langwatch@latest` runs it through npm.
@@ -71923,6 +71923,8 @@ The table lists each limit's current value; the **Kind** column marks which ones
 | Max concurrent workers                 | 20 (default)                   | Configurable    | `LANGY_MAX_WORKERS`                                              |
 | Idle worker reap                       | 10 minutes (600000 ms default) | Configurable    | `LANGY_WORKER_IDLE_MS`                                           |
 | Max worker age                         | 5 hours (18000000 ms default)  | Configurable    | `LANGY_WORKER_MAX_AGE_MS`                                        |
+| Max turn duration                      | 4 hours (14400000 ms default)  | Configurable    | `LANGY_MAX_TURN_MS`                                              |
+| Turn idle limit                        | 20 minutes (1200000 ms default) | Configurable   | `LANGY_TURN_IDLE_MS`                                             |
 | Per-session LangWatch API key lifetime | Short-lived, auto-expiring     | Fixed by design | Minted per chat, owned by the requesting user                    |
 | GitHub installation token lifetime     | 1 hour                         | Fixed by GitHub | Minted per turn, cached in Redis just under 1 hour, self-expires |
 
@@ -71939,6 +71941,12 @@ Langy runs one isolated worker per conversation. `LANGY_MAX_WORKERS` caps how ma
 ### Idle worker reap
 
 A worker with no activity for longer than `LANGY_WORKER_IDLE_MS` (default 600000 ms, 10 minutes) is reaped. Its clone and per-worker home are deleted, so no sensitive data stays at rest worker-side. A later turn in the same conversation spawns a fresh worker. A worker older than `LANGY_WORKER_MAX_AGE_MS` (default 5 hours) is replaced between turns, never during one, so its session key never expires mid-conversation; the next turn gets a fresh worker and key and resumes the session. See [Sandbox](/langy/security/sandbox).
+
+### Turn duration
+
+One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped. An open tool call pauses that idle check, but the turn limit still applies. A turn stopped by either limit ends with a timeout error.
+
+`LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, counting the time before the worker is ready, so with the defaults a worker is replaced between turns after about 1 hour 55 minutes.
 
 ### Per-session LangWatch API key
 
@@ -84435,6 +84443,8 @@ The agent-side variables (`LANGY_*` apart from the one below) are set on the `la
 | `LANGY_MAX_WORKERS` | Max concurrent worker subprocesses before the pod returns 503. | No | `20` |
 | `LANGY_WORKER_IDLE_MS` | Idle-worker reap timeout. | No | `600000` (10 min) |
 | `LANGY_WORKER_MAX_AGE_MS` | Max worker age. A worker older than this is replaced between turns, so its session key (6 hours) never expires mid-conversation. | No | `18000000` (5 hours) |
+| `LANGY_MAX_TURN_MS` | Longest one turn may run end to end, at most 4 hours. Workers are retired between turns early enough that a full turn ends inside the 6 hour session key. | No | `14400000` (4 hours) |
+| `LANGY_TURN_IDLE_MS` | A turn that produces only heartbeats this long, with no tool call open, is stopped. | No | `1200000` (20 min) |
 | `LANGY_READINESS_TIMEOUT_MS` | How long to wait for a freshly spawned worker to report ready. The Go default is 15000; the chart raises it to 60000 for gVisor cold boot. | No | `60000` (chart) |
 | `LANGY_WORKSPACE_ROOT` | Writable workspace root (an `emptyDir` mount). | No | `/workspace` |
 
