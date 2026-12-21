@@ -7,7 +7,8 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
   # Bifrost has no typed Decisions request, so the body goes through its OpenAI
   # passthrough lane. The provider's base URL decides the region: an empty one
   # means api.openai.com, https://eu.api.openai.com (with or without /v1) means
-  # the EU endpoint. Non-streaming only.
+  # the EU endpoint. An Azure OpenAI credential serves the same wire at the
+  # resource's /openai/v1/decisions (rule below). Non-streaming only.
 
   Background:
     Given the gateway is running with a control plane
@@ -50,10 +51,10 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     And the provider's error message reaches the caller
 
   @unit
-  Scenario: A decisions call on a key without an OpenAI provider is refused
+  Scenario: A decisions call on a key without an OpenAI or Azure OpenAI provider is refused
     Given the virtual key holds only an Anthropic provider
     When the client POSTs /v1/decisions
-    Then the request is refused with an error naming "openai" as the provider the route needs
+    Then the request is refused with an error naming "openai" and "azure" as the providers the route needs
     And no provider is called
 
   @unit
@@ -74,9 +75,54 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     Then the customer trace span carries the model, provider, token usage and cost
     And it carries neither the request input, the questions nor the answers
 
+  Rule: An Azure OpenAI credential serves the Decisions route
+
+    Azure OpenAI serves the Decisions API for gpt-6-luna at the resource's
+    /openai/v1/decisions. The v1 API takes no api-version, the key travels in
+    the api-key header, and the model field names the deployment. Which vendor
+    answers is decided by the credential the virtual key resolves to.
+
+    @unit
+    Scenario: A decisions call on an Azure OpenAI credential goes to the resource's v1 Decisions route
+      Given the virtual key holds only an Azure OpenAI provider
+      When the client POSTs /v1/decisions with model "azure/gpt-6-luna" or "gpt-6-luna"
+      Then the resource receives the body at /openai/v1/decisions with no api-version
+      And it receives the resource key in the api-key header, never the virtual key
+      And the model field names the deployment, which defaults to the model id
+      And the spend record carries the usage the resource reported under model "gpt-6-luna"
+      And OpenAI is never called
+
+    @unit
+    Scenario: An Azure deployment named apart from the model is what the resource is asked for
+      Given the Azure provider maps "gpt-6-luna" to the deployment "luna-eu-datazone"
+      When the client POSTs /v1/decisions with model "azure/gpt-6-luna"
+      Then the resource receives "luna-eu-datazone" in the model field
+      And the spend record still names "gpt-6-luna"
+
+    @unit
+    Scenario: An Azure endpoint copied with a trailing slash still reaches the route, and a proxy keeps its own path
+      Given the Azure provider's endpoint ends in "/"
+      When the client POSTs /v1/decisions
+      Then the resource receives the call at /openai/v1/decisions
+      And an endpoint on a host that is not an Azure resource keeps its /openai prefix as its own route
+      And on an Azure resource host a copied "/openai" or "/openai/v1/" suffix is dropped
+
+    @unit
+    Scenario: An Azure error on a decisions call keeps its status
+      Given the resource answers 404 with code "DeploymentNotFound"
+      When the client POSTs /v1/decisions
+      Then the response is 404 with error code "DeploymentNotFound"
+
+    @unit
+    Scenario: A provider prefix pins a decisions call when the key holds both OpenAI and Azure
+      Given the virtual key holds an OpenAI provider and an Azure OpenAI provider
+      When the client POSTs /v1/decisions with model "openai/gpt-6-luna"
+      Then only OpenAI receives the call, at /v1/decisions
+      And with model "azure/gpt-6-luna" only the Azure resource receives it, at /openai/v1/decisions
+
   # LangWatch models on the Decisions wire (preview). A LangWatch key, or a body naming a langwatch/*
   # model, goes to the LangWatch models door as operation "decisions"; any other call is relayed to
-  # OpenAI as above. Score questions, unknown fields and end-user ids are refused on LangWatch models.
+  # OpenAI or Azure OpenAI as above. Score questions, unknown fields and end-user ids are refused on LangWatch models.
   # Every refusal before the judge is free; a stopped paid call answers 422 with its charge in usage.
   Rule: A LangWatch key's decisions call is answered by LangWatch models
 
