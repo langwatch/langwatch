@@ -209,6 +209,25 @@ describe("given a feed card's header, which keeps one warning instead of the val
     });
   });
 
+  describe("when the insight is back from its postponement", () => {
+    /** @scenario "A returned card's header says neither that it expired nor how many days are left" */
+    it("says nothing, past its days or near their end, since it no longer drops to Stale", () => {
+      const pastItsDays = insightEntry({
+        filedAt: NOW - 10 * DAY_MS,
+        validDays: 7,
+        postponedUntil: NOW - DAY_MS,
+      });
+      const nearTheEnd = insightEntry({
+        filedAt: NOW - 5 * DAY_MS,
+        validDays: 7,
+        postponedUntil: NOW - DAY_MS,
+      });
+
+      expect(insightHeaderWarning({ entry: pastItsDays, folder: "inbox", now: NOW })).toBeNull();
+      expect(insightHeaderWarning({ entry: nearTheEnd, folder: "inbox", now: NOW })).toBeNull();
+    });
+  });
+
   describe("when the insight is archived", () => {
     it("says nothing", () => {
       const entry = insightEntry({ filedAt: NOW, validDays: 1, archivedAt: NOW });

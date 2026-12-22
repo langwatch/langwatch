@@ -142,11 +142,59 @@ describe("given an insight the reader postponed for 3 days", () => {
   });
 
   describe("when its validity ended while it was postponed", () => {
-    it("is in the Stale folder once the date has passed", () => {
-      const shortLived = { ...postponed, validDays: 2 };
+    /** @scenario "An insight that expires while it is postponed comes back to the Inbox" */
+    it("is in the Inbox folder once the date has passed", () => {
+      const twoDaysLeft = { ...postponed, filedAt: daysAgo(5) };
 
-      expect(foldersHolding(shortLived, NOW + DAY_MS)).toEqual(["postponed"]);
-      expect(foldersHolding(shortLived, NOW + 3 * DAY_MS)).toEqual(["stale"]);
+      expect(foldersHolding(twoDaysLeft, NOW + DAY_MS)).toEqual(["postponed"]);
+      expect(foldersHolding(twoDaysLeft, NOW + 3 * DAY_MS)).toEqual(["inbox"]);
+    });
+  });
+
+  describe("when it was stale already", () => {
+    /** @scenario "A stale insight that is postponed comes back to the Inbox" */
+    it("is in the Postponed folder until the date, then in the Inbox folder", () => {
+      const stale = entry({ filedAt: daysAgo(10) });
+      const postponedFromStale = { ...stale, postponedUntil: postponed.postponedUntil };
+
+      expect(foldersHolding(stale)).toEqual(["stale"]);
+      expect(foldersHolding(postponedFromStale)).toEqual(["postponed"]);
+      expect(foldersHolding(postponedFromStale, NOW + 3 * DAY_MS)).toEqual(["inbox"]);
+    });
+  });
+});
+
+describe("given an insight that stays true for 7 days, postponed for 7 days on the day it was filed", () => {
+  describe("when the 7 days are up", () => {
+    /** @scenario "An insight valid for 7 days and postponed for 7 days comes back to the Inbox" */
+    it("is in the Inbox folder", () => {
+      const weekAway = entry({ postponedUntil: NOW + 7 * DAY_MS });
+
+      expect(foldersHolding(weekAway, NOW + 7 * DAY_MS)).toEqual(["inbox"]);
+    });
+  });
+});
+
+describe("given an insight back from its postponement and past its validity", () => {
+  const returned = entry({ filedAt: daysAgo(10), postponedUntil: daysAgo(1) });
+
+  describe("when the reader leaves it, marks it done or postpones it again", () => {
+    /** @scenario "A returned insight stays in the Inbox until it is done or postponed again" */
+    it("stays in the Inbox folder until it is done or postponed again", () => {
+      const later = NOW + 60 * DAY_MS;
+      const postponedAgain = { ...returned, postponedUntil: later + DAY_MS };
+
+      expect(foldersHolding(returned, later)).toEqual(["inbox"]);
+      expect(foldersHolding({ ...returned, archivedAt: later }, later)).toEqual(["archived"]);
+      expect(foldersHolding(postponedAgain, later)).toEqual(["postponed"]);
+      expect(foldersHolding(postponedAgain, later + DAY_MS)).toEqual(["inbox"]);
+    });
+  });
+
+  describe("when the actions flag is off", () => {
+    /** @scenario "With the actions flag off, an expired insight is stale though it was postponed" */
+    it("is in the Stale folder", () => {
+      expect(foldersHolding(returned, NOW, false)).toEqual(["stale"]);
     });
   });
 });

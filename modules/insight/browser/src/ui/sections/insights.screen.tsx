@@ -89,12 +89,15 @@ export default function InsightsScreen() {
       <PageLayout.Header>
         <PageLayout.Heading>Insights</PageLayout.Heading>
         <Spacer />
-        {actionsOn && (
+        {actionsOn && reading.project && (
           <AgentActionsMenu
             triggerLabel="For your agent"
             langy={null}
             copy={{
-              prompt: insightAgentDirections({ endpoint: apiEndpoint() }),
+              prompt: insightAgentDirections({
+                endpoint: apiEndpoint(),
+                projectId: reading.project.id,
+              }),
               label: "Copy directions for your agent",
               hint: "Your agent reads your insights over the API or MCP, with your own API key.",
               copiedTitle: "Directions copied. Paste them to your agent.",
@@ -306,6 +309,7 @@ function FolderView({
                         what: "directions",
                         text: insightAgentDirections({
                           endpoint: apiEndpoint(),
+                          projectId,
                           insightId: entry.id,
                         }),
                       }),

@@ -251,7 +251,7 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
           widgets: gate.widgets,
           windows,
           maxInsights,
-          openInsights: openInsightsOfBoard({ entries, boardId, slot }),
+          openInsights: openInsightsOfBoard({ entries, boardId, slot, actionsEnabled }),
           actionsEnabled,
           instructions: instructions ?? null,
         }),
@@ -313,19 +313,21 @@ export class InsightDailyRunService implements InsightDailyRunExecutor {
       window: ready.windows.window,
       findings: answer.findings,
     });
+    // Asked again: the flag may have turned off while Langy read. Then no action or draft is
+    // stored, and a postponement no longer holds an insight open.
+    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     // Read again: what the person marked done while Langy read is not found again for them.
     const insights = matchableInsightsOfBoard({
       entries: await this.insightsOf(input),
       boardId: insightBoardPointerId(input.board),
       slot,
+      actionsEnabled,
     });
     // Taken over during the turn: its replacement files for the board, and its outcome is not
     // recorded either (settle asks the same). An unread owner files nothing, as one may have.
     const owner = await this.ownerOf(input);
     if (owner === "handed_on") return failed("timeout", conversationId);
     if (owner === "unread") return failed("error", conversationId);
-    // Asked again: the flag may have turned off while Langy read, and then nothing is stored.
-    const actionsEnabled = await this.members.rollout.isActionsEnabled({ projectId });
     const source = { conversationId, messageId: settlement.messageId };
     const { window } = ready.windows;
     const run = { ...input, boardName: ready.gate.board.name, window, source, actionsEnabled };

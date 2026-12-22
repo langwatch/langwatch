@@ -378,6 +378,54 @@ Feature: Insight cards act like feed cards
       And after 3 days it is back in their Inbox
 
     @unit
+    Scenario: An insight valid for 7 days and postponed for 7 days comes back to the Inbox
+      Given an insight filed today that stays true for 7 days
+      When the owner postpones it for 7 days
+      Then after 7 days it is in their Inbox and not in Stale
+
+    @unit
+    Scenario: An insight that expires while it is postponed comes back to the Inbox
+      Given an insight with 2 days of validity left
+      When the owner postpones it for 3 days
+      Then after 3 days it is in their Inbox and not in Stale
+
+    @unit
+    Scenario: A stale insight that is postponed comes back to the Inbox
+      Given an insight in the owner's Stale folder
+      When they postpone it for 3 days
+      Then it is in their Postponed folder
+      And after 3 days it is in their Inbox and not in Stale
+
+    @unit
+    Scenario: A returned insight stays in the Inbox until it is done or postponed again
+      Given an insight back from its postponement and past its validity
+      When 60 more days pass
+      Then it is still in the owner's Inbox
+      And marking it done moves it to Archived
+      And postponing it again hides it until the new date
+
+    @unit @integration
+    Scenario: A returned card's header says neither that it expired nor how many days are left
+      Given an insight back from its postponement and past its validity
+      When the owner opens their insights
+      Then the card is in their Inbox
+      And its header shows no "Expired" and no days left
+
+    @unit
+    Scenario: A daily run that finds a returned insight again renews it
+      Given an insight back from its postponement and past its validity
+      When a later run's finding repeats it
+      Then the insight is renewed and nothing is filed
+
+    @unit
+    Scenario: With the actions flag off the daily run ignores a stored postponement
+      Given release_insight_actions is off for the project
+      And two expired insights the owner postponed while it was on, one still away and one back
+      When a later run's findings repeat both
+      Then the brief lists neither as open
+      And both findings are filed as new and neither insight is renewed
+
+    @unit
     Scenario: Still relevant brings a postponed insight back
       Given a postponed insight
       When the owner keeps it as still relevant
@@ -445,6 +493,7 @@ Feature: Insight cards act like feed cards
       Given a card in the owner's Inbox
       When they choose "Copy directions for your agent" and then "Copy insight ID"
       Then the clipboard first holds directions naming the REST call and the MCP tool for that insight
+      And those directions send the project's id in the X-Project-Id header of the REST call
       And then holds the insight's id
 
     @integration
@@ -452,6 +501,7 @@ Feature: Insight cards act like feed cards
       When the owner opens their insights
       Then the page header has one "For your agent" entry
       And it copies directions for reading all of their own insights
+      And those directions send the project's id in the X-Project-Id header of the REST calls
 
     @integration
     Scenario: The REST read answers the key owner's own insights only
@@ -563,6 +613,13 @@ Feature: Insight cards act like feed cards
       And an insight the owner postponed while it was on
       When the owner opens their insights before the postponement ends
       Then the insight is in its usual folder and counted as unread
+
+    @unit
+    Scenario: With the actions flag off, an expired insight is stale though it was postponed
+      Given release_insight_actions is off for the project
+      And an insight that expired and that the owner postponed while it was on
+      When the owner opens their insights after the postponement ended
+      Then the insight is in their Stale folder
 
     @integration
     Scenario: With the flag off the card looks as today

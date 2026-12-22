@@ -35,9 +35,9 @@ export function insightExpiresAt(entry: InsightEntry): number {
 }
 
 /**
- * Archived once the reader marked it done; Postponed until the date they chose; kept or still
- * valid is Inbox; otherwise Stale. With `release_insight_actions` off (`actionsOn: false`) there
- * is no Postponed folder to show, so a stored postponement is ignored.
+ * Archived once marked done; Postponed until the date the reader chose, then back in the Inbox
+ * to stay, past its validity too, as a kept one does; else Inbox while valid, Stale after. With
+ * `release_insight_actions` off (`actionsOn: false`) a stored postponement is ignored.
  */
 export function insightFolder({
   entry,
@@ -49,9 +49,10 @@ export function insightFolder({
   actionsOn?: boolean;
 }): InsightFolder {
   if (entry.archivedAt !== null) return "archived";
-  if (actionsOn && entry.postponedUntil !== null && now < entry.postponedUntil) return "postponed";
-  if (entry.keptAt !== null || now < insightExpiresAt(entry)) return "inbox";
-  return "stale";
+  const postponedUntil = actionsOn ? entry.postponedUntil : null;
+  if (postponedUntil !== null && now < postponedUntil) return "postponed";
+  if (postponedUntil !== null || entry.keptAt !== null) return "inbox";
+  return now < insightExpiresAt(entry) ? "inbox" : "stale";
 }
 
 export type InsightInbox = Readonly<{

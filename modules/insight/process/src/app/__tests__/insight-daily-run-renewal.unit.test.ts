@@ -28,11 +28,12 @@ import {
 } from "./insight-daily-run.fixture.ts";
 import { PROJECT } from "./insight.fixture.ts";
 
-const { FILED, RENEWED, ARCHIVED } = INSIGHT_EVENT_TYPES;
+const { FILED, RENEWED, ARCHIVED, POSTPONED } = INSIGHT_EVENT_TYPES;
 const { RUN_REQUESTED, RUN_STARTED, RUN_SETTLED } = INSIGHT_DAILY_RUN_EVENT_TYPES;
 const HOUR_MS = 3_600_000;
 const DAY_1 = Date.UTC(2026, 9, 10, 9, 37);
 const DAY_2 = DAY_1 + 24 * HOUR_MS;
+const DAY_3 = DAY_2 + 24 * HOUR_MS;
 
 let installed: InstalledDailyRuns;
 
@@ -274,6 +275,49 @@ describe("given an open insight the person has seen and kept, and one they have 
     expect(untouched).toMatchObject({ renewedAt: DAY_2, seenAt: null, archivedAt: null });
     const inbox = deriveInsightInbox({ entries: await insightsOf(), now: DAY_2 });
     expect(inbox.unseen.map(({ id }) => id)).toEqual([untouched.id]);
+  });
+});
+
+describe("given two insights that expired, one postponed until later and one back", () => {
+  const FOUND_AGAIN = [COST, ERRORS];
+
+  /** Files both to stay true for a day, then postpones the first for a week, the second a day. */
+  async function filedAndPostponed() {
+    await runAt({
+      now: DAY_1,
+      findings: FOUND_AGAIN.map((found) => ({ ...found, validDays: 1 })),
+    });
+    const away = await insightTitled("Checkout cost doubled");
+    const back = await insightTitled("Errors fell by half");
+    const scope = { projectId: PROJECT, userId: MEMBER };
+    await installed.app.postponeInsight({ ...scope, insightId: away.id, days: 7 });
+    await installed.app.postponeInsight({ ...scope, insightId: back.id, days: 1 });
+    return { away, back };
+  }
+
+  /** @scenario "A daily run that finds a returned insight again renews it" */
+  it("renews both when a later run finds them again, and files nothing", async () => {
+    const { away, back } = await filedAndPostponed();
+
+    await runAt({ now: DAY_3, findings: FOUND_AGAIN });
+
+    expect(await eventsOf(back.id)).toEqual([FILED, POSTPONED, RENEWED]);
+    expect(await eventsOf(away.id)).toEqual([FILED, POSTPONED, RENEWED]);
+    expect(await lastRunOf()).toMatchObject({ filedCount: 0, renewedCount: 2 });
+  });
+
+  /** @scenario "With the actions flag off the daily run ignores a stored postponement" */
+  it("lists neither as open and files both findings as new with the actions flag off", async () => {
+    const { away, back } = await filedAndPostponed();
+
+    installed.world.actionsOn = false;
+    await runAt({ now: DAY_3, findings: FOUND_AGAIN });
+
+    expect(installed.langy.starts[1]?.text).not.toContain(away.id);
+    expect(installed.langy.starts[1]?.text).not.toContain(back.id);
+    expect(await eventsOf(away.id)).toEqual([FILED, POSTPONED]);
+    expect(await eventsOf(back.id)).toEqual([FILED, POSTPONED]);
+    expect(await lastRunOf()).toMatchObject({ filedCount: 2, renewedCount: 0 });
   });
 });
 

@@ -36,10 +36,15 @@ describe("given a card in the owner's Inbox", () => {
       await waitFor(() => expect(host.clipboard).toHaveLength(2));
 
       expect(host.clipboard).toEqual([
-        insightAgentDirections({ endpoint: window.location.origin, insightId: "insight-1" }),
+        insightAgentDirections({
+          endpoint: window.location.origin,
+          projectId: "project-1",
+          insightId: "insight-1",
+        }),
         "insight-1",
       ]);
       expect(host.clipboard[0]).toContain("/api/insights/insight-1");
+      expect(host.clipboard[0]).toContain('"project-1" in the X-Project-Id header');
       expect(host.clipboard[0]).toContain("platform_get_insight");
       expect(host.successes.map((notice) => notice.title)).toEqual([
         "Directions copied. Paste them to your agent.",
@@ -65,7 +70,10 @@ describe("given the owner opens their insights", () => {
       const props = JSON.parse(menus[0]?.textContent ?? "{}") as AgentActionsMenuProps;
       expect(props.triggerLabel).toBe("For your agent");
       expect(props.langy).toBeNull();
-      expect(props.copy.prompt).toBe(insightAgentDirections({ endpoint: window.location.origin }));
+      expect(props.copy.prompt).toBe(
+        insightAgentDirections({ endpoint: window.location.origin, projectId: "project-1" }),
+      );
+      expect(props.copy.prompt).toContain('"project-1" in the X-Project-Id header');
       expect(props.copy.prompt).toContain("platform_list_insights");
     });
   });

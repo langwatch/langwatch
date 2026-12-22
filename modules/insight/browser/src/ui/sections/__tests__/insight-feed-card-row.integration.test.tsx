@@ -24,7 +24,8 @@ import {
   project,
 } from "./insight-feed-card.fixture.tsx";
 
-const WEEK_MS = 7 * 86_400_000;
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
 
 async function postpone({ title, words }: { title: string; words: string }) {
   await userEvent.click((await card(title)).getByRole("button", { name: "Postpone" }));
@@ -193,6 +194,21 @@ describe("given an insight postponed until a moment from now", () => {
       ).toBeInTheDocument();
       expect(nowInstant().epochMilliseconds).toBeGreaterThanOrEqual(comesBackAt);
       expect(callsTo("insights.getAll")).toHaveLength(reads);
+    });
+  });
+});
+
+describe("given an insight back from its postponement and past its validity", () => {
+  describe("when the owner opens their insights", () => {
+    /** @scenario "A returned card's header says neither that it expired nor how many days are left" */
+    it("shows the card in the Inbox, with no Expired and no days left", async () => {
+      const returned = { ...CARD, filedAt: NOW - 10 * DAY_MS, postponedUntil: NOW - DAY_MS };
+      const { answer } = project({ entries: [returned] });
+      renderWithInsightHost({ element: <InsightsScreen />, host: actionsOn(), answer });
+
+      const row = await card();
+      expect(row.queryByText(/Expired/)).not.toBeInTheDocument();
+      expect(row.queryByText(/days? left/)).not.toBeInTheDocument();
     });
   });
 });

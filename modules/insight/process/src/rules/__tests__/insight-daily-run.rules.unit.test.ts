@@ -29,6 +29,8 @@ import {
 
 const DAY_MS = 86_400_000;
 const SLOT = Date.UTC(2026, 9, 10, 9, 37);
+/** The board and slot of the run under test, with insight actions on. */
+const RUN = { boardId: "dashboard-1", slot: SLOT, actionsEnabled: true };
 
 const entry = (overrides: Partial<InsightEntry> = {}): InsightEntry => ({
   id: "insight-1",
@@ -129,7 +131,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "no-board", board: null }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["open"]);
     });
@@ -140,7 +142,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "kept", filedAt: SLOT - 30 * DAY_MS, keptAt: SLOT - DAY_MS }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["kept"]);
     });
@@ -148,7 +150,7 @@ describe("openInsightsOfBoard", () => {
     it("leaves out what this very run filed, so a retry lists the same insights", () => {
       const entries = [entry({ id: "filed-by-this-run", filedAt: SLOT }), entry({ id: "before" })];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["before"]);
     });
@@ -159,7 +161,7 @@ describe("openInsightsOfBoard", () => {
         entry({ id: "newer", filedAt: SLOT - DAY_MS }),
       ];
 
-      const open = openInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT });
+      const open = openInsightsOfBoard({ entries, ...RUN });
 
       expect(open.map(({ id }) => id)).toEqual(["newer", "older"]);
     });
@@ -184,7 +186,7 @@ describe("dailyRunReplay", () => {
 
 describe("matchableInsightsOfBoard", () => {
   const boardInsights = (entries: InsightEntry[]) =>
-    matchableInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT }).map(({ id }) => id);
+    matchableInsightsOfBoard({ entries, ...RUN }).map(({ id }) => id);
 
   it("holds the board's open and done insights, newest first, and none this run filed", () => {
     const entries = [
@@ -203,9 +205,21 @@ describe("matchableInsightsOfBoard", () => {
 
     expect(boardInsights([due])).toEqual(["due"]);
     expect(boardInsights([renewedByThisRun])).toEqual(["due"]);
-    expect(
-      openInsightsOfBoard({ entries: [renewedByThisRun], boardId: "dashboard-1", slot: SLOT }),
-    ).toHaveLength(1);
+    expect(openInsightsOfBoard({ entries: [renewedByThisRun], ...RUN })).toHaveLength(1);
+  });
+
+  describe("given two expired insights the person postponed, one still away and one back", () => {
+    const expired = { filedAt: SLOT - 30 * DAY_MS };
+    const entries = [
+      entry({ ...expired, id: "away", postponedUntil: SLOT + DAY_MS }),
+      entry({ ...expired, id: "back", postponedUntil: SLOT - DAY_MS }),
+    ];
+
+    it("holds both with insight actions on, and neither with them off", () => {
+      expect(boardInsights(entries)).toEqual(["away", "back"]);
+      expect(matchableInsightsOfBoard({ entries, ...RUN, actionsEnabled: false })).toEqual([]);
+      expect(openInsightsOfBoard({ entries, ...RUN, actionsEnabled: false })).toEqual([]);
+    });
   });
 });
 
@@ -221,7 +235,7 @@ describe("decideRunFindings", () => {
   const decide = ({ findings, entries }: { findings: Words[]; entries: InsightEntry[] }) =>
     decideRunFindings({
       findings,
-      insights: matchableInsightsOfBoard({ entries, boardId: "dashboard-1", slot: SLOT }),
+      insights: matchableInsightsOfBoard({ entries, ...RUN }),
     }).map((act) => (act.kind === "renew" ? `renew ${act.insight.id}` : `file ${act.position}`));
 
   describe("given an open insight of the board", () => {

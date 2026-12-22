@@ -20,17 +20,20 @@ const KEY_RULE =
 /** Directions for one insight when `insightId` is given, else for all of the person's own. */
 export function insightAgentDirections({
   endpoint,
+  projectId,
   insightId,
 }: {
   /** Where this LangWatch answers, such as "https://app.langwatch.ai". */
   endpoint: string;
+  /** Sent as a header: a personal key that reaches several projects has to name one. */
+  projectId: string;
   insightId?: string;
 }): string {
+  const headers = `my API key in the X-Auth-Token header and "${projectId}" in the X-Project-Id header`;
   if (insightId !== undefined) {
     return [
       `Read my LangWatch insight ${insightId}.`,
-      `Over the API: GET ${endpoint}/api/insights/${insightId}, with my API key in the ` +
-        "X-Auth-Token header.",
+      `Over the API: GET ${endpoint}/api/insights/${insightId}, with ${headers}.`,
       `Over the LangWatch MCP server: ${INSIGHT_GET_MCP_TOOL} with insightId "${insightId}".`,
       KEY_RULE,
     ].join("\n\n");
@@ -38,8 +41,7 @@ export function insightAgentDirections({
   return [
     "Read my LangWatch insights: what Langy found worth acting on in this project.",
     `Over the API: GET ${endpoint}/api/insights lists them and ` +
-      `GET ${endpoint}/api/insights/{insightId} reads one, with my API key in the ` +
-      "X-Auth-Token header.",
+      `GET ${endpoint}/api/insights/{insightId} reads one, with ${headers}.`,
     `Over the LangWatch MCP server: ${INSIGHT_LIST_MCP_TOOL} lists them and ` +
       `${INSIGHT_GET_MCP_TOOL} with an insightId reads one.`,
     KEY_RULE,

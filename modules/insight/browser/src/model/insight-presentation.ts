@@ -143,7 +143,8 @@ function daysLeftWords(daysLeft: number): string {
 
 /**
  * The one line a feed card's header keeps, where the row printed a validity line: days left
- * near the end, the day it expired, or the day a postponed insight comes back. Null otherwise.
+ * near the end, the day it expired, or the day a postponed insight comes back. Null otherwise,
+ * and for a kept insight or one back from its postponement, which no longer drops to Stale.
  */
 export function insightHeaderWarning({
   entry,
@@ -159,7 +160,7 @@ export function insightHeaderWarning({
   if (folder === "postponed" && entry.postponedUntil !== null) {
     return { text: `Back in your Inbox ${format(entry.postponedUntil, "MMM d")}`, tone: "muted" };
   }
-  if (folder !== "inbox" || entry.keptAt !== null) return null;
+  if (folder !== "inbox" || entry.keptAt !== null || entry.postponedUntil !== null) return null;
   const daysLeft = differenceInCalendarDays(expiry, now);
   return daysLeft <= LAST_DAYS ? { text: daysLeftWords(daysLeft), tone: "warn" } : null;
 }
