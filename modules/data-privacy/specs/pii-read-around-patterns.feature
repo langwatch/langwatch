@@ -1,0 +1,206 @@
+Feature: Reading only the text around chosen patterns with the PII redaction model
+
+  Long documents cost the PII redaction model a call per few thousand characters,
+  while the people in them stand in a few places: under a sign-off, in a mail
+  header, after "Contact person:". A Strict rule can name patterns, `pii.readAround`,
+  so the model reads only the text around their matches, in texts of any size.
+  The rest keeps the native Essential floor: emails, phones, cards, IBANs and the
+  other pattern-based identifiers.
+
+  A pattern is one of the ready-made ones (sign_off, mail_header, greeting,
+  contact_person, initials, full_name) or a regular expression with the characters
+  or lines to read before and after it. An organization with such a rule costs at
+  most 0.90 USD of model time a UTC day. ADR-273.
+
+  # The setting
+
+  @unit
+  Scenario: A rule takes named patterns and regular expressions together
+    When a rule reads around "sign_off" and around a regular expression with 2 lines after it
+    Then the setting is accepted as given
+
+  @unit
+  Scenario: A pattern the linear engine cannot run is refused
+    When a rule holds an expression that does not compile, looks around, refers back, can match nothing or is too large
+    Then it is refused with a message for the person who wrote it
+
+  @unit
+  Scenario: The linear engine finds what JavaScript finds
+    Given hundreds of random expressions and texts
+    When both engines search them
+    Then every match starts and ends at the same place
+
+  @unit
+  Scenario: A pattern that backtracks elsewhere takes linear time
+    Given an expression such as "(a|a)*b", with no limit on its repeats
+    When it searches a long text without a match
+    Then it ends after one pass over the text
+
+  @unit
+  Scenario: Pattern count, length and reach are limited
+    When a rule holds more than 20 patterns, one longer than 1,000 characters, or a reach past 1,000 characters or 20 lines
+    Then it is refused
+
+  # What the model reads
+
+  @unit
+  Scenario: Only the text around a match is read
+    Given a long text with one sign-off
+    When its patterns are searched
+    Then the stretch read starts at the sign-off and ends at a word a little after it
+    And a text without a match has no stretch
+
+  @unit
+  Scenario: A reach in lines reads whole lines
+    Given a regular expression that reads 1 line before and 2 lines after
+    When it matches inside a line
+    Then the stretch holds that line, the one above and the two below
+
+  @unit
+  Scenario: Overlapping stretches are read once
+    Given two matches whose stretches overlap
+    When the text is searched
+    Then they are one stretch
+
+  @unit
+  Scenario: Patterns read escaped JSON as the text it holds
+    Given a mail inside a JSON string, its line breaks and quotes escaped
+    When its patterns are searched
+    Then the header, the label and the sign-off match as in the plain mail
+
+  @unit
+  Scenario: Each named pattern finds its place in invented letters
+    Given an invented letter, mail or record for each named pattern
+    When the pattern alone is searched
+    Then the person's name stands in a stretch
+
+  @unit
+  Scenario: Spaces and line breaks count as one character
+    Given a label with hundreds of spaces between it and a name
+    When a pattern reads 12 characters after the label
+    Then the name stands in the stretch
+
+  @unit
+  Scenario: Only what the model reads is sent and billed
+    Given a stretch with runs of spaces, escaped line breaks and an escaped letter
+    When it is sent to the model
+    Then each run is one character and the letter is itself
+    And what the model finds is masked at its place in the stored text
+    And only the characters sent are counted and billed
+
+  @unit
+  Scenario: Named patterns take linear time on a hostile text
+    Given one million characters written to make a pattern retry
+    When every named pattern is searched
+    Then the search ends within its time budget
+
+  @unit
+  Scenario: Text the search did not reach is masked locally
+    Given a search that runs out of time
+    When personal data is looked for
+    Then likely names in the whole text are masked without the model
+
+  # Masking
+
+  @unit
+  Scenario: A name found in one stretch is masked everywhere in its text
+    Given a text whose sign-off names a person who is also named far from any pattern
+    When the model finds the name in the sign-off
+    Then both places are masked
+
+  @unit
+  Scenario: The same stretch in two texts is asked once
+    Given two texts with the same sign-off
+    When personal data is looked for
+    Then the model is asked for one stretch and both texts are masked
+
+  @unit
+  Scenario: Stretches with a kept answer reserve nothing
+    Given every stretch of a text was answered in the last day
+    When personal data is looked for
+    Then nothing is reserved of the day's limit and the kept answers mask the text
+
+  # The daily limit
+
+  @unit
+  Scenario: Over the day's limit likely names are masked and the model is not asked
+    Given an organization that has reached its daily limit
+    When personal data is looked for
+    Then the model is not called
+    And the likely names around the patterns are masked, never left as they were
+
+  @unit
+  Scenario: The model is not asked while the day's spend cannot be read
+    Given the spend store is down
+    When personal data is looked for
+    Then the model is not called and likely names are masked
+
+  @unit
+  Scenario: A failed model call masks likely names
+    Given a model call that fails, throws or answers for too few texts
+    When personal data is looked for
+    Then likely names around the patterns are masked
+    And a call that reported no cost keeps what it reserved
+
+  @unit
+  Scenario: A call settles at what it cost
+    Given a call reserved more than it cost
+    When the model answers
+    Then the day holds the cost of the call
+
+  @unit
+  Scenario: The limit starts again each UTC day
+    Given an organization that reached its limit
+    When the next UTC day starts
+    Then a call is reserved again
+
+  @unit
+  Scenario: Likely names leave ordinary words alone
+    Given a text that writes a capitalised word in small letters elsewhere
+    When its likely names are masked
+    Then that word, labels and markers of earlier redaction are left
+
+  @integration
+  Scenario: Two processes never reserve past the daily limit
+    Given two processes that share one Redis
+    When they reserve at the same time for one organization
+    Then only as many calls are reserved as the limit holds
+    And the count expires after the day
+
+  # Comparison
+
+  @unit
+  Scenario: Compare mode answers with counts only
+    Given a rule in compare mode beside today's redaction
+    When a text is compared
+    Then the answer counts the ranges both mask, and those only one masks
+    And it holds no text
+
+  # Counting before switching
+
+  @unit
+  Scenario: Count mode says what a config would read and cost per day
+    Given a rule in count mode
+    When traces come in
+    Then each UTC day holds the windows, their characters, our expected cost and the customer's price
+    And the model is not called, the stored traces do not change and no text is kept
+
+  @unit
+  Scenario: Count mode never stops a trace
+    Given the counts cannot be kept
+    When a trace comes in
+    Then it is redacted as before and the failure is logged without its text
+
+  @integration
+  Scenario: Counts of every process add up and expire
+    Given processes that share one Redis
+    When they count for one project and day
+    Then the day holds their sum, for about 40 days
+
+  # Leaving the analyzer
+
+  @unit
+  Scenario: Identifiers only the analyzer found have a pattern of their own
+    Given an Australian company or Medicare number, or an Indian vehicle, voter or passport number
+    When it stands near a word that names it
+    Then a native pattern finds it, and a wrong check digit is left

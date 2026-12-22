@@ -1,0 +1,74 @@
+/**
+ * Patterns for the identifiers that only the strict analyzer found: Australian company and
+ * Medicare numbers, and Indian vehicle, voter and passport numbers. Each needs a word near it
+ * that says what it is, since the numbers alone are common.
+ */
+export type StrictOnlyIdRecognizer = Readonly<{
+  entity: string;
+  regex: RegExp;
+  validate?: (raw: string) => boolean;
+  contextRequired: true;
+  contextWords: string[];
+}>;
+
+const ACN_WEIGHTS = [8, 7, 6, 5, 4, 3, 2, 1];
+const MEDICARE_WEIGHTS = [1, 3, 7, 9, 1, 3, 7, 9];
+
+function digitsOf(raw: string): number[] {
+  return Array.from(raw.replace(/\D/g, ""), Number);
+}
+
+function weightedSum({ digits, weights }: { digits: number[]; weights: number[] }): number {
+  return weights.reduce((sum, weight, index) => sum + weight * (digits[index] ?? 0), 0);
+}
+
+/** An Australian company number ends in the digit that completes its weighted sum to ten. */
+export function acnValid(raw: string): boolean {
+  const digits = digitsOf(raw);
+  const sum = weightedSum({ digits, weights: ACN_WEIGHTS });
+  return digits.length === 9 && digits[8] === (10 - (sum % 10)) % 10;
+}
+
+/** A Medicare number's ninth digit checks the eight before it; the card's issue number follows. */
+export function medicareValid(raw: string): boolean {
+  const digits = digitsOf(raw);
+  const isLength = digits.length === 10 || digits.length === 11;
+  return isLength && digits[8] === weightedSum({ digits, weights: MEDICARE_WEIGHTS }) % 10;
+}
+
+export const STRICT_ONLY_ID_RECOGNIZERS: readonly StrictOnlyIdRecognizer[] = [
+  {
+    entity: "AU_ACN",
+    regex: /\b\d{3} ?\d{3} ?\d{3}\b/g,
+    validate: acnValid,
+    contextRequired: true,
+    contextWords: ["acn", "australian company number"],
+  },
+  {
+    entity: "AU_MEDICARE",
+    regex: /\b[2-6]\d{3}[ -]?\d{5}[ -]?\d(?:[ /-]?\d)?\b/g,
+    validate: medicareValid,
+    contextRequired: true,
+    contextWords: ["medicare"],
+  },
+  {
+    // The state, the district, the series and the number: `MH 12 AB 1234`.
+    entity: "IN_VEHICLE_REGISTRATION",
+    regex:
+      /\b(?:A[NPRS]|BR|C[GH]|D[DLN]|G[AJ]|H[PR]|J[HK]|K[AL]|L[AD]|M[HLNPZ]|NL|O[DR]|P[BY]|RJ|SK|T[GNRS]|U[AKP]|WB)[ -]?\d{1,2}[ -]?[A-Z]{1,3}[ -]?\d{4}\b/g,
+    contextRequired: true,
+    contextWords: ["vehicle", "registration", "number plate", "licence plate", "rto"],
+  },
+  {
+    entity: "IN_VOTER",
+    regex: /\b[A-Z]{3}\d{7}\b/g,
+    contextRequired: true,
+    contextWords: ["voter", "epic", "election commission"],
+  },
+  {
+    entity: "IN_PASSPORT",
+    regex: /\b[A-PR-WY][1-9]\d ?\d{4}[1-9]\b/g,
+    contextRequired: true,
+    contextWords: ["passport"],
+  },
+];

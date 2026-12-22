@@ -1,0 +1,207 @@
+/**
+ * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { likelyNamesIn } from "../pii-likely-names.rules.ts";
+import type { NamedPattern } from "../pii-named-patterns.rules.ts";
+import {
+  matcherOf,
+  PATTERN_SEARCH_BUDGET_MS,
+  type PatternCompiler,
+  reachingMatchersOf,
+  type ReadAroundPattern,
+  windowsAround,
+} from "../pii-read-around.rules.ts";
+import { placeInText, stretchTextsOf } from "../pii-stretch-text.rules.ts";
+
+const FILLER = "the policy covers damage to the roof and the walls of the house. ";
+const EVERY_NAMED: ReadAroundPattern[] = [
+  { named: "sign_off" },
+  { named: "mail_header" },
+  { named: "greeting" },
+  { named: "contact_person" },
+  { named: "initials" },
+  { named: "full_name" },
+];
+
+/** The built-in engine, for the short expressions of these tests. */
+const compile: PatternCompiler = ({ source, ignoreCase }) =>
+  matcherOf(new RegExp(source, ignoreCase ? "gimu" : "gmu"));
+
+function stretchesOf(text: string, patterns: readonly ReadAroundPattern[]): string[] {
+  const { windows } = windowsAround({ text, matchers: reachingMatchersOf({ patterns, compile }) });
+  return windows.map(({ start, end }) => text.slice(start, end));
+}
+
+function masked(text: string): string {
+  const names = likelyNamesIn({ text, within: [{ start: 0, end: text.length }] });
+  return names
+    .toReversed()
+    .reduce((out, { start, end }) => `${out.slice(0, start)}#${out.slice(end)}`, text);
+}
+
+describe("windowsAround", () => {
+  /** @scenario "Only the text around a match is read" */
+  it("reads from the sign-off to a word a little after it", () => {
+    const text = `${FILLER.repeat(50)}\nKind regards,\nMira Oldenkamp\n${FILLER.repeat(50)}`;
+    const [stretch, ...others] = stretchesOf(text, [{ named: "sign_off" }]);
+
+    expect(others).toEqual([]);
+    expect(stretch).toMatch(/^Kind regards,\nMira Oldenkamp\n/);
+    expect(stretch?.length).toBeLessThan(220);
+    expect(FILLER.repeat(3)).toContain(stretch?.split("\n").at(-1)?.trim() ?? "none");
+    expect(stretchesOf(FILLER, EVERY_NAMED)).toEqual([]);
+  });
+
+  /** @scenario "A reach in lines reads whole lines" */
+  it("reads whole lines", () => {
+    const text = ["one", "two", "file: Claim 12 opened", "four", "five", "six"].join("\n");
+    const pattern = String.raw`Claim \d{1,6}`;
+
+    expect(stretchesOf(text, [{ pattern, unit: "lines", before: 1, after: 2 }])).toEqual([
+      "two\nfile: Claim 12 opened\nfour\nfive",
+    ]);
+    expect(stretchesOf(text, [{ pattern, unit: "lines", before: 0, after: 0 }])).toEqual([
+      "file: Claim 12 opened",
+    ]);
+    expect(stretchesOf(text, [{ pattern, unit: "lines", before: 9, after: 9 }])).toEqual([text]);
+  });
+
+  /** @scenario "Overlapping stretches are read once" */
+  it("joins stretches that overlap", () => {
+    const text = `Dear Mira, ${FILLER.slice(0, 20)} dear Tobin, ${FILLER}`;
+
+    expect(stretchesOf(text, [{ named: "greeting" }])).toHaveLength(1);
+  });
+
+  it("matches a pattern as written unless it ignores case", () => {
+    const reach = { unit: "characters", before: 0, after: 0 } as const;
+
+    expect(stretchesOf("CLAIM claim", [{ pattern: "claim", ...reach }])).toEqual(["claim"]);
+    expect(
+      stretchesOf("CLAIM claim", [{ pattern: "claim", ignoreCase: true, ...reach }]),
+    ).toHaveLength(2);
+  });
+
+  /** @scenario "Patterns read escaped JSON as the text it holds" */
+  it.each([1, 2])("reads JSON escaped %i times", (times) => {
+    let text = `x\nFrom: Mira Oldenkamp\n${FILLER.repeat(4)}\n{"guestName":"Tobin Achterveld"}\n${FILLER.repeat(4)}\nMvg\nWenka Duinhof`;
+    for (let time = 0; time < times; time += 1) {
+      text = JSON.stringify(text).replaceAll('\\"', String.raw`"`);
+    }
+    const stretches = stretchesOf(text, [
+      { named: "mail_header" },
+      { named: "contact_person" },
+      { named: "sign_off" },
+    ]);
+
+    expect(stretches).toHaveLength(3);
+    expect(stretches[0]).toContain("Mira Oldenkamp");
+    expect(stretches[1]).toContain("Tobin Achterveld");
+    expect(stretches[2]).toContain("Wenka Duinhof");
+  });
+
+  /** @scenario "Each named pattern finds its place in invented letters" */
+  it.each<[NamedPattern, string, string]>([
+    ["sign_off", "Met vriendelijke groet,\n\nmira oldenkamp", "mira oldenkamp"],
+    ["sign_off", "mira oldenkamp\nT +31 20 000 0000", "mira oldenkamp"],
+    ["mail_header", "Van: oldenkamp, mira\nVerzonden: maandag", "oldenkamp, mira"],
+    ["mail_header", "*Subject:* file oldenkamp", "oldenkamp"],
+    ["greeting", "Beste mira,", "mira"],
+    ["greeting", "besproken met mevrouw oldenkamp", "oldenkamp"],
+    ["contact_person", "Contactpersoon: mira oldenkamp", "mira oldenkamp"],
+    ["contact_person", '{"key":"GuestName","values":["mira oldenkamp"]}', "mira oldenkamp"],
+    ["initials", "advice by M.J. van der Oldenkamp today", "M.J. van der Oldenkamp"],
+    ["full_name", String.raw`advice by Mira van Oldënkamp today`, "Mira van Old"],
+  ])("%s reads %j", (named, text, name) => {
+    expect(stretchesOf(`${FILLER}\n${text}`, [{ named }]).join("|")).toContain(name);
+  });
+
+  /** @scenario "Spaces and line breaks count as one character" */
+  it("counts a run of whitespace as one character of the reach", () => {
+    const text = `name:${" ".repeat(400)}\n${" ".repeat(400)}mira oldenkamp ${FILLER}`;
+    const [stretch] = stretchesOf(text, [
+      { pattern: "name:", unit: "characters", before: 0, after: 12 },
+    ]);
+
+    expect(stretch?.replace(/\s+/g, " ")).toBe("name: mira oldenkamp");
+  });
+
+  /** @scenario "Named patterns take linear time on a hostile text" */
+  it.each([
+    ["capitals", "Aa-".repeat(333_334)],
+    ["initials", "A. ".repeat(333_334)],
+    ["particles", "Aa van de der ".repeat(71_429)],
+    ["quotes", 'name"" "" "" '.repeat(76_924)],
+    ["spaces", " ".repeat(1_000_000)],
+    ["backslashes", "\\".repeat(1_000_000)],
+  ])("ends in time on %s", (_, text) => {
+    const { unsearched } = windowsAround({
+      text,
+      matchers: reachingMatchersOf({ patterns: EVERY_NAMED, compile }),
+    });
+
+    // The search stops itself at its budget, so reaching the end is ending in time.
+    expect(unsearched).toBeUndefined();
+  });
+
+  /** @scenario "Text the search did not reach is masked locally" */
+  it("reads nothing of a text it ran out of time on", () => {
+    let time = 0;
+    const text = FILLER.repeat(200);
+    const { windows, unsearched } = windowsAround({
+      text,
+      matchers: reachingMatchersOf({ patterns: EVERY_NAMED, compile }),
+      clock: () => (time += PATTERN_SEARCH_BUDGET_MS / 2),
+    });
+
+    expect(windows).toEqual([]);
+    expect(unsearched).toEqual({ start: 0, end: text.length });
+  });
+});
+
+describe("stretchTextsOf", () => {
+  /** @scenario "Only what the model reads is sent and billed" */
+  it("sends whitespace once and escapes as their letters, and places findings back", () => {
+    const text = String.raw`xx  From:   \n\n  Old\u00EBnkamp,   Mira  `;
+    const [stretch] = stretchTextsOf({ text, windows: [{ start: 2, end: text.length }] });
+    const start = stretch?.text.indexOf("Old") ?? -1;
+
+    expect(stretch?.text).toBe("From:\nOldënkamp, Mira");
+    const places = placeInText({ stretch: stretch!, range: { start, end: start + 9 } });
+    expect(places.map((place) => text.slice(place.start, place.end))).toEqual([
+      String.raw`Old\u00EBnkamp`,
+    ]);
+  });
+
+  it("sends nothing of a stretch of spaces", () => {
+    const [stretch] = stretchTextsOf({ text: " \n ", windows: [{ start: 0, end: 3 }] });
+
+    expect(stretch?.text).toBe("");
+    expect(placeInText({ stretch: stretch!, range: { start: 0, end: 1 } })).toEqual([]);
+  });
+});
+
+describe("likelyNamesIn", () => {
+  /** @scenario "Likely names leave ordinary words alone" */
+  it("leaves words the text writes small, labels and markers", () => {
+    expect(masked("Subject: Roof of Mira Oldenkamp. The roof leaks. [EMAIL REDACTED]")).toBe(
+      "Subject: Roof of # #. The roof leaks. [EMAIL REDACTED]",
+    );
+  });
+
+  it("masks initials and particles with the name, and an escaped letter in it", () => {
+    expect(masked("from M.J. van der Oldenkamp-Smit")).toBe("from #");
+    expect(masked(String.raw`from Oldenkëmp now`)).toBe("from # now");
+  });
+
+  it("masks a name again outside the stretch it was found in", () => {
+    const text = "Dear Mira, the file of Mira is closed";
+
+    expect(likelyNamesIn({ text, within: [{ start: 0, end: 11 }] })).toEqual([
+      { start: 5, end: 9 },
+      { start: 23, end: 27 },
+    ]);
+  });
+});
