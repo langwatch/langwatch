@@ -26,10 +26,10 @@ Feature: Evaluator service boundary
 
   @integration
   Scenario: The project's evaluators are listed by name in natural order
-    Given evaluators named "10. Tone", "9. Toxicity", "2. Faithfulness" and two named "Relevancy"
+    Given evaluators named "10. Tone", "9. Toxicity", two named "2. Faithfulness", "Relevancy" and "relevancy"
     When the project's evaluators are listed, on Postgres and on the memory twin
     Then they come back by name ignoring case, numbers compared as numbers: "2.", "9.", "10.", then "Relevancy"
-    And the two named "Relevancy" come back by id, so the list keeps one order on every load
+    And names equal when case is ignored come back by id, so the list keeps one order on every load
     And editing an evaluator does not move it in the list
 
   @unit

@@ -90,10 +90,11 @@ function contractCases(backend: Backend): void {
     it("orders them by name in natural order, then by id", async () => {
       const base = id("listed");
       const named = [
-        { id: `${base}-b`, name: "Relevancy" },
+        { id: `${base}-b`, name: "relevancy" },
         { id: `${base}-c`, name: "10. Tone" },
         { id: `${base}-d`, name: "9. Toxicity" },
-        { id: `${base}-a`, name: "relevancy" },
+        { id: `${base}-a`, name: "Relevancy" },
+        { id: `${base}-f`, name: "2. Faithfulness" },
         { id: `${base}-e`, name: "2. Faithfulness" },
       ];
       for (const monitor of named) await backend.repository().create(creation(monitor));
@@ -102,6 +103,7 @@ function contractCases(backend: Backend): void {
 
       expect(listed.filter((monitor) => monitor.id.startsWith(base)).map((m) => m.id)).toEqual([
         `${base}-e`,
+        `${base}-f`,
         `${base}-d`,
         `${base}-c`,
         `${base}-a`,
