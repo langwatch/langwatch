@@ -93,6 +93,10 @@ type BifrostRouter struct {
 	// above, with the gateway-wide provider timeout because synthesis and
 	// transcription are real work rather than a mint.
 	elevenLabsClient *http.Client
+	// mistralClient serves the Mistral chat stream lane (mistral_stream.go).
+	mistralClient *http.Client
+	// mistralBaseURL replaces mistralEUBaseURL for that lane (tests only).
+	mistralBaseURL string
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
@@ -126,6 +130,9 @@ type BifrostOptions struct {
 	// provider, so tests can drive the real Responses stream pipeline against
 	// a local server.
 	OpenAIBackendURL string
+	// MistralBackendURL overrides the EU endpoint of bifrost's native Mistral
+	// provider (tests only), the same seam as OpenAIBackendURL.
+	MistralBackendURL string
 	// AllowAmbientBedrockCredentials lets a Bedrock credential with no access key
 	// pair sign with this process's own AWS identity (instance role, IRSA, env).
 	// Only for an install that serves one organization.
@@ -170,6 +177,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		Account: &account{
 			anthropicCompat:          compatEndpoints,
 			openAIBaseURL:            opts.OpenAIBackendURL,
+			mistralBaseURL:           opts.MistralBackendURL,
 			logger:                   opts.Logger,
 			egressProxy:              egressProxy,
 			privateProxy:             privateProxy,
@@ -216,7 +224,9 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		typeSafeClient:  newTypeSafeClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
-		elevenLabsClient: newElevenLabsAudioClient(endpointPolicy),
+		elevenLabsClient: newHostedProviderClient(endpointPolicy),
+		mistralClient:    newHostedProviderClient(endpointPolicy),
+		mistralBaseURL:   opts.MistralBackendURL,
 		openAIBaseURL:    opts.OpenAIBackendURL,
 		ambientAWS:       opts.AllowAmbientBedrockCredentials,
 
@@ -840,6 +850,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	bfCtx := bfschemas.NewBifrostContext(withCredential(dispatchCtx, cred), time.Time{})
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
+	if usesMistralStreamLane(cred, bfReq.Provider) {
+		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped})
+	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
@@ -1416,6 +1429,8 @@ type account struct {
 	// openAIBaseURL redirects bifrost's native OpenAI provider to a local
 	// server in tests. Empty in production. See BifrostOptions.OpenAIBackendURL.
 	openAIBaseURL string
+	// mistralBaseURL replaces mistralEUBaseURL in tests. Empty in production.
+	mistralBaseURL string
 	// logger is passed to credentialToBifrostKey for the dropped
 	// api_version warning. May be nil.
 	logger *zap.Logger
@@ -1546,6 +1561,9 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	}
 	if provider == bfschemas.Mistral {
 		cfg.NetworkConfig.BaseURL = mistralEUBaseURL
+		if a.mistralBaseURL != "" {
+			cfg.NetworkConfig.BaseURL = a.mistralBaseURL
+		}
 	}
 	cfg.ProxyConfig = a.egressProxyConfig()
 	if isPrivateEndpointProvider(provider) {
