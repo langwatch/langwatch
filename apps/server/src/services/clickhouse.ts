@@ -99,10 +99,8 @@ function writeClickhouseConfig(path: string, ctx: RuntimeContext): void {
 }
 
 /**
- * The server's config. The default user creates LWQL's users, roles and named collection at
- * boot, so it needs access management, a writable access storage, named collection control and
- * the `custom_` settings LWQL tags each query with (spec:
- * specs/npx-installer/12-clickhouse-access.feature).
+ * The server's config. The default user provisions LWQL at boot: access management, writable
+ * access storage, named collections and `custom_` settings (12-clickhouse-access.feature).
  */
 export function clickhouseConfigXml({
   dataDir,
