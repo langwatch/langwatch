@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
+import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LOOPS_VIEWS } from "./loops-widgets-seed.ts";
 import {
   expectRestrictedIdentity,
@@ -29,7 +30,7 @@ const STEPS = "up-loops/steps";
 const REPEATED = "up-loops/repeated";
 const TOTALS = "up-loops/totals";
 
-/** The gathered form's SQL, frozen before ADR-009; never the fixture the catalogue regenerates. */
+/** The gathered form's SQL, frozen from main just before ADR-009; never the regenerated fixture. */
 const sqlOf = stockQueryForms({
   baseline: "stock-widget-queries.memory-headroom-baseline.json",
   labels: LABELS,
@@ -410,8 +411,8 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
   let client: ClickHouseClient;
 
   /**
-   * The query's rows, or its error, so one failure does not hide the rest. Steps keep the query's
-   * order, which the ranking defines; daily's rows are sorted, as its order is not defined.
+   * The query's rows, or its error, floored as the service sends it, and the SQL sent. Steps keep
+   * the query's order, which the ranking defines; daily's rows are sorted, as its order is not.
    */
   async function run({
     sql,
@@ -423,17 +424,22 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
     list: readonly string[];
     week: Record<string, unknown>;
     ordered: boolean;
-  }): Promise<{ rows?: string; error?: string }> {
+  }): Promise<{ sent: string; rows?: string; error?: string }> {
+    const sent = floorLangWatchQLDedup({
+      sql,
+      database: harness.names.database,
+      views: LOOPS_VIEWS,
+    });
     try {
       const result = await client.query({
-        query: sql,
+        query: sent,
         query_params: { ...week, dashboard_context_sources: list },
         format: "JSONEachRow",
       });
       const rows = (await result.json<Record<string, unknown>>()).map((row) => JSON.stringify(row));
-      return { rows: JSON.stringify(ordered ? rows : rows.toSorted()) };
+      return { sent, rows: JSON.stringify(ordered ? rows : rows.toSorted()) };
     } catch (error) {
-      return { error: error instanceof Error ? error.message.slice(0, 600) : String(error) };
+      return { sent, error: error instanceof Error ? error.message.slice(0, 600) : String(error) };
     }
   }
 
@@ -461,6 +467,8 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
       const ordered = label === STEPS;
       const now = await run({ sql: sqlOf({ label, form: "catalogue" }), list, week, ordered });
       const before = await run({ sql: mainOf(label), list, week, ordered });
+      expect(now.sent, `${label} now`).toContain("spans__floor(");
+      expect(before.sent, `${label} before`).toContain("spans__floor(");
       expect(now.error, `${label} now`).toBeUndefined();
       expect(before.error, `${label} before`).toBeUndefined();
       expect(now.rows, `${label} under ${list.join()}`).toBe(before.rows);
@@ -534,6 +542,8 @@ describe("given loops, retries and edge cases of both sources, and the gathered 
   }): Promise<Record<string, unknown>[]> {
     const sql = sqlOf({ label, form: "catalogue" });
     const result = await run({ sql, list, week: SEEDED_WEEK, ordered: false });
+    // Totals reads no spans, so this asks that no read of them is left off the floored twin.
+    expect(result.sent, label).not.toMatch(/FROM spans\b/);
     expect(result.error, `${label} under ${list.join()}`).toBeUndefined();
     return (JSON.parse(result.rows ?? "[]") as string[]).map(
       (row) => JSON.parse(row) as Record<string, unknown>,

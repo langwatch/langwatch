@@ -159,7 +159,8 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Given loops, retries, two calls, a failed last call, unpriced spans, a Langy trace and a loop across midnight
     And a failed call whose later call has another parent, and another tenant's loops
     When up-loops daily and steps run in the gathered form, frozen before ADR-009, and in the shipped form under each source list
-    Then both return the same rows
+    Then both read the spans through their floored twin, as the service sends them
+    And both return the same rows
     And a tie at rank 3 is broken by step name in both, and an empty week returns no rows from either
     And neither counts the call under another parent as a retry, nor shows the other tenant's loops
 
@@ -176,7 +177,8 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
     When up-loops daily and steps run 5 times in the gathered form and 5 times in the shipped form
     And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
-    Then the shipped form answers every run below the cap, each run's peak under it
+    Then both forms read the spans through their floored twin
+    And the shipped form answers every run below the cap, each run's peak under it
     And the gathered form stops at the memory limit on every run
     And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap
 

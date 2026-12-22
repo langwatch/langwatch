@@ -54,9 +54,10 @@ not apply.
 3. **The candidate loop calls stay gathered, on purpose** (ADR-004 decision 8): the grouping that finds
    loops then never runs while `spans` is read. Measured below, it fits; streaming it, or gathering
    128-bit keys in place of strings, is the next step only if production shows it dominates.
-4. **The spans read is unchanged.** Its cost is the same in both forms (below). Since ADR-005's
-   spans floor, the shipped form's read goes to `spans__floor`; the frozen gathered form names the
-   call's time `StartTime`, which keeps its read off the twin. The numbers below predate that floor.
+4. **The spans read is unchanged.** Both forms hold the same read, and since ADR-005's spans floor
+   both send it to `spans__floor`: the gathered form is frozen from main's SQL just before this
+   change, which names the call's time `called_at`. The tests assert the floored read in both forms,
+   so only the gathers and the counts differ between them.
 5. **`up-loops/totals` still counts with `uniqExact`**; this pattern is how to move it once a
    production read shows it needs it.
 6. **The spend comparison counts conversations through the grouping too** (amendment 2026-12-14).
@@ -76,6 +77,9 @@ not apply.
 identity at a 512 MiB cap with spill and join thresholds scaled to it. Seed: 100,000 traces over 30
 days, 30% from another source, each with 20 retried model calls and one 3-call tool loop (4.6M spans a
 table).
+
+The figures in this section, up to decision 6, are from before main's spans floor (ADR-005): both
+forms then read `spans` itself. The test now runs both on `spans__floor`.
 
 | `up-loops/daily` and `steps`       | Peak                                     |
 | ---------------------------------- | ---------------------------------------- |
@@ -97,8 +101,8 @@ counted at the cap. Each part run alone under the same cap, 3 runs each:
 | retries                                    | 265 MiB     |
 | loops and retries, unioned                 | 316-324 MiB |
 
-The read's cost is per-thread buffering, the same for both forms, so the gathers, not any spilling,
-are what separate them. `lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts` proves both forms return the
+The read's cost was per-thread buffering, the same for both forms, so the gathers, not any spilling,
+are what separated them. `lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts` proves both forms return the
 same rows, against the gathered form's SQL frozen in `stock-widget-queries.memory-headroom-baseline.json`.
 
 ### Decision 6
@@ -121,6 +125,8 @@ same row under each source list, over an empty week too.
   (`rules/langwatch-ql-policy.rules.ts`), which `stock-widget-validation.unit.test.ts` applies to
   every stock query. `repeated` takes one more for its union with the traffic: counted by hand, its
   deepest path, a loop candidate's sources lookup, is at the ceiling.
+- `up-loops/repeated` runs the repeats subtree a third time per board refresh, about 300 MiB at the
+  test's scale, within its own cap.
 - A grouping that spills (not reached in the runs above) trades memory for disk and time; the 60 s cap
   still bounds it.
 - The production numbers (before and after, on the reference projects) are tasks#1187's evidence, not

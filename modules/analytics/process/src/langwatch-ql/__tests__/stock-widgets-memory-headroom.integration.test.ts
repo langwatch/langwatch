@@ -1,12 +1,13 @@
 /**
  * @vitest-environment node
  * up-loops at 512 MiB, spills scaled: 100k traces, 20 retries and a loop each, 30% other-source.
- * The spans read alone costs ~190 MiB on 4 threads.
+ * The spans read alone cost ~190 MiB on 4 threads before its floor (ADR-009).
  */
 import type { QueryMemoryExceededError } from "@langwatch/analytics-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
+import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import {
   LOOPS_EXPECTED_ROWS,
   LOOPS_PARAMETERS,
@@ -33,12 +34,12 @@ import {
 
 /**
  * Production's 1 GB is out of reach of a seed CI can write in time. Not 192 MiB either: the spans
- * read alone takes ~190 MiB, so no form could answer under it.
+ * read alone took ~190 MiB before its floor, so no form could answer under it.
  */
 const LOOPS_MEMORY_CAP_BYTES = 512 * 2 ** 20;
 const LIMITS = limitsAt(LOOPS_MEMORY_CAP_BYTES);
 const RUNS = 5;
-/** 0.85 leaves room over the measured ~0.62 (ADR-009). */
+/** 0.85 leaves room over the ~0.62 measured before both forms read the floored spans (ADR-009). */
 const HEADROOM = 0.85;
 /** Five runs of a form, each allowed the profile's 60 s. */
 const CASE_TIMEOUT_MS = 600_000;
@@ -48,7 +49,7 @@ const MEMORY_REFUSAL: QueryMemoryExceededError["code"] = "query_memory_exceeded"
 /** How every gathered run ends: stopped at the memory limit. */
 const GATHERED_ENDING = { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL };
 
-/** The queries with a gathered form, frozen before ADR-009, to compare against. */
+/** The queries with a gathered form, main's before ADR-009, to compare against. */
 const COMPARED = ["up-loops/daily", "up-loops/steps"] as const;
 /** Written after ADR-009, so it never had a gathered form: only the catalogue's is measured. */
 const REPEATED = "up-loops/repeated";
@@ -56,7 +57,7 @@ const LABELS = [...COMPARED, REPEATED] as const;
 type Label = (typeof LABELS)[number];
 const rowsWord = (n: number) => (n === 1 ? "one row" : `${n} rows`);
 
-/** The gathered form's SQL, frozen before ADR-009, and the catalogue's. */
+/** The gathered form's SQL, frozen from main just before ADR-009, and the catalogue's. */
 const sqlOf = stockQueryForms({
   baseline: "stock-widget-queries.memory-headroom-baseline.json",
   labels: COMPARED,
@@ -76,9 +77,19 @@ describe("given a month of loops and retries, 30% of the traces from another sou
   });
   const measured = ({ form, label }: { form: Form; label: Label }) =>
     measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS });
+  /** The SQL as the service sends it, once its spans read is seen to reach the floored twin. */
+  const flooredSql = ({ form, label }: { form: Form; label: Label }) => {
+    const sql = floorLangWatchQLDedup({
+      sql: sqlOf({ form, label }),
+      database: harness.names.database,
+      views: LOOPS_VIEWS,
+    });
+    expect(sql, `${label}, ${form}`).toContain("spans__floor(");
+    return sql;
+  };
   const catalogueRows = (label: Label) =>
     executor.execute({
-      sql: sqlOf({ form: "catalogue", label }),
+      sql: flooredSql({ form: "catalogue", label }),
       parameters: LOOPS_PARAMETERS,
       tenantCapability: LOOPS_TENANT.keyHash,
       projectIds: [LOOPS_TENANT.tenantId],
@@ -171,6 +182,9 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     it(
       `keeps its median peak at most ${HEADROOM} of the gathered form's, a capped run at the cap`,
       async () => {
+        // Both forms read the same floored spans, so they differ only in their gathers and counts.
+        flooredSql({ form: "main", label });
+        flooredSql({ form: "catalogue", label });
         const gathered = await measured({ form: "main", label });
         const catalogue = await measured({ form: "catalogue", label });
         const context = `${described(catalogue)} against the gathered form ${described(gathered)}`;
