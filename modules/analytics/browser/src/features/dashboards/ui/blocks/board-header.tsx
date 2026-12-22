@@ -8,7 +8,7 @@ import { type BoardHeaderActionProps, BoardHeaderActionToken } from "@langwatch/
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { IsolatedErrorBoundary } from "@langwatch/browser-host/isolated-error-boundary";
 import { useLentAll } from "@langwatch/browser-host/lent";
-import { Button, Heading, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Sparkles } from "lucide-react";
 import { type ReactNode, Suspense, useState } from "react";
 
@@ -60,10 +60,14 @@ export function BoardHeader({
         </HStack>
       </HStack>
       <HStack columnGap={4} rowGap={2} flexWrap="wrap">
-        <BoardDescription description={description} onDescribe={onDescribe} />
-        <Spacer />
-        {project}
-        {periodControl}
+        {/* This box grows, so controls beside it sit right and controls that wrap start left. */}
+        <HStack flex="1 1 auto" minWidth={0}>
+          <BoardDescription description={description} onDescribe={onDescribe} />
+        </HStack>
+        <HStack columnGap={4} rowGap={2} minWidth={0} flexWrap="wrap">
+          {project}
+          {periodControl}
+        </HStack>
       </HStack>
     </VStack>
   );

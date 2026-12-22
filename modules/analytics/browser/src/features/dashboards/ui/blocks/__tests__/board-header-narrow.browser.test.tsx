@@ -28,6 +28,7 @@ afterEach(cleanup);
 const nothing = () => undefined;
 const NAME = "Is my agent recommending the right products?";
 const LONG_NAME = `${NAME} Weekly review for the storefront and support teams, all regions`;
+const DESCRIPTION = "How often the agent's suggestions match what people buy.";
 const NAMES = { project: "Storefront production", organization: "Acme Retail" };
 const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
 /** A title narrower than this breaks inside its words. */
@@ -164,7 +165,7 @@ async function renderHeader({
             <BoardHeader
               {...board}
               name={name}
-              description="How often the agent's suggestions match what people buy."
+              description={DESCRIPTION}
               pointer={{
                 boardKind: "dashboard",
                 boardId: "board-1",
@@ -201,7 +202,12 @@ async function renderHeader({
       .getByTestId("board")
       .querySelectorAll("button, label, [data-scope-locked], [aria-label^='Data from']"),
   ].filter((element) => element !== title);
-  return { title, titleText, controls, content: screen.getByRole("region", { name: "Widgets" }) };
+  const secondRow = [
+    screen.getByText(DESCRIPTION),
+    ...controls.filter((element) => /^(Data from|Project:|Period)/.test(labelOf(element) ?? "")),
+  ];
+  const content = screen.getByRole("region", { name: "Widgets" });
+  return { title, titleText, controls, secondRow, content };
 }
 
 const rect = (element: Element) => element.getBoundingClientRect();
@@ -247,13 +253,30 @@ function squeezedIcons(elements: readonly Element[]) {
     .map(labelOf);
 }
 
+/** Every element that starts a line away from the column's left edge, by name. */
+function indented({ elements, content }: { elements: readonly Element[]; content: Element }) {
+  return elements
+    .filter((element, index) => {
+      const previous = elements[index - 1];
+      const isLineStart = !previous || rect(element).top >= rect(previous).bottom - 0.5;
+      return isLineStart && Math.abs(rect(element).left - rect(content).left) > 0.5;
+    })
+    .map(labelOf);
+}
+
 /** Soft checks, so one run names every way a header breaks. */
-function expectUsable({ title, controls, content }: Awaited<ReturnType<typeof renderHeader>>) {
+function expectUsable({
+  title,
+  controls,
+  secondRow,
+  content,
+}: Awaited<ReturnType<typeof renderHeader>>) {
   expect.soft(rect(title).width).toBeGreaterThanOrEqual(READABLE_TITLE_PX);
   expect.soft(rect(title).height).toBeLessThanOrEqual(TWO_LINES_PX);
   expect.soft(overlaps([title, ...controls])).toEqual([]);
   expect.soft(outside({ elements: [title, ...controls], content })).toEqual([]);
   expect.soft(squeezedIcons(controls)).toEqual([]);
+  expect.soft(indented({ elements: secondRow, content })).toEqual([]);
 }
 
 describe("given a board about 250px wide in a 1280px window", () => {
