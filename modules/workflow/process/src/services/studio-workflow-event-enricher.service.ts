@@ -150,21 +150,33 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
   /**
    * The run's key, minted again while its grants have not landed (a retryable
    * authz_grant_not_confirmed): a retry resumes the same pending key, never writes another.
+   * No attempt starts once the budget is spent; the last refusal is the answer.
    */
   private async mintRunKey(input: MintRunKeyInput): Promise<string> {
     const now = this.options.now ?? (() => nowInstant().epochMilliseconds);
     const sleep = this.options.sleep ?? defaultSleep;
     const deadline = now() + PENDING_GRANT_BUDGET_MS;
-    while (now() < deadline) {
-      try {
-        return await this.options.runKeys.mintRunKey(input);
-      } catch (error) {
-        const isPendingGrant = AuthzGrantNotConfirmedError.is(error) && error.retryable;
-        if (!isPendingGrant) throw error;
-        await sleep(Math.min(error.retryAfterMs ?? PENDING_GRANT_RETRY_MS, deadline - now()));
-      }
+    let attempt = await this.mintOrPending(input);
+    while ("pending" in attempt && now() < deadline) {
+      const { retryAfterMs } = attempt.pending;
+      await sleep(Math.min(retryAfterMs ?? PENDING_GRANT_RETRY_MS, deadline - now()));
+      if (now() >= deadline) break;
+      attempt = await this.mintOrPending(input);
     }
-    return this.options.runKeys.mintRunKey(input);
+    if ("pending" in attempt) throw attempt.pending;
+    return attempt.token;
+  }
+
+  /** The minted token, or the retryable pending-grant refusal; any other failure throws. */
+  private async mintOrPending(
+    input: MintRunKeyInput,
+  ): Promise<{ token: string } | { pending: AuthzGrantNotConfirmedError }> {
+    try {
+      return { token: await this.options.runKeys.mintRunKey(input) };
+    } catch (error) {
+      if (AuthzGrantNotConfirmedError.is(error) && error.retryable) return { pending: error };
+      throw error;
+    }
   }
 
   private async withStoredAgentSecrets(input: {

@@ -412,7 +412,7 @@ Feature: Workflow service boundary
     Given the run key's mint answers authz_grant_not_confirmed marked retryable, as during a deploy
     When the run is prepared
     Then the mint is tried again after the wait the error asks for, until its grants land
-    And a run whose key is still pending after 45 seconds fails with authz_grant_not_confirmed
+    And no mint starts once 45 seconds of retries have passed, and the run fails with the last authz_grant_not_confirmed
     And any other mint failure fails the run at once, without a retry
 
   @unit

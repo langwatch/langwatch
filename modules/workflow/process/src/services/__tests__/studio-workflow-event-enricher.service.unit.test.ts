@@ -1,6 +1,7 @@
 import { AgentNotFoundError, agentOverviewSchema, type AgentApi } from "@langwatch/agent-contract";
-import type { MintRunKeyInput } from "@langwatch/api-key-contract";
+import type { ApiKeyApi, MintRunKeyInput } from "@langwatch/api-key-contract";
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -437,22 +438,18 @@ describe("StudioWorkflowEventEnricherService", () => {
 });
 
 describe("StudioWorkflowEventEnricherService run key whose grants have not landed", () => {
-  class PendingRunKeys {
-    calls = 0;
+  /** Mint attempts answer each failure in turn, then the token. */
+  const clockedEnricher = (failures: readonly Error[]) => {
+    const clock = { nowMs: 0, waits: [] as number[], mints: 0 };
+    const runKeys = createApiFixture<ApiKeyApi>({
+      mintRunKey: async () => {
+        const failure = failures[clock.mints];
+        clock.mints += 1;
+        if (failure) throw failure;
 
-    constructor(private readonly failures: readonly Error[]) {}
-
-    async mintRunKey(): Promise<string> {
-      const failure = this.failures[this.calls];
-      this.calls += 1;
-      if (failure) throw failure;
-
-      return "minted-run-key";
-    }
-  }
-
-  const clockedEnricher = (runKeys: PendingRunKeys) => {
-    const clock = { nowMs: 0, waits: [] as number[] };
+        return "minted-run-key";
+      },
+    });
     const enricher = StudioWorkflowEventEnricherService.create({
       projectEnvironment: new FakeProjectEnvironment(),
       llmParameters: new FakeLlmParameters(),
@@ -477,39 +474,40 @@ describe("StudioWorkflowEventEnricherService run key whose grants have not lande
 
   /** @scenario "A run waits out a run key whose grants have not landed yet" */
   it("mints again after the wait the error asks for, until the grants land", async () => {
-    const runKeys = new PendingRunKeys([pending(), pending(2_500)]);
-    const { enricher, clock } = clockedEnricher(runKeys);
+    const { enricher, clock } = clockedEnricher([pending(), pending(2_500)]);
 
     const result = await enricher.enrich({ event: event(), projectId });
     if (!("workflow" in result.payload)) throw new Error("expected workflow payload");
 
     expect(result.payload.workflow.api_key).toBe("minted-run-key");
-    expect(runKeys.calls).toBe(3);
+    expect(clock.mints).toBe(3);
     expect(clock.waits).toEqual([1_000, 2_500]);
   });
 
   /** @scenario "A run waits out a run key whose grants have not landed yet" */
-  it("fails with authz_grant_not_confirmed once the key is still pending after 45 seconds", async () => {
-    const runKeys = new PendingRunKeys(Array.from({ length: 100 }, () => pending()));
-    const { enricher, clock } = clockedEnricher(runKeys);
+  it("starts no mint once 45 seconds have passed and fails with the last refusal", async () => {
+    const { enricher, clock } = clockedEnricher(Array.from({ length: 100 }, () => pending()));
 
     await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
       code: "authz_grant_not_confirmed",
       retryable: true,
     });
     expect(clock.nowMs).toBe(45_000);
+    // Attempts at 0 s, 1 s, ... 44 s; none at 45 s.
+    expect(clock.mints).toBe(45);
   });
 
   /** @scenario "A run waits out a run key whose grants have not landed yet" */
   it("fails at once on any other mint failure", async () => {
-    const runKeys = new PendingRunKeys([new AuthzGrantNotConfirmedError({ retryable: false })]);
-    const { enricher, clock } = clockedEnricher(runKeys);
+    const { enricher, clock } = clockedEnricher([
+      new AuthzGrantNotConfirmedError({ retryable: false }),
+    ]);
 
     await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
       code: "authz_grant_not_confirmed",
       retryable: false,
     });
-    expect(runKeys.calls).toBe(1);
+    expect(clock.mints).toBe(1);
     expect(clock.waits).toEqual([]);
   });
 });
