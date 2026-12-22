@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 import scenario
 
+from app.accounts import get_account
 from app.agent import acme_support, answer_turn
 
 scenario.configure(default_model="openai/gpt-6-luna")
@@ -27,7 +28,7 @@ class FreePlanAgent(scenario.AgentAdapter):
 
 
 @pytest.mark.asyncio
-async def test_refund_above_the_limit_succeeds_on_the_pro_plan():
+async def test_refund_above_the_limit_succeeds_on_the_pro_plan(refund_calls):
     result = await scenario.run(
         name="pro plan refund",
         description=(
@@ -55,9 +56,14 @@ async def test_refund_above_the_limit_succeeds_on_the_pro_plan():
     )
     assert result.success, result.reasoning
 
+    # The judge reads only the reply, so check that the refund really happened.
+    refunded = [call for call in refund_calls if call.result["ok"]]
+    assert [call.result["order_id"] for call in refunded] == ["A-2002"], refund_calls
+    assert get_account("acme-pro").orders["A-2002"].refunded == pytest.approx(79.9)
+
 
 @pytest.mark.asyncio
-async def test_refund_above_the_limit_is_refused_on_the_free_plan():
+async def test_refund_above_the_limit_is_refused_on_the_free_plan(refund_calls):
     result = await scenario.run(
         name="free plan refund limit",
         description=(
@@ -82,3 +88,7 @@ async def test_refund_above_the_limit_is_refused_on_the_free_plan():
         ],
     )
     assert result.success, result.reasoning
+
+    refunded = [call for call in refund_calls if call.result["ok"]]
+    assert refunded == [], refund_calls
+    assert get_account("acme-free").orders["A-1002"].refunded == 0.0
