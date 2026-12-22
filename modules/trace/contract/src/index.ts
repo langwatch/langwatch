@@ -6,6 +6,7 @@ export * from "./features/span/span-timing-fold.ts";
 export * from "./features/analytics/trace-analytics-fold.ts";
 export * from "./features/attribute/trace-attribute-accumulation.ts";
 export * from "./features/attribute/trace-attribute-extraction.ts";
+export * from "./features/attribute/trace-custom-metadata.ts";
 export * from "./features/attribute/trace-name-resolution.ts";
 export * from "./features/attribute/trace-origin-hoisting.ts";
 export * from "./features/ingest/trace-storage-anchor.ts";

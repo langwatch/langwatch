@@ -7,10 +7,17 @@ import { describe, expect, it } from "vitest";
 import {
   rebaseUrl,
   trimSocialBase,
+  withGenericOAuthBases,
   withSocialProviderBases,
 } from "../social-provider-bases.rules.ts";
 
-const NO_BASES = { google: undefined, github: undefined, gitlab: undefined, microsoft: undefined };
+const NO_BASES = {
+  google: undefined,
+  github: undefined,
+  gitlab: undefined,
+  microsoft: undefined,
+  claude: undefined,
+};
 const PROVIDERS = {
   gitlab: { clientId: "l", clientSecret: "s" },
   microsoft: { clientId: "m", clientSecret: "s", tenantId: "t" },
@@ -55,5 +62,51 @@ describe("given a url on the real provider's origin", () => {
     expect(swapped.href).toBe("http://idp/t/1/social/github/login/oauth/authorize?a=1");
     const other = new URL("https://elsewhere.test/x");
     expect(rebaseUrl({ url: other, from, base: "http://idp" })).toBe(other);
+  });
+});
+
+describe("withGenericOAuthBases", () => {
+  const claude = {
+    providerId: "claude",
+    clientId: "c",
+    clientSecret: "s",
+    discoveryUrl: "https://identity.anthropic.com/users/.well-known/openid-configuration",
+  };
+  const okta = { providerId: "okta", clientId: "o", discoveryUrl: "https://okta.test/x" };
+
+  describe("when a Claude base is set", () => {
+    /** @scenario "Claude's development base swaps only its discovery document" */
+    it("reads Claude's discovery document from the base, and leaves every other config alone", () => {
+      const [rebased, untouched] = withGenericOAuthBases({
+        configs: [claude, okta],
+        bases: { claude: "http://idp/t/1/social/claude/" },
+        isProduction: false,
+      });
+      expect(rebased).toEqual({
+        ...claude,
+        discoveryUrl: "http://idp/t/1/social/claude/.well-known/openid-configuration",
+      });
+      expect(untouched).toBe(okta);
+    });
+  });
+
+  describe("when no Claude base is set", () => {
+    /** @scenario "Claude's development base swaps only its discovery document" */
+    it("reaches Anthropic's own discovery document", () => {
+      const [config] = withGenericOAuthBases({ configs: [claude], bases: {}, isProduction: false });
+      expect(config).toBe(claude);
+    });
+  });
+
+  describe("given a production deployment with a Claude base set", () => {
+    /** @scenario "Claude's development base swaps only its discovery document" */
+    it("ignores the base and reaches Anthropic's own discovery document", () => {
+      const [config] = withGenericOAuthBases({
+        configs: [claude],
+        bases: { claude: "http://idp/t/1/social/claude/" },
+        isProduction: true,
+      });
+      expect(config).toBe(claude);
+    });
   });
 });

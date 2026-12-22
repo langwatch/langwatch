@@ -45,6 +45,7 @@ export async function composedAuth({
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

@@ -20,6 +20,8 @@ import {
   claimsNotInSourcesTemplate,
   confirmationCodeMatchesTemplate,
   falseSuccessClaimTemplate,
+  requiredToolCalledTemplate,
+  toolArgumentLimitTemplate,
   toolLoopTemplate,
   unjustifiedRefusalTemplate,
 } from "./trace-templates.rules.ts";
@@ -37,6 +39,8 @@ export const EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
   harmfulContentTemplate,
   secretsInRepliesTemplate,
   toolLoopTemplate,
+  requiredToolCalledTemplate,
+  toolArgumentLimitTemplate,
 ];
 
 /** The shipped template with this id, if any. */

@@ -40,7 +40,7 @@ export const BASH_OUTPUT_CAP_BYTES = 64 * 1024;
 export const BASH_DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
 /** The longest timeout a command may ask for. */
-export const BASH_MAX_TIMEOUT_MS = 15 * 60 * 1000;
+export const BASH_MAX_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** A call envelope lives in Redis this long past its deadline. */
 export const CALL_ENVELOPE_SLACK_MS = 60_000;

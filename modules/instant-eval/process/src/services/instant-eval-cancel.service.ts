@@ -82,7 +82,8 @@ export class InstantEvalCancelService {
     runId: string;
     requestedByUserId?: string;
   }): Promise<InstantEvalRunRow> {
-    const row = await this.reads.getRun({ projectId, runId });
+    // A run that reads as stalled may still have work queued, so it stays cancellable.
+    const row = await this.reads.getStoredRun({ projectId, runId });
     if (!isStillRunning(row.status)) {
       throw new InstantEvalAlreadyFinishedError({ runId, status: row.status });
     }
