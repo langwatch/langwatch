@@ -437,6 +437,31 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the runs' params per widget, and a screenshot of the error card
 
   @integration
+  Scenario: A widget outside Data from names the project it reads past
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read
+    Then the widget says "This widget names Ops, which isn't in this board's Data from, so it reads nothing."
+    And when it names more than three projects I can read, it names the first three and counts the rest
+    And every project it names past Data from shows on hover
+    # Evidence: a screenshot of the card
+
+  @integration
+  Scenario: A widget outside Data from never names a project I can't see
+    Given a board whose Data from is "Shop"
+    When a widget's query names "Ops", which I can read, and a project I can't read
+    Then the widget says it names "Ops and a project you can't see"
+    And neither the name nor the id of the project I can't read shows anywhere on the card
+    And while the projects I can read are still loading, it names no project at all
+    # Evidence: a screenshot of the card, viewed by a member who cannot read that project
+
+  @integration
+  Scenario: A widget naming projects under Gateway traffic says why it reads nothing
+    Given a board whose Data from is "Gateway traffic"
+    When a widget's query names any project
+    Then the widget says this board's Data from can't be narrowed to projects
+    # Evidence: a screenshot of the card
+
+  @integration
   Scenario: Picking a source never changes who can see the board
     Given my Only me board
     When I pick any source in Data from
