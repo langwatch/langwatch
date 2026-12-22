@@ -279,11 +279,15 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
   ): Promise<CreditPurchaseRecord[]> {
     return this.prisma.$transaction(async (tx) => {
       // An update locks the payment's rows until commit, as SELECT ... FOR UPDATE would.
-      await tx.creditPurchase.updateMany({
-        where: { stripePaymentIntentId },
-        data: { updatedAt: toDate(nowInstant()) },
-      });
+      const lock = () =>
+        tx.creditPurchase.updateMany({
+          where: { stripePaymentIntentId },
+          data: { updatedAt: toDate(nowInstant()) },
+        });
+      const { count } = await lock();
       const rows = await tx.creditPurchase.findMany({ where: { stripePaymentIntentId } });
+      // A purchase recorded between the two statements is not held yet: lock again before any read.
+      if (rows.length > count) await lock();
       const stamped = new Set<string>();
       for (const row of rows.toSorted(oldestFirst)) {
         if (await stamp({ tx, row })) stamped.add(row.id);
