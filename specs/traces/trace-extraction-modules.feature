@@ -264,6 +264,13 @@ Feature: Reading a trace the way the drawer reads it
     Then the first user message appears once
     And doubling the turns roughly doubles the transcript
 
+  @integration
+  Scenario: A stored thread whose turns had their media extracted renders the message text
+    Given a stored conversation whose first turn's input holds text beside an image moved to object storage
+    And whose second turn holds its messages only on its LLM span, also beside a moved image
+    When the conversation is read from storage and rendered as a transcript
+    Then each turn shows its user message and its reply
+
   @unit
   Scenario: A child span that repeats its parent's input and output is folded into the parent
     Given a tool span with execution and blocked-on-user children that repeat its input and output
