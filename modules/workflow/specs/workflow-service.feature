@@ -57,6 +57,20 @@ Feature: Workflow service boundary
     Then the autosaved version is still numbered 1
 
   @unit
+  Scenario: Committing a version number the workflow already holds is refused as a conflict
+    Given a workflow with a committed version numbered 2
+    When a version is committed whose graph is also numbered 2
+    Then the commit fails with code "workflow_version_taken" and status 409
+    And the refusal names the workflow and the version number
+    And the workflow still has its one version numbered 2
+
+  @unit
+  Scenario: A concurrent commit that takes the number first is refused as the same conflict
+    Given the database refuses a version write on the workflow's unique version number
+    When the version is written
+    Then the write fails with code "workflow_version_taken" and status 409
+
+  @unit
   Scenario: Published version selection is tenant scoped
     Given a workflow with a published version in a project
     When the service resolves its published version

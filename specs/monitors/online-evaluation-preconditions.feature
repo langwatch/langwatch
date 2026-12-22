@@ -3,7 +3,7 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 22 of 26 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # 25 of 29 scenarios bound. Remaining 4 @unimplemented scenarios:
   # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
   # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
   # - "Migration adds origin precondition": no migration test exists
@@ -211,6 +211,37 @@ Feature: Online Evaluation Preconditions Renewal
     Given a precondition: metadata.user_id not_contains "admin"
     When a trace arrives with no user_id set
     Then the precondition passes
+
+  # ────────────────────────────────────────────
+  # Preconditions no run can apply
+  # ────────────────────────────────────────────
+  # A run never applies an element it cannot read, and never drops one either:
+  # dropping a "not_contains" would widen what the evaluation judges and spends on.
+
+  @unit
+  Scenario: Each precondition element no run can apply is named by its position
+    Given a precondition list holding an unknown field, an unknown rule, a value over 500 characters,
+      a pattern that does not compile, a pattern that could take too long to match,
+      a metadata.value with no key, and an element that is not an object
+    When the list is checked
+    Then each bad element is named by its position and the key that is wrong
+    And a valid element, an empty list and the legacy {} have no problem
+
+  @unit
+  Scenario: A precondition list with one invalid element is refused on write, naming the element
+    Given a create or update of an online evaluation over REST or tRPC
+    And its preconditions hold one valid element and one with the rule "starts_with"
+    When the door validates the input
+    Then it is refused as a validation error (422 over REST) naming "preconditions.1.rule"
+    And nothing is written
+
+  @unit
+  Scenario: A stored precondition list with an invalid element holds the run with a named reason
+    Given an online evaluation stored before preconditions were checked on write
+    And its preconditions hold one valid element and one on the unknown field "spans.media"
+    When a trace arrives
+    Then the evaluation is reported as skipped with a reason naming precondition 1 and its field
+    And no evaluator is called
 
   # ────────────────────────────────────────────
   # Default Origin Precondition
