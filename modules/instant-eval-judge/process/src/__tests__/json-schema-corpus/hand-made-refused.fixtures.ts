@@ -196,6 +196,8 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/recursive-tree",
     family: "recursion",
+    notSendable:
+      "A recursive schema is refused before it is checked: its answer check can double per level (ADR-004).",
     schema: {
       ...objectSchema({
         properties: { ok: polite, next: { $ref: "#/$defs/node" } },
@@ -206,7 +208,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
       },
     },
     expected: { outcome: "refused", reason: "reference" },
-    examples: [{ json: { ok: true, next: { next: { next: {} } } } }],
+    examples: [],
   },
   {
     ...base,
