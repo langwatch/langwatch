@@ -7,12 +7,29 @@ import "dotenv/config";
 import { openai } from "@ai-sdk/openai";
 import scenario, { AgentRole, type AgentAdapter } from "@langwatch/scenario";
 import type { ModelMessage } from "ai";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as shop from "../src/accounts.ts";
 import { answerTurn } from "../src/agent.ts";
 import { acmeSupport } from "../src/server.ts";
 
 const judgeModel = openai("gpt-6-luna");
+
+// The real refundOrder, wrapped so a test can see what the tool returned.
+vi.mock("../src/accounts.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof shop>();
+  return { ...actual, refundOrder: vi.fn(actual.refundOrder) };
+});
+
+const successfulRefunds = () =>
+  vi
+    .mocked(shop.refundOrder)
+    .mock.results.flatMap((result) =>
+      result.type === "return" && result.value.ok ? [result.value] : [],
+    );
+
+const refundedOn = ({ accountId, orderId }: { accountId: string; orderId: string }) =>
+  shop.accounts.get(accountId)?.orders.get(orderId)?.refunded;
 
 /**
  * The support turn on the free account. The connected agent works on one
@@ -30,6 +47,16 @@ const freePlanAgent: AgentAdapter = {
 };
 
 describe("the refund rule", () => {
+  // Every test starts with no refunds, so a rerun cannot hit amount_above_order_total.
+  beforeEach(() => {
+    vi.mocked(shop.refundOrder).mockClear();
+    for (const account of shop.accounts.values()) {
+      for (const order of account.orders.values()) {
+        order.refunded = 0;
+      }
+    }
+  });
+
   it("refunds above the limit on the pro plan", async () => {
     const result = await scenario.run({
       name: "pro plan refund",
@@ -55,6 +82,10 @@ describe("the refund rule", () => {
     });
 
     expect(result.success, result.reasoning).toBe(true);
+
+    // The judge reads only the reply, so check that the refund really happened.
+    expect(successfulRefunds()).toEqual([expect.objectContaining({ orderId: "A-2002" })]);
+    expect(refundedOn({ accountId: "acme-pro", orderId: "A-2002" })).toBeCloseTo(79.9);
   });
 
   it("refuses a refund above the limit on the free plan", async () => {
@@ -82,5 +113,8 @@ describe("the refund rule", () => {
     });
 
     expect(result.success, result.reasoning).toBe(true);
+
+    expect(successfulRefunds()).toEqual([]);
+    expect(refundedOn({ accountId: "acme-free", orderId: "A-1002" })).toBe(0);
   });
 });
