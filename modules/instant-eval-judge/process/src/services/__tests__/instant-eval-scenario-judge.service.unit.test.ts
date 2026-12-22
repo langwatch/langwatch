@@ -292,6 +292,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
     const probabilities = { criterion_0: 0.6, criterion_1: 0.002, criterion_2: 0.4 };
 
     /** @scenario "Unsure criteria share one send of the judge's own verdict call" */
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
     it("sends the judge's own call once and reads both criteria from it by key", async () => {
       const { service, llmJudge, recorded } = harness({
         probabilities,
@@ -323,6 +324,8 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(recorded).toHaveLength(1);
       expect(recorded[0]?.costNanoUsd).toBe(3 * 1_000 * 1_000 + 2_000 * 10_000 + 100 * 100_000);
       expect(recorded[0]?.inputTokens).toBe(3 * DECISION_TOKENS + 2_000);
+      // The LLM's 100 output tokens are kept on the fact; the decision requests reported none.
+      expect(recorded[0]?.outputTokens).toBe(100);
     });
   });
 
@@ -620,6 +623,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
 describe("given a scenario turn decision call", () => {
   describe("when the table names a decision backend", () => {
     /** @scenario "The turn decision is the judge's own call on the table's decision backend" */
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
     it("sends the judge's messages with both decision tools and answers the tool called", async () => {
       const { service, llmJudge, hostedDecisions, recorded } = harness({
         toolCall: () => ({
@@ -649,6 +653,8 @@ describe("given a scenario turn decision call", () => {
       expect(recorded).toEqual([
         expect.objectContaining({
           model: "langwatch-judge-preview",
+          inputTokens: 500,
+          outputTokens: 10,
           costNanoUsd: 500 * 10_000 + 10 * 100_000,
           requests: 1,
         }),

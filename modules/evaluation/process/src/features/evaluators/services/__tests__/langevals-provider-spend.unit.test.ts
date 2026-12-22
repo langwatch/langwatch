@@ -25,6 +25,13 @@ function answering(body: unknown): LangevalsChannel {
   return { post: async () => Response.json(body) };
 }
 
+/** The worker's hand-off is not under test here; one a write would reach refuses. */
+const noHandOff = {
+  requestWrite: async () => {
+    throw new Error("no hand-off in this test");
+  },
+};
+
 const noStaging = {
   stage: async () => {
     throw new Error("nothing is parked in this test");
@@ -45,7 +52,7 @@ describe("LangevalsClusteringService provider usage", () => {
         usage: [EMBEDDINGS_USAGE],
       }),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger }),
+      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
     });
 
     const outcome = await service.request({
@@ -85,7 +92,7 @@ describe("LangevalsClusteringService provider usage", () => {
         usage: [EMBEDDINGS_USAGE],
       }),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger }),
+      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
     });
     const attempt = () =>
       service.request({
@@ -117,7 +124,7 @@ describe("LangevalsEvaluatorService provider usage", () => {
       config: { endpoint: "https://langevals.example", maxRetries: 0, timeoutMs: 5_000 },
       langevals: answering(body),
       staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend }),
+      spend: LangevalsProviderSpendService.create({ spend, handOff: noHandOff }),
     });
   }
 
@@ -206,5 +213,42 @@ describe("LangevalsEvaluatorService provider usage", () => {
     }
 
     expect(ledger.recorded).toEqual([]);
+  });
+});
+
+describe("LangevalsProviderSpendService with two models whose ledger writes throw", () => {
+  /** @scenario "An evaluation with two models waits on one hand-off bound, not one per model" */
+  it("hands both usages off side by side and answers within one bound", async () => {
+    const handedOff: string[] = [];
+    const service = LangevalsProviderSpendService.create({
+      spend: {
+        recordProviderUsage: async () => {
+          throw new Error("ledger down");
+        },
+      },
+      handOff: {
+        requestWrite: ({ entry }) => {
+          handedOff.push(entry.model);
+          return new Promise<void>(() => {});
+        },
+      },
+      handOffTimeoutMs: 200,
+    });
+    const usage = ["openai/gpt-6-luna", "openai/text-embedding-3-large"].map((model) => ({
+      ...EMBEDDINGS_USAGE,
+      model,
+    }));
+
+    const started = performance.now();
+    await service.record({
+      usage,
+      projectId: "project-1",
+      requestType: "evaluation",
+      requestKey: "evaluation-1",
+      durationMs: 10,
+    });
+
+    expect(performance.now() - started).toBeLessThan(380);
+    expect(handedOff).toEqual(["openai/gpt-6-luna", "openai/text-embedding-3-large"]);
   });
 });

@@ -77,6 +77,7 @@
 /ai-gateway/governance/retention
 /ai-gateway/governance/routing-policies
 /ai-gateway/guardrails
+/ai-gateway/langwatch-models
 /ai-gateway/model-aliases
 /ai-gateway/model-naming
 /ai-gateway/observability

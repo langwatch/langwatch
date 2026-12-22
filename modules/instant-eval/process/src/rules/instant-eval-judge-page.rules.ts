@@ -22,6 +22,24 @@ import { instantEvalRowText } from "./instant-eval-row-keys.rules.ts";
 import type { InstantEvalRunQuestion } from "./instant-eval-run-questions.rules.ts";
 import { instantEvalJudgedCellFor } from "./instant-eval-verdicts.rules.ts";
 
+/**
+ * Whether every row the page sent came back with a reason an own model's settings fix: a refused
+ * key, or a model or deployment its provider does not have. Skips would read as "nothing
+ * matched". A recalled verdict is an answer to write, so a page with one is no missing model.
+ */
+export function instantEvalOwnModelRefusal({
+  usage,
+  recalled,
+}: {
+  usage: { readonly requests: number; readonly skipped: Readonly<Record<string, number>> };
+  recalled?: number;
+}): "key_invalid" | "not_found" | "none" {
+  if (usage.requests === 0) return "none";
+  if (usage.skipped.classifier_key_invalid === usage.requests) return "key_invalid";
+  if (usage.skipped.classifier_not_configured === usage.requests && !recalled) return "not_found";
+  return "none";
+}
+
 /** One text of one row, and every question asked about that text. */
 export interface InstantEvalJudgementUnit {
   /** Which row of the page the answer fills the cells of. */
