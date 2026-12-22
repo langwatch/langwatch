@@ -1,13 +1,13 @@
 /**
  * The size a caller's JSON schema may have before anything compiles it or checks an answer with it
  * on the shared api. Every walk is iterative and stops at the first breach.
- * Decision: modules/instant-eval-judge/adrs/004-a-completion-answers-in-the-callers-schema.md (8)
+ * Decision: ../../adrs/004-a-completion-answers-in-the-callers-schema.md, decisions 8 and 9
  */
 
 /** Values count once (objects, arrays, strings, numbers, booleans, null), a `$ref` as a copy. */
 export const INSTANT_EVAL_JSON_SCHEMA_LIMITS = {
   values: 500,
-  depth: 64,
+  depth: 128,
   bytes: 64 * 1024,
 } as const;
 

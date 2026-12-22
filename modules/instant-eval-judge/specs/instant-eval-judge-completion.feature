@@ -114,14 +114,14 @@ Feature: A completion is answered in the caller's JSON schema
 
   @integration
   Scenario: Every corpus schema is answered through the completion on every backend kind
-    Given each fixture of the JSON schema corpus and the fake upstream of every backend kind
+    Given each sendable fixture of the JSON schema corpus and the fake upstream of every backend kind
     When the completion is asked
     Then a fitting fixture is filled from the decision exactly as the fixture's JSON
     And a refused fixture is written by the LLM kind, validated against the caller's schema
 
   @unit
   Scenario: A schema no LLM can take is refused before anything is sent
-    Given a schema whose root is not an object, that is not a valid schema, or that has patternProperties
+    Given a schema whose root is not an object, that is not a valid schema, that has patternProperties, or that refers to itself
     When a completion is asked on Evals
     Then the answer is refused as "schema_unusable" and nothing is sent or charged
 

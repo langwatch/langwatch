@@ -317,7 +317,7 @@ describe("the models door on chat completions", () => {
   /** @scenario "A json_schema over the size limits is refused by name before the payer is asked" */
   it.each([
     ["more than 500 values", { ...AT_THE_LIMIT, description: "d" }],
-    ["nested more than 64 levels deep", deepSchema(65)],
+    ["nested more than 128 levels deep", deepSchema(65)],
     ["longer than 64 KiB", { type: "object", description: "x".repeat(70_000) }],
   ])(
     "refuses a schema %s as json_schema_too_large, asking no payer and no judge",

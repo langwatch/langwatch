@@ -102,7 +102,7 @@ Your schema is checked on LangWatch's servers, so it has size limits. A schema o
 | Limit | Most allowed |
 | ----- | ------------ |
 | Values: every object, array, string, number, true, false and null in the schema counts once; property names do not. A `$ref` counts as a copy of what it points to. | 500 |
-| Nesting: each object or array inside another is one level. | 64 levels |
+| Nesting: each object or array inside another is one level, so a property inside `properties` is two. | 128 levels |
 | Size of the schema as JSON | 64 KiB |
 
 A schema that refers to itself, has a `$ref` pointing anywhere but inside the schema (`#/...`), uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.

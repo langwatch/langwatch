@@ -47,11 +47,17 @@ to go. The gateway module may import only this contract, so the whole answer is 
    schema is compiled and an answer checked against it on the shared api, so one call could hold
    the event loop for seconds. The gateway refuses, uncharged, a schema with more than 500 values
    (a `$ref` counted as a copy of its target, so reuse cannot multiply the work), nested more than
-   64 levels or longer than 64 KiB (`json_schema_too_large`), and one that refers to itself or
-   outside itself (`json_schema_unsupported`). The 64 KiB and 64 levels follow the agent input
-   schema (ADR-226); 500 values is measured: the slowest shapes it allows compile in about 45 ms,
-   where 1,000 took about 100 ms. The rule lives in this contract and `isSendable` asks it too.
-   Ajv runs with `inlineRefs: false`, and a completion compiles the schema once.
+   128 JSON levels (about 64 nested schemas) or longer than 64 KiB (`json_schema_too_large`). The
+   64 KiB follows the agent input schema (ADR-226); 500 values is measured: the slowest shapes it
+   allows compile in about 45 ms, where 1,000 took about 100 ms. The rule lives in this contract
+   and `isSendable` asks it too. Ajv runs with `inlineRefs: false`, and a completion compiles the
+   schema once.
+9. **A recursive schema is refused (`json_schema_unsupported`), and so is a `$ref` outside the
+   schema.** A recursive schema has no finite copy to count: the model's answer decides how deep
+   the check goes, and every path back into the cycle multiplies it per level. A 167-byte schema
+   whose two `allOf` branches both refer back took 897 ms on a 24-level answer, doubling with each
+   level; `items` beside `contains` does the same. As for agent input schemas (ADR-226), recursion
+   is refused rather than bounded. The corpus fixture `recursive-tree` is now refused, not written.
 
 ## Trade-offs
 
@@ -64,6 +70,10 @@ to go. The gateway module may import only this contract, so the whole answer is 
   the backend that answered; System One keeps its fixed header per model, unchanged.
 - **A caller's `pattern` is not checked by us.** The model receives it, but an answer that breaks
   it still completes; running a caller's regex on the shared api would let one call stall it.
+- **Recursive schemas are refused, though OpenAI accepts them.** A caller with a tree-shaped
+  schema (a comment thread, nested sections) gets `json_schema_unsupported` and must write a fixed
+  number of levels out. Accepting them needs the answer check off the event loop with a time
+  budget, or a proof that no cycle is entered twice per level; neither is built.
 - **Our schema limits are tighter than OpenAI's.** OpenAI takes up to 5,000 properties and
   recursive schemas; ours stop at 500 values with no recursion, because the schema runs on the
   shared api (a flat schema of 3,000 properties overflowed Ajv's stack). A caller with a larger

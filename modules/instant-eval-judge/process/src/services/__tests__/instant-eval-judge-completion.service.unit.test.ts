@@ -414,6 +414,10 @@ describe("a completion in the caller's JSON schema", () => {
   /** @scenario "A schema no LLM can take is refused before anything is sent" */
   it.each([
     ["a string root", { type: "string" }],
+    [
+      "a schema that refers to itself",
+      { type: "object", properties: { children: { type: "array", items: { $ref: "#" } } } },
+    ],
     ["a required list that is text", { type: "object", required: "verdict" }],
     [
       "patternProperties",
