@@ -85,6 +85,7 @@ function LentQueryEditor({
         invalid: input.invalid,
         minLines: input.minLines,
         ariaLabel: input["aria-label"],
+        ariaDescribedBy: input["aria-describedby"],
         testId: input.testId,
       }}
     />

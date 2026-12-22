@@ -75,13 +75,17 @@ describe("given Topic clustering picked", () => {
     expect(params.get("to")).toBe("20");
   });
 
-  it("reaches back the window days, else one period and a clock-change hour, else the longest window", () => {
+  it("reaches back the window and the periods a late catch-up follows it by, else the longest window", () => {
     const hour = 60 * 60 * 1000;
     const day = 24 * hour;
     const zone = "Europe/Amsterdam";
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * *", timezone: zone })).toBe(day + hour);
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone })).toBe(7 * day + hour);
-    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone, windowDays: 3 })).toBe(3 * day);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * *", timezone: zone })).toBe(8 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 16 * * *", timezone: zone })).toBe(8 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 * * * *", timezone: zone })).toBe(9 * hour);
+    expect(batchSourceSpanMsOf({ cron: "0 0 * * 1", timezone: zone })).toBe(56 * day + hour);
+    expect(batchSourceSpanMsOf({ cron: "0 16 * * *", timezone: zone, windowDays: 14 })).toBe(
+      21 * day + hour,
+    );
     expect(batchSourceSpanMsOf({ cron: "0 9 * * 1-5", timezone: zone })).toBe(90 * day);
     expect(batchSourceSpanMsOf(null)).toBe(90 * day);
   });

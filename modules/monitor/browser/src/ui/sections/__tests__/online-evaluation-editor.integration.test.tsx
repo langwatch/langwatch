@@ -1314,6 +1314,28 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByTestId("evaluation-name")).toHaveAttribute("aria-invalid", "true");
   });
 
+  /** @scenario "A new evaluation with no name opens on the name field" */
+  it("keeps the name field while the member types the first name", async () => {
+    renderNew();
+    await user().type(screen.getByTestId("evaluation-name"), "Tone");
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveValue("Tone");
+    expect(field).toHaveFocus();
+    await user().keyboard("{Enter}");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Tone");
+  });
+
+  /** @scenario "A new evaluation is on from its first save" */
+  it("never asks the first save to create the evaluation switched off", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]?.["enabled"] ?? true).toBe(true);
+  });
+
   /** @scenario "Save while the query is still being checked waits and then saves" */
   it("shows Save as busy while the query is checked, then saves by itself", async () => {
     store.describePendingFor = "";
@@ -2748,6 +2770,7 @@ describe("given analytics lends its LangWatchQL editor", () => {
       expect(screen.getByTestId("lent-query-editor")).toHaveAttribute("aria-invalid", "true"),
     );
     expect(drawn.props?.markers).toEqual([{ message: "Unknown column.", line: 1, column: 8 }]);
+    expect(drawn.props?.ariaDescribedBy).toBeTruthy();
   });
 });
 

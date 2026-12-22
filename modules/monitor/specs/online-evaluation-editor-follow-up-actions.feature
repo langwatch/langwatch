@@ -111,9 +111,9 @@ Feature: Follow-up actions in the online evaluation editor
       And once the member presses Save the issue shows next to "Send alert"
 
     @unit
-    Scenario: A webhook URL the save would refuse is marked before Save
+    Scenario: A webhook URL the save would refuse is caught by the editor
       Given the member ticked "Send alert" to a webhook on "https://hooks.example.com:8443/in"
-      Then "Only the default https port (443) is allowed." shows next to "Send alert"
+      Then the editor holds the save back, and once Save is pressed "Only the default https port (443) is allowed." shows next to "Send alert"
       And a plain http URL shows "The webhook URL must use https."
 
     @unit

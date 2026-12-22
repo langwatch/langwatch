@@ -90,6 +90,7 @@ Feature: Conversation level in the online evaluation editor
     Then the settings are titled "When a conversation ends"
     And they say each conversation is judged once, when it ends, at the first of the ways below
     And each way to end is one aligned row, the ones that can be switched off with a checkbox
+    And clicking the words of a row ticks or clears its checkbox
 
   @integration
   Scenario: Picking Conversation rewrites the statement over conversations

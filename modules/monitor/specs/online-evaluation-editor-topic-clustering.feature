@@ -88,7 +88,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given a topic clustering evaluation with the topic "Refund requests"
     When the member clicks that topic
     Then the traces open filtered to this evaluation's results labelled "Refund requests"
-    And the trace time reaches back one batch window, over the traces those results read
+    And the trace time reaches back one batch window and the 7 windows a late batch catches up on
 
   @integration
   Scenario: A topics read that fails says so and offers to retry

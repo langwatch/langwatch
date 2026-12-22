@@ -163,6 +163,8 @@ export type LwqlQueryEditorProps = {
   /** The fewest lines the editor shows; it grows with the statement. */
   minLines?: number;
   ariaLabel?: string;
+  /** The ids of the text that describes the statement, such as its refusals. */
+  ariaDescribedBy?: string | undefined;
   testId?: string;
 };
 

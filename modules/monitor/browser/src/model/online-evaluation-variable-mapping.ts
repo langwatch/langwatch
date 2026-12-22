@@ -104,6 +104,25 @@ export function variableNameProblem({
   return undefined;
 }
 
+const QUOTED = /'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
+
+/** Why a variable keeps its name: a condition reads it by that name, so a rename would break it. */
+function readByConditionProblem({
+  parts,
+  name,
+}: {
+  parts: QueryParts;
+  name: string;
+}): string | undefined {
+  const reads = new RegExp(`(?<![\\w.])\`?${name}\`?(?![\\w(])`);
+  const isRead = parts.conditions.some((condition) =>
+    reads.test(condition.text.replace(QUOTED, "''")),
+  );
+  return isRead
+    ? `A condition reads ${name}, so change that condition before renaming it.`
+    : undefined;
+}
+
 /**
  * The parts after the shared rows report their names: a removed row drops its variable, a renamed
  * one takes its new name, or the problem that keeps it from taking it.
@@ -130,7 +149,9 @@ export function partsFromRowNames({
     return { parts };
   }
   const taken = parts.variables.filter((_, at) => at !== index).map((variable) => variable.name);
-  const problem = variableNameProblem({ name: next, taken, reserved });
+  const problem =
+    variableNameProblem({ name: next, taken, reserved }) ??
+    readByConditionProblem({ parts, name: parts.variables[index]?.name ?? "" });
   if (problem) return { parts, problem };
   return {
     parts: {

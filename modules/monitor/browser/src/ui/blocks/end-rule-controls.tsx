@@ -7,6 +7,7 @@ import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Box,
   Button,
+  chakra,
   Code,
   Grid,
   HStack,
@@ -16,6 +17,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { Plus, X } from "lucide-react";
+import { useId } from "react";
 
 import type { EndRuleDraft, EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import {
@@ -111,30 +113,47 @@ export function EndRuleControls({
   onChange: (endRule: EndRuleDraft) => void;
   issues?: EndRuleIssues | undefined;
 }) {
+  const id = useId();
+  const attributeId = `${id}-attribute`;
+  const quietId = `${id}-quiet`;
   return (
     <VStack align="stretch" gap={1} data-testid="end-rule">
       <Grid templateColumns="20px minmax(0, 1fr)" columnGap={2} rowGap={2} alignItems="center">
         <Checkbox
           size="sm"
           aria-label="Ends when a trace marks it ended"
+          ids={{ hiddenInput: attributeId }}
           checked={endRule.onEndedAttribute}
           onCheckedChange={({ checked }) => onChange({ ...endRule, onEndedAttribute: !!checked })}
           data-testid="end-rule-attribute"
         />
-        <Text textStyle="sm" color={endRule.onEndedAttribute ? undefined : "fg.muted"}>
+        <chakra.label
+          htmlFor={attributeId}
+          cursor="pointer"
+          textStyle="sm"
+          color={endRule.onEndedAttribute ? undefined : "fg.muted"}
+          data-testid="end-rule-attribute-label"
+        >
           A trace sets <Code fontSize="xs">langwatch.conversation.ended</Code>
-        </Text>
+        </chakra.label>
         <Checkbox
           size="sm"
           aria-label="Ends after quiet minutes"
+          ids={{ hiddenInput: quietId }}
           checked={endRule.isQuietOn}
           onCheckedChange={({ checked }) => onChange({ ...endRule, isQuietOn: !!checked })}
           data-testid="end-rule-quiet"
         />
         <HStack gap={2}>
-          <Text textStyle="sm" color={endRule.isQuietOn ? undefined : "fg.muted"}>
+          <chakra.label
+            htmlFor={quietId}
+            cursor="pointer"
+            textStyle="sm"
+            color={endRule.isQuietOn ? undefined : "fg.muted"}
+            data-testid="end-rule-quiet-label"
+          >
             No new trace for
-          </Text>
+          </chakra.label>
           <Input
             size="xs"
             width="56px"

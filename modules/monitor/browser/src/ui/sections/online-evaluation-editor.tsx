@@ -45,7 +45,7 @@ import {
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { testWindowLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { batchLimitNoteOf } from "../../model/online-evaluation-batch.ts";
+import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
@@ -241,6 +241,7 @@ function EditableName({
           placeholder="Name this evaluation"
           value={form.name}
           onChange={(event) => form.setName(event.target.value)}
+          onFocus={() => setIsEditing(true)}
           onBlur={() => setIsEditing(false)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === "Escape") setIsEditing(false);
@@ -541,6 +542,11 @@ export function OnlineEvaluationEditor({
                 sampleError={issues.sample}
                 batchItems={batchItemsOf(what)}
                 batchLimitNote={batchLimitNoteFor({ what, estimate })}
+                batchOverlapNote={
+                  what.isBatch
+                    ? batchOverlapNoteOf({ schedule: what.schedule, item: what.level })
+                    : undefined
+                }
                 dailyCap={
                   // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
                   form.judge.engine === "query"

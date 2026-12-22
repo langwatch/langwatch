@@ -368,7 +368,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: The daily cap sits next to the follow-up actions
     When the member opens the editor
     Then the daily cap is a row of When it runs and what happens, right under the follow-up actions
-    And the cost strip shows only the estimate
+    And the cost strip has no daily cap
 
   # Save
 

@@ -69,4 +69,24 @@ describe("the variable mapping", () => {
       partsFromRowNames({ parts: DEFAULT_QUERY_PARTS, names: ["output"] }).parts.variables,
     ).toEqual([{ name: "output", expression: "CapturedOutput" }]);
   });
+
+  /** @scenario "A variable a condition reads keeps its name" */
+  it("refuses to rename a variable a condition reads by its name", () => {
+    const parts = {
+      ...DEFAULT_QUERY_PARTS,
+      conditions: [{ text: "input != ''", kind: "custom" as const }],
+    };
+    const refused = partsFromRowNames({ parts, names: ["question", "output"] });
+    expect(refused.problem).toBe(
+      "A condition reads input, so change that condition before renaming it.",
+    );
+    expect(refused.parts).toBe(parts);
+    const literal = {
+      ...parts,
+      conditions: [{ text: "Status = 'input'", kind: "custom" as const }],
+    };
+    expect(partsFromRowNames({ parts: literal, names: ["question", "output"] }).problem).toBe(
+      undefined,
+    );
+  });
 });

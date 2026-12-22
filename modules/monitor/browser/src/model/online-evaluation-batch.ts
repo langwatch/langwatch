@@ -276,31 +276,104 @@ function outerMatchesOf({ blanked, pattern }: { blanked: string; pattern: RegExp
 
 const CLAUSE_AFTER_WHERE = /\b(?:GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|SETTINGS|UNION|FORMAT)\b/gi;
 
+/** A run of the sent statement: copied from the member's text at `from`, or added (`null`). */
+type Piece = Readonly<{ text: string; from: number | null }>;
+
+/** A place in a statement, as describe reports it. */
+export type StatementAt = Readonly<{ line: number; column: number }>;
+
+/** What a batch sends for a statement, and where a place in it sits in the member's text. */
+export type BatchBounding = Readonly<{
+  statement: string;
+  /** The place in the member's text, undefined when it falls in text the editor added. */
+  shownAt: (at: StatementAt) => StatementAt | undefined;
+}>;
+
+/** The character offset of a 1-based line and column. */
+function offsetOf({ text, at }: { text: string; at: StatementAt }): number {
+  const lines = text.split("\n").slice(0, Math.max(0, at.line - 1));
+  return lines.reduce((sum, line) => sum + line.length + 1, 0) + at.column - 1;
+}
+
+/** The 1-based line and column of a character offset. */
+function atOf({ text, offset }: { text: string; offset: number }): StatementAt {
+  const before = text.slice(0, offset).split("\n");
+  return { line: before.length, column: (before.at(-1)?.length ?? 0) + 1 };
+}
+
+function boundingOf({ statement, pieces }: { statement: string; pieces: readonly Piece[] }) {
+  const sent = pieces.map((piece) => piece.text).join("");
+  const shownAt = (at: StatementAt): StatementAt | undefined => {
+    const offset = offsetOf({ text: sent, at });
+    let start = 0;
+    for (const piece of pieces) {
+      const stop = start + piece.text.length;
+      if (offset >= start && offset <= stop && piece.from !== null) {
+        return atOf({ text: statement, offset: piece.from + offset - start });
+      }
+      start = stop;
+    }
+    return undefined;
+  };
+  return { statement: sent, shownAt };
+}
+
 /**
  * The statement a batch runs: as written when it reads both period parameters, else with the
  * window's bounds ANDed into its WHERE, so a batch never reads outside its window. ADR-261.
  */
-export function boundedForBatch({ statement, item }: { statement: string; item: EditorLevel }) {
+export function batchBoundingOf({
+  statement,
+  item,
+}: {
+  statement: string;
+  item: EditorLevel;
+}): BatchBounding {
   const blanked = blankedOf(statement);
   const hasBounds = ["start", "end"].every((edge) =>
     blanked.includes(`dashboard_context_period_${edge}`),
   );
-  if (hasBounds || statement.trim().length === 0) return statement;
+  if (hasBounds || statement.trim().length === 0) return { statement, shownAt: (at) => at };
   const body = statement.replace(/;\s*$/, "");
-  const bounds = periodConditionsOf(batchItemOf(body) === "conversation" ? "conversation" : item);
+  const bounds = periodConditionsOf(viewItemOf(body) ?? item);
   const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
   const searchFrom = where ?? 0;
   const tail = outerMatchesOf({ blanked, pattern: CLAUSE_AFTER_WHERE }).find(
     (at) => at > searchFrom,
   );
   const end = tail ?? body.length;
-  const head = body.slice(0, where ?? end).trimEnd();
-  const rest = tail === undefined ? "" : `\n${body.slice(tail)}`;
-  if (where === undefined) return `${head}\nWHERE ${bounds.join("\n  AND ")}${rest}`;
-  const own = body.slice(where + "WHERE".length, end).trim();
+  const head: Piece = { text: body.slice(0, where ?? end).trimEnd(), from: 0 };
+  const rest: Piece[] =
+    tail === undefined
+      ? []
+      : [
+          { text: "\n", from: null },
+          { text: body.slice(tail), from: tail },
+        ];
+  if (where === undefined) {
+    const added = { text: `\nWHERE ${bounds.join("\n  AND ")}`, from: null };
+    return boundingOf({ statement, pieces: [head, added, ...rest] });
+  }
+  const ownRaw = body.slice(where + "WHERE".length, end);
+  const own = ownRaw.trim();
+  const ownFrom = where + "WHERE".length + (ownRaw.length - ownRaw.trimStart().length);
   const outsideStrings = own.replace(/'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"/g, "''");
-  const condition = /--|#/.test(outsideStrings) ? `(${own}\n)` : `(${own})`;
-  return `${head}\nWHERE ${[...bounds, condition].join("\n  AND ")}${rest}`;
+  const close = /--|#/.test(outsideStrings) ? "\n)" : ")";
+  return boundingOf({
+    statement,
+    pieces: [
+      head,
+      { text: `\nWHERE ${bounds.map((bound) => `${bound}\n  AND `).join("")}(`, from: null },
+      { text: own, from: ownFrom },
+      { text: close, from: null },
+      ...rest,
+    ],
+  });
+}
+
+/** The statement a batch sends for the member's text: see batchBoundingOf. */
+export function boundedForBatch({ statement, item }: { statement: string; item: EditorLevel }) {
+  return batchBoundingOf({ statement, item }).statement;
 }
 
 /** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
@@ -338,6 +411,15 @@ export function batchItemOf(statement: string | undefined): EditorLevel {
     : "trace";
 }
 
+const FROM_TRACES = /\bfrom\s+traces(?!\w)/i;
+
+/** The item the statement's own FROM reads, undefined when it reads neither view. */
+function viewItemOf(statement: string): EditorLevel | undefined {
+  const outer = outerTextOf(statement);
+  if (FROM_CONVERSATIONS.test(outer)) return "conversation";
+  return FROM_TRACES.test(outer) ? "trace" : undefined;
+}
+
 /** The most items one batch judges; the rest of a window's matches are left (ADR-261). */
 export const BATCH_ITEM_LIMIT = 10_000;
 
@@ -365,6 +447,28 @@ export function batchLimitNoteOf({
   return (
     `About ${perWindow.toLocaleString("en-US")} ${items} match each ${periodNounOf(schedule)}. ` +
     `Each batch judges the first ${limit} and leaves the rest.`
+  );
+}
+
+/**
+ * What the editor says when each window reaches back further than the time between batches: an
+ * item falls in several windows and is judged in each, so the daily estimate undercounts spend.
+ */
+export function batchOverlapNoteOf({
+  schedule,
+  item,
+}: {
+  schedule: BatchSchedule;
+  /** One judged item, singular: "trace" or "conversation". */
+  item: string;
+}): string | undefined {
+  const period = batchPeriodOf(schedule.cron);
+  if (period === "custom" || schedule.windowDays === undefined) return undefined;
+  const times = Math.ceil(schedule.windowDays / PERIOD_DAYS[period]);
+  if (times <= 1) return undefined;
+  return (
+    `Each batch reads ${windowWordsOf(schedule)} and a new one runs every ${PERIOD_NOUNS[period]}, ` +
+    `so a ${item} can be judged up to ${times} times and cost up to ${times} times the estimate.`
   );
 }
 

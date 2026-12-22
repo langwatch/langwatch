@@ -8,7 +8,7 @@ import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
@@ -229,10 +229,19 @@ function savedMonitor() {
   };
 }
 
+/** One clock for the schedule a new batch starts at and the slot these tests expect. */
+const FROZEN_NOW = Date.parse("2026-12-22T15:20:00Z");
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(FROZEN_NOW);
   store.writes = [];
   store.estimate = undefined;
   store.saved = undefined;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -424,23 +433,47 @@ describe("given a new online evaluation", () => {
     });
   });
 
+  /** @scenario "Overlapping windows say an item can be judged more than once" */
+  it("warns that a daily batch over 7 days judges a trace up to 7 times", async () => {
+    renderNew();
+    await pickBatch();
+    await pick("batch-period", "Daily");
+    expect(screen.queryByTestId("batch-overlap-note")).toBeNull();
+    fireEvent.change(screen.getByTestId("batch-window"), { target: { value: "7" } });
+    expect(screen.getByTestId("batch-overlap-note")).toHaveTextContent(
+      "Each batch reads the 7 days before and a new one runs every day, so a trace can be judged up to 7 times and cost up to 7 times the estimate.",
+    );
+  });
+
   /** @scenario "A batch query typed without its window is never refused for it" */
-  it("bounds a typed conversations query by LastTraceAt instead of refusing it", async () => {
+  it("saves a typed conversations query bounded by LastTraceAt instead of refusing it", async () => {
     renderNew();
     await pickBatch();
     await openTab("Query");
     fireEvent.change(screen.getByTestId("query-statement"), {
       target: {
         value:
-          "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations",
+          "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS input,\n  conversation(ConversationId) AS output\nFROM conversations",
       },
     });
     await pause();
     expect(screen.queryByText("Bound the batch by its window.")).toBeNull();
     expect(screen.queryByText("This query cannot be saved")).toBeNull();
-    expect(wrote("describe").at(-1)?.query).toContain(
-      "LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}",
-    );
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Typed" } });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    const query = String(wrote("monitors.create")[0]?.query);
+    expect(query).toContain("LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}");
+    expect(query).toContain("LastTraceAt < {dashboard_context_period_end:DateTime64(3)}");
+  });
+
+  /** @scenario "A batch query typed without its window is never refused for it" */
+  it("saves a typed traces query bounded by OccurredAt instead of refusing it", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
     fireEvent.change(screen.getByTestId("query-statement"), {
       target: {
         value: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces",

@@ -242,6 +242,25 @@ describe("FollowUpActionsBlock", () => {
       await waitFor(() => expect(registered.blocked).toBe(true));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.queryByText(/Add an email address/)).not.toBeInTheDocument();
+      const alert = screen.getByRole("checkbox", { name: "Send alert" });
+      expect(alert).not.toHaveAttribute("aria-describedby");
+      expect(alert).not.toBeInvalid();
+    });
+
+    /** @scenario "A just ticked action shows no issue before Save" */
+    it("shows the alert's issue next to it once Save was pressed", async () => {
+      reads.slack = [];
+      const { registered } = renderBlock({ monitorId: MONITOR, showIssues: true });
+      await userEvent.click(screen.getByRole("checkbox", { name: "Send alert" }));
+      await userEvent.clear(screen.getByRole("textbox", { name: "Email addresses" }));
+
+      await waitFor(() => expect(registered.blocked).toBe(true));
+      const issue = await screen.findByRole("alert");
+      expect(issue).toHaveTextContent("Add an email address");
+      expect(screen.getByRole("checkbox", { name: "Send alert" })).toHaveAttribute(
+        "aria-describedby",
+        issue.id,
+      );
     });
 
     it("unblocks the editor once the dataset is picked", async () => {

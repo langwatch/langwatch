@@ -56,6 +56,13 @@ Feature: Batch level in the online evaluation editor
     Then the settings offer a weekday, an hour and a window, starting on today and this hour
     And picking another hour changes the hint and the schedule a save sends
 
+  @integration
+  Scenario: Overlapping windows say an item can be judged more than once
+    Given the member picked a daily batch
+    When the member picks a window of 7 days
+    Then the editor says a trace can be judged up to 7 times and cost up to 7 times the estimate
+    And a window no longer than the time between batches says nothing
+
   @unit
   Scenario: A batch statement without its window bound is bounded for the member
     Given a batch statement with no WHERE, with only the start bound, or with its own WHERE holding an OR

@@ -139,6 +139,7 @@ export function WhenItRunsSection({
   followUps,
   batchItems,
   batchLimitNote,
+  batchOverlapNote,
   dailyCap,
 }: {
   sample: number;
@@ -152,6 +153,8 @@ export function WhenItRunsSection({
   batchItems?: string | undefined;
   /** At batch level, said when a window matches more than one batch judges. */
   batchLimitNote?: string | undefined;
+  /** At batch level, said when windows overlap and an item is judged more than once. */
+  batchOverlapNote?: string | undefined;
   /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
 }) {
@@ -188,6 +191,11 @@ export function WhenItRunsSection({
               {batchLimitNote && (
                 <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
                   {batchLimitNote}
+                </Text>
+              )}
+              {batchOverlapNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-overlap-note">
+                  {batchOverlapNote}
                 </Text>
               )}
             </VStack>

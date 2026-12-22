@@ -21,6 +21,7 @@ import {
   batchPeriodOf,
   batchScheduleOf,
   batchSlotOf,
+  batchBoundingOf,
   boundedForBatch,
   scheduleOf,
   windowDaysOf,
@@ -208,6 +209,32 @@ describe("boundedForBatch", () => {
     ).toBe(
       "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations\nWHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}",
     );
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("places a refusal in the sent statement back in the member's text", () => {
+    const { statement, shownAt } = batchBoundingOf({
+      statement: "SELECT TraceId FROM traces WHERE a = 1 ORDER BY x",
+      item: "trace",
+    });
+    expect(statement.split("\n")[3]).toBe("  AND (a = 1)");
+    expect(shownAt({ line: 4, column: 8 })).toEqual({ line: 1, column: 34 });
+    expect(shownAt({ line: 5, column: 1 })).toEqual({ line: 1, column: 40 });
+    expect(shownAt({ line: 2, column: 7 })).toBeUndefined();
+    const bounded = printStatement(DEFAULT_QUERY_PARTS, "trace", { isBatch: true });
+    expect(
+      batchBoundingOf({ statement: bounded, item: "trace" }).shownAt({ line: 2, column: 3 }),
+    ).toEqual({ line: 2, column: 3 });
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("bounds by the view the statement reads, whatever item the level says", () => {
+    expect(
+      boundedForBatch({
+        statement: "SELECT TraceId, CapturedInput AS input FROM traces",
+        item: "conversation",
+      }),
+    ).toContain("OccurredAt >= {dashboard_context_period_start:DateTime64(3)}");
   });
 
   /** @scenario "A batch statement without its window bound is bounded for the member" */

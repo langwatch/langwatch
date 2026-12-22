@@ -33,6 +33,7 @@ export function LwqlQueryEditor({
   invalid = false,
   minLines = 4,
   ariaLabel = "LangWatchQL query",
+  ariaDescribedBy,
   testId = "query-statement",
 }: LwqlQueryEditorProps) {
   const schema = useLwqlSchema({ projectId });
@@ -54,6 +55,7 @@ export function LwqlQueryEditor({
         parameters={parameters}
         markers={markers}
         ariaLabel={ariaLabel}
+        ariaDescribedBy={ariaDescribedBy}
       />
     </Box>
   );

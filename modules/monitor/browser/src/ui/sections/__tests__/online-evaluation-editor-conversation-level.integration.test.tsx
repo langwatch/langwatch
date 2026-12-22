@@ -293,6 +293,10 @@ describe("given a new online evaluation", () => {
     );
     expect(within(settings).getByLabelText("Ends when a trace marks it ended")).toBeInTheDocument();
     expect(within(settings).getByLabelText("Ends after quiet minutes")).toBeInTheDocument();
+    const quiet = within(settings).getByTestId("end-rule-quiet");
+    const wasQuiet = quiet.getAttribute("data-state");
+    await user().click(within(settings).getByTestId("end-rule-quiet-label"));
+    expect(quiet.getAttribute("data-state")).not.toBe(wasQuiet);
   });
 
   /** @scenario "Picking Conversation rewrites the statement over conversations" */

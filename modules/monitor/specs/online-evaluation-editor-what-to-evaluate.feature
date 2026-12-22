@@ -300,6 +300,13 @@ Feature: What to evaluate in the online evaluation editor
     And a span output or a written expression maps to its expression as a typed value
     And a rename to a name another variable or the upstream result holds is refused with its reason
 
+  @unit
+  Scenario: A variable a condition reads keeps its name
+    Given a condition reads the input variable by its name
+    When the member renames the input variable
+    Then the rename is refused, saying the condition reads it
+    And a condition that only holds the name in a quoted value does not stop the rename
+
   @integration
   Scenario: The Query editor completes from the project schema
     Given analytics lends its LangWatchQL editor
@@ -319,6 +326,7 @@ Feature: What to evaluate in the online evaluation editor
     Given analytics lends its LangWatchQL editor
     When the query is refused at a place in it
     Then the editor is marked invalid and draws the refusal at that line and column
+    And the editor is described by the refusal
 
   @integration
   Scenario: Without the lent editor the Query tab keeps the code box

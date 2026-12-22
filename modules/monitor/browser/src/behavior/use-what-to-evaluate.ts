@@ -21,7 +21,8 @@ import { useRef, useState } from "react";
 import {
   batchItemOf,
   batchScheduleOf,
-  boundedForBatch,
+  batchBoundingOf,
+  type BatchBounding,
   viewerTimeZone,
   withSlot,
   withWindowDays,
@@ -133,11 +134,22 @@ export type WhatToEvaluate = Readonly<{
 }>;
 
 /** describeQuery's answer as the parse loop reads it: monitor's parse, or the refusal. */
-function translateDescribeAnswer(
-  answer: MonitorQueryDescription | undefined,
-): LwqlStatementAnswer<MonitorParse> | undefined {
+function translateDescribeAnswer({
+  answer,
+  shownAt,
+}: {
+  answer: MonitorQueryDescription | undefined;
+  /** Where a place describe reports in the sent statement sits in the member's text. */
+  shownAt: BatchBounding["shownAt"];
+}): LwqlStatementAnswer<MonitorParse> | undefined {
   if (answer === undefined) return undefined;
-  if (!answer.valid) return { valid: false, issues: answer.issues };
+  if (!answer.valid) {
+    const issues = answer.issues.map(({ at, ...issue }) => {
+      const shown = at ? shownAt(at) : undefined;
+      return shown ? { ...issue, at: shown } : issue;
+    });
+    return { valid: false, issues };
+  }
   return {
     valid: true,
     parsed: {
@@ -154,19 +166,20 @@ function useMonitorDescribe({
   projectId,
   level,
   schedule,
-  query,
+  bounding,
 }: {
   projectId: string;
   level: MonitorQueryLevel;
   schedule: BatchSchedule | null;
-  query: string;
+  bounding: BatchBounding;
 }): LwqlDescribeResult<MonitorParse> {
+  const query = bounding.statement;
   const describe = monitorApi.monitors.describeQuery.useQuery(
     { projectId, level, query, ...(schedule ? { schedule } : {}) },
     { enabled: query.length > 0 },
   );
   return {
-    data: translateDescribeAnswer(describe.data),
+    data: translateDescribeAnswer({ answer: describe.data, shownAt: bounding.shownAt }),
     isFetching: describe.isFetching,
     isError: describe.isError,
     refetch: () => {
@@ -305,14 +318,17 @@ export function useWhatToEvaluate({
   const [endRule, setEndRule] = useState<EndRuleDraft>(() => endRuleDraftOrDefault(initialEndRule));
   // Switching back to a level brings back the statement it had, as written.
   const remembered = useRef<Partial<Record<string, string>>>({});
-  const sentOf = (text: string) =>
-    isBatch ? boundedForBatch({ statement: text, item: level }) : text;
+  const boundingFor = (text: string): BatchBounding =>
+    isBatch
+      ? batchBoundingOf({ statement: text, item: level })
+      : { statement: text, shownAt: (at) => at };
+  const sentOf = (text: string) => boundingFor(text).statement;
   const useDescribe = (query: string) =>
     useMonitorDescribe({
       projectId,
       level: savedLevel,
       schedule: held.sentSchedule,
-      query: sentOf(query),
+      bounding: boundingFor(query),
     });
   const statement = useLwqlStatementParse<MonitorParse>({
     initialStatement,
