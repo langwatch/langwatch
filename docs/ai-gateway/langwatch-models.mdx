@@ -105,7 +105,7 @@ Your schema is checked on LangWatch's servers, so it has size limits. A schema o
 | Nesting: each object or array inside another is one level, so a property inside `properties` is two. | 128 levels |
 | Size of the schema as JSON | 64 KiB |
 
-A schema that refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`, with no `%`, second `#` or empty part) or that points to nothing, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
+A schema that refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`, with no `%`, second `#` or empty part) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
 
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 
