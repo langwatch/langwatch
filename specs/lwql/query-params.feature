@@ -227,16 +227,32 @@ Feature: Every query door takes the same parameters and says what it ran with
       # Evidence: the three answers quoted
 
     @unit
-    Scenario: QP09d A member's personal project is read by its owner alone
+    Scenario: QP09d A member's personal project is read only by its owner and by an organization admin
       Given a shared project "A", and the personal projects of two members
-      When one member's card or personal key names the other's personal project, alone or beside "A"
-      Then the whole run is refused as a missing project is (QP09b)
+      When one member's card, widget save or personal key names the other's personal project, alone or beside "A"
+      Then the whole run is refused as a missing project is (QP09b), whatever permissions that member holds
       And no statement reaches the store
-      And "all", and the projects a card's editor offers, leave it out
-      And a personal project with no owner is refused to everyone
+      And that member's "all", and the projects their card's editor offers, leave it out
+      And an organization admin who holds analytics:view on it reads it, by name and in "all", and is offered it in the editor
+      And that admin has the Admin role, or manages the organization through any grant, a group's included
+      And a personal project with no owner is read by organization admins alone
       And the owner still reads their own, and "A" is read as before
+      And whether a person is an organization admin is asked only when such a project is in play, never once per project
       # ADR-002 (dashboard), decision 9. The rule applies to people. Service keys follow ADR-212 and
       # aggregates ADR-177.
+
+    @unit
+    Scenario: QP09e An organization admin's key reads no project outside its own scope
+      Given an organization admin's personal key whose scope leaves out another member's personal project
+      When it names that project
+      Then the run is refused as a missing project is (QP09b)
+      And its "all" leaves that project out
+
+    @unit
+    Scenario: QP09f An outage while asking whether the person is an organization admin fails the run
+      Given another member's personal project, named by a card, a widget save or a personal key, or among those "all" or a card's editor would list
+      When the permission service cannot answer
+      Then the run fails with that outage, neither reading the project, nor calling it missing, nor listing the rest without it
 
     @integration
     Scenario: QP10 A hand-made request naming another organization's project is refused

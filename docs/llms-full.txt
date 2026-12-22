@@ -26248,7 +26248,7 @@ Send your LangWatch API key in any one of these forms:
 | Bearer | `Authorization: Bearer <token>` |
 | Basic | `Authorization: Basic base64(projectId:token)` |
 
-Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on, and a personal key never reads another member's personal project. `GET /api/v1/query/schema` answers for every project the key can read. No project header is required.
+Any LangWatch API key works here: project, organization, or personal. A project key reads its one project, and so does any key that can read exactly one project. A key that reaches several must name the projects a run reads. A run reads only projects the key holds the `analytics:view` permission on. A personal key reads another member's personal project only when the key's user is an organization admin; for anyone else `"all"` leaves it out and naming it is refused with `404 project_not_found`. `GET /api/v1/query/schema` answers for the projects `"all"` reads. No project header is required.
 
 To choose the projects for `POST /api/v1/query`, send `projects` in the request body: a list of project ids, or `"all"`. To read one project, you can send its id as `projectId` instead: the run then reads that project's rows alone, under that project's own content protections. A request that sends both is refused with `422 validation_error`. A key that reaches several projects and names none is refused with `422 projects_required`.
 
@@ -46117,7 +46117,7 @@ GROUP BY day ORDER BY day" --projects <project id>
 
 A key that reaches several projects must name the projects to read with `--projects` (the `projects` field over REST and in `run_query`). Without them the run is refused with `projects_required` (422): "Name the projects to query: send `projects`, a list of project ids, or \"all\"". A project API key, or any key that can read exactly one project, reads that project and needs none.
 
-Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read. `params.dashboard_context_projects` lists the projects that were read, in id order.
+Send `"all"` (the string, in any case; `--projects all` on the CLI) to read every project the key can read. It must stand alone: a list that holds it is refused with a 422: "all" stands alone; send it by itself, or list project ids. Only projects it holds `analytics:view` on, in its own organization, are read. A personal key's `"all"` leaves out other members' personal projects, unless the key's user is an organization admin. `params.dashboard_context_projects` lists the projects that were read, in id order.
 
 If the key reads no project and it sends `"all"` or names no project, the run is refused with `projects_unreadable` (422); ask an admin to grant it `analytics:view` on one. A project it names and cannot read is refused with `project_not_found` (404). A member who reads none gets `project_not_found` (404). If it reads more than 10,000, the run is refused with a 422 asking you to name the projects. A widget does not store `"all"`; name its project ids.
 

@@ -19,7 +19,10 @@ import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/a
 import { ValidationError } from "@langwatch/handled-error";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 
-import { inStableOrder, isOwnOrShared } from "../rules/langwatch-ql-project-selection.rules.ts";
+import {
+  inStableOrder,
+  selectReadableByPerson,
+} from "../rules/langwatch-ql-project-selection.rules.ts";
 import { strictestLangWatchQLProtections } from "../rules/langwatch-ql-query-scope.rules.ts";
 import { dedupeInOrder } from "../rules/langwatch-ql-run-params.rules.ts";
 import { LWQL_TENANT_CAPABILITY_MAX_PROJECTS } from "./langwatch-ql-capability.service.ts";
@@ -142,8 +145,8 @@ export class LangWatchQLQueryScopeService {
 
   /**
    * The projects a signed-in member's card names and the strictest protections across them.
-   * Each must exist, hold `analytics:view` for the member and not be another's personal project;
-   * any that fails refuses the whole run with the one id-free answer, never saying which.
+   * Each must exist and hold `analytics:view` for the member, and another's personal project
+   * needs an organization admin; any that fails refuses the whole run, never saying which.
    * @throws {LangWatchQLProjectNotFoundError} for a project missing, foreign or unreadable.
    */
   async resolveMemberProjects({
@@ -201,8 +204,8 @@ export class LangWatchQLQueryScopeService {
   }
 
   /**
-   * The deduped ids, each proven live in the anchor's organization, readable by the member and
-   * not another member's personal project.
+   * The deduped ids, each proven live in the anchor's organization and readable by the member
+   * (`selectReadableByPerson`).
    */
   private async judgeMembers({
     userId,
@@ -217,7 +220,8 @@ export class LangWatchQLQueryScopeService {
     const organizationId = await this.dependencies.projects.findOrganizationId(anchorProjectId);
     if (organizationId === undefined) throw new LangWatchQLProjectNotFoundError();
     // The read drops archived, governance and foreign-organization projects. The same reads run
-    // in the same order whatever the ids are; the grant read covers only the projects listed.
+    // in the same order whatever the ids are, and the grant read covers only the projects listed;
+    // only another member's personal project can add one more, asked after every id has passed.
     const listed = await this.dependencies.projects.listByOrganization({
       organizationId,
       page: 1,
@@ -235,15 +239,23 @@ export class LangWatchQLQueryScopeService {
       teams: [...new Set(listed.data.map(({ teamId }) => teamId))].map((teamId) => ({ teamId })),
       projects: listed.data.map(({ id, teamId }) => ({ projectId: id, teamId })),
     });
-    const readable: LangWatchQLCaller[] = [];
+    const permitted: Project[] = [];
     for (const id of ids) {
       const project = live.get(id);
-      if (!project || decided.projects.get(id) !== true || !isOwnOrShared({ project, userId }))
+      if (!project || decided.projects.get(id) !== true)
         throw new LangWatchQLProjectNotFoundError();
-      readable.push({ id: project.id, lwqlKey: project.lwqlKey });
+      permitted.push(project);
     }
+    const readable = await selectReadableByPerson({
+      authz: this.dependencies.authz,
+      projects: permitted,
+      userId,
+      organizationId,
+      organizationRole: decided.organizationRole,
+    });
+    if (readable.length < permitted.length) throw new LangWatchQLProjectNotFoundError();
 
-    return readable;
+    return readable.map(({ id, lwqlKey }) => ({ id, lwqlKey }));
   }
 
   /**
@@ -334,9 +346,9 @@ export class LangWatchQLQueryScopeService {
   }
 
   /**
-   * Every live project the key holds `analytics:view` on, as `key ∩ owning user`; a person's key
-   * reads no other member's personal project. One page: over the cap is refused. `stopAfter`
-   * bounds the permission checks, not the read.
+   * Every live project the key holds `analytics:view` on, as `key ∩ owning user`. A person's key
+   * also needs an organization admin as its user for another member's personal project.
+   * One page: over the cap is refused. `stopAfter` bounds the permission checks, not the read.
    */
   private async readableProjects({
     reach,
@@ -361,12 +373,15 @@ export class LangWatchQLQueryScopeService {
     }
     // The id is the order and the dedupe: the same project can never be judged twice.
     const unique = [...new Map(listed.data.map((project) => [project.id, project])).values()];
-    const { userId } = reach;
-    const judged =
-      userId === null ? unique : unique.filter((project) => isOwnOrShared({ project, userId }));
+    const { userId, organizationId } = reach;
+    const { authz } = this.dependencies;
+    const candidates =
+      userId === null
+        ? unique
+        : await selectReadableByPerson({ authz, projects: unique, userId, organizationId });
     const readable = await this.permitted({
       reach,
-      projects: inStableOrder(judged),
+      projects: inStableOrder(candidates),
       room: only === undefined ? stopAfter : Infinity,
     });
 

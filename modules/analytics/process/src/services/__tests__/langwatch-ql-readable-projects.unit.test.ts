@@ -4,6 +4,7 @@
  * @see specs/lwql/query-params.feature
  * @vitest-environment node
  */
+import type { OrganizationRole } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { PROJECT_KIND, type ProjectApi, type ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -17,11 +18,22 @@ function serviceFor({
   live,
   readable,
   rows = {},
+  organizationRole = null,
+  managesOrganization = false,
+  outage,
+  adminAsks = [],
 }: {
   live: readonly string[];
   readable: readonly string[];
   /** What a project's row says beyond its name, by id: whose it is, or its kind. */
   rows?: Readonly<Record<string, Partial<ProjectIdentity>>>;
+  organizationRole?: OrganizationRole | null;
+  /** Whether authz says the member holds `organization:manage` on the organization. */
+  managesOrganization?: boolean;
+  /** What that question fails with, when authz is out. */
+  outage?: Error;
+  /** Collects each permission that question was asked for. */
+  adminAsks?: string[];
 }) {
   return LangWatchQLReadableProjectsService.create({
     authz: createApiFixture<AuthzApi>({
@@ -31,8 +43,14 @@ function serviceFor({
           projects: new Map(
             projects.map(({ projectId }) => [projectId, readable.includes(projectId)]),
           ),
-          organizationRole: null,
+          organizationRole,
         }),
+      checkByIds: ({ permission }) => {
+        adminAsks.push(permission);
+        return outage
+          ? Promise.reject(outage)
+          : Promise.resolve({ allowed: managesOrganization, organizationRole });
+      },
     }),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: () => Promise.resolve("org-1"),
@@ -112,14 +130,14 @@ describe("given personal projects of several members", () => {
   const everything = { live: ["a", "b", "c", "d"], readable: ["a", "b", "c", "d"] };
   const idsOf = (projects: readonly { id: string }[]) => projects.map(({ id }) => id);
 
-  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
   it("offers their own and the shared one, never another member's or an ownerless one", async () => {
     const service = serviceFor({ ...everything, rows });
 
     expect(idsOf(await service.listFor({ projectId: "c", userId: "user-1" }))).toEqual(["a", "c"]);
   });
 
-  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
   it('reads the same list for "all"', async () => {
     const service = serviceFor({ ...everything, rows });
 
@@ -127,7 +145,47 @@ describe("given personal projects of several members", () => {
     expect(await service.allIdsFor({ projectId: "c", userId: "user-2" })).toEqual(["b", "c"]);
   });
 
-  /** @scenario "QP09d A member's personal project is read by its owner alone" */
+  /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
+  it.each([
+    ["by role", { organizationRole: "ADMIN" }, []],
+    [
+      "through a group",
+      { organizationRole: "MEMBER", managesOrganization: true },
+      ["organization:manage"],
+    ],
+  ] as const)(
+    'offers an organization admin %s every one, in the editor and for "all"',
+    async (_how, admin, asks) => {
+      const adminAsks: string[] = [];
+      const service = serviceFor({ ...everything, rows, ...admin, adminAsks });
+      const asked = { projectId: "c", userId: "user-1" };
+
+      expect(idsOf(await service.listFor(asked))).toEqual(["a", "b", "c", "d"]);
+      expect(adminAsks).toEqual(asks);
+      expect(await service.allIdsFor(asked)).toEqual(["a", "b", "c", "d"]);
+    },
+  );
+
+  /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
+  it("asks nothing more when only shared and own projects are there", async () => {
+    const adminAsks: string[] = [];
+    const service = serviceFor({ live: ["a", "c"], readable: ["a", "c"], rows, adminAsks });
+
+    expect(await service.allIdsFor({ projectId: "c", userId: "user-1" })).toEqual(["a", "c"]);
+    expect(adminAsks).toEqual([]);
+  });
+
+  /** @scenario "QP09f An outage while asking whether the person is an organization admin fails the run" */
+  it("lets an authz outage propagate instead of answering a shorter list", async () => {
+    const outage = new Error("authz unavailable");
+    const service = serviceFor({ ...everything, rows, outage });
+    const asked = { projectId: "c", userId: "user-1" };
+
+    await expect(service.listFor(asked)).rejects.toBe(outage);
+    await expect(service.allIdsFor(asked)).rejects.toBe(outage);
+  });
+
+  /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
   it("offers an aggregate's card its members, which it reads by grant", async () => {
     const service = serviceFor({
       ...everything,

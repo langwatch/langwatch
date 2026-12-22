@@ -1,6 +1,6 @@
 /**
- * A member's personal project over the whole app, the engine answering: its owner reads it, and
- * another person who runs the same statement next is refused with nothing sent and no rows.
+ * A member's personal project over the whole app, the engine answering: its owner and an
+ * organization admin read it by name, and another member is refused with nothing sent and no rows.
  * @see specs/lwql/query-params.feature
  * @vitest-environment node
  */
@@ -40,6 +40,8 @@ const ORGANIZATION_ID = "org-1";
 const TARGET_ORIGIN = "http://clickhouse.test:8123";
 const OWNER = "user-owner";
 const OTHER_MEMBER = "user-other-member";
+const ADMIN = "user-admin";
+const GROUP_ADMIN = "user-group-admin";
 const SHARED = project("shared");
 const PERSONAL = project("personal", { isPersonal: true, ownerUserId: OWNER });
 const PROJECTS = [SHARED, PERSONAL];
@@ -55,12 +57,21 @@ async function appOver() {
         grants: () => true,
         overrides: {
           hasApiKeyPermission: () => Promise.resolve(true),
-          canBatchByIds: ({ projects }) =>
+          canBatchByIds: ({ principal, projects }) =>
             Promise.resolve({
-              organizationRole: null,
+              organizationRole:
+                principal.type === "user" && principal.id === ADMIN ? "ADMIN" : "MEMBER",
               teams: new Map(),
               projects: new Map(projects.map(({ projectId }) => [projectId, true])),
             }),
+          // Neither answer covers the other's admin: one has only the role, one only a grant.
+          checkByIds: ({ principal }) => {
+            const userId = principal.type === "user" ? principal.id : "";
+            return Promise.resolve({
+              allowed: userId === GROUP_ADMIN,
+              organizationRole: userId === ADMIN ? "ADMIN" : "MEMBER",
+            });
+          },
         },
       }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
@@ -162,7 +173,7 @@ describe.each(Object.entries(DOORS))("given a %s naming a member's personal proj
   });
 
   describe("when its owner runs a statement and another member runs the same one", () => {
-    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
     it("answers the owner and refuses the other member, sending nothing for them", async () => {
       const app = await appOver();
       const projects = [PERSONAL.id];
@@ -179,8 +190,23 @@ describe.each(Object.entries(DOORS))("given a %s naming a member's personal proj
     });
   });
 
+  describe.each([
+    ["by role", ADMIN],
+    ["through a group", GROUP_ADMIN],
+  ])("when an organization admin %s names it", (_how, userId) => {
+    /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
+    it("answers the admin", async () => {
+      const app = await appOver();
+
+      expect(await run({ app, userId, projects: [PERSONAL.id] })).toMatchObject({
+        rows: [{ one: 1 }],
+      });
+      expect(queryMock).toHaveBeenCalled();
+    });
+  });
+
   describe("when the other member names the shared project instead", () => {
-    /** @scenario "QP09d A member's personal project is read by its owner alone" */
+    /** @scenario "QP09d A member's personal project is read only by its owner and by an organization admin" */
     it("answers, so the refusal is about whose project it is", async () => {
       const app = await appOver();
 

@@ -7,7 +7,10 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { PROJECT_KIND, type ProjectApi } from "@langwatch/project-contract";
 
-import { inStableOrder, isOwnOrShared } from "../rules/langwatch-ql-project-selection.rules.ts";
+import {
+  inStableOrder,
+  selectReadableByPerson,
+} from "../rules/langwatch-ql-project-selection.rules.ts";
 
 type Dependencies = Readonly<{ authz: AuthzApi; projects: ProjectApi }>;
 
@@ -20,8 +23,9 @@ export class LangWatchQLReadableProjectsService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /**
-   * Archived and governance projects are left out, as are those without `analytics:view` and other
-   * members' personal projects. An aggregate reads its members by grant, so its card offers those.
+   * Archived and governance projects are left out, as are those without `analytics:view` and,
+   * unless the member is an organization admin, other members' personal projects. An aggregate
+   * reads its members by grant, so its card offers those.
    */
   async listFor({
     projectId,
@@ -50,10 +54,19 @@ export class LangWatchQLReadableProjectsService {
       ({ id, kind }) => id === projectId && kind === PROJECT_KIND.AGGREGATE,
     );
 
-    return identities
-      .filter(({ id }) => decided.projects.get(id) === true)
-      .filter((project) => isOnAggregate || isOwnOrShared({ project, userId }))
-      .map(({ id, name }) => ({ id, name }));
+    const permitted = identities.filter(({ id }) => decided.projects.get(id) === true);
+    const { organizationRole } = decided;
+    const readable = isOnAggregate
+      ? permitted
+      : await selectReadableByPerson({
+          authz,
+          projects: permitted,
+          userId,
+          organizationId,
+          organizationRole,
+        });
+
+    return readable.map(({ id, name }) => ({ id, name }));
   }
 
   /** Whether the card's own project is an aggregate, whose members may not be attached yet. */

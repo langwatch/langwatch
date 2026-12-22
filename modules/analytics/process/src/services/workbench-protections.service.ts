@@ -56,6 +56,7 @@ export type WorkbenchProtectionsDependencies = Readonly<{
     | "hasPermission"
     | "hasApiKeyPermission"
     | "canBatchByIds"
+    | "checkByIds"
   >;
   dataPrivacy: Pick<DataPrivacyApi, "getResolvedForProject" | "getResolvedForProjects">;
   projects: Pick<ProjectApi, "findById">;

@@ -182,14 +182,23 @@ DEFAULT 'llm-ops'`, added by migration
    a widget whose query stores no projects reads `projects: "all"`, at most 100
    projects; the card says so above that. A project view still reads its own
    project, and a widget that names projects reads those in both. "All" leaves
-   out every other member's personal project, for every caller, the
-   organization admin and the public LangWatchQL "all" included. This is
-   enforced once, in `LangWatchQLReadableProjectsService.listFor`. It is a
-   deliberate change to the public "all": another member's personal workspace
-   is theirs, and "all" should not quietly include it.
+   out every other member's personal project, the public LangWatchQL "all"
+   included, unless the reader is an organization admin. For organization
+   admins this decision changes nothing: "all" holds every project they have
+   `analytics:view` on, within a key's own scope.
 
-   One function, `isOwnOrShared`, holds this rule for "all" and for named projects.
-   The rule applies to people; service keys follow ADR-212 and aggregates ADR-177.
+   One function, `selectReadableByPerson`, holds this rule for "all", for the card
+   editor's project list and for named projects. The rule applies to people;
+   service keys follow ADR-212 and aggregates ADR-177.
+
+   **Named personal projects.** A query that names another member's
+   personal project reads it only for an organization admin who holds
+   `analytics:view` on it, which this decision does not change for them; to
+   anyone else, whatever permissions they hold, it is a project not found. One
+   with no owner follows the same rule. An admin is a member whose organization
+   role is Admin, or who holds `organization:manage` on the organization by any
+   grant, direct or through a group. A personal key needs both its own scope and
+   an admin as its user.
 
    **Amended 2026-11-23 (D2, by the owner).** An LLM Ops board with no project
    reads the project in view, switched from LLM Ops's top bar, not "All projects".
@@ -287,7 +296,8 @@ organizationId, userId }) -> { virtualKeyIds }`, with the narrow type
   without a rule would open the whole governance project, hence the catalogue
   test and the security review.
 - The public REST, CLI and MCP surfaces keep their answers, except that "all"
-  no longer includes other members' personal projects (decision 9).
+  leaves out other members' personal projects for everyone but organization
+  admins (decision 9).
 - Delivery: everything lands in one pull request, as reviewable commits (D5).
 
 ## Alternatives
