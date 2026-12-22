@@ -280,8 +280,13 @@ describe("given an online evaluation with results", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       const heading = screen.getByRole("heading", { name: "Refund within policy" });
-      const header = heading.closest("header") ?? heading.parentElement?.parentElement;
-      expect(header).toContainElement(screen.getByTestId("monitor-details-facts"));
+      const header = heading.closest<HTMLElement>("[data-page-header]");
+      expect(header).not.toBeNull();
+      const facts = within(header as HTMLElement).getByTestId("monitor-details-facts");
+      expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
+      expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
+      expect(within(facts).getByText("Trace")).toBeInTheDocument();
+      expect(header).toContainElement(screen.getByTestId("monitor-details-status"));
       const status = screen.getByTestId("monitor-details-status");
       expect(status).toHaveTextContent("Active");
       expect(
