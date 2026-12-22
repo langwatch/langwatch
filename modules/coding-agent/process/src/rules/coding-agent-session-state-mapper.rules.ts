@@ -59,6 +59,7 @@ export function codingAgentSessionStateFromRow(
     repositoryName: normalizeEmptyToNull(row.repositoryName),
     gitBranch: normalizeEmptyToNull(row.gitBranch),
     gitBranches: row.gitBranches,
+    gitBranchRepositories: row.gitBranchRepositories,
     gitWorktree: normalizeEmptyToNull(row.gitWorktree),
     title: normalizeEmptyToNull(row.title),
     titleSource: decodeTitleSource(row.titleSource),

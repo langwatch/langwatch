@@ -321,12 +321,12 @@ describe("given a folder connected to a Langy conversation", () => {
       socket.deliver(
         callFrame({
           tool: "local_bash",
-          params: { command: "pnpm typecheck", timeout: 3_600 },
+          params: { command: "pnpm typecheck", timeout: 7_200 },
         }),
       );
       await settle();
       const [command] = socket.sentOf("permission_required");
-      expect(command!.timeoutSeconds).toBe(900);
+      expect(command!.timeoutSeconds).toBe(3_600);
 
       socket.deliver({
         ...callFrame({ tool: "local_read", params: { path: ".env" } }),

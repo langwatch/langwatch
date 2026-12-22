@@ -234,6 +234,16 @@ describe("given a reader linking an additional sign-in method", () => {
       });
     });
 
+    /** @scenario "With the flag off, a Claude sign-in or link started directly is refused" */
+    it("says Claude is not available when a release flag holds it back", async () => {
+      refusal(JSON.stringify({ code: "CLAUDE_SIGN_IN_UNAVAILABLE", message: "raw text" }));
+
+      await expect(link()).resolves.toEqual({
+        ok: false,
+        reason: "Claude isn't available here. Connect another sign-in method.",
+      });
+    });
+
     /** @scenario "A refused link says why in plain words, never the server's raw answer" */
     it.each([
       ['{"code":"SOMETHING_NEW","message":"Internal: adapter refused"}'],

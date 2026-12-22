@@ -68,10 +68,10 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
    Claude's identifier arrives in identity's `oidc` bucket, as every genericOAuth provider does, so
    no event payload enum widens and the previous release reads every fact this one writes. The
    staff read of sign-in methods (`userSignInMethodSchema`, output only) gains `claude`.
-7. **The button follows Anthropic's rules.** "Continue with Claude" with Claude's mark, after
-   Microsoft in the rail and in settings' Connect list. Anthropic allows only size and the light or
-   dark variant to change, so the Claude button takes their colours, border and radius, light on
-   the light theme and dark on the dark one.
+7. **The button is the rail's own (v4).** "Continue with Claude" with Claude's mark in Claude's
+   colour, after Microsoft in the rail, drawn by the one method button Google and GitHub use: the
+   mark pinned left, the label centred, the same light border. Settings has no Claude button:
+   Claude is the last item of the one "Connect" menu, named "Claude" beside Claude's mark (v3).
 8. **`access_denied` says "didn't complete".** The error screen never says "you declined"; it says
    the Claude sign-in didn't complete and offers the other methods, because Enterprise users and
    apps in testing get the same code.
@@ -86,6 +86,19 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
     (langwatch/langwatch#10804, which lands with this) serves Claude's discovery, ES256 JWKS,
     authorize (with `iss`), token (PKCE S256, `client_secret_post`), pairwise `sub`,
     `email_verified` true or absent, and `access_denied`.
+11. **A release flag holds Claude back (v4).** The SYSTEM flag `release_sign_in_with_claude`
+    decides whether a mounted Claude is offered. Off, the rail and the sign-up rail leave it out
+    (auth's offered and held-back social methods feed identity's method policy), a deployment
+    naming Claude as its own provider keeps federating with Claude left off its rail and never
+    dialled as the sole connection (its other providers and password setting unchanged), the
+    settings Connect menu leaves it out (it asks `user.getHeldBackSignInMethods`), and a start or link at `/sign-in/social` or `/link-social`
+    is refused with `CLAUDE_SIGN_IN_UNAVAILABLE`. Every surface asks the server, which resolves it
+    per request for the whole deployment with no person in view, so a rule naming people or
+    organizations never matches (one matching everyone turns it on everywhere), and
+    Ops > Feature Flags turns it on with no deploy. Off on LangWatch Cloud, on for
+    self-hosted installs (`selfHostedDefaultValue`), which register their own app;
+    `RELEASE_SIGN_IN_WITH_CLAUDE` overrides either. Turning it off where Claude is the only way
+    in leaves break-glass alone: the operator limit every social provider shares.
 
 ## Constants
 
@@ -110,6 +123,7 @@ The map and its two challenge rounds live in the work ledger; this ADR records w
 | Claimed domains hold | A Claude press at a proved domain is bounced or refused like Google       | native-social-at-a-claimed-domain scenarios with `claude`                    |
 | `iss` present        | A callback without `iss` is refused                                       | hook unit test                                                               |
 | Rollback-safe        | The previous release routes a Claude-holding account by its other methods | signin-routing unit test                                                     |
+| Flag off is closed   | With `release_sign_in_with_claude` off no surface offers Claude, no start | offered-methods, hook and Connect-menu tests (v4)                            |
 
 ## Assumptions
 
@@ -141,7 +155,11 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
 - Admitting unverified addresses as new accounts: lets an unverified sign-up hold an address.
 - Widening the identity provider vocabulary with `claude`: changes event payloads the previous
   release cannot read.
-- Our own button styling for Claude: Anthropic's rules forbid it.
+- Anthropic's own button styling for Claude on the rail (v1 to v3): it stood out from the rail's
+  other providers; the owner chose one button for all of them (v4).
+- Gating Claude through the public config projected at boot: an Ops switch would wait for a
+  restart. Unmounting Claude while the flag is off: the same, and Claude-only accounts would lose
+  their callback.
 - A new recovery mechanism for Claude-only accounts: the router's fallback and password reset cover
   every deployment that has another method; the rest is documented as the operator's limit.
 - Helm chart values for Claude: operators set env; the docs carry the keys. Revisit if asked.
@@ -156,6 +174,8 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
   account is created, and deletion within 30 days of an account closing: the owner confirms both
   for Cloud before turning the keys on.
 - Neutral: Claude rides the genericOAuth plugin, so better-auth upgrades to that plugin touch it.
+- Negative (v4): the rail no longer uses Anthropic's own Claude button. Anthropic's review of the
+  Cloud app may ask for it; then decision 7 goes back to a Claude-only button.
 
 ## Open questions
 
@@ -173,3 +193,10 @@ None. Account rows carry `providerId = "claude"` in the existing table; no migra
   posted to `/sign-in/social` or `/link-social`; decision 10 ignores `CLAUDE_SIGN_IN_BASE` in
   production; settings offers Claude only once it is mounted; decision 3 says a returning sign-in
   is matched on the linked `sub`. Captain: the product owner, by the standing rule.
+- v3 (2026-12-21): settings' per-provider Connect buttons became one "Connect" menu in the Linked
+  Accounts header (approved mock). Claude is a menu item with its own mark there, not Anthropic's
+  button; decision 7 now covers the rail only. Captain: the product owner, who approved the mock.
+- v4 (2026-12-21): Anthropic has not yet approved LangWatch Cloud's app, so every Cloud press
+  landed on Anthropic's "Can't sign in" page. Decision 11 adds the release flag, off on Cloud;
+  decision 7 draws Claude with the rail's one method button, as the owner asked, in place of
+  Anthropic's own. Captain: the product owner.

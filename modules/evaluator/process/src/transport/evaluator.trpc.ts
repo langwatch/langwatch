@@ -115,6 +115,16 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
     }),
   )
 
+  .procedure("followLatestWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().followLatestWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      caller: evaluatorCallerOf({ actor }),
+    }),
+  )
+
   .procedure("getRelatedEntities")
   .withPermission("evaluations:view")
   .handle(async ({ app, input }) =>

@@ -50,7 +50,10 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
     });
   } else missing.azure = "no Azure OpenAI key and endpoint in the environment";
   if (env.MATRIX_OPENAI_API_KEY) {
-    rows.push({ provider: "openai", customKeys: { OPENAI_API_KEY: env.MATRIX_OPENAI_API_KEY } });
+    const customKeys: Record<string, string> = { OPENAI_API_KEY: env.MATRIX_OPENAI_API_KEY };
+    // A stand-in server, e.g. one that records the request body nlpgo forwards.
+    if (env.MATRIX_OPENAI_BASE_URL) customKeys.OPENAI_BASE_URL = env.MATRIX_OPENAI_BASE_URL;
+    rows.push({ provider: "openai", customKeys });
   } else missing.openai = "no OpenAI key in the environment";
   return { rows, missing };
 }

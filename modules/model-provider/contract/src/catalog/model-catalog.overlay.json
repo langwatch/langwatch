@@ -686,6 +686,74 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "mistralai/mistral-5-nano": {
+      "id": "mistralai/mistral-5-nano",
+      "name": "Mistral: Mistral 5 Nano",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 1.155e-7,
+        "outputCostPerToken": 3.3e-7,
+        "inputCacheReadPerToken": 1.375e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 262144,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Mistral's compact open-weight model for high-volume, latency-sensitive work. Priced at Mistral's EU endpoint rate, the list price plus 10 percent, because the AI gateway sends Mistral calls to api.eu.mistral.ai. List price on 2026-12-22 (docs.mistral.ai pricing): $0.105 input, $0.0125 cached input, $0.30 output per million.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mistral-5-flash": {
+      "id": "mistralai/mistral-5-flash",
+      "name": "Mistral: Mistral 5 Flash",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 2.31e-7,
+        "outputCostPerToken": 6.6e-7,
+        "inputCacheReadPerToken": 2.75e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 262144,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Mistral's open-weight model balancing capability, speed and cost. Priced at Mistral's EU endpoint rate, the list price plus 10 percent, because the AI gateway sends Mistral calls to api.eu.mistral.ai. List price on 2026-12-22 (docs.mistral.ai pricing): $0.21 input, $0.025 cached input, $0.60 output per million.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "elevenlabs/eleven_v3": {
       "id": "elevenlabs/eleven_v3",
       "name": "eleven_v3",

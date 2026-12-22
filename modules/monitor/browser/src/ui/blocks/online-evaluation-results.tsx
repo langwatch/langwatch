@@ -1,6 +1,6 @@
 /**
- * The Results tab's body: result, runs, cost, why some were not judged, the chart marking where
- * each new version started, the label share, the score spread and one row per version.
+ * The Results tab's body: result, runs, cost, the chart marking where each new version started,
+ * the label share, the score spread, one row per version, and last why some were not judged.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -9,10 +9,11 @@ import { ChartEmptyState } from "@langwatch/design-system/chart-empty-state";
 import { DailyBarChart } from "@langwatch/design-system/daily-bar-chart";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
-import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
 import { TimeSeriesChart, type TimeSeriesMarker } from "@langwatch/design-system/time-series-chart";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
+import { type Ref, useRef, useState } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
@@ -21,8 +22,8 @@ import {
   bucketLabelsOf,
   costHintOf,
   costWordsOf,
-  failureReasonGroupsOf,
-  type FailureReasonGroup,
+  failureReasonRowsOf,
+  type FailureReasonRow,
   formatCount,
   formatPercent,
   formatScore,
@@ -177,63 +178,124 @@ function LabelShares({ results }: { results: OnlineEvaluationResults }) {
   );
 }
 
-/** Why results failed with an error or were skipped, the most frequent reason first. */
+/** The count beside each reason's bar, wide enough for "12,345 conversations". */
+const REASON_COUNT_WIDTH = "136px";
+
+/** How many reasons show before "Show N more". */
+const REASONS_SHOWN = 5;
+
+const KIND_PALETTE: Record<FailureReasonRow["status"], string> = { error: "red", skipped: "gray" };
+const SHARE_FILL: Record<FailureReasonRow["status"], string> = {
+  error: "red.solid",
+  skipped: "fg.subtle",
+};
+
+/** Why results failed with an error or were skipped: one row per reason, most frequent first. */
 function FailureReasons({
-  groups,
+  rows,
   level,
   hrefOf,
+  sectionRef,
 }: {
-  groups: FailureReasonGroup[];
+  rows: FailureReasonRow[];
   level: string | undefined;
-  /** The traces behind one group, when the screen can open them. */
-  hrefOf?: ((status: FailureReasonGroup["status"]) => string) | undefined;
+  /** The traces with one verdict, when the screen can open them. */
+  hrefOf?: ((status: FailureReasonRow["status"]) => string) | undefined;
+  sectionRef?: Ref<HTMLDivElement> | undefined;
 }) {
+  const [showsAll, setShowsAll] = useState(false);
+  const shown = showsAll ? rows : rows.slice(0, REASONS_SHOWN);
+  const hidden = rows.length - shown.length;
   return (
-    <Card
-      title={`Why some ${judgedNounOf(level).many} were not judged`}
-      description="Most frequent reasons first"
-      padding="lg"
+    <Box
+      ref={sectionRef}
+      tabIndex={-1}
+      outline="none"
+      scrollMarginTop={4}
       data-testid="results-failure-reasons"
     >
-      <VStack align="stretch" gap={4}>
-        {groups.map((group) => (
-          <VStack
-            key={group.status}
-            align="stretch"
-            gap={2}
-            data-testid={`results-failure-reasons-${group.status}`}
-          >
-            <HStack gap={3}>
-              <Text textStyle="xs" fontWeight="medium" color="fg.muted" flex={1}>
-                {group.title}
-              </Text>
-              {hrefOf && <ReasonTracesLink href={hrefOf(group.status)} />}
-            </HStack>
-            {group.reasons.map((reason) => (
-              <HStack
-                key={reason.message}
-                gap={3}
-                align="start"
+      <Card
+        title={`Why some ${judgedNounOf(level).many} were not judged`}
+        description="Most frequent first"
+        padding="none"
+        footer={
+          hidden > 0 ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => setShowsAll(true)}
+              data-testid="results-failure-reasons-more"
+            >
+              {`Show ${hidden} more`}
+            </Button>
+          ) : undefined
+        }
+      >
+        <ListTable
+          density="compact"
+          tableLayout="fixed"
+          minWidth="640px"
+          scroll="x"
+          scrollLabel={`Reasons some ${judgedNounOf(level).many} were not judged`}
+        >
+          <ListTable.Body>
+            {shown.map((row) => (
+              <ListTable.Row
+                key={`${row.status}:${row.message}`}
                 data-testid="results-failure-reason"
               >
-                <Text textStyle="sm" flex={1} minWidth={0} wordBreak="break-word">
-                  {reason.message}
-                </Text>
-                <Text
-                  textStyle="sm"
-                  color="fg.muted"
-                  flexShrink={0}
-                  textAlign="end"
-                  fontVariantNumeric="tabular-nums"
-                >
-                  {reason.count}
-                </Text>
-              </HStack>
+                <ListTable.Cell width="96px">
+                  <Badge colorPalette={KIND_PALETTE[row.status]} variant="subtle" size="sm">
+                    {row.kind}
+                  </Badge>
+                </ListTable.Cell>
+                <ListTable.Cell>
+                  <Text
+                    textStyle="sm"
+                    truncate
+                    title={row.message}
+                    data-testid="results-failure-reason-text"
+                  >
+                    {row.message}
+                  </Text>
+                </ListTable.Cell>
+                <ListTable.Cell width="280px">
+                  <HStack gap={3} title={row.shareText} data-testid="results-failure-reason-share">
+                    <Box flex={1} minWidth="48px">
+                      <MeterBar
+                        width="full"
+                        height="6px"
+                        fillRatio={row.share}
+                        fillColor={SHARE_FILL[row.status]}
+                        data-testid="results-failure-reason-bar"
+                      />
+                    </Box>
+                    {/* One width on every row, so bar tracks match and shares compare by eye. */}
+                    <Text
+                      textStyle="sm"
+                      color="fg.muted"
+                      width={REASON_COUNT_WIDTH}
+                      flexShrink={0}
+                      truncate
+                      textAlign="end"
+                      fontVariantNumeric="tabular-nums"
+                      data-testid="results-failure-reason-count"
+                    >
+                      {row.count}
+                    </Text>
+                  </HStack>
+                </ListTable.Cell>
+                {hrefOf && (
+                  <ListTable.Cell width="104px" align="end">
+                    <ReasonTracesLink href={hrefOf(row.status)} />
+                  </ListTable.Cell>
+                )}
+              </ListTable.Row>
             ))}
-          </VStack>
-        ))}
-      </VStack>
-    </Card>
+          </ListTable.Body>
+        </ListTable>
+      </Card>
+    </Box>
   );
 }
 
@@ -377,15 +439,29 @@ export function OnlineEvaluationResultsBody({
 }) {
   const host = useMonitorHost();
   const { totals } = results;
-  const reasonGroups = failureReasonGroupsOf({ reasons: results.failureReasons, level });
+  const reasonsRef = useRef<HTMLDivElement>(null);
+  const reasonRows = failureReasonRowsOf({ reasons: results.failureReasons, totals, level });
   const { start, end } = results.window;
   const reasonsHrefOf = tracesHrefOf
-    ? (verdict: FailureReasonGroup["status"]) => tracesHrefOf({ start, end, verdict })
+    ? (verdict: FailureReasonRow["status"]) => tracesHrefOf({ start, end, verdict })
     : undefined;
   const failureReasons =
-    reasonGroups.length > 0 ? (
-      <FailureReasons groups={reasonGroups} level={level} hrefOf={reasonsHrefOf} />
+    reasonRows.length > 0 ? (
+      <FailureReasons
+        rows={reasonRows}
+        level={level}
+        hrefOf={reasonsHrefOf}
+        sectionRef={reasonsRef}
+      />
     ) : null;
+  const scrollToReasons =
+    reasonRows.length > 0
+      ? () => {
+          reasonsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          // Keyboard users carry on from the reasons, not from the tile they left.
+          reasonsRef.current?.focus({ preventScroll: true });
+        }
+      : undefined;
   if (totals.runs + totals.errors === 0) {
     return (
       <VStack align="stretch" gap={4}>
@@ -435,6 +511,7 @@ export function OnlineEvaluationResultsBody({
         <StatTile
           label="Judged"
           hint={notJudgedWordsOf({ totals, level })}
+          onHintClick={scrollToReasons}
           data-testid="results-runs"
         >
           <StatTileFigure muted={!tiles}>
@@ -449,8 +526,6 @@ export function OnlineEvaluationResultsBody({
           <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
         </StatTile>
       </StatTileGrid>
-
-      {failureReasons}
 
       <Card
         title={chart.title}
@@ -491,6 +566,7 @@ export function OnlineEvaluationResultsBody({
           level={level}
         />
       )}
+      {failureReasons}
     </VStack>
   );
 }

@@ -68,17 +68,20 @@ export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
  */
 export class InstantEvalJudgeStoppedError extends Error {
   readonly inputTokens: number;
+  readonly outputTokens: number;
   readonly costNanoUsd: number;
   /** What the caller was charged for those legs, once the judge recorded them. */
   readonly priceUsd: number | undefined;
 
   constructor({
     inputTokens,
+    outputTokens = 0,
     costNanoUsd,
     priceUsd,
     cause,
   }: {
     inputTokens: number;
+    outputTokens?: number;
     costNanoUsd: number;
     priceUsd?: number;
     cause: unknown;
@@ -86,6 +89,7 @@ export class InstantEvalJudgeStoppedError extends Error {
     super("The judgement was stopped by its caller after some of its calls were paid", { cause });
     this.name = "AbortError";
     this.inputTokens = inputTokens;
+    this.outputTokens = outputTokens;
     this.costNanoUsd = costNanoUsd;
     this.priceUsd = priceUsd;
   }

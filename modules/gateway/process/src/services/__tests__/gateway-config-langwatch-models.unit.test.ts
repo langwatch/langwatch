@@ -213,7 +213,7 @@ async function bundleInReachingProject(
     budgets: unknown[];
     a2a_targets: unknown[];
   };
-  return { wire, getGatewayCustomKeys };
+  return { wire, getGatewayCustomKeys, materialiser };
 }
 
 describe("the configuration of a project's managed model key", () => {
@@ -233,7 +233,7 @@ describe("the configuration of a project's managed model key", () => {
         keyOf({ id: "lwm_project-1", purpose: "LANGWATCH_MODELS" }),
       );
 
-      expect(wire.hosted_models).toHaveLength(3);
+      expect(wire.hosted_models).toHaveLength(4);
       expect(wire.providers).toEqual([]);
       expect(wire.fallback.chain).toEqual([]);
       expect(wire.a2a_targets).toEqual([]);
@@ -289,6 +289,24 @@ describe("the configuration of a project's managed model key", () => {
           },
         },
         {
+          id: "langwatch/judge-preview",
+          aliases: [],
+          owned_by: "langwatch",
+          pricing: {
+            input_per_1m_tokens_usd: 0.24,
+            output_per_1m_tokens_usd: 0,
+            is_average: true,
+            tiers: [
+              {
+                below_input_tokens: 8000,
+                input_per_1m_tokens_usd: 0.24,
+                pricing_version: "2026-11-27.prod-1",
+              },
+              { input_per_1m_tokens_usd: 1.57, charged_from: "2027-01-01" },
+            ],
+          },
+        },
+        {
           id: "langwatch/pii-redaction-1",
           aliases: [],
           owned_by: "langwatch",
@@ -319,6 +337,62 @@ describe("the configuration of a project's managed model key", () => {
   describe("when the key is a customer's own key", () => {
     it("carries no hosted_models", async () => {
       const wire = await bundleFor(keyOf({ id: "vk-customer", purpose: "USER" }));
+
+      expect(wire).not.toHaveProperty("hosted_models");
+    });
+  });
+});
+
+/** A customer's key in project-1 with LangWatch models switched on and a trace project. */
+function optedInKey({ traceProjectId }: { traceProjectId: string | null }): VirtualKeyWithScopes {
+  return {
+    ...keyOf({ id: "vk-customer", purpose: "USER" }),
+    traceProjectId,
+    config: { langwatchModels: true },
+  };
+}
+
+describe("the configuration of a customer's key with LangWatch models switched on", () => {
+  describe("when its scopes reach its trace project", () => {
+    /** @scenario "Switching LangWatch models on keeps the key's providers and adds the LangWatch models" */
+    it("lists the LangWatch models except PII beside its own provider, for that project", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: "project-1" }));
+      const served = (wire.hosted_models ?? []) as { id: string }[];
+
+      expect(served.map((model) => model.id)).toEqual([
+        "langwatch/instant-preview",
+        "langwatch/evals-preview",
+      ]);
+      expect(wire.providers).toHaveLength(1);
+      expect((wire as { project_id?: unknown }).project_id).toBe("project-1");
+    });
+
+    /** @scenario "A changed LangWatch model price moves a switched-on key's config version" */
+    it("folds the served LangWatch models into its config version", async () => {
+      const key = optedInKey({ traceProjectId: "project-1" });
+      const { wire, materialiser } = await bundleInReachingProject(key);
+      const served = { hosted_models: wire.hosted_models };
+      const digest = createHash("sha256").update(JSON.stringify(served)).digest("hex").slice(0, 16);
+
+      const token = await materialiser.versionToken(key);
+
+      expect(token.endsWith(`.${digest}`)).toBe(true);
+    });
+  });
+
+  describe("when its scopes do not reach its trace project", () => {
+    /** @scenario "A key whose scopes do not reach its trace project is offered no LangWatch models" */
+    it("lists no LangWatch model", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: "project-2" }));
+
+      expect(wire).not.toHaveProperty("hosted_models");
+    });
+  });
+
+  describe("when it has no trace project", () => {
+    // supports: "A key whose scopes do not reach its trace project is offered no LangWatch models"
+    it("lists no LangWatch model", async () => {
+      const { wire } = await bundleInReachingProject(optedInKey({ traceProjectId: null }));
 
       expect(wire).not.toHaveProperty("hosted_models");
     });

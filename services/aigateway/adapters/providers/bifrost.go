@@ -1544,6 +1544,9 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	if provider == bfschemas.OpenAI && a.openAIBaseURL != "" {
 		cfg.NetworkConfig.BaseURL = a.openAIBaseURL
 	}
+	if provider == bfschemas.Mistral {
+		cfg.NetworkConfig.BaseURL = mistralEUBaseURL
+	}
 	cfg.ProxyConfig = a.egressProxyConfig()
 	if isPrivateEndpointProvider(provider) {
 		// Every connection of a pinned provider goes through the private
@@ -1621,7 +1624,7 @@ func credentialToBifrostKey(cred domain.Credential, provider bfschemas.ModelProv
 		// only "endpoint" left every Azure scenario/playground call dispatching
 		// with an empty endpoint → Bifrost "endpoint not set" (#5760). Mirrors the
 		// dual-name tolerance credBaseURL already applies to vLLM.
-		endpoint := credExtra(cred, "endpoint", "api_base")
+		endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 		// bifrost v1.5 dropped the per-key api-version field; the Azure
 		// provider now injects its own and a caller-supplied override is
 		// no longer forwarded (see the warning below).
@@ -1853,6 +1856,14 @@ func mapProvider(cred domain.Credential) bfschemas.ModelProvider {
 			return anthropicCompatProviderKey(cred)
 		}
 		return bfschemas.Anthropic
+	case domain.ProviderMistral:
+		// The stock provider dials mistralEUBaseURL (GetConfigForProvider).
+		// Bifrost refuses Mistral as a custom provider's base type, so a
+		// base-URL override takes the OpenAI-compatible vLLM route instead.
+		if credBaseURL(cred) != "" {
+			return bfschemas.VLLM
+		}
+		return bfschemas.Mistral
 	case domain.ProviderDeepSeek, domain.ProviderDoubleword:
 		// DeepSeek and Doubleword are not in Bifrost's ModelProvider enum;
 		// their APIs are OpenAI-compatible, so route them through the vLLM
@@ -2228,6 +2239,11 @@ func openAIResponsesEndpointForCred(cred domain.Credential) (anthropicCompatEndp
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|keyless=%t", endpoint.baseURL, endpoint.keyless)))
 	return endpoint, bfschemas.ModelProvider(openAICompatPrefix + hex.EncodeToString(sum[:8]))
 }
+
+// mistralEUBaseURL is Mistral's EU endpoint. Bifrost's Mistral provider
+// defaults to the global api.mistral.ai; the gateway sends Mistral traffic to
+// the EU endpoint instead so processing stays in the EU.
+const mistralEUBaseURL = "https://api.eu.mistral.ai"
 
 // isURLDerivedProvider reports whether a provider key was derived from a
 // credential's endpoint rather than taken from bifrost's provider list. Such a

@@ -21,13 +21,18 @@ const (
 	HostedModelsPIIDetect HostedServiceOperation = "pii-detect"
 	// HostedModelsPIIRedact masks the personal data in a text.
 	HostedModelsPIIRedact HostedServiceOperation = "pii-redact"
+	// HostedModelsChat answers an OpenAI chat completion on a LangWatch model.
+	HostedModelsChat HostedServiceOperation = "chat"
+	// HostedModelsResponses answers an OpenAI Responses call on a LangWatch model.
+	HostedModelsResponses HostedServiceOperation = "responses"
 )
 
 // LangWatchModels reports whether the operation is one of LangWatch's own
 // models, answered by the models door rather than the connect door.
 func (o HostedServiceOperation) LangWatchModels() bool {
 	switch o {
-	case HostedModelsSystemOne, HostedModelsDecisions, HostedModelsPIIDetect, HostedModelsPIIRedact:
+	case HostedModelsSystemOne, HostedModelsDecisions, HostedModelsPIIDetect, HostedModelsPIIRedact,
+		HostedModelsChat, HostedModelsResponses:
 		return true
 	case HostedInstantEvalsClassify, HostedUsage, HostedBudget:
 		return false
@@ -66,8 +71,8 @@ type HostedModel struct {
 // HostedModel finds the LangWatch model a key may call under name, its id or
 // one of its aliases.
 func (c BundleConfig) HostedModel(name string) (HostedModel, bool) {
-	for _, m := range c.HostedModels {
-		if m.ID == name || slices.Contains(m.Aliases, name) {
+	for i := range c.HostedModels {
+		if m := c.HostedModels[i]; m.ID == name || slices.Contains(m.Aliases, name) {
 			return m, true
 		}
 	}
@@ -82,4 +87,16 @@ type HostedModelPricing struct {
 	Per1MCharactersUSD   *float64
 	IsAverage            bool
 	PricingVersion       string
+	// Tiers are the listed steps by input size, first one first; InputPer1MTokensUSD is the first.
+	Tiers []HostedModelPriceTier
+}
+
+// HostedModelPriceTier is one listed step of a tiered price: below an input size, or from a day.
+type HostedModelPriceTier struct {
+	// BelowInputTokens is nil on the last step, which has no upper bound.
+	BelowInputTokens    *int
+	InputPer1MTokensUSD float64
+	PricingVersion      string
+	// ChargedFrom is the day (YYYY-MM-DD) calls start to be charged this step, "" when already.
+	ChargedFrom string
 }

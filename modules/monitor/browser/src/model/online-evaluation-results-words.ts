@@ -194,38 +194,45 @@ export function notJudgedWordsOf({
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
-export type FailureReasonGroup = {
+export type FailureReasonRow = {
   status: "error" | "skipped";
-  title: string;
-  reasons: { message: string; count: string }[];
+  /** The chip: "Error" or "Skipped". */
+  kind: string;
+  message: string;
+  /** "3 traces", in the level's noun. */
+  count: string;
+  /** Its share of every trace in the window, judged or not, 0 to 1. */
+  share: number;
+  /** "21% of the traces in this window". */
+  shareText: string;
 };
 
-/** Why results were not judged, errors before skips, each count in the level's noun. */
-export function failureReasonGroupsOf({
+const KIND: Record<FailureReasonRow["status"], string> = { error: "Error", skipped: "Skipped" };
+
+/** Why results were not judged, one row per stored text, the most frequent first. */
+export function failureReasonRowsOf({
   reasons,
+  totals,
   level,
 }: {
   reasons: OnlineEvaluationResults["failureReasons"];
+  totals: OnlineEvaluationResultTotals;
   level?: string | undefined;
-}): FailureReasonGroup[] {
-  const groups: { status: FailureReasonGroup["status"]; title: string }[] = [
-    { status: "error", title: "Failed with an error" },
-    { status: "skipped", title: "Skipped" },
-  ];
-  return groups.flatMap(({ status, title }) => {
-    const shown = (reasons ?? []).filter((reason) => reason.status === status);
-    if (shown.length === 0) return [];
-    return [
-      {
-        status,
-        title,
-        reasons: shown.map((reason) => ({
-          message: reason.message,
-          count: judgedCountOf({ value: reason.count, level }),
-        })),
-      },
-    ];
-  });
+}): FailureReasonRow[] {
+  const all = totals.runs + totals.errors + totals.skipped;
+  return (reasons ?? [])
+    .toSorted((left, right) => right.count - left.count)
+    .map((reason) => {
+      const share = all > 0 ? Math.min(reason.count / all, 1) : 0;
+      return {
+        status: reason.status,
+        kind: KIND[reason.status],
+        message: reason.message,
+        count: judgedCountOf({ value: reason.count, level }),
+        share,
+        shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
+      };
+    });
 }
 
 const percent = (share: number) => `${Math.round(share * 100)}%`;

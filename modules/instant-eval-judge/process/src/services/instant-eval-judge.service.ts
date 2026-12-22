@@ -183,6 +183,7 @@ export class InstantEvalJudgeService {
     requestKey,
     billedAs,
     spendModel,
+    virtualKeyId,
     ...call
   }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = call;
@@ -201,7 +202,7 @@ export class InstantEvalJudgeService {
     // An uncapped organization, or a paid model call (ADR-252), has no free budget to hold.
     if (spentNanoUsd === undefined) {
       return this.judgeAdmitted({
-        spend: { organizationId, projectId, requestKey, spendModel, billedAs },
+        spend: { organizationId, projectId, requestKey, spendModel, billedAs, virtualKeyId },
         call,
       });
     }
@@ -209,13 +210,14 @@ export class InstantEvalJudgeService {
     // Only a routed search call has a whole plan to hold; any other call holds as it sends.
     const isSearch = call.route?.job === "search";
     const planNanoUsd = isSearch ? this.deps.routedSearchCeilingNanoUsd?.(call) : undefined;
-    const routed = await this.judgeHeld({ capped, requestKey, spendModel, call, planNanoUsd });
+    const held = { capped, requestKey, spendModel, virtualKeyId };
+    const routed = await this.judgeHeld({ ...held, call, planNanoUsd });
     if (planNanoUsd === undefined || routed.outcome === "judged" || !this.deps.classifier) {
       return routed;
     }
     // The plan did not fit, so nothing was sent: the classifier's own worst case may still fit.
     const { route: _route, ...unrouted } = call;
-    const answer = await this.judgeHeld({ capped, requestKey, spendModel, call: unrouted });
+    const answer = await this.judgeHeld({ ...held, call: unrouted });
     return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
   }
 
@@ -227,12 +229,14 @@ export class InstantEvalJudgeService {
     capped,
     requestKey,
     spendModel,
+    virtualKeyId,
     call,
     planNanoUsd,
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
     requestKey: string | undefined;
     spendModel: string | undefined;
+    virtualKeyId: string | undefined;
     call: InstantEvalClassification;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {
@@ -244,6 +248,7 @@ export class InstantEvalJudgeService {
       projectId: call.projectId,
       requestKey,
       spendModel,
+      virtualKeyId,
       holdId: hold.id,
       beforeRecord: (priceUsd: number) => hold.finish({ priceUsd }),
     };
@@ -309,8 +314,13 @@ export class InstantEvalJudgeService {
     if (!isInstantEvalSpendBillable(judgement))
       return { outcome: "judged", judgement, priceUsd: 0 };
 
-    const { inputTokens, costNanoUsd } = judgement;
-    const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
+    const { inputTokens, outputTokens, costNanoUsd } = judgement;
+    const priceUsd = await this.priceAndRecord({
+      ...spend,
+      inputTokens,
+      outputTokens,
+      costNanoUsd,
+    });
     return { outcome: "judged", judgement, priceUsd };
   }
 
@@ -338,7 +348,8 @@ export class InstantEvalJudgeService {
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
-        const { inputTokens, costNanoUsd } = error;
+        const { virtualKeyId } = spend;
+        const { inputTokens, outputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
@@ -347,9 +358,11 @@ export class InstantEvalJudgeService {
             holdId,
             beforeRecord,
             inputTokens,
+            outputTokens,
             costNanoUsd,
             spendModel,
             billedAs,
+            virtualKeyId,
           });
         } catch (recordError) {
           this.logger.error(
@@ -360,6 +373,7 @@ export class InstantEvalJudgeService {
         }
         throw new InstantEvalJudgeStoppedError({
           inputTokens,
+          outputTokens,
           costNanoUsd,
           priceUsd,
           cause: error.cause,
@@ -381,13 +395,17 @@ export class InstantEvalJudgeService {
     holdId,
     beforeRecord,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     model,
     spendModel,
     requests,
     billedAs,
+    virtualKeyId,
   }: InstantEvalJudgeSpendTarget & {
     inputTokens: number;
+    /** What the answer reported; kept on the fact, never priced here. */
+    outputTokens?: number | undefined;
     costNanoUsd: number | undefined;
     model?: string | undefined;
     requests?: number | undefined;
@@ -401,6 +419,7 @@ export class InstantEvalJudgeService {
         mint: this.deps.mintRequestId,
       }),
       inputTokens,
+      outputTokens,
       occurredAt: this.deps.now().epochMilliseconds,
       requests,
       ...this.pricing(),
@@ -409,7 +428,13 @@ export class InstantEvalJudgeService {
       holdId,
     });
     await beforeRecord?.(priceUsd);
-    await this.record({ fact: billedAs ? { ...fact, billedAs } : fact });
+    await this.record({
+      fact: {
+        ...fact,
+        ...(billedAs ? { billedAs } : {}),
+        ...(virtualKeyId ? { virtualKeyId } : {}),
+      },
+    });
     return priceUsd;
   }
 
@@ -423,6 +448,7 @@ export class InstantEvalJudgeService {
     projectId,
     requestId,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     routedInputTokens,
     requests,
@@ -436,6 +462,7 @@ export class InstantEvalJudgeService {
       projectId,
       requestId,
       inputTokens,
+      outputTokens,
       occurredAt,
       requests,
       runId,

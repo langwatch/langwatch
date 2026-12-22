@@ -5,6 +5,7 @@ import {
   emptyContent,
   emptyStateActions,
   finishedEmptyRunOf,
+  skippedEmptyRunOf,
 } from "../empty-filter-state.tsx";
 
 describe("emptyContent", () => {
@@ -313,5 +314,64 @@ describe("finishedEmptyRunOf", () => {
   /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
   it("does not blame a chip under NOT, which keeps every row it matched none of", () => {
     expect(find({ queryText: 'NOT eval:"q"' })).toBeNull();
+  });
+});
+
+describe("skippedEmptyRunOf", () => {
+  const chip = (runId: string | null, question = "q") => ({ runId, field: "eval", question });
+  const run = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "run-1",
+      status: "finished",
+      total: 10,
+      progress: 10,
+      matched: 0,
+      failed: 0,
+      skipped: 10,
+      error: null,
+      priceUsd: 0,
+      finishedAtMs: 1,
+      ...over,
+    }) as Parameters<typeof skippedEmptyRunOf>[0]["runs"][string];
+  const find = ({
+    chips = [chip("run-1")],
+    runs = { "run-1": run() },
+  }: Partial<Parameters<typeof skippedEmptyRunOf>[0]> = {}) => skippedEmptyRunOf({ chips, runs });
+
+  /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
+  it("names the chip of a finished run whose every row was skipped", () => {
+    expect(find()).toEqual({ chip: chip("run-1"), priceUsd: 0 });
+    expect(find({ runs: { "run-1": run({ failed: 2, skipped: 8 }) } })).not.toBeNull();
+  });
+
+  /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
+  it.each([
+    ["a run with one row judged", { skipped: 9 }],
+    ["a run that sent nothing", { progress: 0, skipped: 0 }],
+    ["a run that only failed", { failed: 10, skipped: 0 }],
+    ["a run still going", { status: "running" }],
+    ["a failed run", { status: "failed" }],
+  ])("is null for %s", (_name, over) => {
+    expect(find({ runs: { "run-1": run(over) } })).toBeNull();
+  });
+});
+
+describe("emptyContent for a run that skipped every row", () => {
+  /** @scenario "An empty table after a run that skipped every row says it judged nothing" */
+  it("says the eval judged nothing and links to Model Providers, never that nothing matches", () => {
+    const content = emptyContent({
+      activeLensId: "all-traces",
+      hasFilters: true,
+      rangeHours: 24,
+      isJudging: false,
+      skippedEmptyRun: { priceUsd: 0 },
+    });
+    expect(content.title).toBe("The Instant Eval judged nothing");
+    expect(content.description).toContain("The judge gave no verdict for any row");
+    expect(content.description).toContain("Nothing was charged.");
+    expect(content.link).toEqual({
+      label: "Open Model Providers",
+      href: "/settings/model-providers",
+    });
   });
 });

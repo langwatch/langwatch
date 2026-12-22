@@ -259,15 +259,43 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: The Results tab lists why traces failed or were skipped
       Given a window where 3 traces failed with "The judge model refused the request." and 1 trace was skipped with "The trace had no output to judge."
       When the viewer opens its Results tab
-      Then under the counts it reads why: "The judge model refused the request." with "3 traces" under "Failed with an error"
-      And "The trace had no output to judge." with "1 trace" under "Skipped"
+      Then "Why some traces were not judged" shows one row per reason, the most frequent first
+      And the first row reads "Error", "The judge model refused the request." and "3 traces"
+      And the second row reads "Skipped", "The trace had no output to judge." and "1 trace"
+      And each row draws its share of the window's traces as a bar
 
     @integration
-    Scenario: Each group of failure reasons opens the traces behind it
+    Scenario: A long reason is cut to one line and shows in full on hover
+      Given a window where traces failed with an error text longer than the row
+      When the viewer opens its Results tab
+      Then the row shows the text on one line and the whole text on hover
+
+    @integration
+    Scenario: The results come before why some traces were not judged
+      Given a window where traces were judged, others failed with an error and others were skipped
+      When the viewer opens its Results tab
+      Then the counts come first, then the chart, then the results by version
+      And "Why some traces were not judged" comes last
+
+    @integration
+    Scenario: The reasons show the five most frequent and keep the rest behind a button
+      Given a window with 7 different reasons why traces were not judged
+      When the viewer opens its Results tab
+      Then the 5 most frequent reasons show
+      And "Show 2 more" shows the other 2
+
+    @integration
+    Scenario: The judged count leads down to why some traces were not judged
+      Given a window where 2 traces failed with an error and 1 was skipped
+      When the viewer picks "2 traces failed with an error, 1 trace skipped" under the judged count
+      Then the page scrolls to "Why some traces were not judged"
+
+    @integration
+    Scenario: Each reason opens the traces behind it
       Given a window where traces failed with an error and others were skipped
-      When the viewer picks "View traces" beside "Failed with an error"
+      When the viewer picks "View traces" on an error reason
       Then the trace explorer opens on "(evaluator:<id> AND evaluatorVerdict:error)"
-      And the link beside "Skipped" opens "(evaluator:<id> AND evaluatorVerdict:skipped)"
+      And the link on a skip reason opens "(evaluator:<id> AND evaluatorVerdict:skipped)"
 
     @integration
     Scenario: The Results tab opens the traces it judged, and only the failed ones
@@ -307,6 +335,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a results read without failure reasons, as the previous release answers
       When the viewer opens its Results tab
       Then no reasons list is shown
+      And the judged count's note does not lead anywhere
+
+    @integration
+    Scenario: A window where nothing failed or was skipped shows no reasons
+      Given a window where every trace was judged
+      When the viewer opens its Results tab
+      Then no reasons list and no empty card is shown
 
     @integration
     Scenario: A window without runs says so
