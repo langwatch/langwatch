@@ -192,7 +192,12 @@ export class RefusedSignInLandingService {
       },
       "an identity provider refused a sign-in; the person was told why",
     );
-    return refusedSignInLocationOf({ location, verdict, reference });
+    return refusedSignInLocationOf({
+      location,
+      verdict,
+      reference,
+      providerId: source?.kind === "provider" ? source.providerId : undefined,
+    });
   }
 }
 

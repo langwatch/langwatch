@@ -16,6 +16,8 @@ type GatewayInstantEvalJudgeSpendDeps = Readonly<{
   projects: Pick<ProjectApi, "findWithTeam">;
   /** The spend spine's priced append, keyed by request id, so a repeat is one row. */
   recordPricedSpend: (input: GatewayPricedSpend) => Promise<GatewayPricedSpendResult>;
+  /** A virtual key's owner, or null for a shared key or one gone since the call. */
+  principalOfKey: (key: { virtualKeyId: string; organizationId: string }) => Promise<string | null>;
   logger?: Pick<Logger, "error">;
 }>;
 
@@ -45,8 +47,14 @@ export class GatewayInstantEvalJudgeSpendService {
       );
       return;
     }
+    const principalUserId = fact.virtualKeyId
+      ? await this.deps.principalOfKey({
+          virtualKeyId: fact.virtualKeyId,
+          organizationId: fact.organizationId,
+        })
+      : null;
     const { status } = await this.deps.recordPricedSpend(
-      gatewayPricedSpendOfJudge({ fact, teamId: project.team.id }),
+      gatewayPricedSpendOfJudge({ fact, teamId: project.team.id, principalUserId }),
     );
     // Throw so the fact is delivered again: a dropped row is usage given away.
     if (status === "unavailable") throw new Error("the gateway spend pipeline is not registered");

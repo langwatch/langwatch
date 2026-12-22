@@ -14261,6 +14261,12 @@
                   "groupByKey": {
                     "type": "string"
                   },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
+                  "latestPerConversation": {
+                    "type": "boolean"
+                  },
                   "timeScale": {
                     "anyOf": [
                       {
@@ -16887,6 +16893,12 @@
                   },
                   "groupByKey": {
                     "type": "string"
+                  },
+                  "onlineResultsOnly": {
+                    "type": "boolean"
+                  },
+                  "latestPerConversation": {
+                    "type": "boolean"
                   },
                   "timeScale": {
                     "anyOf": [
@@ -29350,7 +29362,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "triggers:manage"
+            "triggers:delete"
           ]
         },
         "parameters": [
@@ -30709,7 +30721,7 @@
             "content": {}
           },
           "403": {
-            "description": "The API key lacks triggers:manage",
+            "description": "The API key lacks triggers:create",
             "content": {}
           },
           "422": {
@@ -30733,7 +30745,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "triggers:manage"
+            "triggers:create"
           ]
         },
         "requestBody": {
@@ -55471,6 +55483,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55502,6 +55518,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55512,7 +55532,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -55533,6 +55553,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55564,6 +55588,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55659,7 +55722,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -55840,6 +55903,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55871,6 +55938,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55881,7 +55952,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -55902,6 +55973,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55933,6 +56008,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56028,7 +56142,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -56218,6 +56332,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56249,6 +56367,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56259,7 +56381,7 @@
             }
           },
           "403": {
-            "description": "The API key lacks evaluations:manage",
+            "description": "The API key lacks evaluations:create",
             "content": {
               "application/json": {
                 "schema": {
@@ -56280,6 +56402,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56311,6 +56437,45 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56406,7 +56571,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:create"
           ]
         },
         "parameters": [
@@ -57956,7 +58121,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:delete"
           ]
         },
         "parameters": [
@@ -61282,6 +61447,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61313,6 +61482,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61441,6 +61614,12 @@
                           ]
                         },
                         "target_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "trace_id": {
                           "type": [
                             "string",
                             "null"
@@ -61918,6 +62097,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -61949,6 +62132,10 @@
                         "type": "string"
                       },
                       "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -65462,6 +65649,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -67282,6 +67472,9 @@
                           "content",
                           "structural"
                         ]
+                      },
+                      "langwatchModels": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -116998,7 +117191,7 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:manage"
+            "evaluations:delete"
           ]
         },
         "parameters": [
@@ -117550,6 +117743,8 @@
                               "gateway",
                               "license",
                               "connect",
+                              "langwatch_judge",
+                              "langwatch_managed_models",
                               "usage_report",
                               "reach_connect_host",
                               "reach_gateway_host",
@@ -117785,6 +117980,8 @@
                               "gateway",
                               "license",
                               "connect",
+                              "langwatch_judge",
+                              "langwatch_managed_models",
                               "usage_report",
                               "reach_connect_host",
                               "reach_gateway_host",
@@ -117943,6 +118140,8 @@
                         "gateway",
                         "license",
                         "connect",
+                        "langwatch_judge",
+                        "langwatch_managed_models",
                         "usage_report",
                         "reach_connect_host",
                         "reach_gateway_host",
@@ -143123,6 +143322,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -144418,6 +144639,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -146492,6 +146735,28 @@
                       "type": "string",
                       "format": "uri",
                       "description": "Where to watch this run in the LangWatch platform."
+                    },
+                    "shadowedEvaluators": {
+                      "description": "Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "evaluatorId": {
+                            "type": "string",
+                            "description": "The evaluator the plan attaches."
+                          },
+                          "suiteId": {
+                            "type": "string",
+                            "description": "The test suite whose own attachment of it runs."
+                          }
+                        },
+                        "required": [
+                          "evaluatorId",
+                          "suiteId"
+                        ],
+                        "additionalProperties": false
+                      }
                     }
                   },
                   "required": [
@@ -153515,6 +153780,9 @@
                                               "type": "number"
                                             },
                                             "erroredCount": {
+                                              "type": "number"
+                                            },
+                                            "skippedCount": {
                                               "type": "number"
                                             },
                                             "scoreMin": {

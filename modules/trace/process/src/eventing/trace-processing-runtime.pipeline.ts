@@ -60,7 +60,7 @@ import {
 interface TraceProcessingPeers {
   /** Checks a span's braid signature at admission (ADR-201 §4). */
   apiKeys: Pick<ApiKeyApi, "verifyBraidSignature">;
-  dataPrivacy: Pick<DataPrivacyApi, "redactSpan" | "dropSpanContent">;
+  dataPrivacy: Pick<DataPrivacyApi, "redactSpans" | "dropSpanContent">;
   dataRetention: Pick<
     DataRetentionApi,
     "getPlatformDefaultRetentionDays" | "getResolvedForProject"
@@ -177,7 +177,7 @@ export class TraceProcessingRuntimeAdapter {
       prepareEventForProjection: (event) => leanForProjection(event),
       recordSpanCommand: EventingRecordSpanAdapter.create({
         piiRedaction: {
-          redact: (input) => peers.dataPrivacy.redactSpan(input),
+          redact: (input) => peers.dataPrivacy.redactSpans(input),
         },
         contentDrop: {
           drop: (span, projectId) => peers.dataPrivacy.dropSpanContent({ span, projectId }),

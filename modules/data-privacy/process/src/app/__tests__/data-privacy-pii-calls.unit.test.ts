@@ -40,12 +40,14 @@ async function piiCaller({
   answer,
   failure,
   thrown,
+  isSpendConnected = true,
 }: {
   accepted?: boolean;
   modelOn?: boolean;
   answer: { anonymized?: string; results?: unknown[] | null };
   failure?: string;
   thrown?: Error;
+  isSpendConnected?: boolean;
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   if (thrown) model.failWith(thrown);
@@ -81,7 +83,7 @@ async function piiCaller({
     eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
+  if (isSpendConnected) app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
   const priced = async (): Promise<PiiRedactionSpendPricedEventData[]> => {
     const events = await eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
@@ -183,6 +185,23 @@ describe("given a public PII redact call", () => {
     expect(await priced()).toEqual([
       expect.objectContaining({ characters: 2_000, priceNanoUsd: 2_000 * 500 }),
     ]);
+  });
+
+  describe("when its priced fact cannot be recorded", () => {
+    /** @scenario "A PII call whose charge cannot be recorded answers no cost" */
+    it("returns the redaction and answers a cost of zero", async () => {
+      const text = "Maria Lopez asked about her order.";
+      const { app, priced } = await piiCaller({
+        answer: { anonymized: "<PERSON> asked about her order.", results: [] },
+        isSpendConnected: false,
+      });
+
+      const redaction = await app.redactPii({ ...caller, requestKey: "redact-unbilled", text });
+
+      expect(redaction.text).toBe("<PERSON> asked about her order.");
+      expect(redaction.usage.costUsd).toBe(0);
+      expect(await priced()).toEqual([]);
+    });
   });
 
   describe("when the model answers without a redacted text", () => {

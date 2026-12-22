@@ -23,6 +23,7 @@ import type {
   InstantEvalSampleWire,
   InstantEvalShorthandInput,
   InstantEvalTraceResultWire,
+  SelfHostedJudgeAccess,
 } from "./instant-eval.schemas.ts";
 
 /**
@@ -161,6 +162,9 @@ export interface InstantEvalApi {
    * organization's own switch, a word with their admin, or a word with us.
    */
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** A self-hosted organization's judge access for the checkup; no project or member is read. */
+  getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess>;
 
   /** What is left of the organization's free allowance; null where none bounds it. */
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;

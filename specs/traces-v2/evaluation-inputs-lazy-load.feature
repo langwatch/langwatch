@@ -40,3 +40,10 @@ Feature: Lazy-loaded evaluation inputs in the trace drawer
     When I open that evaluation's details in the drawer
     Then the evaluator inputs are fetched for that single evaluation and shown
     And the marker from the verdict list is never shown as an input
+
+  @integration
+  Scenario: A batch-level result shows the inputs read again from its trace
+    Given a batch-level evaluation whose run stored only a preview and the item it came from
+    When I open that evaluation's details in the drawer
+    Then the inputs are fetched for that single evaluation and shown in full
+    And when the server answers only the stored marker, I see its preview instead
