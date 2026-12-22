@@ -57,6 +57,16 @@ describe("the guided onboarding kickoff", () => {
       expect(lines).toContain("Tour: completed");
     });
 
+    /** @scenario "A models kickoff names its path, its title and the missing provider" */
+    it("names the models path with its title and no provider", () => {
+      const brief = buildGuidedKickoffBrief({
+        input: { ...KICKOFF, path: "models", paths: ["models"], provider: undefined },
+      });
+      const lines = brief.split("\n");
+      expect(lines).toContain("Path to set up now: models (LangWatch Models)");
+      expect(lines).toContain("Provider: none connected yet");
+    });
+
     it("names no provider when none connected", () => {
       const brief = buildGuidedKickoffBrief({ input: { ...KICKOFF, provider: undefined } });
       expect(brief.split("\n")).toContain("Provider: none connected yet");

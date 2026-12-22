@@ -151,6 +151,20 @@ Feature: Guided welcome flow and takeover screens
     Then Next is not offered
 
   @integration
+  Scenario: The value screen says nothing about picking while LangWatch Models is not offered
+    Given LangWatch Models is not offered
+    When the value screen opens
+    Then no hint is shown
+
+  @integration
+  Scenario: The value screen says what to do while nothing is picked
+    Given LangWatch Models is offered
+    When the value screen opens
+    Then a hint reads "Pick at least one to continue."
+    When I pick a card
+    Then the hint is gone and Next is offered
+
+  @integration
   Scenario: Leaving the value screen records the picks in order
     Given I picked Gateway and then Evals & LLM Ops
     When I click Next
@@ -429,6 +443,82 @@ Feature: Guided welcome flow and takeover screens
     When I go through hello, value and provider
     Then the viewed, selected, clicked, connected and skip events carry the screen, the paths and the provider
     And no event carries the API key
+
+  # ============================================================================
+  # LangWatch Models (cloud only, behind release_onboarding_models_card and release_ui_models_enabled)
+  # ============================================================================
+
+  @integration
+  Scenario: LangWatch Models is a fifth card when both flags are on
+    Given LangWatch Models is offered to my organization
+    When the value screen opens
+    Then a fifth card titled "LangWatch Models" comes last, tagged "New", across the full width
+    And its description is "LangWatch's own judge, eval and PII models"
+
+  @integration
+  Scenario: With either flag off, or while the flags load, the value and provider screens are as before
+    Given LangWatch Models is not offered
+    When the value screen and the provider screen open
+    Then the four cards and the providers are shown, with no LangWatch card
+
+  @unit
+  Scenario: Both flags are needed, and they are read for the new organization
+    Given the card flag and the Models area flag
+    When either is off, still loading or failed, or no organization is known
+    Then LangWatch Models is not offered
+    And the Models area is available whenever its own flag is on
+
+  @unit
+  Scenario: A self-hosted install never sees LangWatch Models
+    Given a self-hosted install with both flags on
+    When the offer is read
+    Then it is not offered, the Models area is not available and no flag is asked
+
+  @integration
+  Scenario: A flag that answers after the question is typed does not change the cards
+    Given the value question has finished typing
+    When the flags answer afterwards
+    Then the cards stay as they were
+
+  @integration
+  Scenario: Models takes its place in the pick order
+    When I pick LangWatch Models first, in the middle, last and alone
+    Then its badge shows 1, 2, 3 and 1 and the other cards renumber around it
+    And the paths are recorded in that order
+
+  @integration
+  Scenario: The value cards stack in one column on a narrow screen
+    When the value screen opens on a phone-width screen
+    Then the cards sit one above the other, each as wide as the screen allows
+    And from the medium breakpoint up they sit two to a row
+
+  @integration
+  Scenario: The chat-provider step offers only chat providers
+    Given LangWatch Models is offered to my organization
+    When the provider screen opens
+    Then the marks are the chat providers and nothing else, with no LangWatch mark and no LangWatch panel
+    And the step is as it is without LangWatch Models, whatever I picked, Models alone included
+    And the "Skip Guided Tour" link is there, so a Models-only pick has a way out
+
+  @unit
+  Scenario: Models lands on the Models Overview, or on the traces when the area is not available
+    When the first pick is Models
+    Then I land on "/gateway/models" if the area is available, else on the project's traces
+
+  @integration
+  Scenario: Every landing opens in the organization just set up
+    Given I am an administrator of an older organization and create a second one
+    When the guide ends on any landing, also after a reload
+    Then the landing selects the new organization first, so the Models page shows its money and not the older one's
+    And a pending continuation is followed as it was asked for
+    And with only one organization the landing asks for nothing
+    And when the new organization cannot be found the Models page is not opened in the older one: the person lands on the home page instead
+
+  @integration
+  Scenario: A resumed landing on models waits for the flag, and no other path waits
+    Given an organization resumed with its provider connected
+    When its landing path is models the redirect waits for the Models area flag, for at most three seconds, then lands on the traces
+    Then every other landing path redirects at once
 
   # ============================================================================
   # End to end, in a real browser (apps/ui/e2e/langy/guided-onboarding.e2e.test.ts)

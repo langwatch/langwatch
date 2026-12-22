@@ -3,12 +3,14 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DashboardApi } from "@langwatch/dashboard-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import type { EventingCommands } from "@langwatch/eventing";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import {
   OnboardingApi,
+  onboardingConfig,
   type OnboardingApi as OnboardingApiContract,
   type GuidedOnboardingForProject,
   type GuidedOnboardingState,
@@ -18,6 +20,7 @@ import {
   type LangyStart,
   type OnboardingCallerInput,
   type OnboardingInitializeOrganizationInput,
+  type OnboardingServerConfig,
   type OnboardingSignUpCaller,
   type OrganizationInitialized,
 } from "@langwatch/onboarding-contract";
@@ -41,10 +44,41 @@ import { OnboardingFoundingService } from "../services/onboarding-founding.servi
 import { OnboardingVariantService } from "../services/onboarding-variant.service.ts";
 import type { IntegrationsChecksApi } from "../transport/integrations-checks.trpc.ts";
 
-type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, undefined>;
+/**
+ * Whether the card is offered, as the browser decides: the hosted product only, then the card's
+ * flag read for the person (a new organization has no rule yet, so their id and address decide).
+ * A key with no user is read as the organization's administrator.
+ */
+async function isModelsPathOffered(
+  {
+    featureFlags,
+    organizations,
+    users,
+  }: {
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+    organizations: Pick<OrganizationApi, "findAdministrators">;
+    users: Pick<UserApi, "findById">;
+  },
+  { organizationId, userId }: { organizationId: string; userId: string | undefined },
+  { isSaas }: OnboardingServerConfig,
+): Promise<boolean> {
+  if (!isSaas) return false;
+  const person = userId
+    ? { userId, email: (await users.findById({ id: userId }))?.email }
+    : (await organizations.findAdministrators({ organizationId }))[0];
+  return featureFlags.isEnabled("release_onboarding_models_card", {
+    kind: "organization",
+    organizationId,
+    ...(person ? { userId: person.userId } : {}),
+    ...(person?.email ? { userEmail: person.email } : {}),
+  });
+}
+
+type OnboardingSetup = FeatureSetup<typeof OnboardingModule.dependencies, OnboardingServerConfig>;
 
 export class OnboardingModule implements OnboardingApiContract, IntegrationsChecksApi {
   static readonly contract = OnboardingApi;
+  static readonly config = onboardingConfig;
   static readonly dependencies = {
     organizations: OrganizationApi,
     permissions: AuthzApi,
@@ -62,6 +96,8 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     scenarios: ScenarioApi,
     modelProviders: ModelProviderApi,
     prompts: PromptApi,
+    /** Whether the guide offers LangWatch Models to a person. */
+    featureFlags: FeatureFlagApi,
   };
 
   readonly #guided: GuidedOnboardingService;
@@ -120,6 +156,7 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
           ...input,
         });
       },
+      isModelsPathOffered: (input) => isModelsPathOffered(setup.dependencies, input, setup.config),
     });
     const variants = OnboardingVariantService.create({
       announce: async (input) => {
@@ -182,7 +219,10 @@ export class OnboardingModule implements OnboardingApiContract, IntegrationsChec
     userId: string | null;
   }): Promise<GuidedOnboardingStateWithVariant> {
     await this.authorizeNamedPerson(input.userId, input.organizationId);
-    const state = await this.#guided.getStateWithVariant({ organizationId: input.organizationId });
+    const state = await this.#guided.getStateWithVariant({
+      organizationId: input.organizationId,
+      userId: input.userId ?? undefined,
+    });
 
     return withInstanceFacts(state, this.#gateway.getDeploymentAddresses());
   }

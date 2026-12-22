@@ -187,6 +187,12 @@ Feature: Onboarding forks on declared intent — Agent Governance vs LLMOps
       When the welcome screen picks the landing
       Then the landing selects the new organization by its slug
 
+    @integration
+    Scenario: The product step's way out leads into the organization just created
+      Given a member created an organization from "New organization" and the product step names its project
+      When the product step shows "Continue to LangWatch"
+      Then the link opens that project, not the latest project of the organization they came from
+
   Rule: the governance track provisions the signer's personal workspace
 
     # Coding-agent usage lands in a personal workspace, so /coding-agents is empty until

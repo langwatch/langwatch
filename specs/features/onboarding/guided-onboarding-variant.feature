@@ -99,14 +99,20 @@ Feature: Guided onboarding variant
   # ============================================================================
 
   @unit
-  Scenario: the guided path enum carries the four paths with their titles
-    Then the paths are llmops, coding, gateway and governance
-    And their titles are "Evals & LLM Ops", "Coding Agent Tracking", "Gateway" and "Governance"
+  Scenario: the guided path enum carries the five paths with their titles
+    Then the paths are llmops, coding, gateway, governance and models
+    And their titles are "Evals & LLM Ops", "Coding Agent Tracking", "Gateway", "Governance" and "LangWatch Models"
 
   @unit
   Scenario: the sign-up data schema accepts the onboarding variant and the guided state
     When sign-up data carries an onboarding variant and a guided onboarding block
     Then it parses, and the block keeps its paths in order
+
+  @unit
+  Scenario: sign-up data never records the models path
+    Given sign-up data for a new organization whose guided block holds the models path
+    When the organization is created, whatever the card's flag says
+    Then the block is kept without models, since no offer has been made to that organization yet
 
   @unit
   Scenario: a malformed guided state on the organization reads as the empty default
@@ -183,6 +189,12 @@ Feature: Guided onboarding variant
     And the recorded paths are still gateway then llmops
 
   @integration
+  Scenario: the models path is recorded, begun and completed like any other, with no provider
+    Given an organization in the guided variant
+    When its paths are recorded as models then llmops, models is begun and then completed
+    Then the state keeps the paths in order, lists models as done and records no provider
+
+  @integration
   Scenario: completing a path is idempotent
     Given an organization whose current path is llmops
     When the llmops path is completed twice
@@ -194,6 +206,33 @@ Feature: Guided onboarding variant
     Given an organization in the guided variant
     When a path named "billing" is completed
     Then the request fails with the code "guided_onboarding_path_unknown"
+
+  @integration
+  Scenario: the models path is unknown while it is not offered
+    Given "release_onboarding_models_card" is off for the person and the organization
+    When the models path is recorded, begun or completed, in the browser, over REST or by the CLI
+    Then the request fails with the code "guided_onboarding_path_unknown", naming the four other paths
+    And nothing is written, so a pod from before the path existed has nothing to drop
+
+  @integration
+  Scenario: the models path is unknown on a self-hosted install, whatever the flag says
+    Given the instance is self-hosted and "release_onboarding_models_card" is on
+    When the models path is recorded, begun or completed
+    Then the request fails with the code "guided_onboarding_path_unknown"
+    And nothing is written, as the screens never offer it there
+
+  @integration
+  Scenario: the models path is offered by the card's flag, read for the person
+    When the models path is recorded
+    Then the flag is read for the organization with the person's id and email, as the browser reads it
+    And a project key with no user is read as the organization's administrator
+
+  @integration
+  Scenario: a stored models path is left out of what is read while it is not offered
+    Given an organization that stored the models path before the flag was turned off
+    When its guided state is read or written again
+    Then the answer and the announced fact hold every other path and fact, without models
+    And the stored pick is kept, so turning the flag on again brings it back
 
   @integration
   Scenario: attaching a conversation records its id

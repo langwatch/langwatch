@@ -17,18 +17,20 @@ describe("guidedPathLanding", () => {
       expect(guidedPathLanding({ path: "gateway", projectSlug: "acme" })).toBe("/gateway");
       expect(guidedPathLanding({ path: "governance", projectSlug: "acme" })).toBe("/governance");
       expect(guidedPathLanding({ path: "coding", projectSlug: "acme" })).toBe("/coding-agents");
+      expect(guidedPathLanding({ path: "models", projectSlug: "acme" })).toBe("/gateway/models");
     });
   });
 });
 
 describe("the value screen copy", () => {
   /** @scenario "The four paths are offered with their titles and descriptions" */
-  it("carries one description per path, verbatim from the prototype", () => {
+  it("carries one description per path, verbatim from the prototype, Models last", () => {
     expect(GUIDED_PATHS.map((p) => GUIDED_PATH_DESCRIPTIONS[p])).toEqual([
       "Trace, test and improve the agents you are building",
       "Track Claude Code and friends and find token savings",
       "One endpoint for every provider, with virtual keys, budgets and routing",
       "Control all AI subscriptions and usage across company departments",
+      "LangWatch's own judge, eval and PII models",
     ]);
   });
 });

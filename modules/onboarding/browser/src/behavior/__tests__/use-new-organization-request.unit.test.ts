@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { selectingNewOrganization } from "../use-new-organization-request.ts";
 
@@ -19,14 +19,33 @@ describe("selectingNewOrganization", () => {
     ).resolves.toBe("/?org=new-co");
   });
 
+  /** @scenario "Every landing opens in the organization just set up" */
+  it.each([
+    ["/gateway/models", "/gateway/models?org=new-co"],
+    ["/gateway", "/gateway?org=new-co"],
+    ["/governance", "/governance?org=new-co"],
+    ["/coding-agents", "/coding-agents?org=new-co"],
+    ["/acme-proj/traces", "/acme-proj/traces?org=new-co"],
+  ])("selects the new organization on %s", async (landing, expected) => {
+    await expect(
+      selectingNewOrganization({
+        landing,
+        organizationId: "organization_new",
+        fetchScopeGraph: () => Promise.resolve(graph),
+      }),
+    ).resolves.toBe(expected);
+  });
+
   it("keeps a landing that already names the project", async () => {
+    const fetchScopeGraph = vi.fn(() => Promise.resolve(graph));
     await expect(
       selectingNewOrganization({
         landing: "/onboarding/product?projectSlug=demo",
         organizationId: "organization_new",
-        fetchScopeGraph: () => Promise.reject(new Error("not asked")),
+        fetchScopeGraph,
       }),
     ).resolves.toBe("/onboarding/product?projectSlug=demo");
+    expect(fetchScopeGraph).not.toHaveBeenCalled();
   });
 
   it("asks the graph again when the first read fails", async () => {
@@ -52,5 +71,18 @@ describe("selectingNewOrganization", () => {
         fetchScopeGraph: () => Promise.reject(new Error("offline")),
       }),
     ).resolves.toBe("/");
+  });
+
+  /** @scenario "Every landing opens in the organization just set up" */
+  it("never opens the Models page in the remembered organization when the new one is not found", async () => {
+    const fetchScopeGraph = vi.fn(() => Promise.resolve([graph[0]!]));
+    await expect(
+      selectingNewOrganization({
+        landing: "/gateway/models",
+        organizationId: "organization_new",
+        fetchScopeGraph,
+      }),
+    ).resolves.toBe("/");
+    expect(fetchScopeGraph).toHaveBeenCalledTimes(3);
   });
 });

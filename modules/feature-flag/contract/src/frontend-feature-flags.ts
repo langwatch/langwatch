@@ -11,6 +11,8 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_ui_models_enabled",
   // Whether the models door answers; the Models overview shows its quickstart only when on.
   "release_langwatch_models_api",
+  // The LangWatch Models card and provider entry in the guided onboarding; needs the flag above.
+  "release_onboarding_models_card",
   "release_ui_ai_gateway_menu_enabled",
   "release_ui_beta_annotations_trained_enabled",
   "release_voice_agents_enabled",

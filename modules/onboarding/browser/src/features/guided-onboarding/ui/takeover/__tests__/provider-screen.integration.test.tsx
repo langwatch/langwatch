@@ -64,6 +64,15 @@ describe("ProviderScreen", () => {
     cleanup();
   });
 
+  /** @scenario "The chat-provider step offers only chat providers" */
+  it("offers only chat providers: no LangWatch mark or panel, and the skip link is there", async () => {
+    renderScreen();
+    const group = await screen.findByRole("group", { name: "AI provider" }, { timeout: 8000 });
+    expect(within(group).queryByRole("button", { name: /langwatch/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("langwatch-models-panel")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip Guided Tour" })).toBeInTheDocument();
+  }, 10000);
+
   it("types the line and announces the screen was viewed", async () => {
     renderScreen();
     await waitFor(

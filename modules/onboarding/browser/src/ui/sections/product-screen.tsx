@@ -18,10 +18,13 @@ const PRODUCT_BOUNDARY = "onboarding_product";
 
 export const ProductScreen: React.FC = () => {
   const { currentScreenIndex, flow, navigation, canGoBack, handleSelectProduct } = useProductFlow();
-  const { organization, isLoading } = useOrganizationTeamProject({
+  const { organization, organizations, isLoading } = useOrganizationTeamProject({
     redirectToOnboarding: true,
   });
-  const { project: resolvedProject, slug: skipSlug } = useProjectBySlugOrLatest(organization);
+  const { project: resolvedProject, slug: skipSlug } = useProjectBySlugOrLatest(
+    organization,
+    organizations,
+  );
   const host = useOnboardingHost();
 
   // Delay showing skeleton to avoid flicker on fast loads

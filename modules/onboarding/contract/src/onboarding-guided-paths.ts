@@ -1,10 +1,10 @@
 /**
- * The four paths a guided onboarding can set up, shared by process and browser.
+ * The five paths a guided onboarding can set up, shared by process and browser.
  * @see specs/features/onboarding/guided-onboarding-variant.feature
  */
 import { z } from "zod";
 
-export const GUIDED_PATHS = ["llmops", "coding", "gateway", "governance"] as const;
+export const GUIDED_PATHS = ["llmops", "coding", "gateway", "governance", "models"] as const;
 
 export type GuidedPath = (typeof GUIDED_PATHS)[number];
 
@@ -19,6 +19,7 @@ export const GUIDED_PATH_TITLES: Record<GuidedPath, string> = {
   coding: "Coding Agent Tracking",
   gateway: "Gateway",
   governance: "Governance",
+  models: "LangWatch Models",
 };
 
 /** The one-line description under each path's title on the value screen. */
@@ -27,6 +28,7 @@ export const GUIDED_PATH_DESCRIPTIONS: Record<GuidedPath, string> = {
   coding: "Track Claude Code and friends and find token savings",
   gateway: "One endpoint for every provider, with virtual keys, budgets and routing",
   governance: "Control all AI subscriptions and usage across company departments",
+  models: "LangWatch's own judge, eval and PII models",
 };
 
 /**
@@ -50,6 +52,9 @@ export function guidedPathLanding({
       return "/gateway";
     case "governance":
       return "/governance";
+    case "models":
+      // The Models Overview; the browser falls back to the traces when the area is off.
+      return "/gateway/models";
   }
 }
 

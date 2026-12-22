@@ -38,7 +38,10 @@ function latestProject(projects: readonly MinimalProject[]): MinimalProject | un
  * Get a project by slug (from router query `projectSlug`) or fallback to the
  * latest-created project across all teams in the provided organization.
  */
-export function useProjectBySlugOrLatest(organization?: MinimalOrganization) {
+export function useProjectBySlugOrLatest(
+  organization?: MinimalOrganization,
+  organizations?: readonly MinimalOrganization[],
+) {
   const router = useRouter();
   const query = router.query.projectSlug;
   const rawSlug = Array.isArray(query) ? query[0] : query;
@@ -60,7 +63,18 @@ export function useProjectBySlugOrLatest(organization?: MinimalOrganization) {
     return latestProject(allProjects);
   }, [organization, rawSlug]);
 
-  const slug = project?.slug ?? rawSlug ?? undefined;
+  // The address names a project of another organization when the reader just created one: the
+  // remembered organization has no such project, but the way out must lead into the new one.
+  const addressedElsewhere = useMemo(() => {
+    if (!rawSlug || project?.slug === rawSlug) return false;
+    return (organizations ?? []).some((other) =>
+      (other.teams ?? []).some((team) =>
+        (team?.projects ?? []).some((candidate) => candidate.slug === rawSlug),
+      ),
+    );
+  }, [organizations, project, rawSlug]);
+
+  const slug = addressedElsewhere ? rawSlug : (project?.slug ?? rawSlug ?? undefined);
 
   return { project, slug };
 }
