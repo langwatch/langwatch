@@ -490,6 +490,10 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
 		model := app.PeekModel(body)
 		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
 			answerRelayedJSON(deps, deps.App.HandleForwardedDecisions, call)
 			return
 		}
@@ -546,6 +550,10 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
 		model := app.PeekModel(body)
 		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
 			answerRelayedJSON(deps, deps.App.HandleForwardedSystemOne, call)
 			return
 		}

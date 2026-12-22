@@ -74,6 +74,15 @@ func TestLangWatchForwardsSystemOneToItsSystemOneRoute(t *testing.T) {
 	}
 }
 
+// @scenario "The install's System One call for a LangWatch model is forwarded to LangWatch"
+func TestLangWatchReadsTheSystemOneAnswersTokenCounts(t *testing.T) {
+	usage := langWatchUsage([]byte(`{"verdicts":[],"usage":{"input_tokens":8,"output_tokens":2,"cost_usd":4.37e-7}}`), 200)
+
+	if usage.PromptTokens != 8 || usage.CompletionTokens != 2 || usage.TotalTokens != 10 {
+		t.Errorf("usage = %+v, want 8 in, 2 out, 10 total from the input_tokens/output_tokens answer", usage)
+	}
+}
+
 // @scenario "The install's Decisions call for a LangWatch model is forwarded to LangWatch"
 func TestLangWatchForwardsDecisionsToItsDecisionsRoute(t *testing.T) {
 	call := langWatchChatCall("")

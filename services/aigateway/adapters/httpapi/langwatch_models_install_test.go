@@ -70,3 +70,14 @@ func TestSystemOne_InstallKeyWithoutLangWatchSlot_StaysOnTheModelsDoor(t *testin
 	assert.Equal(t, domain.HostedModelsSystemOne, hosted.calls[0].Operation)
 	assert.Zero(t, provider.count())
 }
+
+// @scenario "The install's System One call for a LangWatch model is forwarded to LangWatch"
+func TestSystemOne_InstallForward_RefusesAnIdempotencyKey(t *testing.T) {
+	provider := &countingProvider{}
+	router := lwModelsRouter(lwModelsSetup{bundle: installBundle(true), hosted: ok200(), provider: provider})
+
+	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody, "Idempotency-Key", "retry-1")
+
+	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Zero(t, provider.count(), "a retry would be charged again, so nothing is sent")
+}

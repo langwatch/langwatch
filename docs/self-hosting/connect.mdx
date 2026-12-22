@@ -194,7 +194,7 @@ curl https://<your-gateway>/v1/systemone \
   -d '{"model": "langwatch/instant-preview", "text": "Thanks so much for your help!", "questions": [{"id": "q1", "kind": "yes_no", "question": "Is the reply polite?"}]}'
 ```
 
-These calls are paid by your license's contract and stop at its cap like every other hosted call. PII Redaction 1 is not reached this way: it runs in your own cluster. An install older than this release sends these names without their prefix and gets `model_not_recognized` from LangWatch; upgrade to use them.
+These calls are paid by your license's contract and stop at its cap like every other hosted call. PII Redaction 1 is not reached this way: it runs in your own cluster. An install older than this release cannot reach them: it sends them to LangWatch without their prefix on chat and Responses, and asks its own install on System One and Decisions. Upgrade to use them.
 
 ## Air-gapped installs and existing licenses
 
