@@ -17,6 +17,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
@@ -91,6 +92,10 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       nextCursor: null,
     })),
     readSpanTreeDelta: vi.fn<TraceApi["readSpanTreeDelta"]>(async () => treeNodes),
+    readSpans: vi.fn<TraceApi["readSpans"]>(async () => []),
+    enrichSpansFromCodingAgentLogs: vi.fn<TraceApi["enrichSpansFromCodingAgentLogs"]>(
+      async ({ spans }) => spans,
+    ),
     readSpansPage: vi.fn<TraceApi["readSpansPage"]>(async () => ({ spans: [], total: 0 })),
     readSpanSummaries: vi.fn<TraceApi["readSpanSummaries"]>(async () => []),
     readLangwatchSignals: vi.fn<TraceApi["readLangwatchSignals"]>(async () => [
@@ -266,6 +271,31 @@ describe("the drawer's views of a braided trace", () => {
 
       expect(page.spans[0]?.error?.message).toBe(message);
     });
+
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it.each([
+      ["hides", "a full read", MAX_DERIVATION_SPANS, false, "[REDACTED] (visible to Admins)"],
+      ["keeps", "a read below its limit", MAX_DERIVATION_SPANS - 1, false, "timed out"],
+      ["shows a tools viewer", "a full read", MAX_DERIVATION_SPANS, true, "timed out"],
+    ])(
+      "%s the parent's error text when %s returned no tool span",
+      async (_does, _read, count, canSeeToolCalls, message) => {
+        const { reads, service, view } = drawer({ reader: withTools(canSeeToolCalls) });
+        reads.readSpans.mockResolvedValueOnce(
+          Array.from({ length: count }, (_, index) => ({
+            span_id: `span-${index}`,
+            trace_id: "trace-1",
+            type: "span" as const,
+            timestamps: { started_at: index, finished_at: index + 1 },
+            error: { has_error: true as const, message: "timed out", stacktrace: [] },
+          })),
+        );
+
+        const [parent] = await service.spansFull(view);
+
+        expect(parent?.error?.message).toBe(message);
+      },
+    );
   });
 
   describe("when the span tree prices a braided span", () => {

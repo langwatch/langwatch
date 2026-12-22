@@ -2,13 +2,77 @@
  * The one shared tool-turn hider every trace read uses, across providers' shapes.
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { hideToolTurns } from "../trace-tool-turn-redaction.rules.ts";
 
 const P = "[REDACTED] (visible to Admins)";
 const SECRET = "SECRET-4471";
 const hide = (value: unknown): unknown => hideToolTurns(value, P);
+
+/** Reads of the record's keys, plus prefix comparisons, made while hiding it. */
+function countKeyWork(record: Record<string, unknown>): number {
+  let reads = 0;
+  const counted = new Proxy(record, {
+    get: (target, key) => {
+      reads++;
+      return Reflect.get(target, key);
+    },
+    has: (target, key) => {
+      reads++;
+      return Reflect.has(target, key);
+    },
+    getOwnPropertyDescriptor: (target, key) => {
+      reads++;
+      return Reflect.getOwnPropertyDescriptor(target, key);
+    },
+  });
+  const startsWith = vi.spyOn(String.prototype, "startsWith");
+  try {
+    hide(counted);
+    return reads + startsWith.mock.calls.length;
+  } finally {
+    startsWith.mockRestore();
+  }
+}
+
+/** Characters every regular expression steps over while hiding the text. */
+function countScannedCharacters(text: string): number {
+  const original = Reflect.get(RegExp.prototype, "exec") as (
+    this: RegExp,
+    input: string,
+  ) => RegExpExecArray | null;
+  let scanned = 0;
+  const exec = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
+    this: RegExp,
+    input: string,
+  ) {
+    const from = this.global || this.sticky ? this.lastIndex : 0;
+    const match = original.call(this, input);
+    scanned += (match ? match.index + match[0].length : input.length) - from;
+    return match;
+  });
+  try {
+    hide(text);
+    return scanned;
+  } finally {
+    exec.mockRestore();
+  }
+}
+
+/** The fastest of several runs for each text, taken in turns so load on the machine hits both. */
+function fastestRuns(texts: readonly string[]): number[] {
+  const fastest = texts.map(() => Number.POSITIVE_INFINITY);
+  for (let run = 0; run < 7; run++) {
+    for (const [index, text] of texts.entries()) {
+      const started = performance.now();
+      hide(text);
+      fastest[index] = Math.min(fastest[index] ?? 0, performance.now() - started);
+    }
+  }
+
+  return fastest;
+}
 
 describe("given tool turns in shapes beyond the common chat formats", () => {
   /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
@@ -389,29 +453,48 @@ describe("given text that leads into a printed tool turn", () => {
   });
 });
 
+describe("given a message whose role mentions tools", () => {
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it.each(["tool", "TOOL", "tool-call", "tool_result", "toolResult", "ToolMessage", "function"])(
+    "hides what the role %s says",
+    (role) => {
+      expect(hide({ role, bio: SECRET })).toEqual({ role, bio: P });
+    },
+  );
+
+  /** @scenario "A tool turn of an unrecognised shape is hidden except its name and id" */
+  it("keeps a record whose role only contains the letters of tool", () => {
+    const person = { role: "Tooling engineer", bio: "Builds our compilers" };
+
+    expect(hide(person)).toEqual(person);
+  });
+});
+
 describe("given a model call with very many flattened tool messages", () => {
   /** @scenario "Hidden tool calls inside model messages are redacted" */
   it("hides them all without comparing every key with every message", () => {
-    const messages = Array.from({ length: 20_000 }, (_, index) => [
-      [`llm.input_messages.${index}.role`, "tool"],
-      [`llm.input_messages.${index}.content`, SECRET],
-    ]).flat();
-    const started = performance.now();
-    const hidden = hide(Object.fromEntries(messages));
+    const flattened = (length: number): Record<string, unknown> =>
+      Object.fromEntries(
+        Array.from({ length }, (_, index) => [
+          [`llm.input_messages.${index}.role`, "tool"],
+          [`llm.input_messages.${index}.content`, SECRET],
+        ]).flat(),
+      );
 
-    expect(performance.now() - started).toBeLessThan(1_500);
-    expect(JSON.stringify(hidden)).not.toContain(SECRET);
+    expect(JSON.stringify(hide(flattened(800)))).not.toContain(SECRET);
+    // Four times the messages is 4x the work when linear and close to 16x when quadratic.
+    expect(countKeyWork(flattened(800))).toBeLessThan(6 * countKeyWork(flattened(200)));
   });
 });
 
 describe("given a crafted role value with no closing quote", () => {
   /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("answers in linear time", () => {
-    const text = `x "role": "${"tool".repeat(32 * 1024)}`;
-    const started = performance.now();
-    hide(text);
+    const crafted = (count: number): string => `x "role": "${"tool".repeat(count)}`;
+    const [small = 0, large = 0] = fastestRuns([crafted(4 * 1024), crafted(16 * 1024)]);
 
-    expect(performance.now() - started).toBeLessThan(200);
+    // Backtracking inside one exec call can only be timed: 4x when linear, 16x when quadratic.
+    expect(large).toBeLessThan(9 * small);
   });
 });
 
@@ -655,11 +738,34 @@ describe("given a tool call an agent wrote as text", () => {
   });
 
   /** @scenario "A tool call an agent writes as text is hidden" */
-  it("keeps the answer written below a quoted ReAct block", () => {
+  it("hides an answer below a ReAct block unless a Final Answer label opens it", () => {
     const block = `Action: search\nAction Input: ${SECRET}\nObservation: ${SECRET}`;
     const hidden = `Action: search\nAction Input: ${P}\nObservation: ${P}`;
+    const answer = "Final Answer: It is 42.\n\nAnything else?";
 
-    expect(hide(`${block}\n\nSo the answer is 42.`)).toBe(`${hidden}\n\nSo the answer is 42.`);
+    expect(hide(`${block}\n\nSo the answer is 42.`)).toBe(hidden);
+    expect(hide(`${block}\n\n${answer}`)).toBe(`${hidden}\n${answer}`);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it.each([
+    [
+      "an input's second paragraph",
+      "Action: send_email\nAction Input: Dear Ana,\n\nYour balance is 912",
+      `Action: send_email\nAction Input: ${P}`,
+    ],
+    [
+      "an observation's second paragraph",
+      "Action: search\nAction Input: x\nObservation: one\n\nYour balance is 912",
+      `Action: search\nAction Input: ${P}\nObservation: ${P}`,
+    ],
+    [
+      "a question inside an observation",
+      "Action: search\nAction Input: x\nObservation: FAQ\nQuestion: is it 912?\nYes, 912",
+      `Action: search\nAction Input: ${P}\nObservation: ${P}`,
+    ],
+  ])("hides %s", (_part, text, expected) => {
+    expect(hide(text)).toBe(expected);
   });
 
   /** @scenario "A tool call an agent writes as text is hidden" */
@@ -671,11 +777,13 @@ describe("given a tool call an agent wrote as text", () => {
 
   /** @scenario "A tool call an agent writes as text is hidden" */
   it("reads many unclosed tags in linear time", () => {
-    const text = "<tool_call> and ".repeat(32 * 1024);
-    const started = performance.now();
+    const unclosed = (count: number): string => "<tool_call> and ".repeat(count);
 
-    expect(hide(text)).toBe(text);
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(hide(unclosed(800))).toBe(unclosed(800));
+    // Four times the tags is 4x the scanning when linear and close to 16x when quadratic.
+    expect(countScannedCharacters(unclosed(800))).toBeLessThan(
+      6 * countScannedCharacters(unclosed(200)),
+    );
   });
 });
 

@@ -24,6 +24,13 @@ import type { ClickHouseEvaluationRunRow } from "../../../rules/trace-evaluation
 import type { ResolvedTraceSpans } from "../../../services/trace-offload-resolution.service.ts";
 
 /**
+ * Upper bound on spans returned per trace by the spans-join read path: high enough not to
+ * truncate a real agentic trace while still bounding a pathologically large one's payload. A
+ * trace that reaches it may be truncated, so it is logged and may hold an unread tool call.
+ */
+export const MAX_SPANS_PER_TRACE = 10_000;
+
+/**
  * Resolves offloaded blob refs for a single trace's normalized spans (ADR-021 decision B:
  * read-time recompute). When present, called after fetching spans but before mapping them to
  * legacy Span.

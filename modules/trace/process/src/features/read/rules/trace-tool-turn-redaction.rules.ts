@@ -130,6 +130,9 @@ const TOOL_PART_TYPE =
 /** Written as one word: `toolCall`, AutoGen's `ToolCallRequestEvent`, `FunctionResultContent`. */
 const JOINED_TOOL_PART_TYPE = /^(tool|function)(call|execution|result|use|response|invocation)/i;
 
+/** A role with `tool` as a whole word (`tool-call`, `toolResult`), so not "Tooling engineer". */
+const TOOL_ROLE = /(?:(?<![a-zA-Z])tool|Tool)s?(?![a-z])|(?<![A-Z])TOOLS?(?![A-Z])/;
+
 /** AutoGen messages whose `content` lists calls or results, each with a name and an id to keep. */
 const CALL_LIST_TYPE = /^(ToolCall(Request|Execution)Event|FunctionExecutionResultMessage)$/i;
 
@@ -215,13 +218,8 @@ const XML_CALL_BODY =
 
 /** The line labels of an agent that writes its tool calls as plain text (ReAct). */
 const REACT_LABEL =
-  /^(\s{0,8}(?:\*\*)?(thought|action input|action|observation|final answer|question)(?:\*\*)?\s?:)/i;
-const REACT_STEP_END: ReadonlySet<string> = new Set([
-  "thought",
-  "action",
-  "final answer",
-  "question",
-]);
+  /^(\s{0,8}(?:\*\*)?(thought|action input|action|observation|final answer)(?:\*\*)?\s?:)/i;
+const REACT_STEP_END: ReadonlySet<string> = new Set(["thought", "action", "final answer"]);
 
 /** Beyond this nesting a value is hidden whole: fail-closed, and no stack overflow. */
 const MAX_DEPTH = 64;
@@ -253,9 +251,9 @@ function isToolPartType(type: unknown): boolean {
 
 function isToolResultRole(role: unknown): boolean {
   if (typeof role !== "string") return false;
-  const lower = role.toLowerCase();
+  if (TOOL_ROLE.test(role) || JOINED_TOOL_PART_TYPE.test(role)) return true;
 
-  return lower.includes("tool") || ["function", "ipython", "observation"].includes(lower);
+  return ["function", "ipython", "observation"].includes(role.toLowerCase());
 }
 
 /** A record that is itself a tool turn: a tool-role message, a tool part, or a call's answer. */
@@ -774,7 +772,7 @@ function hideXmlToolBlocks(value: string, placeholder: string): string {
 /**
  * The text with each ReAct step's input and observation replaced. Only an `Action:` line followed
  * at once by an `Action Input:` line counts, so prose using one of the words alone is kept. A
- * step ends at the next label or, once no label follows, at a blank line: the answer below stays.
+ * step ends only at the next step label: a blank line can sit inside a tool's input or result.
  */
 function hideReactSteps(value: string, placeholder: string): string {
   if (!/\baction input\b/i.test(value)) return value;
@@ -783,23 +781,21 @@ function hideReactSteps(value: string, placeholder: string): string {
 
     return { line, prefix, label: name.toLowerCase() };
   });
-  const lastLabelAt = lines.findLastIndex(({ label }) => label !== "");
   const kept: string[] = [];
   let previous = "";
   let isPaired = false;
   let isHiding = false;
-  for (const [index, { line, prefix, label }] of lines.entries()) {
-    const isBlank = line.trim() === "";
+  for (const { line, prefix, label } of lines) {
     const opensInput = label === "action input" && previous === "action";
     if (opensInput || (label === "observation" && isPaired)) {
       isPaired = true;
       isHiding = true;
       kept.push(`${prefix} ${placeholder}`);
-    } else if (!isHiding || REACT_STEP_END.has(label) || (isBlank && index > lastLabelAt)) {
+    } else if (!isHiding || REACT_STEP_END.has(label)) {
       isHiding = false;
       kept.push(line);
     }
-    if (!isBlank) previous = label;
+    if (line.trim() !== "") previous = label;
   }
 
   return kept.join("\n");
@@ -886,6 +882,8 @@ interface Walk {
  */
 function hideToolTurnsInString(value: string, walk: Walk): string {
   const { placeholder } = walk;
+  // Every hidden field is walked again, and a placeholder opening with `[` is costly to parse.
+  if (value === placeholder) return value;
   if (!mayBeSerialised(value)) return hideToolTurnsInText(value, placeholder);
   const inner = { ...walk, depth: walk.depth + 1 };
   const parsed = parseSerialised(value);

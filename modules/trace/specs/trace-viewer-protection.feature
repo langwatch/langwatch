@@ -267,7 +267,8 @@ Scenario: A failed group membership read hides group-restricted trace content
     Then the call's input and its result read the placeholder
     And the text around them is still visible to "dave"
     And prose that only names a tag or uses the word "Action" is left as written
-    And an answer written below the last step is still visible to "dave"
+    And everything after a step's input or result reads the placeholder until the next step label
+    And an answer after a "Final Answer" label is still visible to "dave"
 
   @unit
   Scenario: Tool definitions keep only each definition's name

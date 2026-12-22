@@ -13,7 +13,7 @@ import {
 } from "../../../rules/trace-read-mappers.rules.ts";
 import { gateTreeCostByOwner } from "../../../rules/trace-view-gates.rules.ts";
 import { ownerAudienceNamed, protectByOwner } from "../../braid/rules/braided-span-owner.rules.ts";
-import { mayHoldToolCall } from "../rules/trace-read-redaction.rules.ts";
+import { isToolCallSpan } from "../rules/trace-read-redaction.rules.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 
 type TraceOwnerProtectionsDependencies = Readonly<{
@@ -63,7 +63,7 @@ export class TraceOwnerProtectionsService {
     reader: Protections;
     isWholeTrace?: boolean;
   }): Promise<Span[]> {
-    const traceMayHoldToolCall = !isWholeTrace || mayHoldToolCall(spans);
+    const traceMayHoldToolCall = !isWholeTrace || spans.some(isToolCallSpan);
     const owners = await this.ownerProtections({
       viewerUserId,
       ownerProjectIds: spans.map((span) => span.ownerProjectId),

@@ -16,6 +16,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { ownProofAuthorizer } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { MAX_DERIVATION_SPANS } from "../../../../repositories/span-storage.repository.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
@@ -378,7 +379,6 @@ describe("TraceSharedReadService", () => {
       ).toEqual([]);
     });
 
-    /** @scenario A very large trace shares its timeline without every step's detail */
     /** @scenario "An event whose span was not read counts as a tool call's" */
     it.each([
       ["hides", false, "[REDACTED] (visible to Admins)"],
@@ -401,6 +401,25 @@ describe("TraceSharedReadService", () => {
       expect(events[0]?.attributes.message).toBe(message);
     });
 
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it.each([
+      ["hides", "a full read", MAX_DERIVATION_SPANS, false, "[REDACTED] (visible to Admins)"],
+      ["keeps", "a read below its limit", MAX_DERIVATION_SPANS - 1, false, "acct 4471 missing"],
+      ["shows a tools viewer", "a full read", MAX_DERIVATION_SPANS, true, "acct 4471 missing"],
+    ])(
+      "%s the parent's error text when %s returned no tool span",
+      async (_does, _read, count, canSeeToolCalls, message) => {
+        const spans = Array.from({ length: count }, (_, index) => span(index));
+        spans[0]!.error = { has_error: true, message: "acct 4471 missing", stacktrace: [] };
+        const { service } = setup({ spans, canSeeToolCalls });
+
+        const { spansFull } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(spansFull[0]?.error?.message).toBe(message);
+      },
+    );
+
+    /** @scenario A very large trace shares its timeline without every step's detail */
     it("caps per-span detail and says so", async () => {
       const spans = Array.from({ length: SHARE_MAX_FULL_SPANS + 1 }, (_, index) => span(index));
       const { service } = setup({ spans });

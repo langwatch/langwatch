@@ -42,6 +42,7 @@ import {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import { evaluationEventContentGate } from "../features/read/rules/trace-evaluation-event-redaction.rules.ts";
 import {
   findSerializedMediaRefsShownIn,
@@ -59,6 +60,7 @@ import {
   hideEventToolTurns,
   hideToolTurns,
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
+import { MAX_DERIVATION_SPANS } from "../repositories/span-storage.repository.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
   createAttributeRedactor,
@@ -340,7 +342,7 @@ export function mapSpanDetailsByOwner({
   ports: TraceReadMapperMembers;
 }): SpanDetail[] {
   // Asked of the whole trace: an owner's group alone would not show another owner's tool call.
-  const traceMayHoldToolCall = mayHoldToolCall(spans);
+  const traceMayHoldToolCall = mayHoldToolCall({ spans, readLimit: MAX_DERIVATION_SPANS });
   const details = protectByOwner({
     items: spans,
     reader: protections,
@@ -361,13 +363,13 @@ export function mapSpanDetailsByOwner({
 
 /**
  * One project's spans under its protections, hidden content scrubbed wherever it rides along.
- * `traceMayHoldToolCall` is needed when `spans` is only part of the trace.
+ * `traceMayHoldToolCall` left unset fails closed, since reads differ in how many spans they return.
  */
 export function protectSpans({
   spans,
   protections,
   spanProtection,
-  traceMayHoldToolCall = mayHoldToolCall(spans),
+  traceMayHoldToolCall = true,
 }: {
   spans: Span[];
   protections: Protections;
@@ -398,7 +400,12 @@ export function protectEnrichedSpans({
 }): Span[] {
   if (spans === original) return spans;
   const before = new Map((original ?? []).map((span) => [span.span_id, span]));
-  const reprotected = protectSpans({ spans, protections, spanProtection });
+  const reprotected = protectSpans({
+    spans,
+    protections,
+    spanProtection,
+    traceMayHoldToolCall: mayHoldToolCall({ spans, readLimit: MAX_SPANS_PER_TRACE }),
+  });
 
   return reprotected.map((protectedSpan, index) => {
     const joined = spans[index]!;
@@ -420,13 +427,13 @@ export function protectEnrichedSpans({
 /**
  * Full per-span redaction pipeline: protections, DTO mapping, content redaction, privacy
  * annotations. Per-span events deliberately absent (ADR-057 follow-up). `traceMayHoldToolCall`
- * is needed when `spans` is only part of the trace.
+ * is needed when `spans` is only part of what the full-span read returned.
  */
 export function mapSpansToDetailDtos({
   spans,
   protections,
   ports,
-  traceMayHoldToolCall = mayHoldToolCall(spans),
+  traceMayHoldToolCall = mayHoldToolCall({ spans, readLimit: MAX_DERIVATION_SPANS }),
 }: {
   spans: Span[];
   protections: Protections;

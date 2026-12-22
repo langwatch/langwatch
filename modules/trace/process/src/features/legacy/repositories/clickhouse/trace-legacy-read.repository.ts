@@ -70,6 +70,7 @@ import {
 import { summaryFromStoredSpans } from "../../rules/trace-legacy-spans-only-summary.rules.ts";
 import { traceStartedAt } from "../../rules/trace-legacy-summary-mapping.rules.ts";
 import {
+  MAX_SPANS_PER_TRACE,
   TraceLegacyReadRepository,
   type TraceLegacyPage,
   type TraceLegacyRow,
@@ -218,13 +219,6 @@ function aggregateTopicCounts(rows: TopicCountRow[]): TopicCountsResult {
  * IDs in span names) flooding the response.
  */
 const DISTINCT_FIELD_NAMES_LIMIT = 10_000;
-
-/**
- * Upper bound on spans returned per trace by the spans-join read path — high enough not to
- * truncate a real agentic trace while still bounding a pathologically large one's payload. A
- * trace that reaches this many spans is logged as a potential truncation.
- */
-const MAX_SPANS_PER_TRACE = 10_000;
 
 /** Caps the joined span read's own memory instead of drawing on the server's total budget. */
 const JOINED_SPAN_READ_SETTINGS = {

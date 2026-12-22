@@ -37,6 +37,7 @@ import {
   TOOL_SPAN_CONTENT_KEYS,
   toolErrorRules,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../legacy/repositories/trace-legacy-read.repository.ts";
 import { evaluationEventContentGate } from "./trace-evaluation-event-redaction.rules.ts";
 import {
   findSerializedMediaRefsShownIn,
@@ -389,13 +390,24 @@ export function toolCallEventSpanIds({
   return new Set(events.map((event) => event.spanId).filter((id) => !otherSpanIds.has(id)));
 }
 
+/** A trace's spans as one read returned them, and the most spans that read can return. */
+type LimitedSpanRead = Readonly<{
+  spans: readonly ToolCallCandidate[] | null | undefined;
+  readLimit: number;
+}>;
+
+/** Whether the trace may have spans this read left out: it returned none, or hit its limit. */
+function mayHaveUnreadSpans({ spans, readLimit }: LimitedSpanRead): boolean {
+  return !spans?.length || spans.length >= readLimit;
+}
+
 /**
  * Whether an error in this trace may be a tool's: a caller repeats the text of the tool that
  * failed under it. A tool span can record an exception without an error status, so any tool call
- * counts. Unknown spans fail closed; a read capped before every tool span is a gap (#10503).
+ * counts, and so does a span that was not read.
  */
-export function mayHoldToolCall(spans: readonly ToolCallCandidate[] | null | undefined): boolean {
-  return !spans?.length || spans.some(isToolCallSpan);
+export function mayHoldToolCall(read: LimitedSpanRead): boolean {
+  return mayHaveUnreadSpans(read) || (read.spans ?? []).some(isToolCallSpan);
 }
 
 type CategoryAudience = ReturnType<typeof hiddenCategoryAudience>;
@@ -559,19 +571,20 @@ function isRootToolCall(trace: Pick<Trace, "spans">): boolean {
 }
 
 /**
- * Which of a trace's spans are tool calls, for redacting a correction to them; unknown when the
- * trace was read without its spans, so the caller fails closed.
+ * Which of a legacy trace's spans are tool calls, for redacting a correction to them; unknown when
+ * it was read without its spans or some may be unread, so the caller fails closed.
  */
 export function traceToolCallFacts(
   trace: Pick<Trace, "spans">,
 ):
   | { kind: "unknown" }
   | { kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean } {
-  if (!trace.spans?.length) return { kind: "unknown" };
+  const spans = trace.spans ?? [];
+  if (mayHaveUnreadSpans({ spans, readLimit: MAX_SPANS_PER_TRACE })) return { kind: "unknown" };
 
   return {
     kind: "known",
-    toolSpanIds: new Set(trace.spans.filter(isToolCallSpan).map((span) => span.span_id)),
+    toolSpanIds: new Set(spans.filter(isToolCallSpan).map((span) => span.span_id)),
     rootIsToolCall: isRootToolCall(trace),
   };
 }
@@ -743,8 +756,8 @@ function traceEventToolTurnHider({
 }
 
 /**
- * Applies redaction protections to a trace and its spans, returning the trace as this viewer may
- * read it. `rootSpanType` comes from the trace's summary, so a read without spans still knows a
+ * Applies redaction protections to a legacy trace and its spans, returning the trace as this viewer
+ * may read it. `rootSpanType` comes from the trace's summary, so a read without spans still knows a
  * tool-rooted trace.
  */
 export function applyTraceProtections(
@@ -753,7 +766,10 @@ export function applyTraceProtections(
   facts: { rootSpanType?: string | null } = {},
 ): Trace {
   const redactions = collectTraceRedactions(trace, protections);
-  const traceMayHoldToolCall = mayHoldToolCall(trace.spans);
+  const traceMayHoldToolCall = mayHoldToolCall({
+    spans: trace.spans,
+    readLimit: MAX_SPANS_PER_TRACE,
+  });
   const content = protectedContent({
     trace,
     protections,
@@ -923,7 +939,7 @@ function metadataWithShownMediaRefs({
 
 /**
  * The trace's error: it is copied from the first span that failed, so while the tools category
- * is hidden its text goes unless the trace has no tool call. Without spans, fail closed.
+ * is hidden its text goes unless the trace has no tool call. Unread spans fail closed.
  */
 function protectedTraceError(
   trace: Trace,
@@ -932,7 +948,8 @@ function protectedTraceError(
 ): Trace["error"] {
   if (!trace.error) return trace.error;
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (toolsAudience.hidden && mayHoldToolCall(trace.spans)) {
+  const { spans } = trace;
+  if (toolsAudience.hidden && mayHoldToolCall({ spans, readLimit: MAX_SPANS_PER_TRACE })) {
     return {
       ...trace.error,
       message: redactedPlaceholder(toolsAudience.visibleTo),

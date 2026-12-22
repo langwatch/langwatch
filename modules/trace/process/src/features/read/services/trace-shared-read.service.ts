@@ -27,6 +27,7 @@ import {
   type TraceResourceInfoDto,
 } from "@langwatch/trace-contract";
 
+import { MAX_DERIVATION_SPANS } from "../../../repositories/span-storage.repository.ts";
 import { sharedTraceImageAddresses } from "../../../rules/shared-trace-image-addresses.rules.ts";
 import {
   deriveTraceDropPrivacy,
@@ -232,7 +233,10 @@ export class TraceSharedReadService {
         spans: isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
         protections,
         ports: mappers,
-        traceMayHoldToolCall: mayHoldToolCall(fullSpans),
+        traceMayHoldToolCall: mayHoldToolCall({
+          spans: fullSpans,
+          readLimit: MAX_DERIVATION_SPANS,
+        }),
       }),
       spanSignals: signalRows.map((row) => ({ spanId: row.spanId, signals: row.signals })),
       resources: gateResources({ resources: resourceInfoOf(resourceRows), protections }),
