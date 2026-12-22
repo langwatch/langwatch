@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryModelProviderRepositories } from "../../../../repositories/memory/memory.model-provider.repositories.ts";
 import { ModelProviderAuthorizationService } from "../../../../services/model-provider-authorization.service.ts";
+import type { ModelProviderDecisionModelService } from "../../../../services/model-provider-decision-model.service.ts";
 import { ModelProviderScopeService } from "../../../../services/model-provider-scope.service.ts";
 import { ModelProviderWriteAuthorizationService } from "../../../../services/model-provider-write-authorization.service.ts";
 import { PrefixedModelProviderIdService } from "../../../../services/prefixed-model-provider-id.service.ts";
@@ -46,6 +47,7 @@ const MINI = "openai/gpt-5-mini";
 const EMBEDDING_SMALL = "openai/text-embedding-3-small";
 
 async function writerOver(stored: { id: string; config: Record<string, string> }[]) {
+  const storeChecks: Parameters<ModelProviderDecisionModelService["assertMayStore"]>[0][] = [];
   const { defaults } = MemoryModelProviderRepositories.create();
   for (const { id, config } of stored) {
     await defaults.save({
@@ -69,7 +71,12 @@ async function writerOver(stored: { id: string; config: Record<string, string> }
     organizations: createApiFixture<OrganizationApi>({}, "OrganizationApi"),
   });
   const writer = ModelProviderDefaultsWriteService.create({
-    decisionModels: { assertMayStore: () => Promise.resolve() },
+    decisionModels: {
+      assertMayStore: (input) => {
+        storeChecks.push(input);
+        return Promise.resolve();
+      },
+    },
     defaults,
     catalog: new OfflineModelProviderCatalog(),
     writeAuthorization: ModelProviderWriteAuthorizationService.create(
@@ -78,7 +85,7 @@ async function writerOver(stored: { id: string; config: Record<string, string> }
     ids: PrefixedModelProviderIdService.create(),
     scopes,
   });
-  return { writer, defaults };
+  return { writer, defaults, storeChecks };
 }
 
 describe("ModelProviderDefaultsWriteService.save", () => {
@@ -156,6 +163,25 @@ describe("ModelProviderDefaultsWriteService.save", () => {
 
         expect((await defaults.getById("config-1")).config).toEqual({
           EMBEDDINGS: "openai/text-embedding-3-large",
+        });
+      });
+    });
+  });
+
+  describe("given a project config holding a model that may need a flag to be stored", () => {
+    describe("when a new config with only EMBEDDINGS is saved on that project", () => {
+      /** @scenario "A role a new config keeps from its scope is checked as kept, not as a new pick" */
+      it("hands the kept role to the store check as already stored", async () => {
+        const { writer, storeChecks } = await writerOver([
+          { id: "config-provider", config: { DEFAULT: MINI } },
+        ]);
+
+        await writer.save({ config: { EMBEDDINGS: EMBEDDING_SMALL }, scopes: [PROJECT] });
+
+        expect(storeChecks[0]).toMatchObject({
+          config: { DEFAULT: MINI, EMBEDDINGS: EMBEDDING_SMALL },
+          stored: { DEFAULT: MINI },
+          storedScopes: [PROJECT],
         });
       });
     });

@@ -117,7 +117,10 @@ export class ModelProviderDefaultsWriteService {
       organizationId,
       config,
       scopes,
-      ...(existing ? { stored: existing.config, storedScopes: existing.scopes } : {}),
+      // A key kept from the scope's previous config is let be, as an unchanged stored one is.
+      ...(existing
+        ? { stored: existing.config, storedScopes: existing.scopes }
+        : { stored: kept, storedScopes: scopes }),
     });
 
     return this.options.defaults.save({

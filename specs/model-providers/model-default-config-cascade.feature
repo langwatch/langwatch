@@ -439,6 +439,12 @@ Feature: Model default config cascade
     Then the new config holds no DEFAULT, so the second scope keeps falling back to the wider scope for it
 
   @unit
+  Scenario: A role a new config keeps from its scope is checked as kept, not as a new pick
+    Given a scope's config holds a model whose flag or provider key may since have gone
+    When a new config that leaves that role unset is saved on the scope
+    Then the store check is told the role was already stored, so the save is not refused over a model the person did not touch
+
+  @unit
   Scenario: Editing a config by id keeps its keys as written
     Given a config { "DEFAULT": "openai/gpt-5-mini", "EMBEDDINGS": "openai/text-embedding-3-small" }
     When it is updated by id to { "EMBEDDINGS": "openai/text-embedding-3-large" }
