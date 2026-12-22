@@ -64,6 +64,8 @@ var langWatchPaths = map[domain.RequestType]string{
 	domain.RequestTypeEmbeddings: "/embeddings",
 	domain.RequestTypeResponses:  "/responses",
 	domain.RequestTypeMessages:   "/messages",
+	domain.RequestTypeSystemOne:  "/systemone",
+	domain.RequestTypeDecisions:  "/decisions",
 }
 
 // langWatchDispatch is one call to the LangWatch gateway: the request as it
@@ -190,7 +192,7 @@ func (r *BifrostRouter) prepareLangWatchCall(
 	if err != nil {
 		return preparedLangWatchCall{}, err
 	}
-	bare := strings.TrimPrefix(call.model, langWatchModelPrefix)
+	bare := langWatchForwardedModel(call.model)
 	body, err := langWatchRequestBody(ctx, call.req.Body, bare)
 	if err != nil {
 		return preparedLangWatchCall{}, err
@@ -205,6 +207,17 @@ func (r *BifrostRouter) prepareLangWatchCall(
 		return preparedLangWatchCall{}, err
 	}
 	return preparedLangWatchCall{request: request, bareModel: bare}, nil
+}
+
+// langWatchForwardedModel is the name a model leaves the install under: a
+// provider's model by its bare name, and LangWatch's own models by their full
+// "langwatch/" name, which is how LangWatch serves them itself (ADR-271 d7).
+func langWatchForwardedModel(model string) string {
+	bare := strings.TrimPrefix(model, langWatchModelPrefix)
+	if domain.IsLangWatchOwnModel(bare) {
+		return langWatchModelPrefix + bare
+	}
+	return bare
 }
 
 // buildLangWatchRequest stamps the license bearer and the instance id on the

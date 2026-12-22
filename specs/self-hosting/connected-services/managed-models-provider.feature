@@ -170,3 +170,42 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
     Then the row's request type is "instant_eval", as a hosted Instant Evals call's is
     And it names the managed key, so the contract budget is charged
     But a call from an ordinary key paid as a model call is recorded as "langwatch_models"
+
+  # ============================================================================
+  # LangWatch's own models from the install (ADR-271 decision 7)
+  # ============================================================================
+
+  @unit
+  Scenario: The install forwards LangWatch's own models by their full name
+    When a chat completion for model "langwatch/judge-preview" is routed to the langwatch provider
+    Then it is forwarded to the LangWatch gateway as model "langwatch/judge-preview"
+    But a chat completion for model "langwatch/gpt-5-mini" is still forwarded as model "gpt-5-mini"
+
+  @unit
+  Scenario: The install knows LangWatch's own models by the catalogue's names
+    Then the gateway's list of LangWatch's own models is the catalogue's Instant, Evals and Judge models and their aliases
+    And PII Redaction is not on it
+
+  @unit
+  Scenario: The install's System One call for a LangWatch model is forwarded to LangWatch
+    Given the virtual key holds the "langwatch" provider
+    When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway
+    Then it is forwarded to the LangWatch gateway's System One route as model "langwatch/instant-preview"
+    And the install's own models door is not asked
+
+  @unit
+  Scenario: The install's Decisions call for a LangWatch model is forwarded to LangWatch
+    Given the virtual key holds the "langwatch" provider
+    When a Decisions call for model "langwatch/evals-preview" arrives at the self-hosted gateway
+    Then it is forwarded to the LangWatch gateway's Decisions route as model "langwatch/evals-preview"
+
+  @unit
+  Scenario: Without the langwatch provider a System One call stays on the install
+    Given the virtual key holds no "langwatch" provider
+    When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway
+    Then the install's own models door answers it, as before
+
+  @unit
+  Scenario: Managed models names LangWatch's own models in Settings, Connect
+    When an admin opens Settings, Connect
+    Then the "Managed models" entry says it also reaches LangWatch Instant, Evals and Judge, paid by the license's contract

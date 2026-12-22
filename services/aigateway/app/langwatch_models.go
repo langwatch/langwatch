@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -40,6 +41,23 @@ func hostedModelList(rows []domain.HostedModel) []domain.Model {
 // and any call naming a langwatch/* model.
 func IsLangWatchModelsCall(bundle *domain.Bundle, model string) bool {
 	return bundle.LangWatchModelsOnly || strings.HasPrefix(model, langWatchModelPrefix)
+}
+
+// ForwardsLangWatchModel reports whether an install sends this call to
+// LangWatch with its licence instead of asking its own models door: the key
+// holds the langwatch provider slot Connect's managed models adds, and the
+// model is one LangWatch serves itself (ADR-271 decision 7).
+func ForwardsLangWatchModel(bundle *domain.Bundle, model string) bool {
+	if bundle.LangWatchModelsOnly || bundle.LicenseCredential() {
+		return false
+	}
+	bare, ok := strings.CutPrefix(model, langWatchModelPrefix)
+	if !ok || !domain.IsLangWatchOwnModel(bare) {
+		return false
+	}
+	return slices.ContainsFunc(bundle.Credentials, func(c domain.Credential) bool {
+		return c.ProviderID == domain.ProviderLangWatch
+	})
 }
 
 // refuseLangWatchModelsKey stops a LangWatch key on a dispatch route. Its
