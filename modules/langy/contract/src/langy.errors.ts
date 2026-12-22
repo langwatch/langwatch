@@ -318,7 +318,7 @@ export class LangyTeamCheckTimedOutError extends HandledError {
   declare readonly code: typeof LANGY_TEAM_CHECK_TIMED_OUT_CODE;
   constructor() {
     super(
-      LANGY_TEAM_CHECK_TIMED_OUT_CODE,
+      "langy_team_check_timed_out",
       "Couldn't confirm your team membership in time. Try Stop again.",
       {
         httpStatus: 503,
