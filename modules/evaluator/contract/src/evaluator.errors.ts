@@ -144,6 +144,20 @@ export class EvaluatorWorkflowVersionNotPublishedError extends HandledError {
   }
 }
 
+/** The evaluator moved to another workflow, or stopped being a workflow one, mid pin change. */
+export class EvaluatorWorkflowChangedError extends HandledError {
+  declare readonly code: "evaluator_workflow_changed";
+
+  constructor(input: { evaluatorId: string; workflowId: string }) {
+    super("evaluator_workflow_changed", "This evaluator now uses another workflow", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { evaluatorId: input.evaluatorId, workflowId: input.workflowId },
+    });
+    this.name = "EvaluatorWorkflowChangedError";
+  }
+}
+
 /**
  * A second evaluator attached to a workflow that already has one: 400,
  * not the 409 `EvaluatorWorkflowAlreadyAssignedError` uses — the status

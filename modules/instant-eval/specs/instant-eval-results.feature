@@ -4,8 +4,8 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
   I want a verdict already given on that text, with that judge, to be reused
   So that a repeat ask, a rerun or a dashboard refresh pays only for what is new
 
-  ADR-189, steps 2 to 4. Behind release_instant_eval_results: off, nothing reads or writes
-  eval_results and every judgement is made as today.
+  ADR-189, steps 2 to 4. Behind release_instant_eval_results, on by default: off, nothing reads
+  or writes eval_results and every judgement is made as today.
 
   The shape:
   - The key is the tenant, the trace, the span (empty for a trace's text), a hash of the
@@ -105,6 +105,12 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     And the budget refuses only what is left to send
 
   @unit
+  Scenario: Kept results are on by default, on LangWatch Cloud and self-hosted
+    Given an install with no targeting rule for release_instant_eval_results
+    When the flag is read for a project
+    Then it is on, on LangWatch Cloud and on a self-hosted install
+
+  @unit
   Scenario: With release_instant_eval_results off nothing is read or written
     Given a project without the flag
     When a trace's text is judged
@@ -184,6 +190,14 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Given a dashboard widget that runs an eval()
     When its verdicts are kept
     Then each row's source is dashboard and its source id the widget's id
+
+  @integration
+  Scenario: A dashboard widget and its reload reuse what a search ask kept
+    Given a search ask judged one trace's text and kept it in ClickHouse
+    When a dashboard widget asks the same question of that trace and a new one, on a larger page
+    Then only the new trace is judged, and spend is recorded for it alone
+    And a reload of the widget judges and records nothing, and answers the same verdicts
+    And a trace the judge skipped is sent again on the reload, never answered from its kept row
 
   @unit
   Scenario: A run keeps every verdict it delivers in its own judgements
@@ -352,3 +366,75 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When a key is recalled
     Then only the tenant's latest judged row of that key is answered
     And only judged rows are counted as judged results
+
+  @integration
+  Scenario: Recall reads the copy of eval_results sorted by question
+    Given a tenant with many traces judged on several questions, written to eval_results
+    When one question is recalled over traces spread across the tenant
+    Then every verdict is answered from eval_results_by_question, which a view fills on each insert
+    And the read's primary key leads with the tenant, the question and the judge model
+
+  @integration
+  Scenario: A text judged before the copy existed is recalled before the fill step finishes
+    Given a text judged before eval_results_by_question existed, kept only in eval_results
+    And the ClickHouse server is not marked filled yet
+    When a query asks of the same text again
+    Then recall reads the keys the copy misses from eval_results
+    And the text is not sent to the judge and no spend is recorded
+
+  @integration
+  Scenario: A text judged before the copy existed is recalled from the copy once filled
+    Given a text judged before eval_results_by_question existed
+    When the instant-eval:fill-eval-results-by-question step has run and marked the server filled
+    Then recall reads eval_results_by_question alone and still finds the verdict
+    And the text is not sent to the judge and no spend is recorded
+
+  @unit
+  Scenario: The results fill copies the older results and marks the server filled
+    Given eval_results rows written before the copy's view
+    When the instant-eval:fill-eval-results-by-question step runs
+    Then the copy holds them, partition by partition, newest first, and the source keeps them
+    And the ClickHouse server carries the filled mark, which belongs to no tenant
+
+  @unit
+  Scenario: A results partition too large to copy at once is copied in halves
+    Given a partition whose copy fails for memory or time
+    When the fill copies it
+    Then it copies the partition again in twice as many hash slices of its traces, until each fits
+    And a failure of any other kind is retried with a back-off, then fails the server
+
+  @unit
+  Scenario: A resumed results fill skips the partitions it already copied
+    Given a fill that saved its progress part-way through a server
+    When the step runs again
+    Then it copies only the partitions it had not copied, then marks the server
+    And a server already marked is not copied again
+
+  @unit
+  Scenario: A server whose results fill fails is retried without holding back the others
+    Given two ClickHouse servers, the first of which fails
+    When the fill runs
+    Then the second is copied and marked
+    And the step fails, naming the first, so the runner retries it
+
+  @unit
+  Scenario: A dry run of the results fill copies nothing and counts the partitions left
+    When the step runs as a dry run
+    Then nothing is copied or marked
+    And it reports how many partitions are left to copy
+
+  @unit @integration
+  Scenario: A trace erased while the results fill copies is gone from the copy once marked
+    Given a fill that copied a trace's results
+    And the trace was erased from eval_results alone, as the previous release erases
+    When the fill finishes the server
+    Then it deletes from the copy every trace deleted forever since the copy existed, then marks the server filled
+    And a server already marked is still swept, and the same trace id of another tenant stays
+
+  @unit @integration
+  Scenario: A retention the previous release restamped reaches the copy
+    Given a tenant whose results are in the copy
+    And the previous release restamped that tenant's retention in eval_results alone
+    When the fill runs, on a server already marked or not
+    Then the copy's live rows of that tenant carry the retention eval_results holds
+    And rows past their retention are never given a longer one

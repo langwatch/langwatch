@@ -390,3 +390,13 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       When the evaluation runs
       Then it is an error saying no decision model is set up, and the judge is never called
       And the judge router flag is never read
+
+  Rule: The checkup reads a self-hosted organization's judge access from the same decision the popover uses
+
+    @unit
+    Scenario: A self-hosted organization's judge access is available, or the one reason the popover names
+      Given a self-hosted install
+      When the checkup asks whether an organization can judge with LangWatch's model
+      Then it answers available when the install judges through Connect and the license lets the organization judge
+      And otherwise it answers the reason the popover names: not_in_license, switched_off, not_connected or ask_operator
+      And no project or member is read
