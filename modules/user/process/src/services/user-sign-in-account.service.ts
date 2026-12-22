@@ -1,6 +1,8 @@
 import {
   userEmailInputSchema,
   type InboxHolder,
+  type UserEmailVerification,
+  type UserEmailVerificationPosition,
   type UserProfile,
   type UserSignInAccount,
 } from "@langwatch/user-contract";
@@ -13,7 +15,10 @@ type SignInAccountReads =
   | "findByEmail"
   | "findByEmailAnyCase"
   | "findPasskeyNudgeStatus"
-  | "findInboxHolders";
+  | "findInboxHolders"
+  | "listEmailVerifications";
+
+const EMAIL_VERIFICATION_PAGE_MAX = 500;
 
 /** The accounts behind one address or inbox, as ids, method codes, flags and times. */
 export class UserSignInAccountService {
@@ -44,6 +49,25 @@ export class UserSignInAccountService {
   /** The accounts holding one inbox, oldest first. */
   findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
     return this.options.users.findInboxHolders({ inbox: input.inbox });
+  }
+
+  /** A page of active accounts' confirmation flags, each with its method codes. */
+  async listEmailVerifications(
+    input: Readonly<{
+      after?: UserEmailVerificationPosition;
+      upTo: number;
+      limit: number;
+      userIds?: readonly string[];
+    }>,
+  ): Promise<UserEmailVerification[]> {
+    const limit = Math.min(Math.max(Math.trunc(input.limit), 1), EMAIL_VERIFICATION_PAGE_MAX);
+    const rows = await this.options.users.listEmailVerifications({ ...input, limit });
+    return rows.map((row) => ({
+      userId: row.id,
+      updatedAt: row.updatedAt,
+      emailVerified: row.emailVerified,
+      methods: signInMethodsOf(row.providers),
+    }));
   }
 
   async #factsOf(account: UserProfile): Promise<UserSignInAccount> {

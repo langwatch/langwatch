@@ -29,6 +29,14 @@ export abstract class CustomerIoChannel {
     traits?: Partial<CioOrgTraits>;
   }): Promise<void>;
   abstract batch(calls: CioBatchCall[]): Promise<void>;
+  /**
+   * Sets traits on a person Customer.io already holds and never creates one; rejects when
+   * Customer.io did not take the call. Only the email verified sync calls it.
+   */
+  abstract updatePersonOrThrow(input: {
+    userId: string;
+    traits: Partial<CioPersonTraits>;
+  }): Promise<void>;
 
   /** False when every call would be dropped unsent, so a caller can skip work done only for one. */
   isEnabled(): boolean {

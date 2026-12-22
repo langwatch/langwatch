@@ -10,7 +10,6 @@ import { nowInstant } from "@langwatch/time";
 import {
   USER_CREATED_EVENT_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
-  USER_EMAIL_VERIFIED_EVENT_TYPE,
   USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_PIPELINE_NAME,
   USER_REACTIVATED_EVENT_TYPE,
@@ -19,13 +18,8 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  connectUserTestLifecycleEventing,
-  createUserTestApp,
-} from "../../app/__tests__/user.fixture.ts";
-import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_RECORD_CREATED_INTENT,
-  USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   USER_FACTS_RECORD_ERASED_INTENT,
   type UserFactIntent,
   userFactsAppend,
@@ -33,7 +27,6 @@ import {
 import {
   RecordUserCreatedCommand,
   RecordUserDeactivatedCommand,
-  RecordUserEmailVerifiedCommand,
   RecordUserErasedCommand,
   RecordUserReactivatedCommand,
   RecordUserRegisteredCommand,
@@ -116,18 +109,6 @@ describe("user's lifecycle pipeline", () => {
     expect(event?.idempotencyKey).toBe("user_1:erased");
   });
 
-  /** @scenario "Confirming an unfinished account's address records user's email verified fact" */
-  it("records a confirmed address on the user, keyed once per user", async () => {
-    const [event] = await new RecordUserEmailVerifiedCommand().handle(
-      command(RecordUserEmailVerifiedCommand.schema.type),
-    );
-
-    expect(event?.type).toBe(USER_EMAIL_VERIFIED_EVENT_TYPE);
-    expect(event?.aggregateId).toBe("user_1");
-    expect(event?.data).toEqual(FACT);
-    expect(event?.idempotencyKey).toBe("user_1:email_verified");
-  });
-
   it("hosts no reaction on its own events", () => {
     const definition = buildUserLifecyclePipeline({
       facts: { record: async () => undefined, retention: InMemoryProcessStore.createForTesting() },
@@ -164,78 +145,34 @@ function factOutboxOver(record: (intent: UserFactIntent) => Promise<void>) {
     retryDelayMs: () => 0,
     handlers: {
       [USER_FACTS_RECORD_CREATED_INTENT]: handler(USER_FACTS_RECORD_CREATED_INTENT),
-      [USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT]: handler(USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT),
       [USER_FACTS_RECORD_ERASED_INTENT]: handler(USER_FACTS_RECORD_ERASED_INTENT),
     },
   });
   return { store, dispatcher };
 }
 
-/**
- * User's fact outbox over an in-memory process store, delivered as the worker's dispatcher into
- * the real user_lifecycle over a memory event store.
- */
-function factOutboxOverLifecycle() {
-  const store = InMemoryProcessStore.createForTesting();
-  const lifecycle = connectUserTestLifecycleEventing(createUserTestApp());
-  const intents = lifecycle.pipeline.processManagers.get(USER_FACTS_PROCESS_NAME)?.config.intents;
-  if (!intents) throw new Error("user_lifecycle declares no fact outbox");
-  const handler =
-    (type: string) =>
-    ({ message }: { message: { messageKey: string; payload: unknown } }) => {
-      const intent = intents[type];
-      if (!intent) throw new Error(`no ${type} intent`);
-      return intent.run(intent.schema.parse(message.payload), {
-        processName: USER_FACTS_PROCESS_NAME,
-        projectId: "user_1",
-        processKey: "facts",
-        tenantId: "user_1",
-        messageKey: message.messageKey,
-        attempt: 1,
-      });
-    };
-  const dispatcher = new OutboxDispatcherService({
-    store,
-    processNames: [USER_FACTS_PROCESS_NAME],
-    retryDelayMs: () => 0,
-    handlers: {
-      [USER_FACTS_RECORD_CREATED_INTENT]: handler(USER_FACTS_RECORD_CREATED_INTENT),
-      [USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT]: handler(USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT),
-      [USER_FACTS_RECORD_ERASED_INTENT]: handler(USER_FACTS_RECORD_ERASED_INTENT),
-    },
-  });
-  return { store, dispatcher, lifecycle };
-}
-
 describe("given facts a write committed to user's fact outbox", () => {
   /** @scenario "The fact outbox records each committed fact on user's pipeline" */
   it("records each on user_lifecycle once, however often the write is retried", async () => {
-    const { store, dispatcher, lifecycle } = factOutboxOverLifecycle();
+    const record = vi.fn(async (_intent: UserFactIntent) => undefined);
+    const { store, dispatcher } = factOutboxOver(record);
     const append = userFactsAppend({
       userId: "user_1",
       intents: [
         { type: USER_FACTS_RECORD_CREATED_INTENT, data: FACT },
-        { type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, data: FACT },
         { type: USER_FACTS_RECORD_ERASED_INTENT, data: FACT },
       ],
       now: FACT.occurredAt,
     });
 
-    try {
-      await store.appendIntents(append);
-      await store.appendIntents(append);
-      await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
+    await store.appendIntents(append);
+    await store.appendIntents(append);
+    await dispatcher.runOnce({ now: nowInstant().epochMilliseconds + 1 });
 
-      await vi.waitFor(async () =>
-        expect(await lifecycle.eventsOf("user_1")).toEqual([
-          { type: USER_CREATED_EVENT_TYPE, data: FACT },
-          { type: USER_EMAIL_VERIFIED_EVENT_TYPE, data: FACT },
-          { type: USER_ERASED_EVENT_TYPE, data: FACT },
-        ]),
-      );
-    } finally {
-      await lifecycle.close();
-    }
+    expect(record.mock.calls.map(([intent]) => intent)).toEqual([
+      { type: USER_FACTS_RECORD_CREATED_INTENT, data: FACT },
+      { type: USER_FACTS_RECORD_ERASED_INTENT, data: FACT },
+    ]);
   });
 
   /** @scenario "The erased fact names the projects deleted with the account" */

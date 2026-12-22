@@ -38,12 +38,12 @@ import {
   type CreatedUser,
   type SetFirstUserPasswordResult,
   type UserAccountOnDomain,
+  type UserEmailVerificationPosition,
   type UserUsageCount,
   type InboxHolder,
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
-import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -54,6 +54,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserEmailVerificationRow,
   UserRepository,
   StoredProfileChange,
   FederatedProof,
@@ -244,6 +245,49 @@ export class PrismaUserRepository
       take: limit,
     });
     return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Keyset on (updatedAt, id): rows sharing a change time page by id, so none falls between. */
+  async listEmailVerifications({
+    after,
+    upTo,
+    limit,
+    userIds,
+  }: {
+    after?: UserEmailVerificationPosition;
+    upTo: number;
+    limit: number;
+    userIds?: readonly string[];
+  }): Promise<UserEmailVerificationRow[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        deactivatedAt: null,
+        updatedAt: { lte: new Date(upTo) },
+        ...(userIds ? { id: { in: [...userIds] } } : {}),
+        ...(after
+          ? {
+              OR: [
+                { updatedAt: { gt: new Date(after.updatedAt) } },
+                { updatedAt: new Date(after.updatedAt), id: { gt: after.userId } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        updatedAt: true,
+        emailVerified: true,
+        accounts: { select: { provider: true } },
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      updatedAt: row.updatedAt.getTime(),
+      emailVerified: row.emailVerified,
+      providers: row.accounts.map(({ provider }) => provider),
+    }));
   }
 
   /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */
@@ -607,8 +651,6 @@ export class PrismaUserRepository
   }
 
   async adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome> {
-    // Read outside the transaction: inside, it would hold one pooled connection waiting on another.
-    const occurredAt = await this.readClock();
     // Serializable, so a sign-in or a confirmation racing the adoption is either seen
     // here or retried against what this one wrote.
     return this.serializableTransaction<AdoptUnconfirmedAccountOutcome>(async (transaction) => {
@@ -630,16 +672,12 @@ export class PrismaUserRepository
           passkeySignupClaimHash: null,
         },
       });
-      await this.#appendEmailVerified({ transaction, id: input.id, occurredAt });
 
       return "adopted";
     });
   }
 
-  /**
-   * Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7).
-   * The flip and its email verified fact commit together; any other answer appends nothing.
-   */
+  /** Compare-and-set on the address, as identity's projection confirms one (ADR-220 decision 7). */
   async markEmailConfirmed({
     id,
     email,
@@ -648,44 +686,14 @@ export class PrismaUserRepository
     email: string;
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
-    const occurredAt = await this.readClock();
-    return this.transaction<EmailConfirmationOutcome>(async (transaction) => {
-      const { count } = await transaction.user.updateMany({
-        where: { ...held, emailVerified: false },
-        data: { emailVerified: true, signupConfirmationPending: false },
-      });
-      if (count === 1) {
-        await this.#appendEmailVerified({ transaction, id, occurredAt });
-        return "confirmed";
-      }
-      const row = await transaction.user.findFirst({
-        where: held,
-        select: { emailVerified: true },
-      });
-
-      return row?.emailVerified ? "already_confirmed" : "not_held";
+    const { count } = await this.prisma.user.updateMany({
+      where: { ...held, emailVerified: false },
+      data: { emailVerified: true, signupConfirmationPending: false },
     });
-  }
+    if (count === 1) return "confirmed";
 
-  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
-    const occurredAt = await this.readClock();
-    await this.transaction(async (transaction) => {
-      await this.#appendEmailVerified({ transaction, id, occurredAt });
-    });
-  }
-
-  async #appendEmailVerified({
-    transaction,
-    id,
-    occurredAt,
-  }: {
-    transaction: object;
-    id: string;
-    occurredAt: Instant;
-  }): Promise<void> {
-    const now = occurredAt.epochMilliseconds;
-    const intents = [emailVerifiedIntent({ userId: id, occurredAt: now })];
-    await this.#facts.append({ userId: id, transaction, now, intents });
+    const row = await this.prisma.user.findFirst({ where: held, select: { emailVerified: true } });
+    return row?.emailVerified ? "already_confirmed" : "not_held";
   }
 
   /** Serializable, as adoption is: a method added while this runs is seen here or retried. */

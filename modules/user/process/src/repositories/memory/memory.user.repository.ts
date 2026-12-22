@@ -30,12 +30,12 @@ import {
   type UserTourPreference,
   type UserCodeAccessPreference,
   type UserAccountOnDomain,
+  type UserEmailVerificationPosition,
   type UserUsageCount,
   type InboxHolder,
 } from "@langwatch/user-contract";
 
 import { createdByOf } from "../../rules/user-created-by.rules.ts";
-import { emailVerifiedIntent } from "../../rules/user-lifecycle-outbox.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -46,6 +46,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserEmailVerificationRow,
   UserRepository,
   StoredProfileChange,
   FederatedProof,
@@ -54,6 +55,16 @@ import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.datab
 
 /** better-auth's own provider name for an email-and-password sign-in method. */
 const CREDENTIAL_PROVIDER = "credential";
+
+/** Change time first, then id in code-unit order, as the keyset reads them. */
+function comparePositions(
+  a: UserEmailVerificationPosition,
+  b: UserEmailVerificationPosition,
+): number {
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt - b.updatedAt;
+  if (a.userId === b.userId) return 0;
+  return a.userId < b.userId ? -1 : 1;
+}
 
 /**
  * The Prisma user repository's observable behaviour over a map: same
@@ -119,6 +130,42 @@ export class MemoryUserRepository implements UserRepository {
       .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
       .slice(0, limit)
       .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
+  /** Ordered as Postgres orders it: change time, then id. */
+  async listEmailVerifications({
+    after,
+    upTo,
+    limit,
+    userIds,
+  }: {
+    after?: UserEmailVerificationPosition;
+    upTo: number;
+    limit: number;
+    userIds?: readonly string[];
+  }): Promise<UserEmailVerificationRow[]> {
+    const wanted = userIds ? new Set(userIds) : undefined;
+    const positionOf = (row: MemoryUserRow) => ({
+      updatedAt: row.updatedAt.epochMilliseconds,
+      userId: row.id,
+    });
+    return this.#database
+      .rows()
+      .filter(
+        (row) =>
+          row.deactivatedAt === null &&
+          row.updatedAt.epochMilliseconds <= upTo &&
+          (!wanted || wanted.has(row.id)) &&
+          (!after || comparePositions(positionOf(row), after) > 0),
+      )
+      .toSorted((a, b) => comparePositions(positionOf(a), positionOf(b)))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        updatedAt: row.updatedAt.epochMilliseconds,
+        emailVerified: row.emailVerified,
+        providers: this.#database.accountsOf(row.id).map(({ provider }) => provider),
+      }));
   }
 
   async findAccountsOnDomain({
@@ -385,8 +432,6 @@ export class MemoryUserRepository implements UserRepository {
     if (row.emailVerified) return "already_confirmed";
     if (row.lastLoginAt) return "signed_in";
 
-    // The fact goes first: a refused append leaves the account as a rolled-back transaction would.
-    await this.appendEmailVerifiedFact({ id: input.id });
     for (const account of this.#database.accountsOf(input.id)) {
       this.#database.deleteAccount(account.id);
     }
@@ -406,8 +451,6 @@ export class MemoryUserRepository implements UserRepository {
     const [row] = this.#database.usersById([id]);
     if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
     if (row.emailVerified) return "already_confirmed";
-    // The fact goes first, so a refused append leaves the row as a rolled-back transaction would.
-    await this.appendEmailVerifiedFact({ id });
     this.#database.writeUser({
       ...row,
       emailVerified: true,
@@ -416,13 +459,6 @@ export class MemoryUserRepository implements UserRepository {
     });
 
     return "confirmed";
-  }
-
-  async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
-    await this.#database.appendFacts({
-      userId: id,
-      intents: [emailVerifiedIntent({ userId: id, occurredAt: nowInstant().epochMilliseconds })],
-    });
   }
 
   async adoptByPasswordReset({ id, email }: { id: string; email: string }): Promise<ProofAdoption> {

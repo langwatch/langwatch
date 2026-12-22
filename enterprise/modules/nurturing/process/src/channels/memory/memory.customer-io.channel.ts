@@ -34,4 +34,9 @@ export class MemoryCustomerIoChannel extends CustomerIoChannel {
   }): Promise<void> {}
 
   async batch(_calls: CioBatchCall[]): Promise<void> {}
+
+  async updatePersonOrThrow(_input: {
+    userId: string;
+    traits: Partial<CioPersonTraits>;
+  }): Promise<void> {}
 }

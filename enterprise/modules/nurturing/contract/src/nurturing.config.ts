@@ -2,6 +2,22 @@ import { Config, posthogHost, posthogKey, type ConfigOf } from "@langwatch/confi
 import { Secret } from "@langwatch/secrets/secret";
 import { z } from "zod";
 
+/** "on" switches the sync on; unset or "off" keeps it off; anything else refuses the boot. */
+const onOrOff = z
+  .enum(["on", "off"])
+  .default("off")
+  .transform((value) => value === "on");
+/** A comma list of user ids; unset or empty means no list. */
+const userIdList = z
+  .string()
+  .optional()
+  .transform((value) =>
+    (value ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+
 /** The PostHog target is shared deployment config: the same leaves ops reads. */
 export const nurturingConfig = Config.define((c) => ({
   /** Customer.io's data centre; the channel sends to the EU one unless this names "us". */
@@ -10,6 +26,17 @@ export const nurturingConfig = Config.define((c) => ({
   customerIoBaseUrl: c.env("CUSTOMER_IO_BASE_URL", z.string().min(1).optional()),
   posthogKey,
   posthogHost,
+  /** Off at release; switch-on steps: process README, "Switching on the email verified sync". */
+  emailVerifiedSync: {
+    enabled: c.env("NURTURING_EMAIL_VERIFIED_SYNC", onOrOff),
+    /** Set, each run sends only these people (at most 500); unset, it walks everyone. */
+    userIds: c.env("NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS", userIdList),
+    /** The most people one run of the walk sends, every 15 minutes. */
+    maxPerRun: c.env(
+      "NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN",
+      z.coerce.number().int().positive().max(10_000).default(500),
+    ),
+  },
 }));
 
 export type NurturingServerConfig = ConfigOf<typeof nurturingConfig>;

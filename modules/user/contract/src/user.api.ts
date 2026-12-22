@@ -1,7 +1,11 @@
 import { moduleApi } from "@langwatch/module";
 
 import type { MeProject, UserAvatarRestParams } from "./user-rest.schemas.ts";
-import type { UserSignInAccount } from "./user-sign-in-account.ts";
+import type {
+  UserEmailVerification,
+  UserEmailVerificationPosition,
+  UserSignInAccount,
+} from "./user-sign-in-account.ts";
 import type { UserBudgetIncreaseRequested, UserHomePagePickerState } from "./user.responses.ts";
 import type {
   UserCodeAccessPreference,
@@ -103,6 +107,19 @@ export interface UserApi {
    * flags and times only (ADR-202). Empty when there is none or the text is no address.
    */
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
+  /**
+   * A page of active accounts' address confirmation, by last change then id: strictly after
+   * `after`, changed at or before `upTo` (epoch ms), `userIds` narrowing it. Ties page by id, so a
+   * walk skips nobody. `limit` is clamped to 1..500.
+   */
+  listEmailVerifications(
+    input: Readonly<{
+      after?: UserEmailVerificationPosition;
+      upTo: number;
+      limit: number;
+      userIds?: readonly string[];
+    }>,
+  ): Promise<UserEmailVerification[]>;
   /** Mints a directory account with no sign-in method of its own. */
   create(input: CreateUserInput): Promise<UserProfile>;
   /**
@@ -120,20 +137,18 @@ export interface UserApi {
   /**
    * Confirms the account's address in place, only while it still holds `email`, keeping every
    * sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
-   * Asked after an adoption, so an address already confirmed restates the email verified fact,
-   * and a failed append rejects.
    */
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**
-   * A completed reset proves the address: an unconfirmed account drops every link, passkey and
-   * two-step enrolment but the reset's password in one transaction, staying unconfirmed for the
-   * caller to confirm last. A confirmed one keeps them all and restates its fact (ADR-220, 6).
+   * A completed password reset proves the address: an unconfirmed account drops every link,
+   * passkey and two-step enrolment but the password the reset set, in one transaction, and stays
+   * unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
    */
   adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
   /**
-   * A vouching single sign-on proves the address: an unconfirmed account drops every way in and
-   * two-step enrolment but `vouchedBy` in one transaction, staying unconfirmed for the caller to
-   * confirm last. A confirmed one keeps them all and restates its fact (ADR-220 decision 6).
+   * A single sign-on that vouches for the address proves it: an unconfirmed account drops every
+   * way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for
+   * the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
    */
   adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
   /**

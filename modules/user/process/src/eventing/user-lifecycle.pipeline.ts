@@ -10,7 +10,6 @@ import {
   USER_LIFECYCLE_PIPELINE_NAME,
   userCreatedEventDataSchema,
   userErasedEventDataSchema,
-  userLifecycleEventDataSchema,
   userRegisteredEventDataSchema,
 } from "@langwatch/user-contract";
 
@@ -20,7 +19,6 @@ import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_PRUNE_INTENT,
   USER_FACTS_RECORD_CREATED_INTENT,
-  USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   USER_FACTS_RECORD_ERASED_INTENT,
   USER_FACTS_RECORD_REGISTERED_INTENT,
   type UserFactIntent,
@@ -37,7 +35,6 @@ import {
 import {
   RecordUserCreatedCommand,
   RecordUserDeactivatedCommand,
-  RecordUserEmailVerifiedCommand,
   RecordUserErasedCommand,
   RecordUserReactivatedCommand,
   RecordUserRegisteredCommand,
@@ -45,7 +42,6 @@ import {
 import {
   userCreatedEventSchema,
   userDeactivatedEventSchema,
-  userEmailVerifiedEventSchema,
   userErasedEventSchema,
   userReactivatedEventSchema,
   userRegisteredEventSchema,
@@ -74,14 +70,12 @@ function lifecycleCommands(facts: UserFactsDeps) {
       userRegisteredEventSchema,
       userCreatedEventSchema,
       userErasedEventSchema,
-      userEmailVerifiedEventSchema,
     ])
     .withCommand("recordUserDeactivated", RecordUserDeactivatedCommand)
     .withCommand("recordUserReactivated", RecordUserReactivatedCommand)
     .withCommand("recordUserRegistered", RecordUserRegisteredCommand)
     .withCommand("recordUserCreated", RecordUserCreatedCommand)
     .withCommand("recordUserErased", RecordUserErasedCommand)
-    .withCommand("recordUserEmailVerified", RecordUserEmailVerifiedCommand)
     .withProcessManager(USER_FACTS_PROCESS_NAME, (pm) =>
       pm
         .state(userFactsStateSchema, USER_FACTS_INITIAL_STATE)
@@ -90,9 +84,6 @@ function lifecycleCommands(facts: UserFactsDeps) {
         )
         .intent(USER_FACTS_RECORD_REGISTERED_INTENT, userRegisteredEventDataSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_REGISTERED_INTENT, data }),
-        )
-        .intent(USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, userLifecycleEventDataSchema, (data) =>
-          facts.record({ type: USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT, data }),
         )
         .intent(USER_FACTS_RECORD_ERASED_INTENT, erasedFactSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_ERASED_INTENT, data }),
@@ -112,7 +103,7 @@ type UserLifecycleDefinition = ReturnType<ReturnType<typeof lifecycleCommands>["
 
 /**
  * user_lifecycle: user records its account's facts; peers react from their own side (§9). A mint's,
- * registration's, confirmation's and erasure's facts arrive through its fact outbox (round 35).
+ * registration's and erasure's facts arrive through its fact outbox (round 35).
  * Spec: modules/user/specs/user.feature
  */
 export function buildUserLifecyclePipeline(deps: {

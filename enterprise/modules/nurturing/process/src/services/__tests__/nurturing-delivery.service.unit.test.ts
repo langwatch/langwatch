@@ -977,7 +977,6 @@ describe("NurturingDeliveryService", () => {
             name: "Jane Doe",
             first_name: "Jane",
             createdAt: seconds,
-            email_verified: true,
           },
         }),
       );

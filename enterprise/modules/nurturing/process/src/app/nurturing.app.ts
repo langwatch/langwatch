@@ -23,6 +23,7 @@ import type { NurturingRepositories } from "../repositories/nurturing.repositori
 import { NurturingCodingMilestonesService } from "../services/nurturing-coding-milestones.service.ts";
 import { NurturingCopiedProjectsService } from "../services/nurturing-copied-projects.service.ts";
 import { NurturingDeliveryService } from "../services/nurturing-delivery.service.ts";
+import { NurturingEmailVerifiedSyncService } from "../services/nurturing-email-verified-sync.service.ts";
 import { NurturingGatewayFactsService } from "../services/nurturing-gateway-facts.service.ts";
 import { NurturingGovernanceFactsService } from "../services/nurturing-governance-facts.service.ts";
 import { NurturingGuidedOnboardingBackfillService } from "../services/nurturing-guided-onboarding-backfill.service.ts";
@@ -54,6 +55,7 @@ export class NurturingModule implements NurturingApi {
   readonly #delivery: NurturingDeliveryService;
   readonly #organizationUsage: NurturingOrganizationUsageService | undefined;
   readonly #organizationCreated: NurturingOrganizationCreatedService | undefined;
+  readonly #emailVerifiedSync: NurturingEmailVerifiedSyncService | undefined;
   #commands: EventingCommands<NurturingPipeline> | undefined;
 
   private constructor({
@@ -61,20 +63,24 @@ export class NurturingModule implements NurturingApi {
     delivery,
     organizationUsage,
     organizationCreated,
+    emailVerifiedSync,
   }: Readonly<{
     pipeline: NurturingPipeline;
     delivery: NurturingDeliveryService;
     organizationUsage: NurturingOrganizationUsageService | undefined;
     organizationCreated: NurturingOrganizationCreatedService | undefined;
+    emailVerifiedSync: NurturingEmailVerifiedSyncService | undefined;
   }>) {
     this.#pipeline = pipeline;
     this.#delivery = delivery;
     this.#organizationUsage = organizationUsage;
     this.#organizationCreated = organizationCreated;
+    this.#emailVerifiedSync = emailVerifiedSync;
   }
 
   static async create({
     channels,
+    config,
     dependencies,
     repositories,
     resources,
@@ -170,6 +176,15 @@ export class NurturingModule implements NurturingApi {
           logger,
         })
       : void 0;
+    const customerIoChannel = channels.customerIo;
+    const emailVerifiedSync = customerIoChannel
+      ? NurturingEmailVerifiedSyncService.create({
+          users: dependencies.users,
+          progress: repositories.emailVerifiedSync,
+          updatePerson: (input) => customerIoChannel.updatePersonOrThrow(input),
+          settings: config.emailVerifiedSync,
+        })
+      : void 0;
     const userErasure = NurturingUserErasureService.create({
       personalProjects: repositories.personalProjects,
       organizations: repositories.milestones,
@@ -201,6 +216,7 @@ export class NurturingModule implements NurturingApi {
       delivery,
       organizationUsage,
       organizationCreated,
+      emailVerifiedSync,
     });
   }
 
@@ -211,6 +227,16 @@ export class NurturingModule implements NurturingApi {
    */
   syncsOrganizationUsage(): boolean {
     return this.#organizationUsage !== undefined;
+  }
+
+  /** Whether the email verified sync's schedule runs: only with a Customer.io channel. */
+  syncsEmailVerified(): boolean {
+    return this.#emailVerifiedSync !== undefined;
+  }
+
+  /** One run of the email verified sync; it sends nothing while switched off. */
+  async syncEmailVerified(input: Readonly<{ now: number }>): Promise<void> {
+    await this.#emailVerifiedSync?.run(input);
   }
 
   /** A project's usage changed: its organization's traits go to Customer.io. */

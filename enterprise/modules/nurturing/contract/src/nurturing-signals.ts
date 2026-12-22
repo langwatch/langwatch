@@ -229,12 +229,6 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     userId: id,
   }),
   z.object({
-    /** The address is held confirmed, from user's email verified fact. */
-    kind: z.literal("email_verified"),
-    ...signalSource,
-    userId: id,
-  }),
-  z.object({
     kind: z.literal("session_started"),
     ...signalSource,
     userId: id,

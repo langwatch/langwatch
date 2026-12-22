@@ -43,6 +43,7 @@ import type {
   UserPasswordRotationOutcome,
   UserProfile,
   UserSignInAccount,
+  UserEmailVerification,
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
@@ -344,6 +345,12 @@ export class UserModule implements UserApi {
 
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]> {
     return this.#signInAccounts.findByEmail(input);
+  }
+
+  listEmailVerifications(
+    input: Parameters<UserApi["listEmailVerifications"]>[0],
+  ): Promise<UserEmailVerification[]> {
+    return this.#signInAccounts.listEmailVerifications(input);
   }
 
   /** The directory mint: an account row with no sign-in method attached yet. */

@@ -158,7 +158,7 @@ Feature: Canonical user lifecycle
     When a registration succeeds through the register route
     Then exactly one "lw.user.registered" fact is committed with the account, after its created fact
     And the fact names the credential row it opened, its creation time and the address
-    And the fact is keyed by the user alone, so a redelivery within the outbox retention records nothing new
+    And the fact is keyed by the user alone, so a redelivery records nothing new
 
   @unit
   Scenario: A refused registration records no registered fact
@@ -215,70 +215,18 @@ Feature: Canonical user lifecycle
 
   @unit
   Scenario: The fact outbox records each committed fact on user's pipeline
-    Given created, registered, email verified or erased intents committed to user's fact outbox
+    Given created, registered or erased intents committed to user's fact outbox
     When the worker's outbox delivers them, however often the write appended them
     Then each is recorded once on user_lifecycle with the data its write committed
     And a delivery while the bus is down throws, so the outbox retries it
 
-  # Nurturing tells Customer.io the address is confirmed from this fact (CLAUDE.md rule 7).
-  @unit
-  Scenario: Confirming an unfinished account's address records user's email verified fact
-    Given an email-and-password account awaiting confirmation of its address
-    When an address proof adopts it
-    Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox with the confirmation
-    And it is keyed by the user alone, so a redelivery records nothing new
-
-  # Unlike a reset or a sign-on, it restates nothing: whatever confirmed the address recorded the fact.
-  @unit
-  Scenario: A refused sign-up-link adoption records no email verified fact
-    Given an account that was signed into, or whose address is already confirmed
-    When an address proof tries to adopt it
-    Then no "lw.user.email_verified" intent is committed
-
-  # Identity's projection often flips the row first, so the fact cannot wait for user's own flip.
-  # The key dedupes only within the outbox retention: a later proof restates it, and Customer.io
-  # may hear email_verified true again; accounts confirmed before the fact existed gain a value.
+  # Nurturing's email verified sync walks accounts page by page (enterprise/modules/nurturing/specs/email-verified-sync.feature).
   @integration
-  @unit
-  Scenario: Confirming an address by a proof records user's email verified fact
-    Given an account holding the address
-    When a password-reset adoption, a federated adoption or an SSO arrival confirms it, or finds it already confirmed
-    Then exactly one "lw.user.email_verified" intent is committed to user's fact outbox
-    And it is committed whether user confirmed the address or identity's projection confirmed it first
-    And a repeat within the outbox retention commits no second one, and an address the account does not hold commits none
-
-  # Restating the fact for an address confirmed before the proof is best-effort: nothing new was
-  # confirmed, so a proof never fails on it.
-  @integration
-  @unit
-  Scenario: A restate whose email verified fact cannot be appended still answers already confirmed
-    Given an account whose address was confirmed before the proof
-    When a password reset or a single sign-on adopts it again and appending the email verified fact fails
-    Then the adoption answers already_confirmed
-    And the address stays confirmed and no intent is committed
-
-  # Identity's projection flips the row between the adoption and user's confirmation, so the
-  # confirmation answers already_confirmed; the confirmation is still new and its fact durable.
-  @unit
-  Scenario: A new confirmation identity wrote first fails the proof when its email verified fact cannot be appended
-    Given an unconfirmed account a password reset or a single sign-on adopted
-    And identity's projection confirmed the address before user confirms it
-    When user confirms it and appending the email verified fact fails
-    Then the confirmation fails, so the proof fails and its retry records the fact
-
-  # A clock read on the pool inside a transaction holds one connection while waiting for another.
-  @integration
-  Scenario: A confirmation reads the database clock before it opens its transaction
-    Given the database pool serves the confirmation
-    When an adoption, a confirmation or a restate dates its email verified intent
-    Then the clock is read before the transaction opens, never while it is open
-
-  @integration
-  Scenario: A confirmation whose email verified fact cannot be appended changes nothing
-    Given an unconfirmed account holding the address
-    When a proof confirms it and appending the email verified fact fails
-    Then the confirmation fails
-    And the address is still unconfirmed
+  Scenario: Paging accounts' address confirmation skips nobody when many share a change time
+    Given more active accounts than one page holds, many changed at the same instant
+    When the pages are read one after another, each strictly after the last row of the one before
+    Then every active account is read exactly once, with its flag and the providers it links
+    And a deactivated account and one changed after the walk's upper bound are not read
 
   # One pass over accounts in id order; each page is read once, its history read once, and its
   # commands sent as batches, created before standing. ARCHITECTURE.md, "Platform operators are a grant".

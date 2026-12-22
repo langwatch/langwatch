@@ -21,6 +21,7 @@ import type {
   UserTourPreference,
   UserCodeAccessPreference,
   UserAccountOnDomain,
+  UserEmailVerificationPosition,
   UserUsageCount,
   InboxHolder,
 } from "@langwatch/user-contract";
@@ -56,6 +57,14 @@ export type SetFirstUserPasswordRow = SetFirstUserPasswordInput & UserCredential
 export type UserDeactivationOutcome =
   | Readonly<{ outcome: "deactivated"; user: UserProfile }>
   | Readonly<{ outcome: "none_active" }>;
+
+/** An active account's confirmation flag and the providers it links, as nurturing's sync reads it. */
+export type UserEmailVerificationRow = Readonly<{
+  id: string;
+  updatedAt: number;
+  emailVerified: boolean;
+  providers: readonly string[];
+}>;
 
 /** An account as the lifecycle-fact step reads it: its id, creation and deactivation times. */
 export type UserBackfillRow = Readonly<{
@@ -111,18 +120,12 @@ export interface UserRepository {
   markPasswordResetRequired(input: { ids: readonly string[]; at: Instant }): Promise<number>;
   setFirstPassword(input: SetFirstUserPasswordRow): Promise<SetFirstUserPasswordResult>;
   /**
-   * Confirms an unfinished account, drops its account rows and passkeys and commits its email
-   * verified fact in ONE serializable transaction; refuses, changing nothing, once confirmed or
-   * signed into. Confirmed records nothing: whatever confirmed it recorded or restated the fact.
+   * Confirms an unfinished account and drops every account row and passkey it holds, as ONE
+   * serializable transaction; refuses, changing nothing, once it is confirmed or signed into.
    */
   adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome>;
-  /**
-   * Confirms the address only while the row holds `email`, case aside; touches no other row.
-   * The flip commits with its email verified fact; any other answer appends nothing.
-   */
+  /** Confirms the address only while the row holds `email`, case aside; touches no other row. */
   markEmailConfirmed(input: { id: string; email: string }): Promise<EmailConfirmationOutcome>;
-  /** Appends one email verified fact in its own transaction; throws when it cannot. */
-  appendEmailVerifiedFact(input: { id: string }): Promise<void>;
   /** Drops every link, passkey and two-step enrolment but the credential, only while
    *  unconfirmed; confirms nothing. */
   adoptByPasswordReset(input: { id: string; email: string }): Promise<ProofAdoption>;
@@ -201,6 +204,16 @@ export interface UserRepository {
   hasAccountOnDomain(domain: string): Promise<boolean>;
   /** Accounts created at or after `since` (epoch ms), newest first; `limit` already clamped. */
   findCreatedSince(input: { since: number; limit: number }): Promise<UserProfile[]>;
+  /**
+   * Active accounts by (updatedAt, id), strictly after `after`, changed at or before `upTo`
+   * (epoch ms), `userIds` narrowing; `limit` already clamped. Install-wide on purpose.
+   */
+  listEmailVerifications(input: {
+    after?: UserEmailVerificationPosition;
+    upTo: number;
+    limit: number;
+    userIds?: readonly string[];
+  }): Promise<UserEmailVerificationRow[]>;
   /**
    * Accounts whose address is on any of `domains` or a subdomain of one, oldest first,
    * case aside; the service passes both spellings of the domain.

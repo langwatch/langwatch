@@ -72,8 +72,8 @@ export interface CioPersonTraits extends CioOrganizationUsageTraits {
   how_heard: string;
   createdAt: number;
   /**
-   * True once user records the address confirmed (an email change does not reset it; it may be
-   * restated, at most once a week); false if unconfirmed at sign-up; missing when unknown.
+   * Whether the person confirmed their address, from user's own row; sent only by the email
+   * verified sync, update-only. Missing when unknown (an unconfirmed Microsoft-only sign-in).
    */
   email_verified?: boolean;
   integration_method: string;

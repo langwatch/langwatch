@@ -10,10 +10,15 @@ import { CustomerIoChannel, type CustomerIoChannelOptions } from "../customer-io
 
 const logger = createLogger("ee:customer-io-channel");
 const EXTERNAL_SERVICE_TIMEOUT_MS = 10_000;
-type CustomerIoPath = "/identify" | "/track" | "/group" | "/batch";
+type CustomerIoPath = "/identify" | "/track" | "/group" | "/batch" | "/api/v1/customers";
 const REGIONAL_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
   us: "https://cdp.customer.io/v1",
   eu: "https://cdp-eu.customer.io/v1",
+};
+/** The Track API: only its v1 person update has an update-only mode (`_update`). */
+const REGIONAL_TRACK_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
+  us: "https://track.customer.io",
+  eu: "https://track-eu.customer.io",
 };
 
 export class HttpCustomerIoChannel extends CustomerIoChannel {
@@ -21,6 +26,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
 
   private readonly apiKey: string | undefined;
   private readonly baseUrl: string;
+  private readonly trackBaseUrl: string;
   private readonly fetchFn: typeof fetch;
   private readonly errorReporter: CustomerIoChannelOptions["errorReporter"];
 
@@ -30,6 +36,12 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     this.baseUrl =
       options.config.customerIoBaseUrl ??
       (options.config.customerIoRegion === "us" ? REGIONAL_ENDPOINTS.us : REGIONAL_ENDPOINTS.eu);
+    // An overridden base (a local analyticssim) takes the Track calls too: none reach the vendor.
+    this.trackBaseUrl =
+      options.config.customerIoBaseUrl ??
+      (options.config.customerIoRegion === "us"
+        ? REGIONAL_TRACK_ENDPOINTS.us
+        : REGIONAL_TRACK_ENDPOINTS.eu);
     this.fetchFn = options.fetchFn ?? fetch;
     this.errorReporter = options.errorReporter;
   }
@@ -98,6 +110,25 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     return { batch: batchItems };
   }
 
+  /**
+   * `PUT /api/v1/customers/{id}` with `_update: true`: Customer.io changes a person it holds
+   * and creates none, logging a failed attribute change for an unknown id. CDP has no such mode.
+   */
+  override updatePersonOrThrow({
+    userId,
+    traits,
+  }: {
+    userId: string;
+    traits: Partial<CioPersonTraits>;
+  }): Promise<void> {
+    return this.sendOrThrow({
+      path: "/api/v1/customers",
+      url: `${this.trackBaseUrl}/api/v1/customers/${encodeURIComponent(userId)}`,
+      method: "PUT",
+      body: { ...traits, _update: true },
+    });
+  }
+
   /** Rejects when Customer.io did not take the track; trackEvent only logs that. */
   override trackEventOrThrow(input: Parameters<CustomerIoChannel["trackEvent"]>[0]): Promise<void> {
     return this.postOrThrow("/track", input);
@@ -108,16 +139,30 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     await this.postOrThrow(path, body).catch(() => undefined);
   }
 
+  private postOrThrow(path: CustomerIoPath, body: unknown): Promise<void> {
+    return this.sendOrThrow({ path, url: `${this.baseUrl}${path}`, method: "POST", body });
+  }
+
   /** Logs and reports a failure, then rejects with it. */
-  private async postOrThrow(path: CustomerIoPath, body: unknown): Promise<void> {
+  private async sendOrThrow({
+    path,
+    url,
+    method,
+    body,
+  }: {
+    path: CustomerIoPath;
+    url: string;
+    method: "POST" | "PUT";
+    body: unknown;
+  }): Promise<void> {
     if (!this.apiKey) return;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), EXTERNAL_SERVICE_TIMEOUT_MS);
     let failure: Error | undefined;
     try {
-      const response = await this.fetchFn(`${this.baseUrl}${path}`, {
-        method: "POST",
+      const response = await this.fetchFn(url, {
+        method,
         headers: {
           "Content-Type": "application/json",
           // Private (sk_) and public keys work only as a bearer token; Basic auth
