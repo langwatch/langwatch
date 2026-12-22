@@ -30,6 +30,8 @@ export const SentenceAddLink = chakra("button", {
     display: "inline",
     marginLeft: 2,
     textStyle: "xs",
+    lineHeight: "inherit",
+    verticalAlign: "baseline",
     color: "fg.subtle",
     whiteSpace: "nowrap",
     cursor: "pointer",

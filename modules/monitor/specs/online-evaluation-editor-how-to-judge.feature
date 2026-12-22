@@ -1,8 +1,8 @@
 Feature: How to judge, Test it and Save in the online evaluation editor
   The online evaluation editor (/:project/online-evaluations/new, and
   /:project/online-evaluations/:monitorId/edit for a saved one) holds three sections: What to
-  evaluate, How to judge, and When it runs and what happens. Test it sits beside them and the
-  cost strip with the daily cap sits under them. How to judge picks an engine: an LLM judge, a
+  evaluate, How to judge, and When it runs and what happens, which ends on the follow-up actions
+  and the daily cap. Test it sits beside them and the cost strip sits under them. How to judge picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
   Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
@@ -77,7 +77,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks Deterministic
     Then How to judge says no model is called and the query computes the result
     And the result is "Matched or No match" on the column matched, and a match counts as a fail
-    And the cost strip shows no model calls and no daily cap
+    And the cost strip shows no model calls and no daily cap is offered
 
   @integration
   Scenario: A deterministic score reads a numeric column
@@ -342,6 +342,33 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: Test it off for the project says so
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
+
+  # Header
+
+  @integration
+  Scenario: The name is the page title, with an Edit button
+    Given a saved evaluation named "Polite answers"
+    When the member opens its edit address
+    Then the header shows "Polite answers" as the page title, at the size of the agent testing title
+    And an Edit button turns it into a field, which a press on Enter closes
+    And the header holds History and Save changes, with no Cancel button
+
+  @integration
+  Scenario: A new evaluation with no name opens on the name field
+    When the member opens a new evaluation
+    Then the name shows as a field with "Name this evaluation"
+    And saving with no name marks the field
+
+  @integration
+  Scenario: A new evaluation is on from its first save
+    When the member saves a new evaluation
+    Then it is created switched on, with no step to turn it on
+
+  @integration
+  Scenario: The daily cap sits next to the follow-up actions
+    When the member opens the editor
+    Then the daily cap is a row of When it runs and what happens, right under the follow-up actions
+    And the cost strip shows only the estimate
 
   # Save
 

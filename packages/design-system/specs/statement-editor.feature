@@ -40,3 +40,10 @@ Feature: One statement edited in words or as a query
   Scenario: A caller places the tab switch in its own frame
     Given a frame that puts the tab switch in a header
     Then the switch renders inside that header and the body below it
+
+  @integration
+  Scenario: A caller draws its own input for the statement
+    Given a caller that draws its own input, such as an editor that completes from a schema
+    When the Query tab is open
+    Then the caller's input shows in place of the code box with the statement, the refusals and the change handler
+    And the refusals still show under it

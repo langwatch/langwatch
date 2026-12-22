@@ -85,6 +85,13 @@ Feature: Conversation level in the online evaluation editor
     And picking Conversation shows when it ends
 
   @integration
+  Scenario: The end settings say they are all about when a conversation ends
+    When the member picks Conversation in the level token
+    Then the settings are titled "When a conversation ends"
+    And they say each conversation is judged once, when it ends, at the first of the ways below
+    And each way to end is one aligned row, the ones that can be switched off with a checkbox
+
+  @integration
   Scenario: Picking Conversation rewrites the statement over conversations
     When the member picks Conversation
     Then Plain words reads "Every ended conversation, the judge reads the conversation."

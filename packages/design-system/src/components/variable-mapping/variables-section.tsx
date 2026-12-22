@@ -78,6 +78,8 @@ export type VariablesSectionProps = {
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
   renderSourceIcon?: RenderSourceIcon;
+  /** Whether each row shows its type picker (false where a variable has no type to pick) */
+  showTypes?: boolean;
 };
 
 // ============================================================================
@@ -105,6 +107,7 @@ export const VariablesSection = ({
   disabledMappings = new Set(),
   isMappingDisabled = false,
   renderSourceIcon,
+  showTypes = true,
 }: VariablesSectionProps) => {
   // Default showAddButton to canAddRemove if not specified
   const shouldShowAddButton = showAddButton ?? canAddRemove;
@@ -237,6 +240,7 @@ export const VariablesSection = ({
         onUpdate={handleUpdateVariable}
         onRemove={handleRemoveVariable}
         renderSourceIcon={renderSourceIcon}
+        showTypes={showTypes}
       />
     </FieldEditor>
   );
@@ -260,7 +264,10 @@ type VariableListProps = Required<
     | "isMappingDisabled"
   >
 > &
-  Pick<VariablesSectionProps, "onMappingChange" | "onValueChange" | "renderSourceIcon"> & {
+  Pick<
+    VariablesSectionProps,
+    "onMappingChange" | "onValueChange" | "renderSourceIcon" | "showTypes"
+  > & {
     editingId: string | null;
     setEditingId: (identifier: string | null) => void;
     onUpdate: (identifier: string, updates: Partial<Variable>) => boolean;
@@ -288,6 +295,7 @@ function VariableList({
   onUpdate,
   onRemove,
   renderSourceIcon,
+  showTypes,
 }: VariableListProps) {
   return (
     <>
@@ -325,6 +333,7 @@ function VariableList({
             infoTooltip={infoTooltip}
             isMappingDisabled={isMappingDisabled_internal}
             renderSourceIcon={renderSourceIcon}
+            showTypes={showTypes}
           />
         );
       })}
@@ -373,6 +382,7 @@ type VariableRowProps = {
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
   renderSourceIcon?: RenderSourceIcon;
+  showTypes?: boolean;
 };
 
 const VariableRow = ({
@@ -395,6 +405,7 @@ const VariableRow = ({
   infoTooltip,
   isMappingDisabled = false,
   renderSourceIcon,
+  showTypes = true,
 }: VariableRowProps) => {
   const [editValue, setEditValue] = useState(variable.identifier);
   const [hasError, setHasError] = useState(false);
@@ -453,13 +464,15 @@ const VariableRow = ({
   return (
     <FieldEditorRow
       typeControl={
-        <FieldTypeSelect
-          value={variable.type}
-          options={INPUT_TYPE_OPTIONS}
-          onChange={(type) => onUpdate({ type: type as FieldType })}
-          readOnly={readOnly}
-          testId={`variable-type-select-${variable.identifier}`}
-        />
+        showTypes && (
+          <FieldTypeSelect
+            value={variable.type}
+            options={INPUT_TYPE_OPTIONS}
+            onChange={(type) => onUpdate({ type: type as FieldType })}
+            readOnly={readOnly}
+            testId={`variable-type-select-${variable.identifier}`}
+          />
+        )
       }
       nameControl={
         <FieldEditorName

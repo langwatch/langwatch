@@ -451,7 +451,7 @@ function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number 
   return {
     sample: what.isBatch ? 1 : sample,
     level: what.savedLevel,
-    query: what.statement.trim(),
+    query: what.sentStatement.trim(),
     schedule: what.isBatch ? what.schedule : null,
   };
 }

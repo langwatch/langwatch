@@ -1,7 +1,7 @@
 /**
  * The online evaluation editor, new or existing: the name and Save in the header; What to
- * evaluate, How to judge and When it runs on the left; Test it on the right; the cost strip
- * with the daily cap at the foot.
+ * evaluate, How to judge and When it runs (with the daily cap) on the left; Test it on the
+ * right; the cost strip at the foot.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
@@ -12,13 +12,14 @@ import {
   Flex,
   Grid,
   HStack,
+  IconButton,
   Input,
   Separator,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ChevronRight, History } from "lucide-react";
-import { useRef, useState } from "react";
+import { ChevronRight, History, Pencil } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   LentFollowUpActions,
@@ -147,7 +148,7 @@ function useEditorTest({
   const parses = what.isConfirmed;
   const preview = useOnlineEvaluationPreview({
     projectId,
-    statement: what.statement,
+    statement: what.sentStatement,
     level,
     schedule,
     parses,
@@ -165,7 +166,7 @@ function useEditorTest({
       });
   const savedCodeVersion = edit?.origin.monitor.evaluator?.version ?? undefined;
   const draft = {
-    statement: what.statement,
+    statement: what.sentStatement,
     write: form.write,
     level,
     schedule,
@@ -194,13 +195,74 @@ function useEditorTest({
   };
 }
 
+/**
+ * The evaluation's name as the page title, the agent testing header's size and weight, with an
+ * Edit button that turns it into a field. A new evaluation with no name opens as the field.
+ */
+function EditableName({
+  form,
+  nameError,
+}: {
+  form: OnlineEvaluationForm;
+  nameError: string | undefined;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (isEditing) field.current?.focus();
+  }, [isEditing]);
+  const isField = isEditing || form.name.trim() === "" || !!nameError;
+  if (!isField) {
+    return (
+      <HStack gap={1} minWidth={0}>
+        <Box minWidth={0} flex="0 1 auto" data-testid="evaluation-title">
+          <PageLayout.Heading>{form.name}</PageLayout.Heading>
+        </Box>
+        <IconButton
+          size="xs"
+          variant="ghost"
+          color="fg.muted"
+          aria-label="Edit name"
+          onClick={() => setIsEditing(true)}
+          data-testid="edit-evaluation-name"
+        >
+          <Pencil size={14} />
+        </IconButton>
+      </HStack>
+    );
+  }
+  return (
+    <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
+      <HStack gap={2} width="full">
+        <Input
+          ref={field}
+          size="sm"
+          aria-label="Name"
+          placeholder="Name this evaluation"
+          value={form.name}
+          onChange={(event) => form.setName(event.target.value)}
+          onBlur={() => setIsEditing(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === "Escape") setIsEditing(false);
+          }}
+          data-testid="evaluation-name"
+        />
+        {nameError && (
+          <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
+            {nameError}
+          </Field.ErrorText>
+        )}
+      </HStack>
+    </Field.Root>
+  );
+}
+
 function EditorHeader({
   listHref,
   form,
   isEdit,
   nameError,
   onHistory,
-  onCancel,
   onSave,
 }: {
   listHref: string;
@@ -208,7 +270,6 @@ function EditorHeader({
   isEdit: boolean;
   nameError: string | undefined;
   onHistory: () => void;
-  onCancel: () => void;
   onSave: () => void;
 }) {
   return (
@@ -222,7 +283,7 @@ function EditorHeader({
         </Box>
         {!isEdit && (
           <>
-            <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
+            <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
               <MonitorLink href={`${listHref}/templates`}>New online evaluation</MonitorLink>
             </Text>
             <Box color="fg.subtle" flexShrink={0}>
@@ -230,31 +291,7 @@ function EditorHeader({
             </Box>
           </>
         )}
-        <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
-          <HStack gap={2} width="full">
-            <Input
-              size="sm"
-              variant="outline"
-              borderColor="transparent"
-              bg="transparent"
-              textStyle="md"
-              fontWeight="medium"
-              paddingX={2}
-              _hover={{ borderColor: "border" }}
-              _placeholder={{ color: "fg.subtle", fontWeight: "normal" }}
-              aria-label="Name"
-              placeholder="Name this evaluation"
-              value={form.name}
-              onChange={(event) => form.setName(event.target.value)}
-              data-testid="evaluation-name"
-            />
-            {nameError && (
-              <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
-                {nameError}
-              </Field.ErrorText>
-            )}
-          </HStack>
-        </Field.Root>
+        <EditableName form={form} nameError={nameError} />
       </HStack>
       <HStack gap={1}>
         {isEdit && (
@@ -262,9 +299,6 @@ function EditorHeader({
             <History size={14} /> History
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button
           size="sm"
           colorPalette="orange"
@@ -411,7 +445,7 @@ export function OnlineEvaluationEditor({
   });
   const estimate = useOnlineEvaluationEstimate({
     projectId,
-    statement: what.statement,
+    statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
     engine: edit?.judgeReadOnlyReason ? undefined : estimateEngineOf(form.judge),
@@ -444,7 +478,6 @@ export function OnlineEvaluationEditor({
         isEdit={!!origin}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
-        onCancel={() => host.navigate(listHref)}
         onSave={onSave}
       />
 
@@ -508,6 +541,12 @@ export function OnlineEvaluationEditor({
                 sampleError={issues.sample}
                 batchItems={batchItemsOf(what)}
                 batchLimitNote={batchLimitNoteFor({ what, estimate })}
+                dailyCap={
+                  // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
+                  form.judge.engine === "query"
+                    ? undefined
+                    : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
+                }
                 followUps={
                   hasFollowUps ? (
                     <LentFollowUpActions
@@ -545,16 +584,7 @@ export function OnlineEvaluationEditor({
             />
           </Box>
         </Grid>
-        <CostStrip
-          estimate={estimate}
-          promptCacheShare={promptCacheShare}
-          dailyCap={
-            // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-            form.judge.engine === "query"
-              ? undefined
-              : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
-          }
-        />
+        <CostStrip estimate={estimate} promptCacheShare={promptCacheShare} />
       </Flex>
 
       {origin && (

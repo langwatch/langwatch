@@ -281,6 +281,20 @@ describe("given a new online evaluation", () => {
     expect(within(settings).getByTestId("end-rule")).toBeInTheDocument();
   });
 
+  /** @scenario "The end settings say they are all about when a conversation ends" */
+  it("titles the end settings and explains them in one line", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    await user().click(within(settings).getByText("Conversation"));
+    expect(within(settings).getByText("When a conversation ends")).toBeInTheDocument();
+    expect(within(settings).getByTestId("end-rule-intro")).toHaveTextContent(
+      "Each conversation is judged once, when it ends. It ends at the first of these:",
+    );
+    expect(within(settings).getByLabelText("Ends when a trace marks it ended")).toBeInTheDocument();
+    expect(within(settings).getByLabelText("Ends after quiet minutes")).toBeInTheDocument();
+  });
+
   /** @scenario "Picking Conversation rewrites the statement over conversations" */
   it("reads the conversation from conversations, and Trace brings its statement back", async () => {
     renderNew();

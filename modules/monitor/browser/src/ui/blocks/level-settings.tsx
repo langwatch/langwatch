@@ -7,7 +7,11 @@
 import { Text, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
 
-import { scheduleOf, type BatchSchedule } from "../../model/online-evaluation-batch.ts";
+import {
+  scheduleOf,
+  type BatchSchedule,
+  type BatchSlot,
+} from "../../model/online-evaluation-batch.ts";
 import {
   DEFAULT_END_RULE,
   type EndRuleDraft,
@@ -29,6 +33,8 @@ export type LevelSettingsValue = Readonly<{
   endRuleIssues?: EndRuleIssues | undefined;
   schedule: BatchSchedule;
   onPeriodChange: (period: MonitorBatchPeriod) => void;
+  onSlotChange: (slot: Partial<BatchSlot>) => void;
+  onWindowDaysChange: (windowDays: number) => void;
   onBatchItemChange: (item: EditorLevel) => void;
 }>;
 
@@ -41,6 +47,8 @@ export const TRACE_LEVEL: LevelSettingsValue = {
   onEndRuleChange: () => {},
   schedule: scheduleOf({ period: "daily", timezone: "UTC" }),
   onPeriodChange: () => {},
+  onSlotChange: () => {},
+  onWindowDaysChange: () => {},
   onBatchItemChange: () => {},
 };
 
@@ -61,9 +69,14 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
       <LevelPicker level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
       {isConversationLevel(settings) && (
         <VStack align="stretch" gap={2}>
-          <Text textStyle="xs" color="fg.subtle">
-            Judged once, when the conversation ends. It ends when
-          </Text>
+          <VStack align="stretch" gap={0.5}>
+            <Text textStyle="sm" fontWeight="medium">
+              When a conversation ends
+            </Text>
+            <Text textStyle="xs" color="fg.muted" data-testid="end-rule-intro">
+              Each conversation is judged once, when it ends. It ends at the first of these:
+            </Text>
+          </VStack>
           <EndRuleControls
             endRule={settings.endRule}
             onChange={settings.onEndRuleChange}
@@ -76,6 +89,8 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
           schedule={settings.schedule}
           item={settings.level}
           onPeriodChange={settings.onPeriodChange}
+          onSlotChange={settings.onSlotChange}
+          onWindowDaysChange={settings.onWindowDaysChange}
           onItemChange={settings.onBatchItemChange}
         />
       )}

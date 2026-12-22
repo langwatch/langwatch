@@ -449,7 +449,7 @@ describe("given a project with the online evaluation editor on", () => {
       expect(await screen.findByTestId("template-origin")).toHaveTextContent(
         "From template: Prompt injection",
       );
-      expect(screen.getByTestId("evaluation-name")).toHaveValue("Prompt injection");
+      expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Prompt injection");
       expect(screen.getByRole("combobox", { name: "Decision model" })).toHaveValue(
         LANGWATCH_WRITTEN_MODEL_ID,
       );

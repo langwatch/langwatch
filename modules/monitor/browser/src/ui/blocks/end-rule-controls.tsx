@@ -5,8 +5,10 @@
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
+  Box,
   Button,
   Code,
+  Grid,
   HStack,
   IconButton,
   Input,
@@ -110,51 +112,54 @@ export function EndRuleControls({
   issues?: EndRuleIssues | undefined;
 }) {
   return (
-    <VStack align="stretch" gap={2} data-testid="end-rule">
-      <Checkbox
-        size="sm"
-        checked={endRule.onEndedAttribute}
-        onCheckedChange={({ checked }) => onChange({ ...endRule, onEndedAttribute: !!checked })}
-        data-testid="end-rule-attribute"
-      >
-        <Text as="span" textStyle="sm">
-          A trace sets <Code fontSize="xs">langwatch.conversation.ended</Code>
-        </Text>
-      </Checkbox>
-      <HStack gap={2} flexWrap="wrap">
-        <Text textStyle="sm" color="fg.muted">
-          Or a trace has
-        </Text>
-        <AlsoEndsWhen endRule={endRule} onChange={onChange} />
-      </HStack>
-      <IssueText issue={issues.alsoEndsWhen} testId="end-rule-condition-issue" />
-      <HStack gap={2}>
+    <VStack align="stretch" gap={1} data-testid="end-rule">
+      <Grid templateColumns="20px minmax(0, 1fr)" columnGap={2} rowGap={2} alignItems="center">
         <Checkbox
           size="sm"
+          aria-label="Ends when a trace marks it ended"
+          checked={endRule.onEndedAttribute}
+          onCheckedChange={({ checked }) => onChange({ ...endRule, onEndedAttribute: !!checked })}
+          data-testid="end-rule-attribute"
+        />
+        <Text textStyle="sm" color={endRule.onEndedAttribute ? undefined : "fg.muted"}>
+          A trace sets <Code fontSize="xs">langwatch.conversation.ended</Code>
+        </Text>
+        <Checkbox
+          size="sm"
+          aria-label="Ends after quiet minutes"
           checked={endRule.isQuietOn}
           onCheckedChange={({ checked }) => onChange({ ...endRule, isQuietOn: !!checked })}
           data-testid="end-rule-quiet"
-        >
-          <Text as="span" textStyle="sm">
-            Or after
-          </Text>
-        </Checkbox>
-        <Input
-          size="xs"
-          width="64px"
-          inputMode="numeric"
-          aria-label="Quiet minutes"
-          aria-invalid={issues.quietMinutes ? true : undefined}
-          disabled={!endRule.isQuietOn}
-          value={endRule.quietMinutes}
-          onChange={(event) => onChange({ ...endRule, quietMinutes: event.target.value })}
-          data-testid="end-rule-quiet-minutes"
         />
-        <Text textStyle="sm" color={endRule.isQuietOn ? undefined : "fg.muted"}>
-          minutes with no new trace
-        </Text>
-      </HStack>
+        <HStack gap={2}>
+          <Text textStyle="sm" color={endRule.isQuietOn ? undefined : "fg.muted"}>
+            No new trace for
+          </Text>
+          <Input
+            size="xs"
+            width="56px"
+            inputMode="numeric"
+            aria-label="Quiet minutes"
+            aria-invalid={issues.quietMinutes ? true : undefined}
+            disabled={!endRule.isQuietOn}
+            value={endRule.quietMinutes}
+            onChange={(event) => onChange({ ...endRule, quietMinutes: event.target.value })}
+            data-testid="end-rule-quiet-minutes"
+          />
+          <Text textStyle="sm" color={endRule.isQuietOn ? undefined : "fg.muted"}>
+            minutes
+          </Text>
+        </HStack>
+        <Box />
+        <HStack gap={2} flexWrap="wrap">
+          <Text textStyle="sm" color="fg.muted">
+            A trace has
+          </Text>
+          <AlsoEndsWhen endRule={endRule} onChange={onChange} />
+        </HStack>
+      </Grid>
       <IssueText issue={issues.quietMinutes} testId="end-rule-quiet-issue" />
+      <IssueText issue={issues.alsoEndsWhen} testId="end-rule-condition-issue" />
       <IssueText issue={issues.rule} testId="end-rule-issue" />
     </VStack>
   );

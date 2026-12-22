@@ -3,7 +3,6 @@
  * The tabs and their notices are the design system's; the statement and its parse come from
  * useWhatToEvaluate.
  */
-import type { CodeLineTone } from "@langwatch/design-system/code-textarea";
 import { Alert, VStack } from "@langwatch/design-system/primitives";
 import {
   StatementEditorTabs,
@@ -11,13 +10,12 @@ import {
 } from "@langwatch/design-system/statement-editor";
 import { useState } from "react";
 
+import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { periodConditionsOf } from "../../model/online-evaluation-batch.ts";
 import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import { queryLineRoles, type QueryLineRole } from "../../model/online-evaluation-query-roles.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
@@ -29,15 +27,6 @@ const TABS = [
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
-
-/** What the judge reads (the selections) is orange, the filters (WHERE) blue. */
-const ROLE_TONE: Record<QueryLineRole, CodeLineTone> = { selection: "orange", filter: "blue" };
-
-/** The tone of each line of the statement, by the role the line plays in it. */
-function toneLines(statement: string): (line: string, index: number) => CodeLineTone | undefined {
-  const tones = queryLineRoles(statement).map((role) => (role ? ROLE_TONE[role] : undefined));
-  return (_, index) => tones[index];
-}
 
 /** A query that needs ClickHouse is judged a minute after the trace settles. */
 function MicrobatchNotice() {
@@ -60,9 +49,8 @@ function emptyHintOf({ level, isBatch }: { level: EditorLevel; isBatch: boolean 
   const isConversation = level === "conversation";
   const items = isConversation ? "conversations" : "traces";
   const select = isConversation ? "SELECT TraceId, ConversationId" : "SELECT TraceId";
-  const where = isBatch ? ` WHERE ${periodConditionsOf(level).join(" AND ")}` : "";
-  const window = isBatch ? " in the window" : "";
-  return `Write a statement over ${items}${window}, such as ${select} FROM ${items}${where}.`;
+  const window = isBatch ? " Each batch reads only its own window." : "";
+  return `Write a statement over ${items}, such as ${select} FROM ${items}.${window}`;
 }
 
 export function WhatToEvaluateSection({
@@ -83,7 +71,10 @@ export function WhatToEvaluateSection({
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
-  const lineTone = toneLines(what.statement);
+  const renderInput = lentQueryInput({
+    projectId: useMonitorHost().scope().projectId,
+    isBatch: what.isBatch,
+  });
   const levelSettings: LevelSettingsValue = {
     level: what.level,
     isBatch: what.isBatch,
@@ -93,6 +84,8 @@ export function WhatToEvaluateSection({
     endRuleIssues: endRuleIssues ?? what.endRuleIssues,
     schedule: what.schedule,
     onPeriodChange: what.setBatchPeriod,
+    onSlotChange: what.setBatchSlot,
+    onWindowDaysChange: what.setBatchWindowDays,
     onBatchItemChange: what.setBatchItem,
   };
 
@@ -107,7 +100,7 @@ export function WhatToEvaluateSection({
       query={{
         statement: what.statement,
         onChange: what.writeStatement,
-        lineTone,
+        renderInput,
         emptyHint: emptyHintOf({ level: what.level, isBatch: what.isBatch }),
       }}
       panes={{
@@ -136,7 +129,7 @@ export function WhatToEvaluateSection({
                 statement={what.statement}
                 issues={issues}
                 onChange={what.writeStatement}
-                lineTone={lineTone}
+                renderInput={renderInput}
               />
             )}
           </VStack>

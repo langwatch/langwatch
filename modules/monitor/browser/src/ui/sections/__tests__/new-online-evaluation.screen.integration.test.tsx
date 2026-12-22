@@ -511,8 +511,8 @@ describe("given a project with the editor on", () => {
       await user.type(within(form).getByLabelText("Path"), "$.status");
       await user.click(within(form).getByRole("button", { name: "Add" }));
 
-      expect(await screen.findByTestId("variables-row-status")).toHaveTextContent(
-        "Span outputget_order \u203a $.status",
+      expect(await screen.findByTestId("mapping-input-status")).toHaveValue(
+        "span_output(TraceId, 'get_order', '$.status')",
       );
       await openTab("Query");
       expect(statementBox().value).toContain(
@@ -551,7 +551,8 @@ describe("given a project with the editor on", () => {
     it("selects tool_names in the query and reads it in Plain words", async () => {
       await user.click(await screen.findByTestId("variable-source-tools"));
 
-      expect(await screen.findByTestId("variables-row-tools")).toHaveTextContent("Tools called");
+      expect(await screen.findByTestId("variable-name-tools")).toBeInTheDocument();
+      expect(screen.getByTestId("variables-mapping")).toHaveTextContent("tools");
       await openTab("Query");
       expect(statementBox().value).toContain("tool_names(TraceId) AS tools");
       await openTab("Plain words");
@@ -969,6 +970,53 @@ describe("given a project with the editor on", () => {
       await waitFor(() => expect(screen.queryByTestId("what-microbatch")).toBeNull());
     });
   });
+
+  describe("when the member edits a variable on the mapping rows", () => {
+    let user: ReturnType<typeof userEvent.setup>;
+
+    beforeEach(async () => {
+      user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+    });
+
+    /** @scenario "A variable's source is changed on the shared mapping picker" */
+    it("reads the output under the input's name, with the name in plain text", async () => {
+      const name = await screen.findByTestId("variable-name-input");
+      expect(name.innerHTML).not.toMatch(/orange|blue/);
+
+      await user.click(screen.getByTestId("mapping-input-input"));
+      await user.click(await screen.findByText("Output"));
+
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedOutput AS input");
+    });
+
+    /** @scenario "A variable is renamed in the Variables tab" */
+    it("renames its alias in the statement", async () => {
+      await user.click(await screen.findByTestId("variable-name-input"));
+      const input = screen.getByTestId("variable-name-input-input");
+      await user.clear(input);
+      await user.type(input, "question{Enter}");
+
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedInput AS question");
+    });
+
+    /** @scenario "A variable name that cannot be an alias is refused where it is typed" */
+    it("says why and keeps the old name", async () => {
+      await user.click(await screen.findByTestId("variable-name-input"));
+      const input = screen.getByTestId("variable-name-input-input");
+      await user.clear(input);
+      await user.type(input, "1st{Enter}");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "A variable name starts with a letter or an underscore",
+      );
+      await openTab("Query");
+      expect(statementBox().value).toContain("CapturedInput AS input");
+    });
+  });
 });
 
 describe("given the project runs the micro-batch and has an evaluation Task resolved", () => {
@@ -1027,9 +1075,8 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
     expect(screen.queryByTestId("what-upstream")).not.toBeInTheDocument();
     expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
     await openTab("Variables");
-    expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
-      "Task resolved",
-    );
-    expect(screen.getByTestId("variables-row-upstream_details")).toHaveTextContent("Task resolved");
+    expect(await screen.findByTestId("variables-upstream")).toHaveTextContent("From Task resolved");
+    expect(screen.getByTestId("variable-name-upstream_result")).toBeInTheDocument();
+    expect(screen.getByTestId("variable-name-upstream_details")).toBeInTheDocument();
   });
 });

@@ -26,6 +26,20 @@ export type StatementCheck =
 
 export type StatementLineTone = (line: string, index: number) => CodeLineTone | undefined;
 
+/** What a host's own input for the statement receives, in place of the built-in code box. */
+export type StatementQueryInput = {
+  statement: string;
+  onChange: (statement: string) => void;
+  issues: readonly StatementIssue[];
+  invalid: boolean;
+  "aria-label": string;
+  "aria-describedby": string | undefined;
+  minLines: number;
+  testId: string;
+};
+
+export type StatementQueryInputRender = (input: StatementQueryInput) => ReactNode;
+
 export type StatementQueryEditorProps = {
   statement: string;
   issues: readonly StatementIssue[];
@@ -35,6 +49,8 @@ export type StatementQueryEditorProps = {
   "aria-label"?: string;
   minLines?: number;
   testId?: string;
+  /** Draws the host's own input, e.g. one that completes from a schema; absent, the code box. */
+  renderInput?: StatementQueryInputRender;
 };
 
 /** The statement's text, and one alert per issue the last parse refused it with. */
@@ -46,26 +62,41 @@ export function StatementQueryEditor({
   "aria-label": ariaLabel = "LangWatchQL query",
   minLines = 4,
   testId = "query-statement",
+  renderInput,
 }: StatementQueryEditorProps) {
   const idPrefix = useId();
   const issueIds = issues.map((_, index) => `${idPrefix}-issue-${index}`);
+  const describedBy = issueIds.length > 0 ? issueIds.join(" ") : undefined;
 
   return (
     <VStack align="stretch" gap={2}>
-      <CodeTextarea
-        language="sql"
-        minLines={minLines}
-        lineTone={lineTone}
-        aria-label={ariaLabel}
-        data-testid={testId}
-        value={statement}
-        onChange={onChange}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        invalid={issues.length > 0}
-        aria-describedby={issueIds.length > 0 ? issueIds.join(" ") : undefined}
-      />
+      {renderInput ? (
+        renderInput({
+          statement,
+          onChange,
+          issues,
+          invalid: issues.length > 0,
+          "aria-label": ariaLabel,
+          "aria-describedby": describedBy,
+          minLines,
+          testId,
+        })
+      ) : (
+        <CodeTextarea
+          language="sql"
+          minLines={minLines}
+          lineTone={lineTone}
+          aria-label={ariaLabel}
+          data-testid={testId}
+          value={statement}
+          onChange={onChange}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          invalid={issues.length > 0}
+          aria-describedby={describedBy}
+        />
+      )}
       {issues.map((issue, index) => (
         <Alert.Root
           key={`${issue.code}:${index}`}
@@ -172,6 +203,7 @@ export type StatementEditorTabsProps = {
     statement: string;
     onChange: (statement: string) => void;
     lineTone?: StatementLineTone;
+    renderInput?: StatementQueryInputRender;
     /** Shown under Query while the statement is empty. */
     emptyHint?: ReactNode;
   };
@@ -250,6 +282,7 @@ export function StatementEditorTabs({
             issues={issues}
             onChange={query.onChange}
             lineTone={query.lineTone}
+            renderInput={query.renderInput}
           />
           {check.status === "empty" && query.emptyHint !== undefined && (
             <Text textStyle="xs" color="fg.muted" data-testid="what-empty">

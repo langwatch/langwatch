@@ -255,12 +255,6 @@ Feature: What to evaluate in the online evaluation editor
     And reading that expression gives back the span and the path
     And a path that does not start with $ is a problem the form names
 
-  @unit
-  Scenario: The Query view tints the selections and the filters of a statement
-    Given a statement over several lines, and one on a single line
-    Then the lines inside SELECT are tinted as what the judge reads
-    And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included
-
   @integration
   Scenario: Editing an evaluation shows how much of its judge input the prompt cache served
     Given a saved online evaluation whose runs this week read 62 percent of their judge input from the prompt cache
@@ -278,3 +272,56 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The prompt cache share reads as a whole percent
     Then a share of 0.624 reads "62% cached", a share under one percent reads "under 1% cached"
     And a share of 0 or an unknown share reads nothing
+
+  @integration
+  Scenario: A variable's source is changed on the shared mapping picker
+    Given the default statement
+    When the member opens the input variable's mapping in the Variables tab and picks "Output"
+    Then the Query tab selects "CapturedOutput AS input"
+    And the variable names are plain text, with no orange or blue colouring
+
+  @integration
+  Scenario: A variable is renamed in the Variables tab
+    Given the default statement
+    When the member renames the input variable to "question"
+    Then the Query tab selects "CapturedInput AS question"
+
+  @integration
+  Scenario: A variable name that cannot be an alias is refused where it is typed
+    Given the default statement
+    When the member renames the input variable to "1st"
+    Then the Variables tab says the name must start with a letter or an underscore
+    And the Query tab still selects "CapturedInput AS input"
+
+  @unit
+  Scenario: A variable maps to its source, or to the expression it reads
+    When a variable read from a source the level offers is drawn on the mapping picker
+    Then it maps to that source, and picking another source reads that source's expression
+    And a span output or a written expression maps to its expression as a typed value
+    And a rename to a name another variable or the upstream result holds is refused with its reason
+
+  @integration
+  Scenario: The Query editor completes from the project schema
+    Given analytics lends its LangWatchQL editor
+    When the member opens the Query tab, or Show query under Variables
+    Then the statement is edited in that editor for this project, which completes views, columns and functions from the live schema
+    And typing in it changes the statement
+
+  @integration
+  Scenario: At batch level the Query editor offers the window bounds
+    Given analytics lends its LangWatchQL editor
+    When the member picks Batch and opens the Query tab
+    Then the editor offers the period start and end parameters after "{"
+    And at trace level it offers no parameter
+
+  @integration
+  Scenario: A refused query marks its place in the Query editor
+    Given analytics lends its LangWatchQL editor
+    When the query is refused at a place in it
+    Then the editor is marked invalid and draws the refusal at that line and column
+
+  @integration
+  Scenario: Without the lent editor the Query tab keeps the code box
+    Given no module lends the LangWatchQL editor
+    When the member opens the Query tab
+    Then the statement is edited in the code box

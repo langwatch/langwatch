@@ -1,6 +1,6 @@
 /**
  * The Variables view: the level and, for a conversation, when it ends; the filters as chips and
- * what the judge reads as rows, each edited with the same controls as the Plain words tokens.
+ * what the judge reads on the shared variable mapping rows, where a name and its source change.
  */
 import {
   Box,
@@ -12,40 +12,35 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
-import {
-  ArrowRight,
-  GitBranch,
-  MessageSquare,
-  MessageSquareText,
-  MessagesSquare,
-  Plus,
-  ScrollText,
-  SquareTerminal,
-  Wrench,
-  X,
-  type LucideIcon,
-} from "lucide-react";
-import type { ReactNode } from "react";
+import { VariablesSection } from "@langwatch/design-system/variable-mapping";
+import { MessagesSquare, Plus, ScrollText, X } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import {
   conditionLabel,
   conditionWords,
-  readSpanOutput,
-  SPAN_OUTPUT_SOURCE,
-  variableSource,
   withCondition,
   withoutCondition,
-  withoutVariable,
   withSpanOutputVariable,
   withVariable,
   type EditorLevel,
   type QueryParts,
-  type QueryVariable,
-  type VariableSourceKey,
 } from "../../model/online-evaluation-query-words.ts";
+import {
+  expressionOfMapping,
+  partsFromRowNames,
+  variableMappingOf,
+  variableMappingSourcesOf,
+  withVariableExpression,
+} from "../../model/online-evaluation-variable-mapping.ts";
 import { ROW_COLUMNS } from "../elements/editor-row.tsx";
-import { BatchHint, BatchItemPicker, BatchPeriodPicker } from "./batch-controls.tsx";
+import {
+  BatchHint,
+  BatchItemPicker,
+  BatchPeriodPicker,
+  BatchSlotPickers,
+} from "./batch-controls.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
@@ -125,141 +120,93 @@ function FilterChip({
   );
 }
 
-const SOURCE_ICON: Record<VariableSourceKey, LucideIcon> = {
-  input: MessageSquare,
-  output: MessageSquareText,
-  trace: ScrollText,
-  tools: Wrench,
-  conversation: MessagesSquare,
-  thread: ScrollText,
-  first_message: MessageSquare,
-  last_trace: ScrollText,
-};
+/** The upstream evaluation's answer and details, read by the judge under fixed names. */
+const UPSTREAM_VARIABLES = [
+  { identifier: "upstream_result", type: "str" },
+  { identifier: "upstream_details", type: "str" },
+] as const;
 
-/** One variable row in the variables grid: its name, where it reads from, and remove. */
-function VariableRow({
-  variable,
+/** The variable rows on the shared mapping picker: rename a variable, or change what it reads. */
+function VariableMappingRows({
+  parts,
   disabled,
-  onRemove,
+  onChange,
   level,
+  upstream,
 }: {
-  variable: QueryVariable;
+  parts: QueryParts;
   disabled: boolean;
-  onRemove: () => void;
+  onChange: (parts: QueryParts) => void;
   level: EditorLevel;
+  upstream: string;
 }) {
-  const spanOutput = readSpanOutput(variable.expression);
-  const named = spanOutput ? undefined : variableSource(variable, level);
-  const source = spanOutput
-    ? {
-        label: SPAN_OUTPUT_SOURCE.label,
-        detail: `${spanOutput.spanName} › ${spanOutput.path}`,
-      }
-    : named;
-  const Icon = named ? SOURCE_ICON[named.key] : SquareTerminal;
-  return (
-    <Box display="contents" data-testid={`variables-row-${variable.name}`}>
-      <VariableName name={variable.name} />
-      <Box color="fg.subtle">
-        <ArrowRight size={14} />
-      </Box>
-      <HStack
-        minWidth={0}
-        gap={2}
-        height="30px"
-        borderWidth="1px"
-        borderColor="border"
-        borderRadius="md"
-        bg="bg.panel"
-        paddingX={2.5}
-      >
-        <Box color="fg.subtle" flexShrink={0}>
-          <Icon size={14} />
-        </Box>
-        {source ? (
-          <>
-            <Text textStyle="sm" whiteSpace="nowrap">
-              {source.label}
-            </Text>
-            <Text textStyle="xs" color="fg.subtle" truncate>
-              {source.detail}
-            </Text>
-          </>
-        ) : (
-          <Text textStyle="xs" fontFamily="mono" truncate title={variable.expression}>
-            {variable.expression}
-          </Text>
-        )}
-      </HStack>
-      <IconButton
-        size="xs"
-        variant="ghost"
-        aria-label={`Remove ${variable.name}`}
-        disabled={disabled}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </IconButton>
-    </Box>
+  const [problem, setProblem] = useState<string | undefined>();
+  const errorId = useId();
+  const reserved = upstream ? UPSTREAM_VARIABLES.map((variable) => variable.identifier) : [];
+  const mappings = Object.fromEntries(
+    parts.variables.map((variable) => [variable.name, variableMappingOf({ variable, level })]),
   );
-}
+  const SourceIcon = level === "conversation" ? MessagesSquare : ScrollText;
 
-/** The variable name as the prompt writes it. */
-function VariableName({ name }: { name: string }) {
   return (
-    <Text
-      as="span"
-      justifySelf="start"
-      fontFamily="mono"
-      textStyle="xs"
-      fontWeight="semibold"
-      color="orange.fg"
-      bg="orange.subtle"
-      borderRadius="sm"
-      paddingX={1}
-      whiteSpace="nowrap"
-    >{`{{${name}}}`}</Text>
-  );
-}
-
-/** A variable the result this query runs after hands the judge, with no query column to remove. */
-function UpstreamVariableRow({
-  name,
-  label,
-  detail,
-}: {
-  name: string;
-  label: string;
-  detail: string;
-}) {
-  return (
-    <Box display="contents" data-testid={`variables-row-${name}`}>
-      <VariableName name={name} />
-      <Box color="fg.subtle">
-        <ArrowRight size={14} />
+    <VStack align="stretch" gap={2}>
+      <Box data-testid="variables-mapping">
+        <VariablesSection
+          title="Variables"
+          variables={parts.variables.map((variable) => ({
+            identifier: variable.name,
+            type: "str",
+          }))}
+          onChange={(rows) => {
+            const renamed = partsFromRowNames({
+              parts,
+              names: rows.map((row) => row.identifier),
+              reserved,
+            });
+            setProblem(renamed.problem);
+            if (!renamed.problem) onChange(renamed.parts);
+          }}
+          mappings={mappings}
+          onMappingChange={
+            disabled
+              ? undefined
+              : (name, mapping) => {
+                  const expression = expressionOfMapping({ mapping, level });
+                  const isHeld = parts.variables.some((variable) => variable.name === name);
+                  if (expression === undefined || !isHeld) return;
+                  onChange(withVariableExpression({ parts, name, expression }));
+                }
+          }
+          availableSources={variableMappingSourcesOf(level)}
+          renderSourceIcon={() => <SourceIcon size={12} />}
+          showTypes={false}
+          showAddButton={false}
+          canAddRemove={!disabled}
+          readOnly={disabled}
+        />
       </Box>
-      <HStack
-        minWidth={0}
-        gap={2}
-        height="30px"
-        borderWidth="1px"
-        borderColor="border"
-        borderRadius="md"
-        bg="bg.subtle"
-        paddingX={2.5}
-      >
-        <Box color="fg.subtle" flexShrink={0}>
-          <GitBranch size={14} />
+      {problem && (
+        <Text id={errorId} role="alert" textStyle="xs" color="fg.error">
+          {problem}
+        </Text>
+      )}
+      {upstream && (
+        <Box data-testid="variables-upstream">
+          <VariablesSection
+            title={`From ${upstream}`}
+            variables={[...UPSTREAM_VARIABLES]}
+            onChange={() => undefined}
+            mappings={{
+              upstream_result: { type: "value", value: "Answer" },
+              upstream_details: { type: "value", value: "Details" },
+            }}
+            showTypes={false}
+            canAddRemove={false}
+            readOnly
+          />
         </Box>
-        <Text textStyle="sm" whiteSpace="nowrap">
-          {label}
-        </Text>
-        <Text textStyle="xs" color="fg.subtle" truncate>
-          {detail}
-        </Text>
-      </HStack>
-      <Box />
-    </Box>
+      )}
+    </VStack>
   );
 }
 
@@ -376,6 +323,11 @@ export function QueryVariablesRows({
                 schedule={levelSettings.schedule}
                 onChange={levelSettings.onPeriodChange}
               />
+              <BatchSlotPickers
+                schedule={levelSettings.schedule}
+                onSlotChange={levelSettings.onSlotChange}
+                onWindowDaysChange={levelSettings.onWindowDaysChange}
+              />
               <BatchHint schedule={levelSettings.schedule} />
             </VStack>
           </Row>
@@ -402,38 +354,15 @@ export function QueryVariablesRows({
           isBatch={levelSettings.isBatch}
         />
       </Row>
-      <Row label="Variables">
+      <Box gridColumn="1 / -1" minWidth={0} paddingTop={1}>
         <VStack align="stretch" gap={2} data-testid="variables-list">
-          <Grid
-            templateColumns="max-content auto minmax(0, 1fr) auto"
-            columnGap={3}
-            rowGap={2}
-            alignItems="center"
-          >
-            {parts.variables.map((variable, index) => (
-              <VariableRow
-                key={`${index}:${variable.name}`}
-                variable={variable}
-                disabled={disabled}
-                level={level}
-                onRemove={() => onChange(withoutVariable({ parts, index }))}
-              />
-            ))}
-            {upstream && (
-              <>
-                <UpstreamVariableRow
-                  name="upstream_result"
-                  label="Answer"
-                  detail={`from ${upstream}`}
-                />
-                <UpstreamVariableRow
-                  name="upstream_details"
-                  label="Details"
-                  detail={`from ${upstream}`}
-                />
-              </>
-            )}
-          </Grid>
+          <VariableMappingRows
+            parts={parts}
+            disabled={disabled}
+            onChange={onChange}
+            level={level}
+            upstream={upstream}
+          />
           <HStack justify="space-between" gap={2}>
             <VariableMenu
               disabled={disabled}
@@ -461,7 +390,7 @@ export function QueryVariablesRows({
             )}
           </HStack>
         </VStack>
-      </Row>
+      </Box>
     </Grid>
   );
 }

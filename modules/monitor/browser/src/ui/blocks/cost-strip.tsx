@@ -2,17 +2,8 @@
  * The strip under the editor: matched traces, model calls and cost a day for the statement, and
  * what they were counted on. ADR-243.
  */
-import { InputGroup } from "@langwatch/design-system/input-group";
-import {
-  Field,
-  HStack,
-  Input,
-  Separator,
-  Skeleton,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { Clock, Shield } from "lucide-react";
+import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
@@ -95,47 +86,11 @@ function noteOf(estimate: CostEstimate): string {
   }
 }
 
-/** The daily spend cap the strip ends on: typed as text, checked on save (ADR-241). */
-export type DailyCapField = Readonly<{
-  value: string;
-  onChange: (value: string) => void;
-  /** Why the typed cap cannot be saved, shown under it. */
-  error?: string | undefined;
-}>;
-
-function DailyCap({ cap }: { cap: DailyCapField }) {
-  return (
-    <Field.Root invalid={!!cap.error} width="auto" marginLeft="auto" flexShrink={0}>
-      <HStack gap={2} color="fg.muted">
-        <Shield size={14} />
-        <Field.Label textStyle="xs" fontWeight="normal" marginBottom={0} whiteSpace="nowrap">
-          Daily cap
-        </Field.Label>
-        <InputGroup startElement="$" width="96px">
-          <Input
-            size="sm"
-            fontWeight="semibold"
-            fontVariantNumeric="tabular-nums"
-            inputMode="decimal"
-            placeholder="No cap"
-            value={cap.value}
-            onChange={(event) => cap.onChange(event.target.value)}
-            data-testid="daily-cap"
-          />
-        </InputGroup>
-      </HStack>
-      {cap.error && <Field.ErrorText>{cap.error}</Field.ErrorText>}
-    </Field.Root>
-  );
-}
-
 export function CostStrip({
   estimate,
-  dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
-  dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
   promptCacheShare?: number | null | undefined;
 }) {
@@ -195,7 +150,6 @@ export function CostStrip({
           {noteOf(estimate)}
         </Text>
       </HStack>
-      {dailyCap && <DailyCap cap={dailyCap} />}
     </HStack>
   );
 }

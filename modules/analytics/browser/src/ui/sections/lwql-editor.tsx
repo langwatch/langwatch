@@ -45,6 +45,8 @@ export type LwqlEditorProps = Readonly<{
   markers?: readonly LwqlEditorMarker[];
   /** Bound parameters the host offers and colours: reserved, declared, and the rest undeclared. */
   parameters?: readonly LwqlParameter[];
+  /** What a screen reader calls the editor. */
+  ariaLabel?: string;
 }>;
 
 export function LwqlEditor({
@@ -55,6 +57,7 @@ export function LwqlEditor({
   readOnly = false,
   markers = NO_MARKERS,
   parameters = NO_PARAMETERS,
+  ariaLabel,
 }: LwqlEditorProps) {
   const { colorMode } = useColorMode();
   const [mounted, setMounted] = useState<LwqlMountedEditor | null>(null);
@@ -85,7 +88,7 @@ export function LwqlEditor({
             onChange={(next: string | undefined) => onChange(next ?? "")}
             beforeMount={registerLwqlLanguage}
             onMount={handleMount}
-            options={{ ...EDITOR_OPTIONS, readOnly }}
+            options={{ ...EDITOR_OPTIONS, readOnly, ariaLabel }}
           />
         </Suspense>
       </Box>

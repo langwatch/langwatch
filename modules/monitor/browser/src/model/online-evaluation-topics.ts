@@ -5,9 +5,10 @@
  */
 import { OTHER_TOPIC_LABEL, type OnlineEvaluationTopics } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import { monitorBatchPeriodOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { escapeValue } from "@langwatch/trace-contract";
 
+import { batchPeriodOf } from "./online-evaluation-batch.ts";
 import { resultTracesHrefOf } from "./online-evaluation-drilldown.ts";
 import { formatPercent, judgedCountOf } from "./online-evaluation-results-words.ts";
 
@@ -39,7 +40,7 @@ export function batchSourceSpanMsOf(schedule: unknown): number {
   const parsed = monitorScheduleSchema.safeParse(schedule);
   if (!parsed.success) return LONGEST_WINDOW_MS;
   if (parsed.data.windowDays) return parsed.data.windowDays * DAY_MS;
-  const period = monitorBatchPeriodOf(parsed.data.cron);
+  const period = batchPeriodOf(parsed.data.cron);
   return period === "custom" ? LONGEST_WINDOW_MS : PERIOD_MS[period] + HOUR_MS;
 }
 

@@ -5,6 +5,7 @@ import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -17,7 +18,14 @@ import {
   batchHintOf,
   batchItemOf,
   batchLimitNoteOf,
+  batchPeriodOf,
+  batchScheduleOf,
+  batchSlotOf,
+  boundedForBatch,
   scheduleOf,
+  windowDaysOf,
+  withSlot,
+  withWindowDays,
 } from "../online-evaluation-batch.ts";
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 import {
@@ -129,17 +137,119 @@ describe("batchItemOf", () => {
 describe("batchHintOf", () => {
   /** @scenario "The period hint reads the schedule in plain words" */
   it("says when each offered period runs and over what, and a custom cron as written", () => {
-    const hint = (period: "hourly" | "daily" | "weekly") =>
-      batchHintOf({ schedule: scheduleOf({ period, timezone: "UTC" }), viewerZone: "UTC" });
-    expect(hint("hourly")).toBe("Every hour, over the hour before.");
-    expect(hint("daily")).toBe("Every day at 00:00, over the day before.");
-    expect(hint("weekly")).toBe("Every Monday at 00:00, over the week before.");
+    const hint = (cron: string) =>
+      batchHintOf({ schedule: { cron, timezone: "UTC" }, viewerZone: "UTC" });
+    expect(hint("0 * * * *")).toBe("Every hour, over the hour before.");
+    expect(hint("0 16 * * *")).toBe("Every day at 16:00, over the day before.");
+    expect(hint("0 9 * * 2")).toBe("Every Tuesday at 09:00, over the week before.");
+    expect(
+      batchHintOf({
+        schedule: { cron: "0 16 * * 2", timezone: "UTC", windowDays: 14 },
+        viewerZone: "UTC",
+      }),
+    ).toBe("Every Tuesday at 16:00, over the 14 days before.");
     expect(
       batchHintOf({
         schedule: { cron: "0 9 * * 1-5", timezone: "Europe/Amsterdam" },
         viewerZone: "UTC",
       }),
     ).toBe("On the schedule 0 9 * * 1-5 (Europe/Amsterdam), over the time since the slot before.");
+  });
+});
+
+describe("a new batch's schedule", () => {
+  // A Wednesday, 16:20 in UTC.
+  const now = Temporal.Instant.from("2026-12-23T16:20:00Z");
+
+  /** @scenario "A new batch runs at the hour it was set up, never all at midnight" */
+  it("starts a daily batch at this hour and a weekly one on this weekday at this hour", () => {
+    expect(scheduleOf({ period: "daily", timezone: "UTC", now }).cron).toBe("0 16 * * *");
+    expect(scheduleOf({ period: "weekly", timezone: "UTC", now }).cron).toBe("0 16 * * 3");
+    expect(scheduleOf({ period: "hourly", timezone: "UTC", now }).cron).toBe("0 * * * *");
+    expect(batchScheduleOf({ stored: undefined, timezone: "UTC", now }).cron).toBe("0 16 * * *");
+  });
+
+  /** @scenario "The day, the hour and the window of a batch can be changed" */
+  it("moves the hour, the weekday and the window, and a new period starts from now", () => {
+    const daily = scheduleOf({ period: "daily", timezone: "UTC", now });
+    expect(withSlot({ schedule: daily, slot: { hour: 9 } }).cron).toBe("0 9 * * *");
+    const weekly = withSlot({ schedule: daily, slot: { period: "weekly" }, now });
+    expect(weekly.cron).toBe("0 16 * * 3");
+    expect(withSlot({ schedule: weekly, slot: { weekday: 5 } }).cron).toBe("0 16 * * 5");
+    const longer = withWindowDays({ schedule: weekly, windowDays: 14 });
+    expect(longer).toEqual({ cron: "0 16 * * 3", timezone: "UTC", windowDays: 14 });
+    expect(withSlot({ schedule: longer, slot: { hour: 8 } }).windowDays).toBe(14);
+    expect(withWindowDays({ schedule: longer, windowDays: 7 })).toEqual({
+      cron: "0 16 * * 3",
+      timezone: "UTC",
+    });
+    expect(windowDaysOf(weekly)).toBe(7);
+  });
+
+  /** @scenario "The day, the hour and the window of a batch can be changed" */
+  it("reads a stored cron back as its slot, and any other cron as custom", () => {
+    expect(batchSlotOf("0 0 * * *")).toEqual({ period: "daily", hour: 0, weekday: 1 });
+    expect(batchSlotOf("0 23 * * 0")).toEqual({ period: "weekly", hour: 23, weekday: 0 });
+    expect(batchSlotOf("0 9 * * 7")?.weekday).toBe(0);
+    expect(batchPeriodOf("0 9 * * 1-5")).toBe("custom");
+    expect(batchPeriodOf("30 9 * * *")).toBe("custom");
+  });
+});
+
+describe("boundedForBatch", () => {
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("adds the window to a statement that has no WHERE", () => {
+    expect(
+      boundedForBatch({
+        statement:
+          "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations",
+        item: "trace",
+      }),
+    ).toBe(
+      "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations\nWHERE LastTraceAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND LastTraceAt < {dashboard_context_period_end:DateTime64(3)}",
+    );
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("ANDs the window before the member's own WHERE, wrapped, and keeps the clauses after it", () => {
+    expect(
+      boundedForBatch({
+        statement: "SELECT TraceId FROM traces WHERE a = 1 OR b = 2 ORDER BY TraceId LIMIT 5;",
+        item: "trace",
+      }),
+    ).toBe(
+      "SELECT TraceId FROM traces\nWHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}\n  AND (a = 1 OR b = 2)\nORDER BY TraceId LIMIT 5",
+    );
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("leaves a bounded statement as written and ignores a WHERE inside a subquery or literal", () => {
+    const printed = printStatement(DEFAULT_QUERY_PARTS, "trace", { isBatch: true });
+    expect(boundedForBatch({ statement: printed, item: "trace" })).toBe(printed);
+    expect(
+      boundedForBatch({
+        statement:
+          "SELECT TraceId FROM traces -- WHERE x\nWHERE TraceId IN (SELECT TraceId FROM spans WHERE y = 'WHERE')",
+        item: "trace",
+      }),
+    ).toBe(
+      "SELECT TraceId FROM traces -- WHERE x\nWHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}\n  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}\n  AND (TraceId IN (SELECT TraceId FROM spans WHERE y = 'WHERE'))",
+    );
+    const halfBounded =
+      "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
+    expect(boundedForBatch({ statement: halfBounded, item: "trace" })).toContain(
+      "{dashboard_context_period_end:DateTime64(3)}",
+    );
+  });
+
+  /** @scenario "A batch statement without its window bound is bounded for the member" */
+  it("closes a wrapped condition that ends in a line comment on its own line", () => {
+    expect(
+      boundedForBatch({
+        statement: "SELECT TraceId FROM traces WHERE a = 1 -- note",
+        item: "trace",
+      }),
+    ).toContain("AND (a = 1 -- note\n)");
   });
 });
 

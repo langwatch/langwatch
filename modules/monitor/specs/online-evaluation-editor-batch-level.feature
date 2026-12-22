@@ -31,9 +31,45 @@ Feature: Batch level in the online evaluation editor
 
   @unit
   Scenario: The period hint reads the schedule in plain words
-    When the hint is written for every hour, every day and every week
-    Then it reads "Every hour, over the hour before.", "Every day at 00:00, over the day before." and "Every Monday at 00:00, over the week before."
+    When the hint is written for every hour, every day at 16:00 and every Tuesday at 09:00
+    Then it reads "Every hour, over the hour before.", "Every day at 16:00, over the day before." and "Every Tuesday at 09:00, over the week before."
+    And a window of 14 days reads "over the 14 days before"
     And a schedule the editor does not offer reads its cron
+
+  @unit
+  Scenario: A new batch runs at the hour it was set up, never all at midnight
+    Given it is Wednesday 16:20 for the member
+    When the member picks a daily batch
+    Then it runs every day at 16:00
+    And a weekly batch runs every Wednesday at 16:00
+
+  @unit
+  Scenario: The day, the hour and the window of a batch can be changed
+    Given a weekly batch every Wednesday at 16:00
+    When the member picks Friday, 08:00 and a window of 14 days
+    Then the schedule runs every Friday at 08:00 over the 14 days before, so windows may overlap
+    And a stored cron the editor cannot show, such as 0 9 * * 1-5, stays a custom schedule
+
+  @integration
+  Scenario: The batch settings offer the day, the hour and the window
+    Given the member picked Batch and Weekly
+    Then the settings offer a weekday, an hour and a window, starting on today and this hour
+    And picking another hour changes the hint and the schedule a save sends
+
+  @unit
+  Scenario: A batch statement without its window bound is bounded for the member
+    Given a batch statement with no WHERE, with only the start bound, or with its own WHERE holding an OR
+    When it is sent to be checked, tested or saved
+    Then the window's start and end bounds are ANDed in before the member's conditions, which stay wrapped
+    And GROUP BY, ORDER BY and LIMIT stay after the WHERE
+    And a WHERE inside a subquery, a literal or a comment is not read as the statement's own
+    And a statement that already reads both bounds is sent as written
+
+  @integration
+  Scenario: A batch query typed without its window is never refused for it
+    Given the member picked Batch and typed a query over conversations with no WHERE
+    Then no "Bound the batch by its window" refusal shows
+    And Save sends the statement bounded by LastTraceAt
 
   @unit
   Scenario: A batch reads its status as N of M judged

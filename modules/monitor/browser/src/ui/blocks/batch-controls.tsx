@@ -3,16 +3,23 @@
  * one line saying when it runs over which window.
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
-import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-import { monitorBatchPeriodOf, type MonitorBatchPeriod } from "@langwatch/monitor-contract";
+import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
 
 import {
   BATCH_PERIOD_OPTIONS,
+  HOUR_OPTIONS,
+  WEEKDAY_OPTIONS,
+  WINDOW_DAY_OPTIONS,
   batchHintOf,
+  batchPeriodOf,
+  batchSlotOf,
   isBatchPeriod,
   viewerTimeZone,
+  windowDaysOf,
   type BatchSchedule,
+  type BatchSlot,
 } from "../../model/online-evaluation-batch.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
 
@@ -27,7 +34,7 @@ function isItem(value: string | null): value is EditorLevel {
 
 /** The selected segment: none for a cron the editor does not offer. */
 function periodValueOf(cron: string): string {
-  const period = monitorBatchPeriodOf(cron);
+  const period = batchPeriodOf(cron);
   return period === "custom" ? "" : period;
 }
 
@@ -73,6 +80,105 @@ export function BatchItemPicker({
   );
 }
 
+function SlotSelect({
+  label,
+  value,
+  options,
+  onChange,
+  testId,
+}: {
+  label: string;
+  value: number;
+  options: readonly { value: number; label: string }[];
+  onChange: (value: number) => void;
+  testId: string;
+}) {
+  return (
+    <NativeSelect.Root size="xs" width="auto">
+      <NativeSelect.Field
+        aria-label={label}
+        value={String(value)}
+        onChange={(event) => onChange(Number(event.target.value))}
+        data-testid={testId}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
+  );
+}
+
+/** The window lengths offered, with the current one kept when it is not among them. */
+function windowOptionsOf(schedule: BatchSchedule) {
+  const current = windowDaysOf(schedule);
+  const days = WINDOW_DAY_OPTIONS.includes(current)
+    ? WINDOW_DAY_OPTIONS
+    : [...WINDOW_DAY_OPTIONS, current].toSorted((a, b) => a - b);
+  return days.map((value) => ({
+    value,
+    label: value === 1 ? "the day before" : `the ${value} days before`,
+  }));
+}
+
+/**
+ * The day, hour and window of a daily or weekly batch, each editable: "on Tuesday at 16:00, over
+ * the week before". An hourly batch and a cron the editor does not offer show none.
+ */
+export function BatchSlotPickers({
+  schedule,
+  onSlotChange,
+  onWindowDaysChange,
+}: {
+  schedule: BatchSchedule;
+  onSlotChange: (slot: Partial<BatchSlot>) => void;
+  onWindowDaysChange: (windowDays: number) => void;
+}) {
+  const slot = batchSlotOf(schedule.cron);
+  if (!slot || slot.period === "hourly") return null;
+  return (
+    <HStack gap={1.5} flexWrap="wrap" data-testid="batch-slot">
+      {slot.period === "weekly" && (
+        <>
+          <Text textStyle="xs" color="fg.muted">
+            on
+          </Text>
+          <SlotSelect
+            label="Weekday"
+            value={slot.weekday}
+            options={WEEKDAY_OPTIONS}
+            onChange={(weekday) => onSlotChange({ weekday })}
+            testId="batch-weekday"
+          />
+        </>
+      )}
+      <Text textStyle="xs" color="fg.muted">
+        at
+      </Text>
+      <SlotSelect
+        label="Hour"
+        value={slot.hour}
+        options={HOUR_OPTIONS}
+        onChange={(hour) => onSlotChange({ hour })}
+        testId="batch-hour"
+      />
+      <Text textStyle="xs" color="fg.muted">
+        over
+      </Text>
+      <SlotSelect
+        label="Window"
+        value={windowDaysOf(schedule)}
+        options={windowOptionsOf(schedule)}
+        onChange={onWindowDaysChange}
+        testId="batch-window"
+      />
+    </HStack>
+  );
+}
+
 export function BatchHint({ schedule }: { schedule: BatchSchedule }) {
   return (
     <Text textStyle="xs" color="fg.subtle" data-testid="batch-hint">
@@ -86,11 +192,15 @@ export function BatchControls({
   schedule,
   item,
   onPeriodChange,
+  onSlotChange,
+  onWindowDaysChange,
   onItemChange,
 }: {
   schedule: BatchSchedule;
   item: EditorLevel;
   onPeriodChange: (period: MonitorBatchPeriod) => void;
+  onSlotChange: (slot: Partial<BatchSlot>) => void;
+  onWindowDaysChange: (windowDays: number) => void;
   onItemChange: (item: EditorLevel) => void;
 }) {
   return (
@@ -100,6 +210,13 @@ export function BatchControls({
           Runs
         </Text>
         <BatchPeriodPicker schedule={schedule} onChange={onPeriodChange} />
+      </HStack>
+      <HStack justify="flex-end">
+        <BatchSlotPickers
+          schedule={schedule}
+          onSlotChange={onSlotChange}
+          onWindowDaysChange={onWindowDaysChange}
+        />
       </HStack>
       <HStack gap={2} justify="space-between">
         <Text textStyle="xs" color="fg.muted">

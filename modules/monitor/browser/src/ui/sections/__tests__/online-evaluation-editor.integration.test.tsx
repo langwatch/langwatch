@@ -1,3 +1,4 @@
+import { LwqlQueryEditorToken, type LwqlQueryEditorProps } from "@langwatch/analytics-client";
 /**
  * @vitest-environment jsdom
  *
@@ -147,6 +148,7 @@ const store = vi.hoisted(() => ({
   describePendingFor: undefined as string | undefined,
   /** Statements describe refuses. */
   describeRefusedFor: undefined as string | undefined,
+  describeRefusedAt: undefined as { line: number; column: number } | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -225,7 +227,14 @@ function describeAnswerOf(query: string): { pending: true } | { pending: false; 
       pending: false,
       data: {
         valid: false,
-        issues: [{ field: "query", code: "query_unknown", message: "Unknown column." }],
+        issues: [
+          {
+            field: "query",
+            code: "query_unknown",
+            message: "Unknown column.",
+            ...(store.describeRefusedAt ? { at: store.describeRefusedAt } : {}),
+          },
+        ],
       },
     };
   }
@@ -571,6 +580,7 @@ beforeEach(() => {
   store.promptCacheShares = {};
   store.describePendingFor = undefined;
   store.describeRefusedFor = undefined;
+  store.describeRefusedAt = undefined;
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
@@ -609,7 +619,10 @@ async function pickEngine(kind: string) {
   await user().click(screen.getByTestId(`engine-${kind}`));
 }
 
+/** Types the name, opening the field with Edit when the name shows as the title. */
 async function name(text: string) {
+  const edit = screen.queryByTestId("edit-evaluation-name");
+  if (edit) await user().click(edit);
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: text } });
 }
 
@@ -1289,6 +1302,18 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
   });
 
+  /** @scenario "A new evaluation with no name opens on the name field" */
+  it("opens on the name field and marks it when saved without a name", async () => {
+    renderNew();
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveAttribute("placeholder", "Name this evaluation");
+    expect(screen.queryByTestId("edit-evaluation-name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await pickEngine("llm_judge");
+    await save();
+    expect(screen.getByTestId("evaluation-name")).toHaveAttribute("aria-invalid", "true");
+  });
+
   /** @scenario "Save while the query is still being checked waits and then saves" */
   it("shows Save as busy while the query is checked, then saves by itself", async () => {
     store.describePendingFor = "";
@@ -1493,12 +1518,44 @@ describe("given a saved online evaluation", () => {
   it("fills in the name, statement, prompt, sample and cap", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
     renderEdit();
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Polite answers");
     expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
     expect(screen.getByTestId("sample-percent")).toHaveValue("25");
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
     expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+  });
+
+  /** @scenario "The name is the page title, with an Edit button" */
+  it("shows the name as the title, edits it behind Edit, and has no Cancel", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Polite answers");
+    expect(screen.queryByTestId("evaluation-name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByTestId("open-history")).toBeInTheDocument();
+    expect(screen.getByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    await user().click(screen.getByTestId("edit-evaluation-name"));
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveValue("Polite answers");
+    fireEvent.change(field, { target: { value: "Kind answers" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryByTestId("evaluation-name")).toBeNull();
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Kind answers");
+  });
+
+  /** @scenario "The daily cap sits next to the follow-up actions" */
+  it("shows the daily cap under the follow-up actions, not on the cost strip", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const section = screen.getByTestId("when-it-runs");
+    const capRow = within(section).getByTestId("daily-cap-row");
+    expect(within(capRow).getByLabelText("Daily cap")).toHaveValue("10");
+    const followUps = within(section).getByTestId("follow-up-actions");
+    expect(
+      followUps.compareDocumentPosition(capRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(screen.getByTestId("cost-strip")).queryByLabelText("Daily cap")).toBeNull();
   });
 
   /** @scenario "A saved evaluation sampling 0% saves without changing its sample" */
@@ -1748,7 +1805,7 @@ describe("given a saved online evaluation", () => {
     };
     renderEdit();
     await waitFor(() =>
-      expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers"),
+      expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Polite answers"),
     );
     await name("Polite replies");
     await save();
@@ -2256,9 +2313,10 @@ describe("given the micro-batch is on for the project", () => {
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
       );
       await user().click(screen.getByText("Variables", { selector: "span" }));
-      expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
-        "Task resolved",
+      expect(await screen.findByTestId("variables-upstream")).toHaveTextContent(
+        "From Task resolved",
       );
+      expect(screen.getByTestId("variable-name-upstream_result")).toBeInTheDocument();
       await pickEngine("llm_judge");
       setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
 
@@ -2266,7 +2324,7 @@ describe("given the micro-batch is on for the project", () => {
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
       );
       await user().click(screen.getByText("Variables", { selector: "span" }));
-      await waitFor(() => expect(screen.queryByTestId("variables-row-upstream_result")).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId("variables-upstream")).toBeNull());
       await save();
       expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
         "upstream_result",
@@ -2498,7 +2556,7 @@ describe("given PII detection", () => {
       { error: store.turnOnRefusal, fallbackTitle: "Couldn't turn on PII redaction" },
     ]);
     expect(host.navigations).toEqual([]);
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Personal data");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Personal data");
     expect(screen.getByTestId("pii-body")).toBeInTheDocument();
   });
 
@@ -2591,5 +2649,115 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+});
+
+/** Analytics' LangWatchQL editor as it lends it: a field that keeps the props it was drawn with. */
+function renderWithLentQueryEditor() {
+  const drawn: { props: LwqlQueryEditorProps | undefined } = { props: undefined };
+  function LentEditor(props: LwqlQueryEditorProps) {
+    drawn.props = props;
+    return (
+      <textarea
+        data-testid="lent-query-editor"
+        aria-invalid={props.invalid}
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    );
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "analytics",
+        installation: {
+          capabilities: {},
+          lends: [{ token: LwqlQueryEditorToken, load: async () => ({ default: LentEditor }) }],
+        },
+      },
+    ]),
+  };
+  renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return drawn;
+}
+
+const openQueryTab = () => user().click(screen.getByText("Query", { selector: "span" }));
+
+describe("given analytics lends its LangWatchQL editor", () => {
+  /** @scenario "The Query editor completes from the project schema" */
+  it("edits the statement in the lent editor for this project", async () => {
+    const drawn = renderWithLentQueryEditor();
+    await openQueryTab();
+    const editor = await screen.findByTestId("lent-query-editor");
+
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+    expect(drawn.props?.projectId).toBe("proj-1");
+    expect(editor).toHaveValue(START);
+    fireEvent.change(editor, { target: { value: FILTERED } });
+    expect(await screen.findByTestId("lent-query-editor")).toHaveValue(FILTERED);
+  });
+
+  /** @scenario "The Query editor completes from the project schema" */
+  it("draws the lent editor for Show query under Variables too", async () => {
+    renderWithLentQueryEditor();
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(screen.getByText("Show query"));
+
+    expect(await screen.findByTestId("lent-query-editor")).toHaveValue(START);
+  });
+
+  /** @scenario "At batch level the Query editor offers the window bounds" */
+  it("offers the period parameters only at batch level", async () => {
+    const drawn = renderWithLentQueryEditor();
+    await openQueryTab();
+    await screen.findByTestId("lent-query-editor");
+    expect(drawn.props?.parameters).toEqual([]);
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
+    await openQueryTab();
+    await screen.findByTestId("lent-query-editor");
+
+    expect(drawn.props?.parameters?.map((parameter) => parameter.name)).toEqual([
+      "dashboard_context_period_start",
+      "dashboard_context_period_end",
+    ]);
+    expect(drawn.props?.parameters?.every((parameter) => parameter.reserved)).toBe(true);
+  });
+
+  /** @scenario "A refused query marks its place in the Query editor" */
+  it("marks the editor invalid and draws the refusal at its line and column", async () => {
+    const drawn = renderWithLentQueryEditor();
+    store.describeRefusedFor = "Foo";
+    store.describeRefusedAt = { line: 1, column: 8 };
+    await openQueryTab();
+    fireEvent.change(await screen.findByTestId("lent-query-editor"), {
+      target: { value: "SELECT Foo FROM traces" },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("lent-query-editor")).toHaveAttribute("aria-invalid", "true"),
+    );
+    expect(drawn.props?.markers).toEqual([{ message: "Unknown column.", line: 1, column: 8 }]);
+  });
+});
+
+describe("given no module lends the LangWatchQL editor", () => {
+  /** @scenario "Without the lent editor the Query tab keeps the code box" */
+  it("edits the statement in the code box", async () => {
+    renderNew();
+    await openQueryTab();
+
+    expect(screen.getByTestId("query-statement")).toHaveValue(START);
+    expect(screen.queryByTestId("lent-query-editor")).toBeNull();
   });
 });
