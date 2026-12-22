@@ -105,3 +105,17 @@ Feature: ClickHouse table descriptors in the table-ownership policy
     Given analytics' repository binds a constant inside a function to its descriptor of trace_summaries' $table.name
     When it reads from that constant in SQL
     Then the policy counts a read of trace_summaries
+
+  @unit @architecture
+  Scenario: A parameter hides a file constant set from a descriptor's table name
+    Given analytics' repository holds a file-level constant set from its descriptor of trace_summaries' $table.name
+    When a function whose parameter has the same name reads from that parameter in SQL or hands it to a read helper
+    Then those reads are not counted as reads of trace_summaries
+    And a read from the file-level constant itself still is
+
+  @unit @architecture
+  Scenario: A long chain of local aliases still reaches the descriptor
+    Given analytics binds its descriptor of trace_summaries through twelve local aliases
+    When it reads from the last alias with the builder
+    Then the policy counts a read of trace_summaries
+    And aliases that refer to each other in a loop resolve to nothing

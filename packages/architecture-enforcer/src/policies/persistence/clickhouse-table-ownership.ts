@@ -563,9 +563,6 @@ function propertyAliases(source: ts.SourceFile): Map<string, string> {
   return aliases;
 }
 
-/** Hops followed through `const a = b` before a descriptor lookup gives up. */
-const MAX_ALIAS_HOPS = 8;
-
 type ConstantScope = {
   resolver: WorkspaceModuleResolver;
   links: Map<string, ConstantLinks>;
@@ -787,7 +784,7 @@ function insertedTable(reader: Reader, node: ts.CallExpression): string | undefi
 
 /** A constant, or a descriptor's `$table.name` resolved where it is written, naming a table. */
 function namedTable(reader: Reader, value: ts.Expression): string | undefined {
-  if (ts.isIdentifier(value)) return reader.constant(value.text);
+  if (ts.isIdentifier(value)) return tableOfName({ reader, node: value, text: value.text });
 
   const descriptor = descriptorNameOf(value);
   if (descriptor !== undefined) return descriptorAt({ reader, node: value, name: descriptor });
@@ -821,22 +818,34 @@ function substitutedTable({
 
   if (/^[A-Za-z_$][\w$]*$/.test(name)) return descriptorAt({ reader, node, name });
 
-  const alias = localDescriptorAlias({ node, text });
-
-  return alias
-    ? substitutedTable({ reader, node: alias.binding, text: alias.value })
-    : reader.constant(text);
+  return tableOfName({ reader, node, text });
 }
 
-/** A function-local `const table = descriptor.$table.name` that `text` names at `node`. */
-function localDescriptorAlias({ node, text }: { node: ts.Node; text: string }) {
+/**
+ * The table `text` names at `node`. A local binding hides a file constant of the same name;
+ * only a local `const table = descriptor.$table.name` resolves, others name no known table.
+ */
+function tableOfName({ reader, node, text }: { reader: Reader; node: ts.Node; text: string }) {
   const binding = /^[A-Za-z_$][\w$]*$/.test(text) ? nearestBinding(node, text) : void 0;
-  if (!binding || !isPlainVariable(binding) || ts.isSourceFile(binding.parent.parent.parent))
-    return void 0;
+  if (!binding || isFileLevel(binding)) return reader.constant(text);
 
-  const value = binding.initializer?.getText().replace(/\s+/g, "") ?? "";
+  const value = isPlainVariable(binding)
+    ? (binding.initializer?.getText().replace(/\s+/g, "") ?? "")
+    : "";
 
-  return value.endsWith(DESCRIPTOR_NAME) ? { binding, value } : void 0;
+  return value.endsWith(DESCRIPTOR_NAME)
+    ? substitutedTable({ reader, node: binding, text: value })
+    : void 0;
+}
+
+/** A declaration at the top of its file, which the file's constants already answer for. */
+function isFileLevel(binding: Binding): boolean {
+  if (ts.isVariableDeclaration(binding))
+    return (
+      ts.isVariableStatement(binding.parent.parent) && ts.isSourceFile(binding.parent.parent.parent)
+    );
+
+  return ts.isSourceFile(binding.parent);
 }
 
 /** `.from(descriptor)` and the builder's joins: the descriptor names the table read. */
@@ -932,21 +941,22 @@ function descriptorAt({
   reader,
   node,
   name,
-  hops = 0,
+  seen = new Set<Binding>(),
 }: {
   reader: Reader;
   node: ts.Node;
   name: string;
-  hops?: number;
+  seen?: Set<Binding>;
 }): string | undefined {
   const binding = nearestBinding(node, name);
   if (!binding) return reader.constant(name + DESCRIPTOR_NAME);
 
   // A parameter, catch variable, destructured name, function or class holds no known descriptor.
-  if (!isPlainVariable(binding) || hops > MAX_ALIAS_HOPS) return void 0;
+  if (!isPlainVariable(binding) || seen.has(binding)) return void 0;
 
+  seen.add(binding);
   const aliased = aliasedKey(binding);
-  if (aliased) return descriptorAt({ reader, node: binding, name: aliased, hops: hops + 1 });
+  if (aliased) return descriptorAt({ reader, node: binding, name: aliased, seen });
 
   if (ts.isSourceFile(binding.parent.parent.parent)) return reader.constant(name + DESCRIPTOR_NAME);
 

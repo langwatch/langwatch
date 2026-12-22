@@ -391,5 +391,53 @@ export function read() {
         { table: "trace_summaries", line: 4, write: false },
       ]);
     });
+
+    /** @scenario "A parameter hides a file constant set from a descriptor's table name" */
+    it("counts no read through a parameter named like a file-level table-name constant", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(`${ANALYTICS_CLICKHOUSE}/clickhouse.trace-summaries.table.ts`, DESCRIPTOR);
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/param-read.repository.ts`,
+        `import { summaries } from "./clickhouse.trace-summaries.table.ts";
+const TABLE = summaries.$table.name;
+export const byParam = (TABLE: string) => \`SELECT TenantId FROM \${TABLE}\`;
+export const helper = (TABLE: string) => read({ table: TABLE });
+export const direct = \`SELECT TenantId FROM \${TABLE}\`;
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([
+        { table: "trace_summaries", line: 5, write: false },
+      ]);
+    });
+
+    /** @scenario "A long chain of local aliases still reaches the descriptor" */
+    it("resolves a read through twelve local aliases and stops on an alias cycle", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(`${ANALYTICS_CLICKHOUSE}/clickhouse.trace-summaries.table.ts`, DESCRIPTOR);
+      const chain = Array.from({ length: 12 }, (_, index) =>
+        index === 0 ? "  const a1 = summaries;" : `  const a${index + 1} = a${index};`,
+      ).join("\n");
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/chain-read.repository.ts`,
+        `import { summaries } from "./clickhouse.trace-summaries.table.ts";
+export function read() {
+${chain}
+  return clickhouseRead({ scope }).from(a12).build();
+}
+export function loop() {
+  let x = y;
+  let y = x;
+  return clickhouseRead({ scope }).from(y).build();
+}
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([
+        { table: "trace_summaries", line: 15, write: false },
+      ]);
+    });
   });
 });
