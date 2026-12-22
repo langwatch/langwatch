@@ -296,6 +296,18 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the guardrails API runs it
       Then the answer has the error status and passed is true
 
+    @unit
+    Scenario: A PII guardrail whose request fails does not pass in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs presidio/pii_detection as a guardrail
+      Then the result has the error status and passed is false
+
+    @unit
+    Scenario: Another guardrail whose request fails still passes in the Python SDK
+      Given the evaluate API cannot be reached or answers with a server error
+      When the Python SDK runs another evaluator as a guardrail
+      Then the result has the error status and passed is true
+
   Rule: A check over 1,000 characters is cut into pieces that run at the same time
 
     The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000
