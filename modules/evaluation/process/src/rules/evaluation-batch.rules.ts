@@ -123,9 +123,14 @@ export function dueBatchWindows({
   /** The earliest recorded window, when there is one. */
   first?: BatchFirstWindow | null;
 }): BatchWindow[] {
-  const owed = owedRangesOf({ firstStartMs, first: first ?? null, lastEndMs, nowMs });
-  const owedWindows = owed.flatMap((range) => owedWindowsOf({ schedule, ...range }));
-  if (lastEndMs === null && owed.length > 0) return owedWindows;
+  const owedWindows = owedWindowsFrom({
+    schedule,
+    firstStartMs,
+    first: first ?? null,
+    lastEndMs,
+    nowMs,
+  });
+  if (lastEndMs === null && owedWindows.length > 0) return owedWindows;
   const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
     firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
   );
@@ -133,26 +138,36 @@ export function dueBatchWindows({
 }
 
 /**
- * The time from the first window start no window covers: all of it before any window ran, the
- * time before the earliest window an older release recorded later, or the first window again when
- * a crash failed it.
+ * The time from the first window start no window covers: all of it before any window ran, up to
+ * the start of an earliest window an older release recorded later, or a first window a crash
+ * failed, by its recorded bounds so a slot moved since still reclaims it under its key (ADR-266).
  */
-function owedRangesOf({
+function owedWindowsFrom({
+  schedule,
   firstStartMs,
   first,
   lastEndMs,
   nowMs,
 }: {
+  schedule: MonitorSchedule;
   firstStartMs?: number | null;
   first: BatchFirstWindow | null;
   lastEndMs: number | null;
   nowMs: number;
-}): { sinceMs: number; untilMs: number }[] {
+}): BatchWindow[] {
   if (firstStartMs == null) return [];
-  if (!first) return lastEndMs === null ? [{ sinceMs: firstStartMs, untilMs: nowMs }] : [];
-  if (first.startMs > firstStartMs) return [{ sinceMs: firstStartMs, untilMs: first.startMs }];
+  if (!first) {
+    if (lastEndMs !== null) return [];
+    return owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: nowMs });
+  }
+  if (first.startMs > firstStartMs) {
+    const owed = owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: first.startMs });
+    const reachedMs = owed.at(-1)?.endMs ?? firstStartMs;
+    if (reachedMs >= first.startMs) return owed;
+    return [...owed, { startMs: reachedMs, endMs: first.startMs, owed: true as const }];
+  }
   if (first.crashed && first.endMs > firstStartMs) {
-    return [{ sinceMs: firstStartMs, untilMs: first.endMs }];
+    return [{ startMs: Math.max(first.startMs, firstStartMs), endMs: first.endMs, owed: true }];
   }
   return [];
 }
