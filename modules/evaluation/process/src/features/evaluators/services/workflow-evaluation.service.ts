@@ -1,3 +1,4 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { evaluatorErrorTextOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import {
   singleEvaluationResultSchema,
@@ -90,6 +91,8 @@ export class WorkflowEvaluationService {
 
       return this.normalize(response);
     } catch (error) {
+      // A run key whose grants have not landed is a wait, not a verdict: the caller retries it.
+      if (AuthzGrantNotConfirmedError.is(error) && error.retryable) throw error;
       // Only the named cause leaves the caught error: this result is served back to the
       // browser, and its message or stack can carry absolute server paths.
       const failure = evaluatorFailureOf(error instanceof Error ? error.message : String(error));

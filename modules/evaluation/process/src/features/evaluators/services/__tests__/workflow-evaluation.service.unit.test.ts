@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -170,6 +171,29 @@ describe("WorkflowEvaluationService.run", () => {
 
       expect((await outcome).status).toBe("error");
       expect(run).toHaveBeenCalledWith(expect.anything(), { signal: caller.signal });
+    });
+  });
+});
+
+describe("WorkflowEvaluationService.run when the run key's grants have not landed", () => {
+  const input = { workflowId: "workflow-1", projectId: "project-1", inputs: {} };
+
+  /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+  it("throws the retryable refusal so the queued run is tried again", async () => {
+    const refusal = new AuthzGrantNotConfirmedError({ retryable: true });
+    const workflows = stubWorkflows(vi.fn().mockRejectedValue(refusal));
+
+    await expect(WorkflowEvaluationService.create(workflows).run(input)).rejects.toBe(refusal);
+  });
+
+  /** @scenario "A run key refused for any other reason still ends as an error result" */
+  it("answers an error result when a retry would not help", async () => {
+    const refusal = new AuthzGrantNotConfirmedError({ retryable: false });
+    const workflows = stubWorkflows(vi.fn().mockRejectedValue(refusal));
+
+    await expect(WorkflowEvaluationService.create(workflows).run(input)).resolves.toMatchObject({
+      status: "error",
+      result: { status: "error", error_type: "WORKFLOW_ERROR" },
     });
   });
 });

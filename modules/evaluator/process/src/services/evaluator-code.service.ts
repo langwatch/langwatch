@@ -1,3 +1,4 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
   codeEvaluatorConfigSchema,
@@ -53,6 +54,16 @@ function formatInputValue(value: unknown): string {
   if (typeof value === "string") return value;
 
   return JSON.stringify(value);
+}
+
+/** A run that threw, as the error result its caller records. */
+function thrownRunResultOf(error: unknown): SingleEvaluationResult {
+  return {
+    status: "error",
+    details: error instanceof Error ? error.message : String(error),
+    error_type: "CODE_EVALUATOR_ERROR",
+    traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+  };
 }
 
 export class EvaluatorCodeService {
@@ -112,13 +123,10 @@ export class EvaluatorCodeService {
         status: "processed",
       };
     } catch (error) {
+      // A run key whose grants have not landed is a wait, not a verdict: the caller retries it.
+      if (AuthzGrantNotConfirmedError.is(error) && error.retryable) throw error;
       this.logFailure({ input, error });
-      return {
-        status: "error",
-        details: error instanceof Error ? error.message : String(error),
-        error_type: "CODE_EVALUATOR_ERROR",
-        traceback: [error instanceof Error ? (error.stack ?? "") : ""],
-      };
+      return thrownRunResultOf(error);
     }
   }
 

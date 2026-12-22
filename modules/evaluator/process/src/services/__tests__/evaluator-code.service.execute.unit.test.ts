@@ -1,3 +1,4 @@
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowInstant } from "@langwatch/time";
@@ -164,6 +165,50 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
       code: "workflow_execution_failed",
       upstreamStatus: 502,
       errorType: "Runtime.InvalidEntrypoint",
+    });
+  });
+});
+
+describe("EvaluatorCodeService execute when the run key's grants have not landed", () => {
+  function refusingRunKey(refusal: Error): EvaluatorCodeService {
+    const started: StudioClientEvent[] = [];
+    return EvaluatorCodeService.create({
+      repository: { ...unusedRepository(), findById: async () => savedEvaluator },
+      workflows: {
+        enrichStudioEvent: () => Promise.reject(refusal),
+      } as never,
+      codeExecution: {
+        execute: async ({ event }) => {
+          started.push(event);
+          return { status: "success", result: { passed: true } };
+        },
+      },
+      generateId: () => "fixed-id",
+      logger: createTestLogger().logger,
+    });
+  }
+
+  const run = { projectId: "test-project-id", evaluatorId: savedEvaluator.id, data: {} };
+
+  /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
+  it("throws the retryable refusal instead of answering an error result", async () => {
+    const service = refusingRunKey(
+      new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 2_000 }),
+    );
+
+    await expect(service.execute(run)).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: true,
+    });
+  });
+
+  /** @scenario "A run key refused for any other reason still ends as an error result" */
+  it("answers an error result when a retry would not help", async () => {
+    const service = refusingRunKey(new AuthzGrantNotConfirmedError({ retryable: false }));
+
+    await expect(service.execute(run)).resolves.toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
     });
   });
 });
