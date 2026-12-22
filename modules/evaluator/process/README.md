@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:92`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:93`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -180,6 +180,14 @@ One shipped template.
 
 ```typescript
 getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
+```
+
+#### `proposeTemplate`
+
+An evaluation Langy proposes from a plain description, for the editor to open unsaved.
+
+```typescript
+proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal>;
 ```
 
 #### `createWithResolvedDefaults`
@@ -493,7 +501,7 @@ interface Response {
 
 ### `evaluators`
 
-Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator.trpc.ts:38`.
+Contract `../contract/src/evaluator.trpc.ts:42`, router `src/transport/evaluator.trpc.ts:38`.
 
 | Procedure                                | Kind     | Gate                            | Input                                       | Output                            |
 | ---------------------------------------- | -------- | ------------------------------- | ------------------------------------------- | --------------------------------- |
@@ -501,6 +509,7 @@ Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator
 | `evaluators.getById`                     | query    | Permission `evaluations:view`   | `evaluatorApiEvaluatorIdInputSchema`        | inline                            |
 | `evaluators.getBySlug`                   | query    | Permission `evaluations:view`   | `evaluatorApiSlugInputSchema`               | inline                            |
 | `evaluators.listTemplates`               | query    | Permission `evaluations:view`   | `evaluatorApiProjectInputSchema`            | inline                            |
+| `evaluators.proposeTemplate`             | mutation | Permission `evaluations:manage` | `evaluatorProposalInputSchema`              | `evaluatorProposalSchema`         |
 | `evaluators.create`                      | mutation | Permission `evaluations:create` | `evaluatorApiCreateInputSchema`             | `evaluatorSchema`                 |
 | `evaluators.update`                      | mutation | Permission `evaluations:update` | `evaluatorApiUpdateInputSchema`             | `evaluatorSchema`                 |
 | `evaluators.useWorkflowVersion`          | mutation | Permission `evaluations:update` | `evaluatorApiUseWorkflowVersionInputSchema` | `evaluatorSchema`                 |
@@ -527,7 +536,7 @@ Contract `../contract/src/evaluator.trpc.ts:41`, router `src/transport/evaluator
 interface Input {
   projectId: string;
 }
-// Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:45)
+// Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:46)
 
 // evaluators.getById
 // Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:37
@@ -535,7 +544,7 @@ interface Input {
   id: string;
   projectId: string;
 }
-// Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:50)
+// Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:51)
 
 // evaluators.getBySlug
 // Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:75
@@ -543,11 +552,19 @@ interface Input {
   slug: string;
   projectId: string;
 }
-// Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:54)
+// Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:55)
 
 // evaluators.listTemplates
 type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
-// Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:59)
+// Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:60)
+
+// evaluators.proposeTemplate
+// Input: evaluatorProposalInputSchema, ../contract/src/evaluator-proposal.ts:23
+interface Input {
+  projectId: string;
+  description: string;
+}
+type Output = z.infer<typeof evaluatorProposalSchema>; // ../contract/src/evaluator-proposal.ts:38
 
 // evaluators.create
 type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:132
@@ -586,7 +603,7 @@ interface Input {
   workflowId: string;
   projectId: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:87
+// Output: inline, ../contract/src/evaluator.trpc.ts:93
 type Output = {
   id: string;
   name: string;
@@ -610,7 +627,7 @@ interface Input {
   projectId: string;
   evaluatorId: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:106
+// Output: inline, ../contract/src/evaluator.trpc.ts:112
 type Output = {
   id: string;
   name: string;
@@ -649,7 +666,7 @@ interface Output {
 
 // evaluators.getHistory
 type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:64
-// Output: inline, ../contract/src/evaluator.trpc.ts:123
+// Output: inline, ../contract/src/evaluator.trpc.ts:129
 type Output = {
   id: string;
   action: string;
@@ -711,7 +728,7 @@ interface Input {
   evaluatorId: string;
   label: string;
 }
-// Output: inline, ../contract/src/evaluator.trpc.ts:146
+// Output: inline, ../contract/src/evaluator.trpc.ts:152
 type Output = unknown;
 ```
 
