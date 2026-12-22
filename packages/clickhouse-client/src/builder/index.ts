@@ -1,4 +1,4 @@
-/** The typed ClickHouse read builder (ADR-202): one tenant scope renders predicate and setting. */
+/** The typed ClickHouse read builder (ADR-272): one tenant scope renders predicate and setting. */
 export {
   clickhouseRead,
   ClickHouseRead,

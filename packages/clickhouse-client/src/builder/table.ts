@@ -1,5 +1,5 @@
 /**
- * A ClickHouse table declared once by its owner (ADR-202, "Tables are typed descriptors"): its
+ * A ClickHouse table declared once by its owner (ADR-272, "Tables are typed descriptors"): its
  * columns and their types, its tenant, time and version columns and its sort key. A read names a
  * column only through the descriptor, so a column it does not declare does not compile.
  */
@@ -121,7 +121,7 @@ export function aliasOf<
   return { ...refs, $table: facts } as ClickHouseTable<Alias, Columns>;
 }
 
-/** The system tables a server-metadata read may name, and nothing else (ADR-202). */
+/** The system tables a server-metadata read may name, and nothing else (ADR-272). */
 export const SERVER_METADATA_TABLES = [
   "system.columns",
   "system.replicas",
@@ -130,7 +130,7 @@ export const SERVER_METADATA_TABLES = [
 export type ServerMetadataTableName = (typeof SERVER_METADATA_TABLES)[number];
 
 /**
- * The system tables only an all-tenants read names, on the system identity (ADR-202, "What needs a
+ * The system tables only an all-tenants read names, on the system identity (ADR-272, "What needs a
  * policy-exempt identity": storage footprint, retention). On 26.8 the reader sees parts and tables
  * of granted tables only, and a mutation's command text names its tenants.
  */

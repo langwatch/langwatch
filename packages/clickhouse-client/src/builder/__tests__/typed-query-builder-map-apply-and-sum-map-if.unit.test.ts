@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": main's agent-mark value cut (mapApply, substring) and its agent
+ * ADR-272, "The typed builder": main's agent-mark value cut (mapApply, substring) and its agent
  * traffic read (sumMapIf, arrayReverseSort over two arrays), rendered with every value bound.
  * @see specs/clickhouse/typed-query-builder.feature
  */

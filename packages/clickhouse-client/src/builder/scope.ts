@@ -1,5 +1,5 @@
 /**
- * The tenant scope a typed read is built from (ADR-202, "The scope is a required constructor
+ * The tenant scope a typed read is built from (ADR-272, "The scope is a required constructor
  * argument"). Each scope holds the one tenant list both the predicate and the row policy's
  * `SQL_langwatch_tenant_ids` setting are rendered from, so text and policy cannot disagree.
  */
@@ -105,13 +105,13 @@ export const tenantScope = {
     };
   },
 
-  /** Every tenant, on the system identity only (ADR-202, "What needs a policy-exempt identity"). */
+  /** Every tenant, on the system identity only (ADR-272, "What needs a policy-exempt identity"). */
   allTenants({ reason }: { reason: string }): AllTenantsScope {
     if (reason.trim() === "") throw new QueryBuilderError({ kind: "missing-reason" });
     return { kind: "allTenants", identity: "system", reason };
   },
 
-  /** Server metadata only: the allow-listed system tables, or no table (ADR-202). */
+  /** Server metadata only: the allow-listed system tables, or no table (ADR-272). */
   serverMetadata({ reason }: { reason: string }): ServerMetadataScope {
     if (reason.trim() === "") throw new QueryBuilderError({ kind: "missing-reason" });
     return { kind: "serverMetadata", identity: "reader", reason };

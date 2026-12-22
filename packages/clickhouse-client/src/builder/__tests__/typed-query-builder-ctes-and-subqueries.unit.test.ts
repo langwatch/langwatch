@@ -1,5 +1,5 @@
 /**
- * ADR-202 typed builder shapes for evaluation and scenario reads, each tenant-scoped: nullable
+ * ADR-272 typed builder shapes for evaluation and scenario reads, each tenant-scoped: nullable
  * and listed ids, shared ids, derived join sides, zoned days, CTEs over CTEs, scalar subqueries.
  * @see specs/clickhouse/typed-query-builder.feature
  */

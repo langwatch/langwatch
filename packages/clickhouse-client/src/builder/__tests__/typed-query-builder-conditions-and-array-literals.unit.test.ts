@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": an array literal of typed expressions shares one element type;
+ * ADR-272, "The typed builder": an array literal of typed expressions shares one element type;
  * conditions are Bool expressions a lambda body, an `if` or a selection takes outside a callback,
  * each value bound as a parameter; trace's LangWatch signals read is written with both.
  * @see specs/clickhouse/typed-query-builder.feature

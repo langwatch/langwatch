@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": the latest-version election repeats the read's id bounds on any
+ * ADR-272, "The typed builder": the latest-version election repeats the read's id bounds on any
  * column of its table, as the raw reads do, and a JSON path element may be a lambda's parameter.
  * @see specs/clickhouse/typed-query-builder.feature
  */

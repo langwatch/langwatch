@@ -1,5 +1,5 @@
 /**
- * System tables only the system identity reads (ADR-202): an all-tenants read of them builds,
+ * System tables only the system identity reads (ADR-272): an all-tenants read of them builds,
  * every reader scope refuses them at compile time and at run time.
  * @see specs/clickhouse/typed-query-builder.feature
  */

@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 
 /**
- * The typed builder's statements on a throwaway ClickHouse 26.8 (ADR-202), sent as a reader whose
+ * The typed builder's statements on a throwaway ClickHouse 26.8 (ADR-272), sent as a reader whose
  * row policy reads the tenant setting: each shape returns its tenant's rows, its text predicate
  * holds alone under a widened setting, and another tenant's rows never appear.
  * @see specs/clickhouse/typed-query-builder.feature

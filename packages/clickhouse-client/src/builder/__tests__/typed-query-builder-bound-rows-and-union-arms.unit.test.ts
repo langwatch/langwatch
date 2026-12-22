@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": rows zipped from bound arrays read no table and never stand in
+ * ADR-272, "The typed builder": rows zipped from bound arrays read no table and never stand in
  * for a tenant table; a derived read of them joins a tenant read on its condition alone; a
  * UNION ALL arm keeps its own order and LIMIT BY under its own scope.
  * @see specs/clickhouse/typed-query-builder.feature

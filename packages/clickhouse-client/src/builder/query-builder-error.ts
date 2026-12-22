@@ -1,5 +1,5 @@
 /**
- * Why the typed read builder refuses to build a statement (ADR-202, "The typed builder"). Shaped
+ * Why the typed read builder refuses to build a statement (ADR-272, "The typed builder"). Shaped
  * like `StatementScopeError`: a stable code and a closed violation a test asserts on by kind.
  * @see specs/clickhouse/typed-query-builder.feature
  */

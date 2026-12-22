@@ -1,5 +1,5 @@
 /**
- * The tenant set the app reader's row policies read (ADR-202 Decided 1). The client computes it
+ * The tenant set the app reader's row policies read (ADR-272 Decided 1). The client computes it
  * from the request and sends it as a request setting, never in statement text.
  * Spec: specs/clickhouse/app-reader-identity.feature
  */
@@ -48,7 +48,7 @@ function describe(violation: TenantSettingViolation): string {
   }
 }
 
-/** The one-token check (ADR-202): no statement text may name the prefix, in any case. */
+/** The one-token check (ADR-272): no statement text may name the prefix, in any case. */
 export function refuseTenantSettingInText({ request }: { request: QueryRequest }): void {
   const text = request.sql.toLowerCase();
   if (text.includes(PREFIX_FOLDED)) {

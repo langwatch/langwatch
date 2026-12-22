@@ -1,5 +1,5 @@
 /**
- * Rows zipped from parallel bound arrays (ADR-202, "The typed builder"): one column per array,
+ * Rows zipped from parallel bound arrays (ADR-272, "The typed builder"): one column per array,
  * typed by its element. The source names no table and holds no tenant rows, so it never stands
  * in for a tenant table: a read still names one (`no-tenant-table`).
  * @see specs/clickhouse/typed-query-builder.feature

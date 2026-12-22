@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": a read's own query-level SETTINGS clause. The tenant setting and
+ * ADR-272, "The typed builder": a read's own query-level SETTINGS clause. The tenant setting and
  * the pinned settings stay the scope's; a read can neither set nor override them in its text.
  */
 import { describe, expect, it } from "vitest";

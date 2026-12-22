@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": the column types, nested columns, functions, lambdas, casts and
+ * ADR-272, "The typed builder": the column types, nested columns, functions, lambdas, casts and
  * per-target select lists the repositories read, rendered and refused by code.
  * @see specs/clickhouse/typed-query-builder.feature
  */

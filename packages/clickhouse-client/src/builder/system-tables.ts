@@ -1,5 +1,5 @@
 /**
- * The system tables a typed read names (ADR-202): columns, replicas and server settings on the
+ * The system tables a typed read names (ADR-272): columns, replicas and server settings on the
  * reader with no tenant setting; parts, disks, tables, backup_log and mutations only on the system
  * identity. query_log, processes, query_views_log and text_log are on neither list.
  */

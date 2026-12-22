@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": scopes, descriptors, the fence's operations, and parity with the
+ * ADR-272, "The typed builder": scopes, descriptors, the fence's operations, and parity with the
  * fence's own expansion of the equivalent marker statement.
  * @see specs/clickhouse/typed-query-builder.feature
  */

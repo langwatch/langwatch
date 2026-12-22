@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": a scope-generic caller's start takes a tenant table uncast, and a
+ * ADR-272, "The typed builder": a scope-generic caller's start takes a tenant table uncast, and a
  * negated set subquery writes `NOT IN`, leaving the inner tenant predicate unnegated, as
  * trace's filter compiler and analytics' negated filters need.
  * @see specs/clickhouse/typed-query-builder.feature

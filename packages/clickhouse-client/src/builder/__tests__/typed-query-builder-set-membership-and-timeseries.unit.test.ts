@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": the shapes analytics' reads and trace's filter compiler need: a
+ * ADR-272, "The typed builder": the shapes analytics' reads and trace's filter compiler need: a
  * set subquery, FULL OUTER JOIN, zoned interval buckets, quantile variants, addDays, Array(JSON)
  * paths and a `:` in a log comment.
  * @see specs/clickhouse/typed-query-builder.feature

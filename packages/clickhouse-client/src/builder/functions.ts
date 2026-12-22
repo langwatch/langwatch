@@ -1,5 +1,5 @@
 /**
- * The functions a typed read may call (ADR-202, "The typed builder"), each typed by what it takes
+ * The functions a typed read may call (ADR-272, "The typed builder"), each typed by what it takes
  * and returns. The catalogue is the census of the repositories' SQL (rp-b2 handoff); a function
  * outside it is added here by review, never written as text.
  * @see specs/clickhouse/typed-query-builder.feature

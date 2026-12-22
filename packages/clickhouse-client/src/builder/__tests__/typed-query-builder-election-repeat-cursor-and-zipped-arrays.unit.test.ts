@@ -1,5 +1,5 @@
 /**
- * ADR-202, "The typed builder": a read declares the columns its election repeats, keeps a page
+ * ADR-272, "The typed builder": a read declares the columns its election repeats, keeps a page
  * cursor out of the election, and tests tuple membership against zipped bound arrays.
  * @see specs/clickhouse/typed-query-builder.feature
  */

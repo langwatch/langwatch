@@ -1,5 +1,5 @@
 /**
- * A system-identity table read on every replica of a cluster (ADR-202): an all-tenants read renders
+ * A system-identity table read on every replica of a cluster (ADR-272): an all-tenants read renders
  * `clusterAllReplicas` with the cluster bound as an identifier, and every reader scope refuses it.
  * @see specs/clickhouse/typed-query-builder.feature
  */

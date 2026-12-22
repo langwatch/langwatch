@@ -1,5 +1,5 @@
 /**
- * The only text a typed read writes that the builder did not compose (ADR-202, "Values are named
+ * The only text a typed read writes that the builder did not compose (ADR-272, "Values are named
  * parameters only"). Each entry names the one table it reads, the columns it names (qualified in a
  * join) and why it was let in; a guard test refuses a tenant, a setting or a parameter slot.
  */

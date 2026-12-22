@@ -4,7 +4,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
   I want to build a read from a required tenant scope and typed table descriptors
   So that the tenant predicate, the bound values and the row policy's tenant setting cannot disagree
 
-  ADR-202, "The typed builder" and Decided 7 and 9: hand-written in packages/clickhouse-client,
+  ADR-272, "The typed builder" and Decided 7 and 9: hand-written in packages/clickhouse-client,
   shared and braid windows, braid conditions and the held-trace semi-join stay in the builder.
   The builder only builds a statement; the client sends it. The fence's renderer is reused by
   import, so a fenced read and its built equivalent render the same text.
@@ -246,7 +246,7 @@ Feature: A typed ClickHouse read builder renders the tenant predicate and the te
     Then both return their rows without a tenant setting
 
   # ---------------------------------------------------------------------------
-  # System tables on the system identity (ADR-202, "What needs a policy-exempt identity")
+  # System tables on the system identity (ADR-272, "What needs a policy-exempt identity")
   # ---------------------------------------------------------------------------
 
   @unit

@@ -1,5 +1,5 @@
 /**
- * The typed read builder (ADR-202, "The typed builder"; Decided 7 and 9). A read starts from a
+ * The typed read builder (ADR-272, "The typed builder"; Decided 7 and 9). A read starts from a
  * tenant scope, renders its predicate through the fence's own renderer and names the tenant
  * setting from the same tenants. It builds a statement; the client sends it.
  * @see specs/clickhouse/typed-query-builder.feature
