@@ -164,10 +164,13 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    if (data.conversation && !(await flag.isOn())) {
+    const editorOn = this.deps.microbatch
+      ? await flag.isOn()
+      : await this.editorFlag.isOn(data.tenantId);
+    if (data.conversation && !editorOn) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor };
     }
-    if (!(await flag.isOn())) return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
+    if (!editorOn) return { kind: "unmatched", reason: QUERY_MATCH_SKIP.editorOff };
     if (!this.deps.microbatch) {
       return data.conversation
         ? { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor }

@@ -19,7 +19,7 @@ function scheduleOf(id: string, projectId: string): MonitorBatchSchedule {
 async function clockOver(input: {
   schedules: MonitorBatchSchedule[];
   flagOn: Set<string>;
-  onSettled?: (isOn: (projectId: string, monitorId: string) => Promise<boolean>) => Promise<void>;
+  onSettled?: (isOn: (projectId: string) => Promise<boolean>) => Promise<void>;
 }) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   await windows.claim({
@@ -107,7 +107,7 @@ describe("the batch clock", () => {
   });
 
   /** @scenario "A topic clustering batch evaluation runs whatever the editor flag says" */
-  it("sends a run for a topic clustering batch with the flag off, and records its settled windows", async () => {
+  it("sends a run for a topic clustering batch with the flag off, and holds its settled windows", async () => {
     const settledFor: boolean[] = [];
     const { clock } = await clockOver({
       schedules: [
@@ -120,10 +120,7 @@ describe("the batch clock", () => {
       ],
       flagOn: new Set(),
       onSettled: async (isOn) => {
-        settledFor.push(
-          await isOn("project-off", "monitor-topics"),
-          await isOn("project-off", "monitor-judge"),
-        );
+        settledFor.push(await isOn("project-off"));
       },
     });
 
@@ -137,7 +134,7 @@ describe("the batch clock", () => {
         occurredAt: NOW,
       },
     ]);
-    expect(settledFor).toEqual([true, false]);
+    expect(settledFor).toEqual([false]);
   });
 
   it("records the settled windows of each page it reads, after the stuck ones failed", async () => {

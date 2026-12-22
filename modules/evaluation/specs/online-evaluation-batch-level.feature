@@ -62,7 +62,8 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And a batch evaluation that runs topic clustering, which a moved project's topics come from
     When the clock ticks and its run and items arrive
     Then its window is run and each item is recorded with its topic
-    And its daily cap still holds and its settled windows are still recorded
+    And its daily cap still holds
+    And its settled windows wait for the flag, since only alerts made in the editor read them
     And a batch evaluation of another kind in the same project runs no window
 
   # --- One window ---

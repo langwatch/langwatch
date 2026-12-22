@@ -40,7 +40,7 @@ export class EvaluationBatchSettleService {
     nowMs,
   }: {
     monitorIds: readonly string[];
-    isOn: (projectId: string, monitorId: string) => Promise<boolean>;
+    isOn: (projectId: string) => Promise<boolean>;
     nowMs: number;
   }): Promise<void> {
     try {
@@ -70,11 +70,11 @@ export class EvaluationBatchSettleService {
     nowMs,
   }: {
     windows: readonly BatchWindowRecord[];
-    isOn: (projectId: string, monitorId: string) => Promise<boolean>;
+    isOn: (projectId: string) => Promise<boolean>;
     nowMs: number;
   }): Promise<void> {
     const [first] = windows;
-    if (!first || !(await isOn(first.projectId, first.monitorId))) return;
+    if (!first || !(await isOn(first.projectId))) return;
     const key = { projectId: first.projectId, monitorId: first.monitorId };
     try {
       const counts = await this.deps.results.findBatchCounts({

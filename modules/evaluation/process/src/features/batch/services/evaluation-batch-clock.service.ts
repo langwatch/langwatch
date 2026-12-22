@@ -98,7 +98,7 @@ export class EvaluationBatchClockService {
       );
       const running = async (projectId: string, monitorId: string) =>
         withoutEditor.has(monitorId) || (await isOn(projectId));
-      await this.deps.settle.reportSettled({ monitorIds, isOn: running, nowMs });
+      await this.deps.settle.reportSettled({ monitorIds, isOn, nowMs });
       const latest = await this.deps.windows.findLatestEnds({
         monitorIds,
       });

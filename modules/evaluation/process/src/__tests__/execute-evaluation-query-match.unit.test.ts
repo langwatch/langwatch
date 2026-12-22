@@ -135,6 +135,23 @@ describe("a trace-level monitor with a stored match plan", () => {
       expect(events).toEqual([PRECONDITIONS_UNMET]);
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
     });
+
+    /** @scenario "Without the flag a conversation-level monitor with a query judges no conversation" */
+    it("judges no conversation-level monitor with a query without the flag", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: {
+          ...queryMonitor({ plan: planOf([CHANNEL_WEB]), level: "thread" }),
+          preconditions: [],
+        },
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
   });
 
   describe("when the plan reads more than the summary", () => {
