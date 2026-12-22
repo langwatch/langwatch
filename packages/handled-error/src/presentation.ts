@@ -1074,6 +1074,10 @@ const presentations = {
     title: "This workflow has no saved version yet",
     describe: () => "Save a version of the workflow first, then try again.",
   },
+  workflow_version_taken: {
+    title: "That version number is already used",
+    describe: () => "Reload to see this workflow's latest version, then save again.",
+  },
   workflow_not_found: {
     title: "Workflow not found",
     describe: () => "It may have been deleted. Reload to see the current list.",
@@ -3301,6 +3305,11 @@ const presentations = {
     title: "The result could not be saved",
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
+  },
+  evaluation_response_timeout: {
+    title: "The judge took too long to answer",
+    describe: () =>
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result may still be recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
   },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",

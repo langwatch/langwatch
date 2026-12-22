@@ -349,6 +349,7 @@ export const APP_ERROR_CODES = [
   "evaluation_log_results_too_large",
   "evaluation_not_found",
   "evaluation_report_unavailable",
+  "evaluation_response_timeout",
   "evaluation_trace_not_evaluatable",
   "evaluator_config_error",
   "evaluator_deployed_label_protected",
@@ -1170,5 +1171,6 @@ export const APP_ERROR_CODES = [
   "workflow_result_too_large",
   "workflow_version_not_found",
   "workflow_version_required",
+  "workflow_version_taken",
 ] as const;
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number];

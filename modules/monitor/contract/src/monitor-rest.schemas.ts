@@ -22,6 +22,7 @@ import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
+  refusePreconditionsNoRunCanApply,
 } from "./monitor.ts";
 
 /** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
@@ -112,8 +113,10 @@ export interface MonitorRestMappingsSchema extends Named<
 export const monitorRestMappingsSchema: MonitorRestMappingsSchema =
   monitorRestMappingsSchemaDefinition;
 
-/** Any JSON list, as main accepted and stored. */
-const monitorRestPreconditionsSchemaDefinition = z.array(z.unknown());
+/** A list of conditions a run can apply, refused by element otherwise. */
+const monitorRestPreconditionsSchemaDefinition = z
+  .array(z.unknown())
+  .superRefine(refusePreconditionsNoRunCanApply);
 export interface MonitorRestPreconditionsSchema extends Named<
   typeof monitorRestPreconditionsSchemaDefinition
 > {}

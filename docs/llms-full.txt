@@ -12248,6 +12248,43 @@ A schema that refers to itself, has a `$ref` that is not a plain pointer to a pa
 
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 
+## From the LangWatch SDK
+
+The OpenAI SDK covers chat. For the rest, the LangWatch SDKs have a small `models` helper that uses the same `LANGWATCH_API_KEY`:
+
+<CodeGroup>
+
+```python Python
+import langwatch
+
+langwatch.models.list()  # each model with its pricing
+langwatch.models.decide(
+    "langwatch/instant-preview",
+    "Where is my order? It was due on Monday.",
+    [{"type": "predicate", "name": "is_urgent", "instructions": "The customer is waiting on a late order."}],
+)
+langwatch.models.pii.detect("Write to ada@example.com")  # entities with type, start and end
+langwatch.models.pii.redact("Write to ada@example.com")  # {"text": "Write to <EMAIL_ADDRESS>", ...}
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+await langwatch.models.list();
+await langwatch.models.decide({
+  model: "langwatch/instant-preview",
+  state: "Where is my order? It was due on Monday.",
+  questions: [{ type: "predicate", name: "is_urgent", instructions: "The customer is waiting on a late order." }],
+});
+await langwatch.models.pii.detect({ text: "Write to ada@example.com" });
+await langwatch.models.pii.redact({ text: "Write to ada@example.com" });
+```
+
+</CodeGroup>
+
+The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper calls `https://gateway.langwatch.ai` when your endpoint is LangWatch Cloud and `http://localhost:5563` for a local endpoint on `localhost` or `127.0.0.1` with no path, such as `http://localhost:5560`; on a self-hosted install it refuses rather than send your key elsewhere, so set `LANGWATCH_GATEWAY_URL` to your gateway's URL. A refused call raises an error with the gateway's `code` (for example `credits_exhausted`) and `status`. A charged call is never retried by the helper.
+
 ## Prices and credits
 
 Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
@@ -37995,6 +38032,10 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### Language Detection
+
+`lingua/language_detection` is off by default on `npx @langwatch/server`, as its language models take about 95MB. Set `LANGWATCH_ENABLE_LINGUA=true` and restart to turn it on. Until then the evaluator picker marks it unavailable, and an evaluation or evaluate API call returns `status: "error"` with that instruction.
+
 ### PII Detection
 
 `presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
@@ -38004,7 +38045,8 @@ The evaluators are grouped in the same five categories the platform shows:
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a result with `status: "error"` also has `passed: true`. To block the request when the check could not run, read `status` as well as `passed`.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`. Other evaluators that error return `passed: true`. The Python SDK answers the same when the request itself fails, for example on a timeout or a network error, if you call `presidio/pii_detection` by that name. For the slug of a saved PII evaluator or monitor it returns `passed=True` on a failed request, so check `status` there. The TypeScript SDK throws when the request fails.
+- **Disabled PII monitors:** a PII monitor you disabled skips the check and returns `status: "skipped"` with `passed: true`. Read `status` when you need a completed check.
 
 ### API Keys & Secrets Detection
 
@@ -44722,6 +44764,8 @@ The estimate counts the rows exactly, measures the text of fifty rows spread acr
 ## The free budget
 
 Without a paid plan, your organization can spend 1 USD on Instant Evals in total, across all of its projects. Run `estimate` to see what is left, as `freeBudgetRemainingUsd`. Once you pass the budget, a new run or a judged `langwatch query` is refused with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd`, until you upgrade the organization. If a run is under way when the budget runs out, it stops there and you keep the verdicts it wrote.
+
+An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
 
 A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
@@ -61461,7 +61505,7 @@ import langwatch
 # ... (inside a function with a current span)
 eval_data = BasicEvaluateData(output=llm_response)
 pii_check_result = langwatch.evaluate(
-    slug="pii-detection-guardrail",
+    slug="presidio/pii_detection",
     data=eval_data,
     as_guardrail=True,
     span=langwatch.get_current_span()
@@ -61471,7 +61515,9 @@ if pii_check_result.passed is False:
     # Take action: sanitize response, return a canned message, etc.
     return "Response redacted due to PII."
 ```
-`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the evaluator service is down. The result carries `status="error"` and `passed` defaults to `True`, so a broken guardrail does not break your application. That is a "pass by default on error" stance, which is the right one when the guardrail is advisory rather than a hard gate.
+`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the evaluator service is down. The result carries `status="error"` and, for most evaluators, `passed=True`, so a broken guardrail does not break your application.
+
+PII detection is the exception: `presidio/pii_detection` returns `passed=False` when the check errors and when the request itself fails, for example on a timeout or a network error, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
@@ -81552,7 +81598,9 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio. It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
+The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+
+It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
 | Per replica | Value |
 | --- | --- |

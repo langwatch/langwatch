@@ -27,6 +27,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | 400 {"detail":[{"type":"string_type","msg":"Input should be a valid string"}]}                       | evaluator_output_format      |
       | The judge model answered without calling the verdict tool                                            | evaluator_no_verdict         |
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
+      | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing

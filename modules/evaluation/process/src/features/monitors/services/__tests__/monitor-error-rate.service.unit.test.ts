@@ -174,6 +174,34 @@ describe("MonitorErrorRateService", () => {
     });
   });
 
+  describe("when a free organization's Instant Evals judge refuses every run", () => {
+    const FREE_EVALS_USED_UP: EvaluationExecutionResult = {
+      status: "error",
+      error:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+      details:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+    };
+
+    /** @scenario "A monitor whose free Instant Evals are used up is reported at ten runs" */
+    it("records the fact on the tenth refused run, saying the free evals are used up", async () => {
+      const { settle, reported } = harness();
+
+      await settle(FREE_EVALS_USED_UP, 9);
+      expect(reported).toEqual([]);
+
+      await settle(FREE_EVALS_USED_UP, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("free Instant Evals budget is used up"),
+        }),
+      ]);
+    });
+  });
+
   describe("when 49 runs all errored", () => {
     /** @scenario "A monitor below the minimum volume is not reported" */
     it("records nothing", async () => {
