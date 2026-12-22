@@ -283,8 +283,13 @@ function schemaIssuesOf(error: unknown): SchemaIssue[] {
 export function judgeInvalidVerdictReasonOf(error: unknown): string {
   const issues = schemaIssuesOf(error).map(({ path, message }) => {
     const field = path.map(String).join(".") || "verdict";
-    return `${field}: ${message.split("\n")[0]}`;
+    return `${field}: ${clipped({ text: message.split("\n")[0] ?? "", max: 240 })}`;
   });
   const detail = issues.length > 0 ? issues.join("; ") : "the answer did not match the tool schema";
-  return `The judge model returned no verdict the tool schema accepts (${detail})`;
+  return `The judge model returned no verdict the tool schema accepts (${clipped({ text: detail, max: 480 })})`;
+}
+
+/** `text` cut to `max` characters, so the closing parenthesis survives a caller's bound. */
+function clipped({ text, max }: { text: string; max: number }): string {
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }

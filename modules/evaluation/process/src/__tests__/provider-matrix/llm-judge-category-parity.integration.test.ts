@@ -106,14 +106,13 @@ describe.skipIf(!enabled)("category judge parity replay", () => {
             data: { input: entry.input, output: entry.output },
             droppedCategories: [],
           });
-          const tokens = (result as { judgeTokens?: { input?: number; output?: number } })
-            .judgeTokens;
+          const tokens = (result as { judgeTokens?: { input?: number } }).judgeTokens;
           Object.assign(row, {
             status: result.status,
             label: result.status === "processed" ? result.label : undefined,
             details: (result.details ?? "").slice(0, 600),
             costUsd: result.status === "processed" ? (result.cost?.amount ?? null) : null,
-            usage: tokens ? { input: tokens.input, output: tokens.output } : null,
+            inputTokens: tokens?.input ?? null,
           });
         } catch (error) {
           Object.assign(row, { status: "error", error: String(error).slice(0, 300) });

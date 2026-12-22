@@ -312,6 +312,16 @@ describe("ModelProviderJudgeStructuredService", () => {
       /^The judge model returned no verdict the tool schema accepts \(.*verdict: /,
     );
 
+    const twoBroken = harness({
+      provider: answering(JSON.stringify({ reasoning: 4242, verdict: "secret-value" })),
+    });
+    const both = await twoBroken.judge(request).catch((error: unknown) => error);
+    const reason = (both as AiCallFailedError).originalErrorMessage;
+    expect(reason).toContain("reasoning: ");
+    expect(reason).toContain("verdict: ");
+    expect(reason).not.toContain("secret-value");
+    expect(reason).not.toContain("4242");
+
     const prose = harness({ provider: chatting() });
     await expect(prose.judge(request)).rejects.toMatchObject({
       code: "ai_call_failed",
