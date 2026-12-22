@@ -173,6 +173,11 @@ daily clustering and langevals can be removed later (row 9.3).
       deletes or disables the evaluation brings the daily clustering back at its next slot, so
       topics never stop silently. A project not moved yet (its organization's flag off, or no
       topics) keeps the daily clustering and its readers read it as before.
+    - Turning `release_online_evaluations_editor` off after the move changes nothing here: a
+      batch evaluation running topic clustering keeps its clock, its run, its items, its daily
+      cap and its settled facts whatever the flag says (`batchRunsWithoutEditor`). Resuming the
+      daily clustering instead would recluster everything since its last run, judge again what
+      the evaluation judged, and switch the readers back and forth on every flip.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
       topics come from the evaluation, with a link to it, in place of the manual run card.

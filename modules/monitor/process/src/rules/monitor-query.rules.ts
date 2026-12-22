@@ -9,6 +9,7 @@ import type {
   LangWatchQLSelection,
   LangWatchQLStatementDescription,
 } from "@langwatch/analytics-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import {
   MONITOR_PERIOD_PARAMETERS,
   monitorEndRuleSchema,
@@ -30,6 +31,16 @@ export type MonitorQueryState = Readonly<{
   schedule: MonitorSchedule | null;
   dailyCapUsd: number | null;
 }>;
+
+/**
+ * Whether a monitor judges nothing while release_online_evaluations_editor is off: it has a
+ * query, which only the editor's runtime reads. Topic clustering at batch level keeps running,
+ * since a moved project's topics come from it (ADR-266).
+ */
+export function waitsForEditor(monitor: Pick<Monitor, "query" | "level" | "checkType">): boolean {
+  if (!monitor.query) return false;
+  return !(monitor.level === "batch" && monitor.checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE);
+}
 
 /** The query fields a reader without release_online_evaluations_editor never sees. */
 export const MONITOR_QUERY_FIELDS = [

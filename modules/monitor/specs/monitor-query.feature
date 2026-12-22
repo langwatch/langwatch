@@ -283,7 +283,17 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Given a project with release_online_evaluations_editor off
     When a monitor with a stored query is read
     Then the reader sees no query fields and its level as stored
+    And it is marked as waiting for the editor, since it judges nothing while the flag is off
+    And a topic clustering batch evaluation is not marked, since it keeps running
     And a write that sends a query is refused with query_fields_unavailable
+
+  @integration
+  Scenario: Without the flag the list shows an evaluation that needs the new editor
+    Given a project with release_online_evaluations_editor off
+    And an enabled online evaluation set up in the new editor
+    When a member opens the online evaluations list
+    Then its status reads "Needs the new editor" instead of "Active"
+    And its tooltip says it judges no traces until the editor is back on
 
   @integration
   Scenario: Without the flag the REST API answers monitors as before
@@ -308,6 +318,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Given batch monitors that are on, off, moved to trace level, or saved without a query
     When the batch clock lists the batch evaluations across projects
     Then only the one that is on, at batch level, with a query and a schedule is listed
+    And it is listed with its check type, so the clock tells a topic clustering run apart
     And the list comes in id order, a page after a given id at a time
 
   @integration

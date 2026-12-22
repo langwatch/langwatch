@@ -1,3 +1,4 @@
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 /** @see modules/evaluation/specs/online-evaluation-batch-level.feature */
 import type { MonitorApi, MonitorBatchSchedule } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -15,7 +16,11 @@ function scheduleOf(id: string, projectId: string): MonitorBatchSchedule {
   return { id, projectId, schedule: DAILY };
 }
 
-async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set<string> }) {
+async function clockOver(input: {
+  schedules: MonitorBatchSchedule[];
+  flagOn: Set<string>;
+  onSettled?: (isOn: (projectId: string, monitorId: string) => Promise<boolean>) => Promise<void>;
+}) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   await windows.claim({
     projectId: "project-ran",
@@ -39,8 +44,9 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
       },
     },
     settle: {
-      reportSettled: async ({ monitorIds, nowMs }) => {
+      reportSettled: async ({ monitorIds, isOn, nowMs }) => {
         settled.push({ monitorIds, nowMs });
+        await input.onSettled?.(isOn);
       },
     },
     stuckRuns: { sweep: async () => 0 },
@@ -98,6 +104,40 @@ describe("the batch clock", () => {
 
     expect(runs).toEqual([]);
     expect(flagReads).toEqual(["project-off"]);
+  });
+
+  /** @scenario "A topic clustering batch evaluation runs whatever the editor flag says" */
+  it("sends a run for a topic clustering batch with the flag off, and records its settled windows", async () => {
+    const settledFor: boolean[] = [];
+    const { clock } = await clockOver({
+      schedules: [
+        {
+          ...scheduleOf("monitor-topics", "project-off"),
+          level: "batch",
+          checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
+        },
+        scheduleOf("monitor-judge", "project-off"),
+      ],
+      flagOn: new Set(),
+      onSettled: async (isOn) => {
+        settledFor.push(
+          await isOn("project-off", "monitor-topics"),
+          await isOn("project-off", "monitor-judge"),
+        );
+      },
+    });
+
+    const runs = await clock.findDueRuns({ nowMs: NOW });
+
+    expect(runs).toEqual([
+      {
+        tenantId: "project-off",
+        monitorId: "monitor-topics",
+        dueEndMs: LATEST_END,
+        occurredAt: NOW,
+      },
+    ]);
+    expect(settledFor).toEqual([true, false]);
   });
 
   it("records the settled windows of each page it reads, after the stuck ones failed", async () => {

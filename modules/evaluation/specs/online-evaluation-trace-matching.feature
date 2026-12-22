@@ -6,8 +6,9 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   A condition on another monitor's result waits for the micro-batch, since that run is usually not
   done when the trace settles. The query's variables fill the evaluator from what
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. Monitors with
-  no query, monitors at conversation level and projects without the flag run on their
-  preconditions as before. ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md).
+  no query run on their preconditions as before. A monitor with a query judges nothing while the
+  project has the flag off: the editor saves its preconditions empty, and empty preconditions
+  would judge every trace with no daily cap. ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -35,19 +36,19 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Then it is ready to judge
 
   @unit
-  Scenario: Without the flag the preconditions decide
+  Scenario: Without the flag a monitor with a query judges nothing
     Given the project has release_online_evaluations_editor off
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
+    And a trace-level monitor with a query and the empty preconditions the editor saves
     When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
-    And no trace summary is read for the plan
+    Then it is dropped because its query runs only while the editor is on
+    And no trace summary is read for the plan and no result is recorded
 
   @unit
-  Scenario: A flag that cannot be read leaves the preconditions in charge
+  Scenario: A flag that cannot be read judges nothing for a monitor with a query
     Given the editor flag cannot be read for the project
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
+    And a trace-level monitor with a query and the empty preconditions the editor saves
     When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
+    Then it is dropped because its query runs only while the editor is on
 
   @unit
   Scenario: A monitor without a query runs on its preconditions

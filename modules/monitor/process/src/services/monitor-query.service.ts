@@ -43,6 +43,7 @@ import {
   monitorStatementIssues,
   microbatchStatementIssues,
   unreadableQuerySettingIssue,
+  waitsForEditor,
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
 
@@ -216,7 +217,7 @@ export class MonitorQueryService {
     return input.monitors.map((monitor) => {
       const shown = { ...monitor };
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
-      return shown;
+      return waitsForEditor(monitor) ? { ...shown, waitsForEditor: true } : shown;
     });
   }
 

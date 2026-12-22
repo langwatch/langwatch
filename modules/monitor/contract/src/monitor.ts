@@ -134,6 +134,8 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /** Read while the editor flag is off: its query is what it judges, so it judges nothing. */
+    waitsForEditor: z.boolean().optional(),
   })
   .strict();
 export interface MonitorSchema extends Named<typeof monitorSchemaDefinition> {}

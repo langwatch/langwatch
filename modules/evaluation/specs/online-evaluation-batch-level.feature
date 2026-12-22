@@ -56,6 +56,15 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     When the clock ticks or a run for it arrives
     Then no run is sent, no window is read and nothing is recorded
 
+  @unit
+  Scenario: A topic clustering batch evaluation runs whatever the editor flag says
+    Given release_online_evaluations_editor is off for the project
+    And a batch evaluation that runs topic clustering, which a moved project's topics come from
+    When the clock ticks and its run and items arrive
+    Then its window is run and each item is recorded with its topic
+    And its daily cap still holds and its settled windows are still recorded
+    And a batch evaluation of another kind in the same project runs no window
+
   # --- One window ---
 
   @integration

@@ -14,6 +14,7 @@ import {
   BATCH_STALE_REASON,
   BATCH_STALE_RUNNING_MS,
   batchFirstWindowOf,
+  batchRunsWithoutEditor,
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
@@ -92,7 +93,12 @@ export class EvaluationBatchClockService {
         error: BATCH_STALE_REASON,
         nowMs,
       });
-      await this.deps.settle.reportSettled({ monitorIds, isOn, nowMs });
+      const withoutEditor = new Set(
+        page.filter((monitor) => batchRunsWithoutEditor(monitor)).map((monitor) => monitor.id),
+      );
+      const running = async (projectId: string, monitorId: string) =>
+        withoutEditor.has(monitorId) || (await isOn(projectId));
+      await this.deps.settle.reportSettled({ monitorIds, isOn: running, nowMs });
       const latest = await this.deps.windows.findLatestEnds({
         monitorIds,
       });
@@ -109,7 +115,7 @@ export class EvaluationBatchClockService {
           first: firstOf.get(monitor.id),
         });
         const last = due.at(-1);
-        if (!last || !(await isOn(monitor.projectId))) continue;
+        if (!last || !(await running(monitor.projectId, monitor.id))) continue;
         runs.push({
           tenantId: monitor.projectId,
           monitorId: monitor.id,

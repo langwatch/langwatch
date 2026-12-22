@@ -79,30 +79,34 @@ describe("a trace-level monitor with a stored match plan", () => {
   });
 
   describe("when the plan does not decide", () => {
-    /** @scenario "Without the flag the preconditions decide" */
-    it("leaves the preconditions in charge without the flag and reads no summary", async () => {
+    /** @scenario "Without the flag a monitor with a query judges nothing" */
+    it("judges nothing without the flag, though its preconditions are empty", async () => {
       const harness = matchHarness({ flag: false });
 
       const { deps, events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        monitor: { ...queryMonitor({ plan: planOf([CHANNEL_WEB]) }), preconditions: [] },
         harness,
+        attempt: 1,
       });
 
-      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(events).toEqual([]);
+      expect(deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
 
-    /** @scenario "A flag that cannot be read leaves the preconditions in charge" */
-    it("reads an unreadable flag as off", async () => {
+    /** @scenario "A flag that cannot be read judges nothing for a monitor with a query" */
+    it("reads an unreadable flag as off and judges nothing", async () => {
       const harness = matchHarness({ flag: new Error("flag store down") });
 
-      const { events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+      const { deps, events } = await prepare({
+        monitor: { ...queryMonitor({ plan: planOf([CHANNEL_WEB]) }), preconditions: [] },
         harness,
+        attempt: 2,
       });
 
-      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
     });
 

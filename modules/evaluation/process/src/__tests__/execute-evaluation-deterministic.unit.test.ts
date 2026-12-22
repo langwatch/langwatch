@@ -60,7 +60,7 @@ async function spentDailyCap() {
     spend,
     costs: MemoryEvaluationCostRepository.create(),
     lifecycle: EvaluationLifecycleService.create(),
-    editorFlag: { isOn: async () => true },
+    editorFlag: { runsFor: async () => true },
   });
   return { dailyCap, today: () => spend.readDay(key) };
 }

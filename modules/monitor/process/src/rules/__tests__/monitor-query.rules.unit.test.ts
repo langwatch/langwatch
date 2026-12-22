@@ -4,9 +4,10 @@
  * @see modules/monitor/specs/monitor-query.feature
  */
 import type { LangWatchQLStatementDescription } from "@langwatch/analytics-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { endConditionIssues } from "../monitor-query.rules.ts";
+import { endConditionIssues, waitsForEditor } from "../monitor-query.rules.ts";
 
 function describedAs(texts: string[]): LangWatchQLStatementDescription {
   return {
@@ -46,5 +47,20 @@ describe("endConditionIssues", () => {
       ).toEqual([]);
       expect(codesFor(" ( a = 1 )  and b = 2 ", ["a = 1", "b = 2"])).toEqual([]);
     });
+  });
+});
+
+describe("waitsForEditor", () => {
+  const query = "SELECT TraceId FROM traces";
+  const judge = "langevals/llm_boolean";
+
+  /** @scenario "Without the flag the query fields are neither read nor written" */
+  it("marks a monitor with a query, but not a topic clustering batch nor one without", () => {
+    expect(waitsForEditor({ query, level: "trace", checkType: judge })).toBe(true);
+    expect(waitsForEditor({ query, level: "batch", checkType: judge })).toBe(true);
+    expect(
+      waitsForEditor({ query, level: "batch", checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE }),
+    ).toBe(false);
+    expect(waitsForEditor({ query: null, level: "trace", checkType: judge })).toBe(false);
   });
 });

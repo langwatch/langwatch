@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/online-evaluation-daily-cap.feature
  */
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
 import type { Logger } from "@langwatch/observability";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -334,6 +335,27 @@ describe("an online evaluation with a daily cap of 1.00 USD", () => {
       await cap.evaluate();
 
       expect(cap.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A topic clustering batch evaluation runs whatever the editor flag says" */
+    it("still caps a topic clustering batch without the flag", async () => {
+      const cap = harness({ flag: false });
+      await cap.spent(1, 10);
+      const monitor = {
+        id: MONITOR,
+        dailyCapUsd: 1,
+        updatedAt: new Date(0),
+        level: "batch",
+        checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
+      };
+
+      const hold = await cap.dailyCap.hold({
+        data: buildExecuteCommand({ evaluationId: "topics-window" }).data,
+        monitor,
+        spendId: "evaluation-cost:topics-window",
+      });
+
+      expect(hold).toEqual({ kind: "capped" });
     });
 
     /** @scenario "A guardrail check is not capped" */

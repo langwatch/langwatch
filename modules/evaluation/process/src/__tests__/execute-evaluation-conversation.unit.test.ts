@@ -221,8 +221,8 @@ describe("a conversation-level online evaluation", () => {
       expect(await queued(harness)).toEqual([]);
     });
 
-    /** @scenario "Without the flag a marked arrival is dropped and the thread path runs as before" */
-    it("drops a marked arrival and judges the thread command on its preconditions", async () => {
+    /** @scenario "Without the flag a marked arrival and the thread command are both dropped" */
+    it("drops a marked arrival and the thread command without reading the trace", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
       const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
 
@@ -241,9 +241,9 @@ describe("a conversation-level online evaluation", () => {
 
       expect(arrival.events).toEqual([]);
       expect(arrival.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      // The thread path reads the trace's spans for the preconditions, which the fixture refuses.
       expect(arrival.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
-      expect(thread.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
+      expect(thread.events).toEqual([]);
+      expect(thread.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
       expect(thread.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(await queued(harness)).toEqual([]);
     });
@@ -328,8 +328,8 @@ describe("a conversation-level online evaluation", () => {
       }
     });
 
-    /** @scenario "Without the flag a conversation-level monitor samples each trace as before" */
-    it("samples by trace when the flag is off", async () => {
+    /** @scenario "Without the flag a conversation-level monitor with a query judges no conversation" */
+    it("reads and judges no trace when the flag is off", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
       const monitor = conversationMonitor({ sample: 0.5 });
       const traceIds = Array.from({ length: 24 }, (_, index) => `trace-${index}`);
@@ -346,8 +346,7 @@ describe("a conversation-level online evaluation", () => {
         read += vi.mocked(run.deps.traces.getEvaluationSpans).mock.calls.length;
       }
 
-      expect(read).toBeGreaterThan(0);
-      expect(read).toBeLessThan(traceIds.length);
+      expect(read).toBe(0);
     });
 
     /** @scenario "One command reads the flag once, for its sample and its route" */

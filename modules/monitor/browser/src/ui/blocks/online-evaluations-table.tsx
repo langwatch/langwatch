@@ -29,6 +29,8 @@ export type OnlineEvaluationRow = {
   enabled: boolean;
   /** Why the monitor paused itself, while it stays paused. */
   autoPausedReason?: string | null;
+  /** Set up in the online evaluations editor, which is off: it judges nothing until it is back. */
+  waitsForEditor?: boolean;
   executionMode: string;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
@@ -49,6 +51,42 @@ export type OnlineEvaluationsTableProps = {
 
 export const analyticsHref = (projectSlug: string, monitorId: string) =>
   `/${projectSlug}/analytics/evaluations?evaluationId=${encodeURIComponent(monitorId)}`;
+
+/** Whether it runs: waiting for the editor, paused by itself, active or paused. */
+function MonitorStatus({ row }: { row: OnlineEvaluationRow }) {
+  if (row.enabled && row.waitsForEditor) {
+    return (
+      <Tooltip
+        content="Set up in the new online evaluations editor, which is off for this project. It judges no traces until the editor is back on."
+        showArrow
+      >
+        <Badge colorPalette="gray" variant="subtle" data-testid="monitor-waits-for-editor">
+          Needs the new editor
+        </Badge>
+      </Tooltip>
+    );
+  }
+  if (row.autoPausedReason) {
+    return (
+      <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
+        <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
+          Paused automatically
+        </Badge>
+      </Tooltip>
+    );
+  }
+  return (
+    <HStack gap={2}>
+      <Box
+        width="6px"
+        height="6px"
+        borderRadius="full"
+        background={row.enabled ? "green.solid" : "fg.subtle"}
+      />
+      <Text textStyle="sm">{row.enabled ? "Active" : "Paused"}</Text>
+    </HStack>
+  );
+}
 
 export const OnlineEvaluationsTable = ({
   projectSlug,
@@ -99,23 +137,7 @@ export const OnlineEvaluationsTable = ({
               </Badge>
             </ListTable.Cell>
             <ListTable.Cell>
-              {row.autoPausedReason ? (
-                <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
-                  <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
-                    Paused automatically
-                  </Badge>
-                </Tooltip>
-              ) : (
-                <HStack gap={2}>
-                  <Box
-                    width="6px"
-                    height="6px"
-                    borderRadius="full"
-                    background={row.enabled ? "green.solid" : "fg.subtle"}
-                  />
-                  <Text textStyle="sm">{row.enabled ? "Active" : "Paused"}</Text>
-                </HStack>
-              )}
+              <MonitorStatus row={row} />
             </ListTable.Cell>
             <ListTable.Cell>
               {canViewAnalytics ? (

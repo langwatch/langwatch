@@ -954,6 +954,7 @@ describe("the online evaluation query on a monitor", () => {
       expect(read?.level).toBe("thread");
       expect(read).not.toHaveProperty("query");
       expect(read).not.toHaveProperty("matchPlan");
+      expect(read?.waitsForEditor).toBe(true);
       await expect(
         app.getForReaders({ id: monitor.id, projectId: "project-1" }),
       ).resolves.not.toHaveProperty("query");

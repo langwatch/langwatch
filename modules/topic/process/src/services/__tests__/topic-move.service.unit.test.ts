@@ -103,6 +103,18 @@ describe("TopicMoveService", () => {
       }
     });
 
+    /** @scenario "Turning the editor flag off keeps a moved project's topics on its evaluation" */
+    it("still answers the active topic evaluation once the editor flag is off", async () => {
+      const h = harness();
+      await h.move();
+
+      h.state.flag = "off";
+
+      await expect(h.service.findActiveDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
+        [{ projectId: PROJECT, monitorId: MOVE_MONITOR, evaluatorId: h.evaluators[0]?.id }],
+      );
+    });
+
     /** @scenario "A project the step has not moved has no default topic evaluation" */
     it("answers no default topic evaluation before the step ran", async () => {
       const h = harness();

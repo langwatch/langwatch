@@ -502,7 +502,13 @@ function contractCases(backend: Backend): void {
         afterId: listed[listed.indexOf(runs.id) - 1] ?? "",
         limit: 1,
       });
-      expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+      expect(read).toMatchObject({
+        id: runs.id,
+        projectId: backend.projectId(),
+        schedule,
+        level: "batch",
+        checkType: runs.checkType,
+      });
     });
 
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
@@ -852,7 +858,14 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       });
 
       await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
-        { id: readable.id, projectId, schedule, batchStartsAtMs: null },
+        {
+          id: readable.id,
+          projectId,
+          level: "batch",
+          checkType: readable.checkType,
+          schedule,
+          batchStartsAtMs: null,
+        },
       ]);
     });
 
