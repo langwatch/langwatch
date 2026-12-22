@@ -56,6 +56,7 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
@@ -263,7 +264,18 @@ export class MonitorModule implements MonitorApi {
     return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
   }
 
-  async update(input: MonitorUpdateInput): Promise<Monitor> {
+  update(input: MonitorUpdateInput): Promise<Monitor> {
+    return this.#save({ input, resumesAutoPause: true });
+  }
+
+  /** Writes the monitor; only a full settings save may resume one that paused itself. */
+  async #save({
+    input,
+    resumesAutoPause,
+  }: {
+    input: MonitorUpdateInput;
+    resumesAutoPause: boolean;
+  }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
       this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
       this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
@@ -286,11 +298,13 @@ export class MonitorModule implements MonitorApi {
     };
     // A system-created evaluation turned into another workload is billed from this write on.
     const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
+    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
     return this.#asReaderSees(
       await this.#monitors.update({
         ...input,
         ...columns,
         ...(repurposed ? { systemCreated: false } : {}),
+        ...(resumed ? { enabled: true } : {}),
       }),
     );
   }
@@ -323,26 +337,31 @@ export class MonitorModule implements MonitorApi {
     // whose evaluator changed shape does not fail every later edit.
     const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
 
-    return this.update({
-      id,
-      projectId,
-      name: changes.name ?? existing.name,
-      checkType: changes.checkType ?? existing.checkType,
-      executionMode: changes.executionMode ?? existing.executionMode,
-      preconditions: changes.preconditions ?? existing.preconditions,
-      parameters: changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
-      mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
-      sample: changes.sample ?? existing.sample,
-      enabled: changes.enabled,
-      evaluatorId: changes.evaluatorId,
-      evaluatorLabel: changes.evaluatorLabel,
-      actorId: input.actorId,
-      level: changes.level,
-      query: changes.query,
-      endRule: changes.endRule,
-      schedule: changes.schedule,
-      dailyCapUsd: changes.dailyCapUsd,
-      threadIdleTimeout: changes.threadIdleTimeout,
+    return this.#save({
+      resumesAutoPause: false,
+      input: {
+        id,
+        projectId,
+        name: changes.name ?? existing.name,
+        checkType: changes.checkType ?? existing.checkType,
+        executionMode: changes.executionMode ?? existing.executionMode,
+        preconditions: changes.preconditions ?? existing.preconditions,
+        parameters:
+          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
+        mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
+        sample: changes.sample ?? existing.sample,
+        // A patch names what it changes, so a monitor that paused itself stays paused.
+        enabled: changes.enabled,
+        evaluatorId: changes.evaluatorId,
+        evaluatorLabel: changes.evaluatorLabel,
+        actorId: input.actorId,
+        level: changes.level,
+        query: changes.query,
+        endRule: changes.endRule,
+        schedule: changes.schedule,
+        dailyCapUsd: changes.dailyCapUsd,
+        threadIdleTimeout: changes.threadIdleTimeout,
+      },
     });
   }
 

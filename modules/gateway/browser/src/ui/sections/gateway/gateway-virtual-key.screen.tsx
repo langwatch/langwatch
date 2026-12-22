@@ -363,7 +363,7 @@ function VirtualKeyDetailPage() {
   // The model shown in the "How to use" snippet: the manual override wins,
   // else the key's first eligible provider in resolver-safe `vendor/model`
   // form (so a self-hosted / custom key shows `custom/<model>`, not the
-  // OpenAI-only `gpt-5-mini`). `gpt-5-mini` is only the placeholder shown
+  // OpenAI-only `gpt-6-luna`). `gpt-6-luna` is only the placeholder shown
   // before the eligible providers resolve.
   const computedDefaultModel = firstEligibleDefaultModel({
     scopes: vk?.scopes ?? [],
@@ -371,7 +371,7 @@ function VirtualKeyDetailPage() {
     availableProjects,
     organizationId: orgId,
   });
-  const snippetModel = snippetModelOverride ?? computedDefaultModel ?? "gpt-5-mini";
+  const snippetModel = snippetModelOverride ?? computedDefaultModel ?? "gpt-6-luna";
 
   // Guardrails are project-scoped: only a VK reachable from exactly one
   // PROJECT scope has a single guardrail surface to edit.

@@ -639,7 +639,7 @@ function TraceQuerySubject({
           <QueryFilterInput
             value={query}
             onChange={onChange}
-            placeholder="e.g. status:error AND model:gpt-5-mini"
+            placeholder="e.g. status:error AND model:gpt-6-luna"
           />
           <HStack gap={1} flexWrap="wrap">
             <Text textStyle="xs" color="fg.muted">

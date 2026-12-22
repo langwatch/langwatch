@@ -3,8 +3,10 @@ import {
   findUnkeyedFilterFields,
 } from "@langwatch/analytics-filters";
 import {
+  findUnmatchableFilterValues,
   TriggerFilterKeyRequiredError,
   TriggerFilterMonitorRequiredError,
+  TriggerFilterValueUnmatchableError,
 } from "@langwatch/automation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -44,6 +46,8 @@ export class TriggerFilterValidationService {
   }): Promise<void> {
     const [unkeyed] = findUnkeyedFilterFields(filters);
     if (unkeyed) throw new TriggerFilterKeyRequiredError(unkeyed);
+    const [unmatchable] = findUnmatchableFilterValues(filters);
+    if (unmatchable) throw new TriggerFilterValueUnmatchableError(unmatchable);
 
     const references = findEvaluationFilterReferences(filters);
     for (const evaluatorId of new Set(references.map((reference) => reference.id))) {
