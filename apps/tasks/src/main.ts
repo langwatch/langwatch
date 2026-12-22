@@ -7,6 +7,7 @@ import { setProcessGlobals } from "@langwatch/process/process-globals";
 import { RedisConnectionService, RedisShutdownService } from "@langwatch/redis-client";
 import { secretLogRedactPaths, SecretsChain, SecretsResolver } from "@langwatch/secrets";
 
+import type { CopyDirection } from "./clickhouse-copy-organization.arguments.ts";
 import {
   processEnvironment,
   resolveTasksConfig,
@@ -57,10 +58,22 @@ const LOCK_FREE_TASKS = new Set([
   "dashboards-demo-seed",
 ]);
 
+/** Built in here with flags of their own, so they are neither in `tasks` nor module tasks. */
+const COPY_ORGANIZATION_TASKS = new Map<string, CopyDirection>([
+  ["clickhouse-copy-organization", "out"],
+  ["clickhouse-copy-organization-back", "back"],
+]);
+
+/** A name this executable does not run itself goes to the module tasks. */
+export function isModuleTaskName(name: string): boolean {
+  return !tasks.has(name) && !COPY_ORGANIZATION_TASKS.has(name);
+}
+
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
 function refuseUnrunnable(argv: readonly string[]): void {
   if (argv.length === 0 || argv.some((name) => !tasks.has(name))) {
-    throw new Error(`Pass task names in order. Available tasks: ${[...tasks.keys()].join(", ")}`);
+    const available = [...tasks.keys(), ...COPY_ORGANIZATION_TASKS.keys()].join(", ");
+    throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
   const leased = argv.some((name) => !LOCK_FREE_TASKS.has(name));
   if (leased && argv.includes("upgrade")) {
@@ -69,6 +82,13 @@ function refuseUnrunnable(argv: readonly string[]): void {
 }
 
 export async function runTasks(argv: readonly string[], input: TaskInput): Promise<void> {
+  // Takes its own flags and no upgrade lease: a copy runs for hours and never holds up a deploy.
+  const direction = COPY_ORGANIZATION_TASKS.get(argv[0] ?? "");
+  if (direction !== undefined) {
+    const { clickhouseCopyOrganization } = await import("./clickhouse-copy-organization.ts");
+    await clickhouseCopyOrganization({ input, args: argv.slice(1), direction });
+    return;
+  }
   if (argv[0] === "upgrade" && argv.length > 1) {
     const { runUpgradeCommand } = await import("./upgrade.ts");
     const exitCode = await runUpgradeCommand({
@@ -160,7 +180,7 @@ async function main(): Promise<void> {
   const abort = () => controller.abort();
   process.once("SIGINT", abort);
   process.once("SIGTERM", abort);
-  if (first !== undefined && !tasks.has(first)) {
+  if (first !== undefined && isModuleTaskName(first)) {
     try {
       // Only module tasks load every module; the migrations stay a small graph.
       const { runModuleTask } = await import("./module-task.ts");

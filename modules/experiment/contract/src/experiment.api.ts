@@ -35,6 +35,11 @@ import type {
   RecordEvaluatorResultInput,
   RecordTargetResultInput,
   StartExperimentRunInput,
+  ListResultFeedbackInput,
+  RemoveResultFeedbackInput,
+  ResultFeedbackEntry,
+  ResultFeedbackList,
+  SetResultFeedbackInput,
 } from "./experiment-run.ts";
 import type { SavedRunAnswer, SavedRunRequest } from "./experiment-workbench-rest.ts";
 import type {
@@ -238,6 +243,21 @@ export interface ExperimentApi {
     runs: ExperimentRun[];
     totalHits: number;
   }>;
+  /** Gives or changes the caller's thumb and comment on one stored output. */
+  setResultFeedback(
+    input: SetResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<ResultFeedbackEntry>;
+  /** Removes the caller's own verdict; anyone else's reads as not found. */
+  removeResultFeedback(
+    input: RemoveResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<void>;
+  /**
+   * The verdicts on a run's outputs that match what the run stored, and traced ones the run has
+   * not stored yet (`isStoredInRun: false`).
+   */
+  listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList>;
   startExperimentRun(input: StartExperimentRunInput): Promise<void>;
   recordTargetResult(input: RecordTargetResultInput): Promise<void>;
   recordEvaluatorResult(input: RecordEvaluatorResultInput): Promise<void>;

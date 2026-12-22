@@ -15,12 +15,14 @@ import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/la
 import type { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
+  nativeClickHouseBaseUrl,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
 import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { load as loadYaml } from "js-yaml";
 import { expect, vi } from "vitest";
 
 import type { DerivedPostgresView } from "../../features/lwql-catalogue/rules/lwql-postgres-catalog-model.rules.ts";
@@ -279,9 +281,28 @@ export interface LangWatchQLClickHouseHarness {
     extraViews?: readonly LangWatchQLViewDefinition[];
     limits?: LangWatchQLResourceLimits;
     sourceDatabase?: string;
+    /** Settings pinned on the restricted profile over what the access model renders. */
+    profileOverrides?: Record<string, string | number>;
   }): Promise<void>;
-  container: StartedClickHouseContainer;
+  /** The server's HTTP endpoint, without credentials or database. */
+  httpUrl: string;
+  /** The server's HTTP endpoint with the administrator's credentials. */
+  connectionUrl: string;
+  /** A further administrative client for a long seed; the caller closes it. */
+  openAdminClient(options?: { requestTimeoutMs?: number }): ClickHouseClient;
+  /** The container, absent when the suite runs on the native server. */
+  container?: StartedClickHouseContainer;
   stop(): Promise<void>;
+}
+
+/** The harness's container, for a suite that execs into it or copies server config files. */
+export function requireContainer(
+  harness: LangWatchQLClickHouseHarness,
+): StartedClickHouseContainer {
+  if (!harness.container) {
+    throw new Error("This suite needs a ClickHouse container; start it without the native server");
+  }
+  return harness.container;
 }
 
 /**
@@ -350,24 +371,68 @@ export const LWQL_CLICKHOUSE_TEST_IMAGE = "clickhouse/clickhouse-server:26.8.34.
  */
 export const UNMAPPED_KEY_HASH = "0".repeat(64);
 
+/** The server a harness talks to: a container, or the native one a developer already runs. */
+interface LangWatchQLServer {
+  httpUrl: string;
+  username: string;
+  password: string;
+  container?: StartedClickHouseContainer;
+  /** Settings every session must carry because the server's default profile lacks them. */
+  sessionPins: Record<string, string | number>;
+}
+
 /**
- * Starts ClickHouse with the server-level prerequisites installed, then applies
- * the shipped provisioning and seeds two tenants' rows.
+ * Settings added to the restricted identity's profile after the access model renders it: the
+ * pins a native server's default profile lacks, and a suite's own measurement overrides.
  */
-export async function startLangWatchQLClickHouse({
-  suite,
-  facts = "fixture",
-  extraConfigFiles = [],
-  image = LWQL_CLICKHOUSE_TEST_IMAGE,
+function profileSettingStatements({
+  names,
+  settings: values,
 }: {
-  suite: string;
-  facts?: LangWatchQLFactTableMode;
-  /** The server image; LangWatchQL's own 26.8 unless a suite pins another. */
-  image?: string;
-  /** Extra server config files to install before ClickHouse starts. */
-  extraConfigFiles?: { name: string; target: string; contents: string }[];
-}): Promise<LangWatchQLClickHouseHarness> {
-  const names = lwqlNamesForSuite(suite);
+  names: LangWatchQLNames;
+  settings: Record<string, string | number>;
+}): string[] {
+  const settings = Object.entries(values).map(([name, value]) =>
+    typeof value === "number" ? `${name} = ${value}` : `${name} = '${value}'`,
+  );
+  if (settings.length === 0) return [];
+  return [`ALTER SETTINGS PROFILE ${names.settingsProfile} ADD SETTINGS ${settings.join(", ")}`];
+}
+
+/** The image's default-profile pins as settings, for a server that does not mount the file. */
+function profilePinSettings(): Record<string, string | number> {
+  const parsed = loadYaml(testClickHouseProfilePins().file.content) as {
+    profiles: { default: Record<string, string | number> };
+  };
+  return parsed.profiles.default;
+}
+
+/**
+ * The developer's native ClickHouse (`LANGWATCH_TEST_CLICKHOUSE_URL`). It already declares the
+ * `custom_` prefix and gives its user access management; the profile pins travel per session.
+ */
+function nativeServer(baseUrl: string): LangWatchQLServer {
+  const url = new URL(baseUrl);
+  const username = decodeURIComponent(url.username) || "default";
+  const password = decodeURIComponent(url.password);
+  url.username = "";
+  url.password = "";
+  url.pathname = "/";
+  return {
+    httpUrl: url.toString().replace(/\/$/, ""),
+    username,
+    password,
+    sessionPins: profilePinSettings(),
+  };
+}
+
+async function containerServer({
+  extraConfigFiles,
+  image,
+}: {
+  extraConfigFiles: { name: string; target: string; contents: string }[];
+  image: string;
+}): Promise<LangWatchQLServer> {
   const accessManagementXml = serverConfig.accessManagementConfigXml({
     administrativeUser: ADMIN_USER,
   });
@@ -422,12 +487,51 @@ export async function startLangWatchQLClickHouse({
     .withReuse()
     .withStartupTimeout(120_000)
     .start();
-
-  const httpUrl = container.getHttpUrl();
-  const admin = createClient({
-    url: httpUrl,
+  return {
+    httpUrl: container.getHttpUrl(),
     username: ADMIN_USER,
     password: ADMIN_PASSWORD,
+    container,
+    sessionPins: {},
+  };
+}
+
+/**
+ * Starts ClickHouse with the server-level prerequisites installed, then applies
+ * the shipped provisioning and seeds two tenants' rows. With `server: "native-when-configured"`
+ * a suite that needs no container runs on `LANGWATCH_TEST_CLICKHOUSE_URL` when it is set.
+ */
+export async function startLangWatchQLClickHouse({
+  suite,
+  facts = "fixture",
+  extraConfigFiles = [],
+  image = LWQL_CLICKHOUSE_TEST_IMAGE,
+  server: serverChoice = "container",
+}: {
+  suite: string;
+  facts?: LangWatchQLFactTableMode;
+  /** The server image; LangWatchQL's own 26.8 unless a suite pins another. */
+  image?: string;
+  /** Extra server config files to install before ClickHouse starts. */
+  extraConfigFiles?: { name: string; target: string; contents: string }[];
+  server?: "container" | "native-when-configured";
+}): Promise<LangWatchQLClickHouseHarness> {
+  const names = lwqlNamesForSuite(suite);
+  const nativeBase =
+    serverChoice === "native-when-configured" ? nativeClickHouseBaseUrl(process.env) : null;
+  const server = nativeBase
+    ? nativeServer(nativeBase)
+    : await containerServer({ extraConfigFiles, image });
+  const { httpUrl, container } = server;
+  const connection = new URL(httpUrl);
+  connection.username = encodeURIComponent(server.username);
+  connection.password = encodeURIComponent(server.password);
+  const connectionUrl = container?.getConnectionUrl() ?? connection.toString().replace(/\/$/, "");
+  const admin = createClient({
+    url: httpUrl,
+    username: server.username,
+    password: server.password,
+    clickhouse_settings: server.sessionPins,
   });
 
   const openedClients: ClickHouseClient[] = [];
@@ -460,7 +564,7 @@ export async function startLangWatchQLClickHouse({
       template: `${MIGRATED_TEMPLATE_PREFIX}${shippedMigrationsDigest()}`,
       supersedes: MIGRATED_TEMPLATE_PREFIX,
       target: factDatabase,
-      build: ({ database, lock }) => runShippedMigrations({ container, database, lock }),
+      build: ({ database, lock }) => runShippedMigrations({ connectionUrl, database, lock }),
     });
   } else {
     await applyAsAdmin(
@@ -480,6 +584,7 @@ export async function startLangWatchQLClickHouse({
     extraViews?: readonly LangWatchQLViewDefinition[];
     limits?: LangWatchQLResourceLimits;
     sourceDatabase?: string;
+    profileOverrides?: Record<string, string | number>;
   }): Promise<void> => {
     const definition = accessModelDefinition.build({
       names,
@@ -490,6 +595,12 @@ export async function startLangWatchQLClickHouse({
       views: opts?.views ?? [...baseViews, ...(opts?.extraViews ?? [])],
     });
     await applyAsAdmin(accessModelDefinition.renderDdl(definition));
+    await applyAsAdmin(
+      profileSettingStatements({
+        names,
+        settings: { ...server.sessionPins, ...opts?.profileOverrides },
+      }),
+    );
   };
 
   // The setup statements carry only the structural objects; the access model is
@@ -512,7 +623,18 @@ export async function startLangWatchQLClickHouse({
     tenantB: TENANT_B,
     lwqlTables,
     factDatabase,
-    container,
+    httpUrl,
+    connectionUrl,
+    openAdminClient(options) {
+      return createClient({
+        url: httpUrl,
+        username: server.username,
+        password: server.password,
+        clickhouse_settings: server.sessionPins,
+        ...(options?.requestTimeoutMs ? { request_timeout: options.requestTimeoutMs } : {}),
+      });
+    },
+    ...(container ? { container } : {}),
     applyAsAdmin,
     applyAccessModel,
     async dropNamedCollection(collection) {
@@ -641,15 +763,15 @@ export const REAL_FACT_TABLES = [
  * of theirs. `CLICKHOUSE_CLUSTER` is unset for the duration.
  */
 async function runShippedMigrations({
-  container,
+  connectionUrl,
   database,
   lock,
 }: {
-  container: StartedClickHouseContainer;
+  connectionUrl: string;
   database: string;
   lock: ClickHouseSchemaLock;
 }): Promise<void> {
-  const url = new URL(container.getConnectionUrl());
+  const url = new URL(connectionUrl);
   url.pathname = `/${database}`;
   const previousCluster = process.env.CLICKHOUSE_CLUSTER;
   delete process.env.CLICKHOUSE_CLUSTER;
@@ -1205,6 +1327,12 @@ export async function seedEveryCatalogSource({
             row[column.name] = 1;
           } else if (column.type.startsWith("DateTime")) {
             row[column.name] = now;
+          } else if (column.type === "Date" || column.type === "Date32") {
+            // Left at its default, 1970-01-01, a day column sits below every twin's floor.
+            row[column.name] = now.slice(0, 10);
+          } else if (column.name === view.dedup.floorColumn && /U?Int32\)?$/.test(column.type)) {
+            // A YYYYMM month floor, as a rollup's partition month is: left at 0, below every floor.
+            row[column.name] = Number(now.slice(0, 7).replace("-", ""));
           } else if (sortKey.has(column.name) && SEEDABLE_KEY_TYPE.test(column.type)) {
             row[column.name] = `${tenant.tenantId}-${column.name}`;
           }
@@ -2329,7 +2457,7 @@ async function postgresAddressFromClickHouse({
   postgres: LangWatchQLPostgresHarness;
 }): Promise<{ host: string; port: number }> {
   const published = { host: "host.docker.internal", port: postgres.container.getPort() };
-  const probe = await harness.container.exec([
+  const probe = await requireContainer(harness).exec([
     "bash",
     "-c",
     `timeout 3 bash -c '</dev/tcp/${published.host}/${published.port}'`,
@@ -2491,7 +2619,7 @@ export async function writeNamedCollectionFile({
   const keys = Object.entries(values)
     .map(([key, value]) => `<${key}>${escaped(String(value))}</${key}>`)
     .join("");
-  await harness.container.copyContentToContainer([
+  await requireContainer(harness).copyContentToContainer([
     {
       content: `<clickhouse><named_collections><${collection}>${keys}</${collection}></named_collections></clickhouse>`,
       target: namedCollectionFilePath(collection),
@@ -2509,6 +2637,6 @@ export async function removeNamedCollectionFile({
   harness: LangWatchQLClickHouseHarness;
   collection: string;
 }): Promise<void> {
-  await harness.container.exec(["rm", "-f", namedCollectionFilePath(collection)]);
+  await requireContainer(harness).exec(["rm", "-f", namedCollectionFilePath(collection)]);
   await harness.admin.command({ query: "SYSTEM RELOAD CONFIG" });
 }

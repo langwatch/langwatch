@@ -78,9 +78,14 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       judge: () => {
         throw new Error("a code evaluator asks no judge");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),
       flags,

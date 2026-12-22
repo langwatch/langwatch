@@ -367,6 +367,20 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And a project on its own decision model, or an install judging through Connect, sends neither
     And the module reads the real search router flag, so the flag alone turns routing on or off
 
+  @unit
+  Scenario: Either flag routes a judged query; the routed flag alone routes yes or no only
+    Given the routed Instant flag is on for the project's organization and the search router flag is off
+    When a statement with only yes or no eval functions is executed
+    Then the query is routed as if the search router flag were on
+    And a statement with a score or category eval function is not routed by the routed flag alone
+    And the search router flag alone still routes the query whatever its questions, as before
+
+  @unit
+  Scenario: A routed query or run needs a search table, or it keeps today's call
+    Given the routed Instant flag is on and the deployed route table sends no search slot to an LLM
+    When a statement with an eval function is executed or a run is created
+    Then it sends no route, so its price, ledger name and kept results are today's
+
   @unit @regression
   Scenario: A project on its own decision model is not held at the routed ceiling
     Given the search router flag is on for the project's organization

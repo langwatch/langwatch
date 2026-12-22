@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
+  llmJudgeFittedStableOf,
   llmJudgeOmissionNoteOf,
   llmJudgeTokenBudgetOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
@@ -116,6 +117,14 @@ function namedContentOf(prompt: string): Set<ContentKey> {
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }
 
+/** A variable the prompt names, other than input, output and contexts, that carries text. */
+function hasNamedVariableText({ prompt, data }: { prompt: string; data: Record<string, unknown> }) {
+  return [...prompt.matchAll(PLACEHOLDER)].some(([, name]) => {
+    if (!name || (CONTENT_KEYS as readonly string[]).includes(name)) return false;
+    return Object.hasOwn(data, name) && textOf(data[name]) !== "";
+  });
+}
+
 /** `{{name}}` in the prompt filled with the value of that name; unknown names stay. */
 function filledPrompt({
   prompt,
@@ -210,6 +219,11 @@ function sectionsOf({
   return sections.join("\n\n");
 }
 
+/** A score some models (gpt-6-luna on Bedrock) send as text, read as its number; else as sent. */
+function numberFromNumericText(value: unknown): unknown {
+  return typeof value === "string" && /^\s*-?\d+(?:\.\d+)?\s*$/.test(value) ? Number(value) : value;
+}
+
 /** The verdict tool's arguments for a result type. */
 export function llmJudgeVerdictSchemaOf({
   resultType,
@@ -227,7 +241,9 @@ export function llmJudgeVerdictSchemaOf({
   if (resultType === "score") {
     return z.object({
       reasoning: REASONING,
-      score: z.number().describe("The final score the instructions ask for."),
+      score: z
+        .preprocess(numberFromNumericText, z.number())
+        .describe("The final score the instructions ask for."),
     });
   }
   const [first, ...rest] = categories.map((category) => category.name);
@@ -252,54 +268,128 @@ export type LlmJudgeRequest =
       schema: z.ZodType<LlmJudgeVerdict>;
       /** What the judge did not see when the content was cut to the max tokens. */
       note?: string | undefined;
+      /** The stable block as sent, which a cache marker covers; empty when there is none. */
+      stableText: string;
     }
   | { kind: "skip"; details: string };
 
+const STABLE_CONTEXT_HEADING =
+  "# Stable context\nThe same on every run; the task below refers to it by name.";
+
+/** The stable variables this run carries, in the order the judge lists them. */
+function stableOf({
+  data,
+  stableVariables,
+}: {
+  data: Record<string, unknown>;
+  stableVariables: readonly string[];
+}): { name: string; text: string }[] {
+  return [...new Set(stableVariables)].flatMap((name) => {
+    if (!Object.hasOwn(data, name)) return [];
+    const value = data[name];
+    const text =
+      name === "contexts"
+        ? contextsTextOf((toLangevalsContexts(value) ?? []).filter((item) => item.trim()))
+        : textOf(value);
+    return text ? [{ name, text }] : [];
+  });
+}
+
+/** The stable block: one section per stable variable, nothing that changes between traces. */
+function stableContextTextOf(stable: readonly { name: string; text: string }[]): string {
+  const sections = stable.map(({ name, text }) => `## ${name}\n${text}`);
+  return [STABLE_CONTEXT_HEADING, ...sections].join("\n\n");
+}
+
 /**
- * The judge call for one run: the evaluator's own prompt as the system turn; the content and
- * the prompt filled with it as the user turn. Content the prompt names is sent and counted once.
+ * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
+ * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
+ * names is sent and counted once; a stable variable is sent once, in the stable block.
  */
 export function llmJudgeRequestOf({
   resultType,
   settings,
   data,
+  stableVariables = [],
+  contextOnly = [],
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
   data: Record<string, unknown>;
+  /** Variables whose value repeats across runs (ADR-249), sent ahead as the cached prefix. */
+  stableVariables?: readonly string[] | undefined;
+  /** Stable variables that are context only: with nothing else, the run has nothing to judge. */
+  contextOnly?: readonly string[] | undefined;
 }): LlmJudgeRequest {
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
-  const content = contentOf(data);
-  if (!content.input && !content.output && content.contexts.length === 0) {
-    return { kind: "skip", details: "No content to evaluate" };
-  }
   const instructions = taskOf({ resultType, settings });
   const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
+  const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
+  const stableSections = stableOf({ data, stableVariables });
+  const sectionNames = new Set(stableSections.map(({ name }) => name));
+  const traceContent = contentOf(
+    Object.fromEntries(Object.entries(data).filter(([name]) => !sectionNames.has(name))),
+  );
+  const stable = llmJudgeFittedStableOf({
+    sections: stableSections,
+    budget,
+    reservedTexts: [system, instructions],
+    perTraceContent:
+      !!traceContent.input || !!traceContent.output || traceContent.contexts.length > 0,
+  });
+  const stableNames = new Set(stable.map(({ name }) => name));
+  const perTrace = Object.fromEntries(
+    Object.entries(data).filter(([name]) => !stableNames.has(name)),
+  );
+  const content = contentOf(perTrace);
+  const judgeable =
+    stable.some(({ name }) => !contextOnly.includes(name)) ||
+    hasNamedVariableText({ prompt: settings.prompt, data: perTrace });
+  if (!content.input && !content.output && content.contexts.length === 0 && !judgeable) {
+    const dropped = stableSections.some(({ name }) => !contextOnly.includes(name));
+    return {
+      kind: "skip",
+      details: dropped
+        ? `The maximum of ${budget} tokens leaves no room for the stable content`
+        : "No content to evaluate",
+    };
+  }
   const named = namedContentOf(settings.prompt);
+  const stableText = stable.length > 0 ? stableContextTextOf(stable) : "";
+  const pointers = Object.fromEntries(
+    stable.map(({ name }) => [name, `"${name}" in the stable context above`]),
+  );
   const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
   const unfilled = taskOf({
     resultType,
     settings,
-    values: placeholderValuesOf({ data, content: blank }),
+    values: { ...placeholderValuesOf({ data: perTrace, content: blank }), ...pointers },
   });
   const fitted = llmJudgeFittedContentOf({
     content,
-    budget: llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model }),
-    reservedTexts: [system, unfilled],
+    budget,
+    reservedTexts: [system, stableText, unfilled],
   });
   if (fitted.kind === "skip") return fitted;
-  const values = placeholderValuesOf({ data, content: fitted.content });
+  const values = {
+    ...placeholderValuesOf({ data: perTrace, content: fitted.content }),
+    ...pointers,
+  };
   const sections = sectionsOf({ content: fitted.content, named });
   const task = taskOf({ resultType, settings, values });
   const text = sections ? `${sections}\n\n# Task\n${task}` : `# Task\n${task}`;
+  const stablePart = stableText
+    ? [{ type: "text" as const, text: stableText, cacheBreakpoint: true as const }]
+    : [];
 
   return {
     kind: "ask",
     system,
-    messages: [{ role: "user", content: [{ type: "text", text }] }],
+    messages: [{ role: "user", content: [...stablePart, { type: "text", text }] }],
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
+    stableText,
     ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
   };
 }

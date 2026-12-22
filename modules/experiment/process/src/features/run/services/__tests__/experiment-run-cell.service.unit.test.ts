@@ -400,6 +400,28 @@ describe("ExperimentRunCellService", () => {
       });
     });
 
+    describe("when its target produced a trace", () => {
+      /** @scenario "A workbench verdict is reported against the trace its target produced" */
+      it("reports the verdict with the target result's trace id", async () => {
+        const { folds, cells } = compose();
+        await planned(folds);
+        engine.answers.set("target_a", {
+          type: "component_state_change",
+          payload: {
+            component_id: "target_a",
+            execution_state: { status: "success", outputs: { output: "4" }, trace_id: "trace_a" },
+          },
+        });
+        succeeds("target_a.exact", { passed: true, score: 1 });
+
+        const executed = await cells.execute(request(0, 1));
+
+        expect(executed.results[0]?.data).toMatchObject({ traceId: "trace_a" });
+        expect(reports).toHaveLength(1);
+        expect(reports[0]).toMatchObject({ evaluatorId: "exact", traceId: "trace_a" });
+      });
+    });
+
     describe("when its evaluator is a saved evaluator", () => {
       /** @scenario "A verdict from a saved evaluator records the evaluator version that judged it" */
       it("reports the verdict with the saved evaluator's latest version", async () => {

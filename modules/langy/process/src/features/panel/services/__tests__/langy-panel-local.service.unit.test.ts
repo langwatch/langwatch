@@ -65,9 +65,16 @@ const card: StoredUserWait = {
 
 function service({
   conversation = sharedByAnother,
+  latestRequestId = null,
+  approved = false,
+  declined = false,
 }: {
   /** The conversation as the caller sees it; null when it is hidden from them. */
   conversation?: LangyConversationDetail | null;
+  /** The conversation's latest recorded request, if any. */
+  latestRequestId?: string | null;
+  approved?: boolean;
+  declined?: boolean;
 } = {}) {
   const touched = vi.fn();
   const requested = vi.fn(async () => {});
@@ -96,7 +103,10 @@ function service({
     presence,
     requests: createApiFixture<LangyPanelLocalMembers["runtime"]["requests"]>({
       findOpenForConversation: async () => [],
-      wasApproved: async () => false,
+      wasApproved: async () => approved,
+      wasDeclined: async () => declined,
+      // Settling as replaced loses to the terminal's approval or refusal.
+      replace: async () => !approved && !declined,
       revokeConversationBindings: touched,
       create: created,
     }),
@@ -115,7 +125,13 @@ function service({
     }),
     conversations: createApiFixture<LangyPanelLocalMembers["conversations"]>({
       findByIdVisible: async () => conversation,
-      getLatestLocalControlRequest: async () => ({ kind: "no_request_recorded" }),
+      getLatestLocalControlRequest: async () =>
+        latestRequestId
+          ? {
+              kind: "recorded" as const,
+              request: { requestId: latestRequestId, expiresAt: 0, approved: false },
+            }
+          : { kind: "no_request_recorded" as const },
     }),
     runtime,
     commands: createApiFixture<LangyPanelLocalMembers["commands"]>({
@@ -242,6 +258,46 @@ describe("asking for the folder again", () => {
       expect(requested).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId, requestId: "request_2", userId: "teammate" }),
       );
+    });
+  });
+
+  describe("given my own conversation whose card renews the request it saw run out", () => {
+    it("records a fresh request while that request is still the latest and unanswered", async () => {
+      const { instance, created } = service({ conversation: owned, latestRequestId: "request_1" });
+
+      const renewed = await instance.renewLocalControlRequest({
+        caller,
+        projectId,
+        conversationId,
+        replacing: "request_1",
+      });
+
+      expect(renewed).toEqual({ expiresAt: "1970-01-01T00:00:01.000Z" });
+      expect(created).toHaveBeenCalled();
+    });
+
+    /** @scenario "A card on screen does not renew a request the terminal already answered" */
+    it.each([
+      { answer: "declined in the terminal", over: { declined: true } },
+      { answer: "approved in the terminal", over: { approved: true } },
+      { answer: "replaced by another card", over: { latestRequestId: "request_9" } },
+    ])("records nothing when the request was $answer", async ({ over }) => {
+      const { instance, created, requested } = service({
+        conversation: owned,
+        latestRequestId: "request_1",
+        ...over,
+      });
+
+      const renewed = await instance.renewLocalControlRequest({
+        caller,
+        projectId,
+        conversationId,
+        replacing: "request_1",
+      });
+
+      expect(renewed).toEqual({ expiresAt: null });
+      expect(created).not.toHaveBeenCalled();
+      expect(requested).not.toHaveBeenCalled();
     });
   });
 });

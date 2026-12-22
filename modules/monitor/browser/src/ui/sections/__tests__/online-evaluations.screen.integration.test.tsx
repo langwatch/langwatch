@@ -6,6 +6,10 @@
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import {
+  OnlineEvaluationReplicateNoteToken,
+  type OnlineEvaluationReplicateNoteProps,
+} from "@langwatch/monitor-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -309,6 +313,53 @@ describe("given a reader replicating an online evaluation", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     });
   });
+
+  describe("when a peer lends the prompt a note", () => {
+    /** @scenario "The replicate prompt shows the follow-up note once another project is picked" */
+    it("shows the lent note only once another project is picked", async () => {
+      declarations.current = uiDeclarations([
+        {
+          name: "automation",
+          installation: {
+            capabilities: {},
+            lends: [
+              {
+                token: OnlineEvaluationReplicateNoteToken,
+                load: async () => ({
+                  default: ({ monitorId }: OnlineEvaluationReplicateNoteProps) => (
+                    <p data-testid="lent-note">note for {monitorId}</p>
+                  ),
+                }),
+              },
+            ],
+          },
+        },
+      ]);
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({
+          copyTargets: [
+            { id: "proj-1", name: "Acme / Web App", canCreate: true },
+            { id: "proj-9", name: "Acme / Batch", canCreate: true },
+          ],
+        }),
+      );
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Replicate to another project"));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByText("Select project"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Web App" }));
+      expect(screen.queryByTestId("lent-note")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox"));
+      await user.click(await screen.findByRole("option", { name: "Acme / Batch" }));
+
+      expect(await screen.findByTestId("lent-note")).toHaveTextContent("note for mon_1");
+    });
+  });
 });
 
 describe("given the performance read failed", () => {
@@ -419,17 +470,75 @@ describe("given a reader who may not manage evaluations", () => {
 describe("given a project with the online evaluation editor on", () => {
   describe("when a reader who may manage evaluations opens the page", () => {
     /** @scenario "The online evaluations page opens the new editor" */
-    it("offers the editor beside New online evaluation and opens its address", async () => {
+    it("opens the templates from New online evaluation, and the drawer from More evaluation types", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
         new FakeMonitorHost({ editorEnabled: true }),
       );
 
-      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: /New editor \(preview\)/ }));
+      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
+      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
+      await user.click(screen.getByRole("button", { name: /More evaluation types/ }));
 
-      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
+      expect(host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
+    });
+  });
+
+  describe("when an evaluation is edited", () => {
+    const codeEvaluator = { id: "evaluator_1", type: "code", config: { code: "x = 1" } };
+    const editable = {
+      query: "SELECT TraceId FROM traces",
+      level: "trace",
+      evaluatorId: "evaluator_1",
+      evaluator: codeEvaluator,
+      preconditions: [],
+    };
+
+    async function edit() {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const rendered = renderWithMonitorHost(
+        <OnlineEvaluationsScreen />,
+        new FakeMonitorHost({ editorEnabled: true }),
+      );
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Edit"));
+      return rendered.host;
+    }
+
+    /** @scenario "With the editor on, an evaluation the editor writes in full opens in the editor" */
+    it("opens a trace-level evaluation with a code judge in the editor", async () => {
+      state.monitors = [monitor(editable)];
+      const host = await edit();
+
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
+    });
+
+    /** @scenario "With the editor on, an evaluation the editor cannot write opens in the drawer" */
+    it.each([
+      ["a conversation-level one set up before queries", { level: "thread", query: null }],
+      ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
+      [
+        "one with a specialised model",
+        {
+          evaluator: {
+            ...codeEvaluator,
+            type: "evaluator",
+            config: { evaluatorType: "azure/content_safety" },
+          },
+        },
+      ],
+      ["one set up before queries", { query: null }],
+    ])("opens %s in the drawer", async (_, overrides) => {
+      state.monitors = [monitor({ ...editable, ...overrides })];
+      const host = await edit();
+
+      expect(host.overlays).toEqual([
+        { drawer: "onlineEvaluation", params: { monitorId: "mon_1" } },
+      ]);
+      expect(host.navigations).toEqual([]);
     });
   });
 });

@@ -258,6 +258,10 @@ func NewRouter(deps RouterDeps) http.Handler {
 		v1beta.Use(DispatchMetaMiddleware())
 		v1beta.Use(CustomerTraceMiddleware())
 		v1beta.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
+		// Google's Decisions API names its model in the body, so it cannot go
+		// through the path-model passthrough below. chi matches the static
+		// route before the wildcard.
+		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -300,6 +304,10 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 
+		if bundle.LangWatchModelsOnly {
+			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
 		model := app.PeekModel(body)
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
@@ -408,6 +416,10 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 			)
 		}
 
+		if bundle.LangWatchModelsOnly {
+			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
 		model := app.PeekModel(body)
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
@@ -485,6 +497,25 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		answerHostedModelsCall(deps, domain.HostedModelsDecisions, call)
+	}
+}
+
+// geminiDecisionsHandler terminates POST /v1beta/decisions (Google's Decisions
+// API) the way decisionsHandler terminates its OpenAI twin: the model comes
+// from the body, the call runs the shared auth, budget, spend, guardrail and
+// trace path, and the key's Gemini provider answers it as it came. A LangWatch
+// key never gets here: the reach middleware refuses it first. Never streams.
+func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		body, ok := readFullBody(deps.Logger, w, r, deps.MaxRequestBodyBytes)
+		if !ok {
+			return
+		}
+		answerRelayedJSON(deps, deps.App.HandleGeminiDecisions, readCall{w: w, r: r, bundle: bundle, body: body})
 	}
 }
 
@@ -1682,6 +1713,28 @@ func listedPricing(p domain.HostedModelPricing) map[string]any {
 	if p.Per1MCharactersUSD != nil {
 		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
 	}
+	if len(p.Tiers) > 0 {
+		out["tiers"] = listedTiers(p.Tiers)
+	}
+	return out
+}
+
+// listedTiers is a tiered price's steps as listed, each with only the fields it names.
+func listedTiers(tiers []domain.HostedModelPriceTier) []map[string]any {
+	out := make([]map[string]any, 0, len(tiers))
+	for _, tier := range tiers {
+		step := map[string]any{"input_per_1m_tokens_usd": tier.InputPer1MTokensUSD}
+		if tier.BelowInputTokens != nil {
+			step["below_input_tokens"] = *tier.BelowInputTokens
+		}
+		if tier.PricingVersion != "" {
+			step["pricing_version"] = tier.PricingVersion
+		}
+		if tier.ChargedFrom != "" {
+			step["charged_from"] = tier.ChargedFrom
+		}
+		out = append(out, step)
+	}
 	return out
 }
 
@@ -2364,6 +2417,8 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrHostedServiceUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrRateLimited, http.StatusTooManyRequests)
 	herr.RegisterStatus(domain.ErrBudgetExceeded, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsRequired, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsExhausted, http.StatusPaymentRequired)
 	herr.RegisterStatus(domain.ErrGuardrailBlocked, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)

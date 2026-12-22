@@ -79,8 +79,8 @@ export function createEvaluatorTestApp(
     workflows?: Partial<WorkflowApi>;
     users?: UserApi;
     auditLog?: AuditLogApi;
-    /** Whether release_online_evaluations_foundations is on; off unless the case says so. */
-    foundations?: boolean;
+    /** Whether release_online_evaluations_editor is on; off unless the case says so. */
+    editorFlag?: boolean;
     flags?: FeatureFlagApi;
   }> = {},
 ): Readonly<{
@@ -116,6 +116,7 @@ export function createEvaluatorTestApp(
         workflows: createApiFixture<WorkflowApi>({
           assertInProject: async () => void 0,
           setWorkflowFlags: async () => void 0,
+          getById: async ({ id }) => ({ id, publishedId: null }) as never,
           ...input.workflows,
         }),
         modelProviders,
@@ -126,7 +127,7 @@ export function createEvaluatorTestApp(
         }),
         flags:
           input.flags ??
-          createApiFixture<FeatureFlagApi>({ isEnabled: async () => input.foundations ?? false }),
+          createApiFixture<FeatureFlagApi>({ isEnabled: async () => input.editorFlag ?? false }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => testPlan(input.plan),
         }),

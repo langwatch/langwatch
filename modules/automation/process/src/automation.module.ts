@@ -6,11 +6,13 @@ import { defineMigrationStep, type MigrationStepRun } from "@langwatch/upgrade/s
 
 import { AutomationModule } from "./app/automation.app.ts";
 import { automationChannels } from "./channels/automation-channels.registry.ts";
+import { automationMicrobatchEventing } from "./eventing/automation-microbatch.pipeline.ts";
 import { automationTraceErasureEventing } from "./eventing/automation-trace-erasure.pipeline.ts";
 import { automationsEventing } from "./eventing/automations.pipeline.ts";
 import { slackClaimReconcileCursorSchema } from "./features/slack/services/automation-slack-claim-reconcile.service.ts";
 import { automationRepositories } from "./repositories/automation-repositories.registry.ts";
 import { triggerJsonTextCheckpointSchema } from "./services/trigger-json-text-unwrap.service.ts";
+import { triggerQueryMigrationCheckpointSchema } from "./services/trigger-query-migration.service.ts";
 import { SlackAlertTask } from "./tasks/slack-alert.task.ts";
 import { createAutomationRest } from "./transport/automation.rest.ts";
 import { automationTrpcTransport } from "./transport/automation.trpc.ts";
@@ -113,7 +115,28 @@ export const automationProcessModule: PublishedProcessModule<
           return { ...counts, dryRun };
         },
       }),
+      defineMigrationStep({
+        id: "automation:triggers-to-queries",
+        kind: "data",
+        mode: "background",
+        description:
+          "Gives each trace automation a statement equal to its filter, only where the two are proven to match the same traces; the rest stay on their filter and are listed in the report with the reason.",
+        // An older image edits filters without the statement and matches by a stale one (ADR-258).
+        needsOldWritersGone: true,
+        after: ["automation:unwrap-trigger-json-text"],
+        run: async ({ checkpoint, dryRun, signal }) => {
+          const resumed = triggerQueryMigrationCheckpointSchema.safeParse(checkpoint.resumeFrom);
+          const counts = await app.migrateTriggersToQueries({
+            ...(resumed.success ? { from: resumed.data } : {}),
+            dryRun,
+            signal,
+            onPage: (report) => checkpoint.save({ report }),
+          });
+          return { ...counts, dryRun };
+        },
+      }),
     ];
   })
   .withEventing(automationsEventing)
+  .withEventing(automationMicrobatchEventing)
   .withEventing(automationTraceErasureEventing);

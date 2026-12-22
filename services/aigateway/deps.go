@@ -48,7 +48,9 @@ type Deps struct {
 	Auth          *authresolver.Service
 	Providers     *providers.BifrostRouter
 	RateLimiter   *ratelimit.Limiter
-	BudgetChecker *budget.Checker
+	// ModelsOrgLimiter holds the LangWatch models safety limit, per organization.
+	ModelsOrgLimiter *ratelimit.Limiter
+	BudgetChecker    *budget.Checker
 	// Voice supervises brokered voice calls and ends them on shutdown.
 	Voice   *voicesession.Manager
 	Policy  *policy.Matcher
@@ -181,6 +183,7 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
 		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
 		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
+		BedrockAllowedRegions:          splitAllowedHosts(cfg.BedrockAllowedRegions),
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
 		CodexRefresher:  cpClient,
@@ -193,6 +196,10 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	limiter, err := ratelimit.New(ratelimit.Options{Metrics: metrics})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("ratelimit init: %w", err)
+	}
+	modelsOrgLimiter, err := ratelimit.New(ratelimit.Options{Metrics: metrics, DimensionPrefix: "models_org_"})
+	if err != nil {
+		return ctx, nil, fmt.Errorf("models org ratelimit init: %w", err)
 	}
 
 	budgetChecker := budget.NewChecker(budget.CheckerOptions{
@@ -301,26 +308,27 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	}
 
 	return ctx, &Deps{
-		Logger:        logger,
-		NodeID:        nodeID,
-		OTel:          otelProvider,
-		TraceBridge:   bridge,
-		TraceRegistry: projectRegistry,
-		ControlPlane:  cpClient,
-		Auth:          authSvc,
-		Providers:     router,
-		RateLimiter:   limiter,
-		BudgetChecker: budgetChecker,
-		Voice:         voice,
-		Policy:        policy.NewMatcher(),
-		Cache:         cacherules.NewEvaluator(),
-		Models:        modelresolver.New(),
-		Health:        probes,
-		Metrics:       metrics,
-		Breaker:       circuits,
-		SpendEmitter:  spendEmitterAdapter,
-		SpendSpool:    spendSpool,
-		SpendDrainer:  spendDrainer,
+		Logger:           logger,
+		NodeID:           nodeID,
+		OTel:             otelProvider,
+		TraceBridge:      bridge,
+		TraceRegistry:    projectRegistry,
+		ControlPlane:     cpClient,
+		Auth:             authSvc,
+		Providers:        router,
+		RateLimiter:      limiter,
+		ModelsOrgLimiter: modelsOrgLimiter,
+		BudgetChecker:    budgetChecker,
+		Voice:            voice,
+		Policy:           policy.NewMatcher(),
+		Cache:            cacherules.NewEvaluator(),
+		Models:           modelresolver.New(),
+		Health:           probes,
+		Metrics:          metrics,
+		Breaker:          circuits,
+		SpendEmitter:     spendEmitterAdapter,
+		SpendSpool:       spendSpool,
+		SpendDrainer:     spendDrainer,
 		// Started here rather than at the top of NewDeps so the one line saying
 		// profiling is on lands wherever the rest of this service's logs do —
 		// `logger` above is the collector-teed one.

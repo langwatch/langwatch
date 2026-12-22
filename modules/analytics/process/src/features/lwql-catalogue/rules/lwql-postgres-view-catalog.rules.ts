@@ -555,7 +555,10 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Config: { source: "config", content: "output" },
       engine: "omit", // published with the engine settings, ADR-234
       WorkflowId: { source: "workflowId" },
+      workflowVersionId: "omit", // exposing it changes the view and needs a reprovision step
       CopiedFromEvaluatorId: { source: "copiedFromEvaluatorId" },
+      TemplateId: { source: "templateId" },
+      TemplateVersion: { source: "templateVersion" },
       ArchivedAt: { source: "archivedAt" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
@@ -1153,6 +1156,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       dailyCapUsd: "omit",
       matchPlan: "omit",
       cappedUntil: "omit",
+      systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
+      batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
     },
   }),
   notifications: defineTableCatalogue({
@@ -1557,6 +1562,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       CustomGraphId: { source: "customGraphId" },
       ResolvedAt: { source: "resolvedAt" },
       openIncidentKey: "omit", // secret
+      groupKey: "omit", // the group values an alert incident opened for, read by automation only
+      sendPendingAt: "omit", // the send lease on an incident's claim, read by automation only
       CreatedAt: { source: "createdAt" },
       UpdatedAt: { source: "updatedAt" },
     },
@@ -1589,6 +1596,10 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       NotificationCadence: { source: "notificationCadence", content: "output" },
       TraceDebounceMs: { source: "traceDebounceMs" },
       CustomGraphId: { source: "customGraphId" },
+      query: "omit", // the trigger's statement, read only by automation
+      matchPlan: "omit", // derived from the statement, read only by automation
+      monitorId: "omit", // the online evaluation a follow-up names, read only by automation
+      queryMigration: "omit", // what the silent migration decided, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

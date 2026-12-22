@@ -5,7 +5,6 @@ import {
   type InstantEvalClassification,
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
-  type InstantEvalJudgeBackendKind,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
@@ -13,14 +12,22 @@ import {
   type InstantEvalJudgeLedgerSpend,
   type InstantEvalJudgeLedgerSpendCopy,
   type InstantEvalJudgeServerConfig,
+  instantEvalJudgeRoutingSettingsOf,
   type InstantEvalJudgeSpendRecord,
+  type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
   type InstantEvalPricing,
+  type InstantEvalRoutedSearchCall,
+  type InstantEvalRoutedSearchCallInput,
+  type InstantEvalJudgeCompletionAnswer,
+  type InstantEvalJudgeCompletionCall,
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
+  isInstantEvalGeminiDecisionsModel,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
+import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { anthropicApiKey, geminiApiKey, openAiApiKey } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
@@ -33,6 +40,7 @@ import {
 import { hostedDecisionsApiKey } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import {
+  gatewayApiKey,
   llmJudgeAnthropicApiKey,
   llmJudgeGeminiApiKey,
   llmJudgeOpenAiApiKey,
@@ -42,23 +50,50 @@ import {
   type InstantEvalJudgeFactsPipeline,
 } from "../eventing/instant-eval-judge-facts.pipeline.ts";
 import {
+  buildInstantEvalJudgeOwnModelSpendPipeline,
+  type InstantEvalJudgeOwnModelSpendPipeline,
+} from "../eventing/instant-eval-judge-own-model-spend.pipeline.ts";
+import {
   buildInstantEvalJudgeSpendPipeline,
   type InstantEvalJudgeSpendPipeline,
 } from "../eventing/instant-eval-judge-spend.pipeline.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
+  instantEvalJudgeRouteIssuesOf,
+  instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
+import { InstantEvalJudgeCompletionService } from "../services/instant-eval-judge-completion.service.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
+import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
+import { InstantEvalJudgeOwnModelUsageService } from "../services/instant-eval-judge-own-model-usage.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
+import { InstantEvalJudgeSpendNotConnectedError } from "../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../services/instant-eval-judge.service.ts";
 import { InstantEvalRateLimiterService } from "../services/instant-eval-rate-limiter.service.ts";
 import { InstantEvalScenarioJudgeService } from "../services/instant-eval-scenario-judge.service.ts";
 
-type InstantEvalJudgeSetup = FeatureSetup<
+/** The setup as the process hands it over: a routing variable may still be malformed. */
+type InstantEvalJudgeConfiguredSetup = FeatureSetup<
   typeof InstantEvalJudgeModule.dependencies,
   InstantEvalJudgeServerConfig,
+  InstantEvalJudgeRepositories,
+  InstantEvalJudgeChannels
+>;
+
+/** The config the judge is built on: routing either read in full or unset (ADR-190 decision 17). */
+type InstantEvalJudgeRoutingConfig = Omit<
+  InstantEvalJudgeServerConfig,
+  "judgeRoutes" | "judgeRoutePricing"
+> & {
+  readonly judgeRoutes: InstantEvalJudgeRouteTable | undefined;
+  readonly judgeRoutePricing: InstantEvalJudgeRoutePricing | undefined;
+};
+
+type InstantEvalJudgeSetup = FeatureSetup<
+  typeof InstantEvalJudgeModule.dependencies,
+  InstantEvalJudgeRoutingConfig,
   InstantEvalJudgeRepositories,
   InstantEvalJudgeChannels
 >;
@@ -66,8 +101,16 @@ type InstantEvalJudgeSetup = FeatureSetup<
 /** Seconds of refill a bucket holds as burst, at the sustained rate. */
 const BUCKET_BURST_SECONDS = 2;
 
+const ownModelSpendLogger = createLogger("langwatch:instant-eval-judge:own-model-spend");
+
 /** The KSUID resource a judge call with no retry key mints its spend id under. */
 const INSTANT_EVAL_JUDGE_KSUID_RESOURCE = "instantevaljudge";
+
+/**
+ * Where a route problem or a routing setting set aside at start is logged, unless the channels
+ * name their own.
+ */
+const defaultLogger = createLogger("langwatch:instant-evals:routes");
 
 /**
  * The Instant Evals judge, a dependency leaf with no peer Api (ADR-174 decision 13). It owns the
@@ -85,6 +128,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   static readonly secrets = {
     classifierApiKey,
     hostedDecisionsApiKey,
+    gatewayApiKey,
     llmJudgeAnthropicApiKey,
     llmJudgeGeminiApiKey,
     llmJudgeOpenAiApiKey,
@@ -97,8 +141,14 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #classifier: InstantEvalClassifierChannel | undefined;
   readonly #judge: InstantEvalJudgeService;
   readonly #scenarioJudge: InstantEvalScenarioJudgeService;
+  readonly #completion: InstantEvalJudgeCompletionService;
   readonly #queryHoldPricing: InstantEvalPricing;
+  readonly #routeTable: InstantEvalJudgeRouteTable;
+  readonly #routePricing: InstantEvalJudgeRoutePricing;
+  readonly #isCloud: boolean;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
+  readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
+  readonly #ownModelSpendHandOff = InstantEvalJudgeOwnModelSpendHandOffService.create();
 
   private constructor(setup: InstantEvalJudgeSetup) {
     const { classifier, decisionModels } = setup.channels;
@@ -106,8 +156,14 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#classifier = classifier;
     const limiter = InstantEvalJudgeModule.limiterOf(setup);
     const routePricing = setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING;
-    const routeTable = setup.config.judgeRoutes ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE;
-    InstantEvalJudgeModule.assertRoutable({ setup, table: routeTable, pricing: routePricing });
+    const routeTable = InstantEvalJudgeModule.routableTableOf({
+      setup,
+      table: setup.config.judgeRoutes ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
+      pricing: routePricing,
+    });
+    this.#routeTable = routeTable;
+    this.#routePricing = routePricing;
+    this.#isCloud = isLangWatchJudgeHost(setup.config);
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -127,16 +183,31 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       classifier,
       decisionModels,
       spend: setup.channels.spend,
+      ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
-      isCloud: isLangWatchJudgeHost(setup.config),
+      isCloud: this.#isCloud,
+      routedSearchCeilingNanoUsd: (input) => {
+        const call = this.#searchCall(input);
+        return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
+      },
       recordSpendPriced: async (fact) => {
         if (!this.#spendCommands) {
-          throw new Error("the Instant Evals judge spend pipeline is not connected");
+          throw new InstantEvalJudgeSpendNotConnectedError(
+            "the Instant Evals judge spend pipeline is not connected",
+          );
         }
         await this.#spendCommands.recordSpendPriced.send(fact);
       },
       mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
       now: nowInstant,
+    });
+    this.#ownModelSpend = buildInstantEvalJudgeOwnModelSpendPipeline({
+      ledger: InstantEvalJudgeOwnModelUsageService.create({
+        spend: setup.channels.spend,
+        logger: ownModelSpendLogger,
+        now: nowInstant,
+        mintRequestId: () => generate(INSTANT_EVAL_JUDGE_KSUID_RESOURCE).toString(),
+      }),
     });
     this.#scenarioJudge = InstantEvalScenarioJudgeService.create({
       judge: this.#judge,
@@ -146,24 +217,59 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       llmJudge: setup.channels.llmJudge,
       limiter,
     });
+    this.#completion = InstantEvalJudgeCompletionService.create({
+      judge: this.#judge,
+      table: routeTable,
+      pricing: routePricing,
+      llmJudge: setup.channels.llmJudge,
+      limiter,
+      searchCall: (input) => this.#searchCall(input),
+    });
   }
 
-  static async create(setup: InstantEvalJudgeSetup): Promise<InstantEvalJudgeModule> {
-    const { classifier } = setup.channels;
+  static async create(setup: InstantEvalJudgeConfiguredSetup): Promise<InstantEvalJudgeModule> {
+    const { classifier, gatewayKeyCheck } = setup.channels;
     if (classifier) {
       setup.resources.own(
         "Instant Evals classifier",
         () => classifier.close?.() ?? Promise.resolve(),
       );
     }
-    return new InstantEvalJudgeModule(setup);
+    if (gatewayKeyCheck) {
+      // At start, not here: the gateway API refuses calls while the process is constructing.
+      setup.resources.ownService({
+        name: "instant-eval-gateway-key-check",
+        start: () => gatewayKeyCheck.verify(),
+        stop: () => void 0,
+      });
+    }
+    return new InstantEvalJudgeModule(InstantEvalJudgeModule.routingSetupOf(setup));
   }
 
   /**
-   * Refuses to boot on a route table it cannot bill or call: every backend a slot can reach needs
-   * a price and, for a configured table, this install's key and channel for its kind.
+   * The setup with a malformed route table or price list set aside, with its partner: logged once
+   * at error under its problem code, and the judge runs unrouted, never refusing start.
    */
-  private static assertRoutable({
+  private static routingSetupOf(setup: InstantEvalJudgeConfiguredSetup): InstantEvalJudgeSetup {
+    const { judgeRoutes, judgeRoutePricing, malformed } = instantEvalJudgeRoutingSettingsOf(
+      setup.config,
+    );
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const { problem, variable, reason } of malformed) {
+      logger.error(
+        { problem, variable },
+        `Instant Evals routing is off: ${variable} ${reason}; the judge runs unrouted, as if INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING were unset`,
+      );
+    }
+    return { ...setup, config: { ...setup.config, judgeRoutes, judgeRoutePricing } };
+  }
+
+  /**
+   * The route table with every backend it cannot bill or call switched off: no price, or, for a
+   * configured table, nothing on this install to call it with. A Gemini decisions model is held
+   * only by the gateway. Each is logged at error; none refuses start (ADR-190 decision 15).
+   */
+  private static routableTableOf({
     setup,
     table,
     pricing,
@@ -171,22 +277,24 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     setup: InstantEvalJudgeSetup;
     table: InstantEvalJudgeRouteTable;
     pricing: InstantEvalJudgeRoutePricing;
-  }): void {
-    const { classifier, hostedDecisions, llmJudge } = setup.channels;
-    const isHeld = (kind: InstantEvalJudgeBackendKind): boolean => {
-      if (kind === "jev") return classifier !== undefined;
-      if (kind === "decisions") return hostedDecisions !== undefined;
-      return llmJudge.isConfigured(kind);
+  }): InstantEvalJudgeRouteTable {
+    const { classifier, hostedDecisions, llmJudge, gatewayKeyCheck } = setup.channels;
+    const isHeld = (backend: InstantEvalJudgeRouteTable["backends"][string]): boolean => {
+      if (backend.kind === "jev") return classifier !== undefined;
+      if (backend.kind !== "decisions") return llmJudge.isConfigured(backend.kind);
+      if (!isInstantEvalGeminiDecisionsModel(backend.model)) return hostedDecisions !== undefined;
+      return hostedDecisions !== undefined && gatewayKeyCheck !== undefined;
     };
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = instantEvalJudgeRouteIssuesOf({
       table,
       pricing,
       ...(setup.config.judgeRoutes ? { isHeld } : {}),
     });
-    if (issues.length === 0) return;
-    throw new Error(
-      `INSTANT_EVAL_JUDGE_ROUTES and INSTANT_EVAL_JUDGE_PRICING cannot route: ${issues.join("; ")}`,
-    );
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const { backend, problem, message } of issues) {
+      logger.error({ problem, backend }, `Instant Evals route: ${message}; that backend is off`);
+    }
+    return instantEvalJudgeRouteTableWithout({ table, backends: issues.map((i) => i.backend) });
   }
 
   private static limiterOf({
@@ -212,6 +320,21 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#queryHoldPricing;
   }
 
+  async routedSearchCall(
+    input: InstantEvalRoutedSearchCallInput,
+  ): Promise<InstantEvalRoutedSearchCall> {
+    return this.#searchCall(input);
+  }
+
+  #searchCall(input: InstantEvalRoutedSearchCallInput): InstantEvalRoutedSearchCall {
+    return instantEvalJudgeSearchCallOf({
+      table: this.#routeTable,
+      pricing: this.#routePricing,
+      isCloud: this.#isCloud,
+      ...input,
+    });
+  }
+
   classify(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
     return this.#judge.classifyOnce(input);
   }
@@ -222,6 +345,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   judgeScenario(input: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer> {
     return this.#scenarioJudge.judge(input);
+  }
+
+  complete(input: InstantEvalJudgeCompletionCall): Promise<InstantEvalJudgeCompletionAnswer> {
+    return this.#completion.complete(input);
   }
 
   async isScenarioJudgeConfigured(): Promise<boolean> {
@@ -236,12 +363,28 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#facts.copyLedgerSpend(input);
   }
 
+  getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal> {
+    return this.#facts.getSpendTotalNanoUsd(input);
+  }
+
   factsPipeline(): InstantEvalJudgeFactsPipeline {
     return buildInstantEvalJudgeFactsPipeline({ facts: this.#facts });
   }
 
   spendPipeline(): InstantEvalJudgeSpendPipeline {
     return buildInstantEvalJudgeSpendPipeline({ facts: this.#facts });
+  }
+
+  /** The pipeline `instant_eval_judge_own_model_spend` registers: usage the ledger threw on. */
+  ownModelSpendPipeline(): InstantEvalJudgeOwnModelSpendPipeline {
+    return this.#ownModelSpend;
+  }
+
+  /** Binds the own model spend pipeline's sender to the calls' hand-off. */
+  connectOwnModelSpendCommands(
+    commands: EventingCommands<InstantEvalJudgeOwnModelSpendPipeline>,
+  ): void {
+    this.#ownModelSpendHandOff.connect(commands);
   }
 
   /** Binds the spend pipeline's own senders; every priced fact goes through them. */

@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  addressesATrace,
   EVALUATION_OUTCOME_OCCURRED_AT_MAX_MS,
   EVALUATION_OUTCOME_TEXT_MAX_LENGTH,
   type EvaluationOutcomeRecordedEventData,
@@ -42,6 +43,14 @@ export function evaluatedTraceRetryAfterMs(waitedMs: number): number {
     : EVALUATED_TRACE_LATER_RETRY_MS;
 }
 
+/** How long a completed evaluation waits for evaluation to write its run, from its event. */
+export const EVALUATION_RUN_WAIT_MS = 15 * 60 * 1000;
+
+/** A run is most often a projection lag behind: look again in seconds, then every minute. */
+export function evaluationRunRetryAfterMs(waitedMs: number): number {
+  return waitedMs < 60 * 1000 ? 5 * 1000 : 60 * 1000;
+}
+
 /** The all-zero id, W3C's invalid trace id, in hex or in UUID form. */
 const ALL_ZERO_TRACE_ID = /^0+(-0+)*$/;
 
@@ -53,9 +62,8 @@ const ALL_ZERO_TRACE_ID = /^0+(-0+)*$/;
 export type EvaluatedTraceWait = "none" | "once" | "ladder";
 
 export function evaluatedTraceWaitOf(traceId: string | null | undefined): EvaluatedTraceWait {
-  const trimmed = traceId?.trim() ?? "";
-  if (trimmed.length === 0) return "none";
-  return ALL_ZERO_TRACE_ID.test(trimmed) ? "once" : "ladder";
+  if (!traceId || !addressesATrace(traceId)) return "none";
+  return ALL_ZERO_TRACE_ID.test(traceId.trim()) ? "once" : "ladder";
 }
 
 /** Evaluator clocks may run ahead of ours; a time further ahead is a bad or hostile clock. */

@@ -135,6 +135,13 @@ Feature: Judge column in Default models
     And with the flag off neither picker lists it
     And the flag is asked of the organization alone, as the Default models drawer asks it
 
+  @integration
+  Scenario: A scenario's judge picker says when a saved LangWatch Judge (preview) is no longer offered
+    Given a scenario judge saved on LangWatch Judge (preview)
+    And the judge preview flag is off for my organization
+    When I open its Judge picker
+    Then a line says LangWatch Judge (preview) is no longer offered here
+
   @unit
   Scenario: Saving LangWatch Judge (preview) as the Judge default stores it as picked
     Given the judge preview flag is on for my organization

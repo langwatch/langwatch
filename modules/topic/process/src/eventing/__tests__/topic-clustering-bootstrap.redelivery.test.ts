@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryTopicRepositories } from "../../repositories/memory/memory.topic.repositories.ts";
 import { TopicClusteringBootstrapService } from "../../services/topic-clustering-bootstrap.service.ts";
 import type { EventingTopicClusteringCommandsService } from "../../services/topic-clustering-commands.service.ts";
+import type { TopicEvaluationAssignmentService } from "../../services/topic-evaluation-assignment.service.ts";
 import { createTopicClusteringProcessingPipeline } from "../topic-clustering-processing.pipeline.ts";
 import type { TopicClusteringSeeds } from "../topic-clustering-seed.intent.ts";
 import type { TopicClusteringDispatchDeps } from "../topic-clustering.intent.ts";
@@ -88,6 +89,7 @@ function bootstrapLanes(): {
         { requestClustering: async (request) => void requests.push(request) },
       ),
     }),
+    evaluationTopics: createApiFixture<Pick<TopicEvaluationAssignmentService, "assign">>({}),
   });
   const lanes = new Map<string, EventSubscriberDefinition>();
   const registry = createApiFixture<
