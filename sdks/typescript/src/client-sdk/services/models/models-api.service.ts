@@ -1,4 +1,4 @@
-import { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
+import   { readFailedBody } from "@/client-sdk/services/_shared/read-failed-body";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
 import { resolveEndpoint, resolveGatewayUrl } from "@/internal/endpoint";
