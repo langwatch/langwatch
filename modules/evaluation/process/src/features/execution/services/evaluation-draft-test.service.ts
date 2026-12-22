@@ -418,8 +418,8 @@ export class EvaluationDraftTestService {
     if (issues.length > 0) throw new MonitorQueryInvalidError(issues);
     const caller = await this.deps.analytics.resolveRunCaller({ userId, projectId });
     const nowMs = this.now();
-    if (batchSchedule && windowMs === undefined) {
-      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs });
+    if (batchSchedule) {
+      const bounds = draftBatchReadOf({ schedule: batchSchedule, nowMs, windowMs });
       return { caller, plan: described.matchPlan, ...bounds };
     }
     const fromMs = nowMs - (windowMs ?? DRAFT_TEST_WINDOW_MS);

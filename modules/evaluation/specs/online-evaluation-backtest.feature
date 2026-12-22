@@ -112,6 +112,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And a backtest asking for more than 50 traces is refused before any read
 
   @unit
+  Scenario: A batch draft's backtest reads the picked window as one period
+    Given a batch-level draft whose query reads the batch's period
+    When the member backtests it on past traces over 30 days
+    Then the period it reads runs from 30 days ago to now, not the latest closed batch period
+
+  @unit
   Scenario: A Test it run keeps its own 7 day window
     When the member tests the draft
     Then both passes read from 7 days ago

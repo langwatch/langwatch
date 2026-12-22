@@ -182,12 +182,14 @@ function ColumnMapping({
   );
 }
 
+/** Agreement colours a compared row; a row with nothing to compare is coloured by its verdict. */
 function agreementTone(
-  row: Pick<OnlineEvaluationBacktestRow, "status" | "agrees">,
+  row: Pick<OnlineEvaluationBacktestRow, "status" | "agrees" | "passed">,
 ): "green" | "red" | "gray" {
   if (row.status === "error") return "red";
-  if (row.agrees === null) return "gray";
-  return row.agrees ? "green" : "red";
+  if (row.agrees !== null) return row.agrees ? "green" : "red";
+  if (row.status !== "processed" || row.passed === null) return "gray";
+  return row.passed ? "green" : "red";
 }
 
 function BacktestRows({ rows }: { rows: readonly OnlineEvaluationBacktestRow[] }) {

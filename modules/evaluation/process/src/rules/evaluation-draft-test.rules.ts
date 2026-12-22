@@ -230,11 +230,17 @@ export function draftBatchScheduleOf(schedule: unknown): MonitorSchedule {
 export function draftBatchReadOf({
   schedule,
   nowMs,
+  windowMs,
 }: {
   schedule: MonitorSchedule;
   nowMs: number;
+  /** A backtest's window, read as one period up to now in place of the latest closed one. */
+  windowMs?: number | undefined;
 }): DraftReadBounds {
-  const period = getLatestClosedBatchWindow({ schedule, nowMs });
+  const period =
+    windowMs === undefined
+      ? getLatestClosedBatchWindow({ schedule, nowMs })
+      : { startMs: nowMs - windowMs, endMs: nowMs };
   return {
     bound: { timeWindow: batchTimeWindowOf(period) },
     shown: { fromMs: period.startMs, toMs: period.endMs },

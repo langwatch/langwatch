@@ -253,6 +253,17 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(result.window.from).toBe("2026-11-22T12:00:00Z");
     });
 
+    /** @scenario "A batch draft's backtest reads the picked window as one period" */
+    it("reads a batch draft over the 30 days up to now, not its latest closed period", async () => {
+      const { backtest, keyPasses, pages } = harness();
+
+      await backtest(inputOf({ draft: { ...DRAFT, level: "batch" } }));
+
+      const period = { start: "2026-11-22T12:00:00.000Z", end: "2026-12-22T12:00:00.000Z" };
+      expect(keyPasses[0]?.timeWindow).toEqual(period);
+      expect(pages[0]?.timeWindow).toEqual(period);
+    });
+
     /** @scenario "A Test it run keeps its own 7 day window" */
     it("leaves a Test it run on its 7 day window", async () => {
       const { tests, keyPasses } = harness();
