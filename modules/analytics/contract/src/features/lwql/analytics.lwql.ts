@@ -347,6 +347,7 @@ export const LWQL_TELEMETRY_CALLERS = [
   "langy",
   "saved_chart",
   "source_presence",
+  "insight_run",
 ] as const;
 /** One door a run can come in by. */
 export type LangWatchQLTelemetryCaller = (typeof LWQL_TELEMETRY_CALLERS)[number];

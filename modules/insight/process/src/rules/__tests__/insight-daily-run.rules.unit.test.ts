@@ -15,6 +15,7 @@ import type { InsightEntry } from "@langwatch/insight-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  boardCheckInsightId,
   dailyRunConversationTitle,
   dailyRunReplay,
   dailyRunWindows,
@@ -99,6 +100,16 @@ describe("the ids a run derives", () => {
     expect(runInsightId(at)).toBe(id);
     expect(runInsightId({ ...at, position: 1 })).not.toBe(id);
     expect(runInsightId({ ...at, runId: "run-2" })).not.toBe(id);
+  });
+
+  it("names a board check's card by its key, and never as a finding of the run", () => {
+    const at = { scheduleId: "schedule-1", runId: "run-1" };
+    const id = boardCheckInsightId({ ...at, key: "0" });
+
+    expect(boardCheckInsightId({ ...at, key: "0" })).toBe(id);
+    expect(boardCheckInsightId({ ...at, key: "1" })).not.toBe(id);
+    expect(boardCheckInsightId({ ...at, runId: "run-2", key: "0" })).not.toBe(id);
+    expect(runInsightId({ ...at, position: 0 })).not.toBe(id);
   });
 });
 

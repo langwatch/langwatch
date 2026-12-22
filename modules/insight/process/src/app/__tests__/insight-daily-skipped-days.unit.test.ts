@@ -55,6 +55,8 @@ describe("given a member with analytics:view and a board with widgets", () => {
   describe("when the project took no trace since the run's window began", () => {
     beforeEach(() => {
       installed.world.hasNewTraces = false;
+      installed.world.hasReceivedTraces = false;
+      installed.world.langy.runConversations = ["conversation-of-a-run"];
     });
 
     /** @scenario "A run on a project with no new traces asks Langy nothing" */
@@ -73,7 +75,14 @@ describe("given a member with analytics:view and a board with widgets", () => {
           projectId: PROJECT,
           source: "trace",
           since: dailyRunWindows({ slot, timezone: "UTC" }).window.start,
-          excludeOrigins: ["langy"],
+          excludeOrigins: [],
+          excludeConversationIds: ["conversation-of-a-run"],
+        },
+      ]);
+      expect(installed.langy.runConversationAsks).toEqual([
+        {
+          projectId: PROJECT,
+          since: dailyRunWindows({ slot, timezone: "UTC" }).previous.start,
         },
       ]);
       expect((await schedule.settingOf()).lastRun).toMatchObject({
@@ -108,16 +117,82 @@ describe("given a member with analytics:view and a board with widgets", () => {
     });
   });
 
-  describe("when the project's only new traces are Langy's own turns", () => {
+  describe("when the project's only new traces are Langy's", () => {
     beforeEach(() => {
       installed.world.newTraceOrigins = ["langy"];
     });
 
-    /** @scenario "A project whose only new traces are Langy's own asks Langy nothing" */
-    it("records nothing with no_new_traces and asks Langy nothing", async () => {
+    /** @scenario "A project whose only new traces are the insight runs' own asks Langy nothing" */
+    it("records nothing with no_new_traces when a run left them", async () => {
+      installed.world.newLangyConversationId = "conversation-of-a-run";
+      installed.world.langy.runConversations = ["conversation-of-a-run"];
+
       await schedule.runDay({ day: 0 });
 
       expect(installed.langy.starts).toEqual([]);
+      expect((await schedule.settingOf()).lastRun).toMatchObject({
+        outcome: "nothing",
+        reason: "no_new_traces",
+      });
+    });
+
+    /** @scenario "A person's own chat with Langy counts as new traces" */
+    it("asks Langy when a person's chat left them", async () => {
+      installed.world.langy.runConversations = ["conversation-of-a-run"];
+
+      await schedule.runDay({ day: 0 });
+
+      expect(installed.langy.starts).toHaveLength(1);
+    });
+
+    /** @scenario "When the runs' conversations cannot be read, all of Langy's traces are left out" */
+    it("leaves all of them out when the runs' conversations cannot be read", async () => {
+      installed.world.langy.runConversations = new Error("no store");
+
+      await schedule.runDay({ day: 0 });
+
+      expect(installed.lwql.traceAsks[0]).toMatchObject({
+        excludeOrigins: ["langy"],
+        excludeConversationIds: [],
+      });
+      expect(installed.langy.starts).toEqual([]);
+      expect((await schedule.settingOf()).lastRun).toMatchObject({
+        outcome: "nothing",
+        reason: "no_new_traces",
+      });
+    });
+  });
+
+  describe("when a project that has sent traces before sent none", () => {
+    beforeEach(() => {
+      installed.world.hasNewTraces = false;
+    });
+
+    /** @scenario "A project that stopped sending traces gets one card for the board" */
+    it("files one card, records the run as filed and asks Langy nothing", async () => {
+      await schedule.runDay({ day: 0 });
+      const insights = await installed.app.findInsights({ projectId: PROJECT, userId: MEMBER });
+
+      expect(insights).toMatchObject([
+        { title: "No new traces are reaching this project", source: null, filedVia: "run" },
+      ]);
+      expect(installed.langy.starts).toEqual([]);
+      expect((await schedule.settingOf()).lastRun).toMatchObject({
+        outcome: "filed",
+        reason: null,
+        filedCount: 1,
+        conversationId: null,
+      });
+    });
+
+    /** @scenario "A board problem is not filed again while its card is open" */
+    it("files nothing the next day, while that card is open", async () => {
+      await schedule.runDay({ day: 0 });
+      await schedule.runDay({ day: 1 });
+
+      expect(await installed.app.findInsights({ projectId: PROJECT, userId: MEMBER })).toHaveLength(
+        1,
+      );
       expect((await schedule.settingOf()).lastRun).toMatchObject({
         outcome: "nothing",
         reason: "no_new_traces",
@@ -197,6 +272,7 @@ describe("given a member who lost analytics:view, with their daily run on for a 
       await runDays({ from: 0, to: 5 });
       installed.world.readers.add(MEMBER);
       installed.world.hasNewTraces = false;
+      installed.world.hasReceivedTraces = false;
 
       await schedule.runDay({ day: 6 });
 

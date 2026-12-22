@@ -478,9 +478,42 @@ asks the process of each one with no wake armed to arm itself (`rearm_requested`
 process arms from its own setting, takes the row's only when it never had one, and
 stays off when the person turned it off since. A pass changes no setting.
 
+**A run checks the board itself before it asks Langy.** After the gate it runs each widget's
+stored queries over the run's window, as the person and with no model call. A query that
+fails for everyone until it is changed files a card on its widget. An allowlist of error
+codes decides that, so a limit or an outage files nothing. Nor does a refusal whose every
+reason may be the person's own access: a view or a field they may not see, a wildcard over
+withheld fields, or a reason that cannot be read. More than three newly broken widgets share
+one card for the board. A project that took traces before and none in the window, the runs'
+own included, gets one card too, unless a widget on the board names another project.
+A result with nothing in it is no problem by itself. When
+every query of a widget ran and came back empty, on a project with new traces, the run asks
+which attributes that no trace has had in the 30 days before the window's end empty those
+queries by themselves (`AnalyticsApi.findLangWatchQLUnseenAttributes`), and files a card
+that names them. An attribute does so when a filter requires it, or when nothing but such
+attributes is shown. One that is only excluded, a fallback, or shown beside other data files
+nothing. It does not ask when a query failed or was not run, or reads another project. On a
+board that may read more than the run's own project, by its Data from or its home's default,
+the check files only what is wrong with a query's own text, since its queries run in the run's
+project and that project's data says nothing of the board's. A
+query that could call a judge model, or that takes a value with no default, is not run. The
+check runs one query at a time, stops at the project's per-minute limit, which it shares
+with members, and reads for at most a minute. Each card has a key that starts with
+`board-check:`, which no key of Langy's can. A problem is not filed while its card is open,
+whenever that card was filed, and is filed again by a later run once that card is done or
+expired. A run carried out again files nothing its earlier attempt filed, even when the
+person has marked that card done. While the card for many widgets is open, no widget gets a
+card of its own. The cards are never renewed and are left out of the brief, and they do not
+count towards the person's maximum. The run's count includes them however it ends, and a run
+that found nothing else is recorded as `filed`. A check that fails is logged, and the run
+goes on.
+
 **A project that took no trace costs no model call.** After the gate and before Langy,
 a run asks the analytics module once for the project's newest trace since the start of
-the run's window (`AnalyticsApi.findLastOccurredAt`). None ends the run as `nothing`
+the run's window (`AnalyticsApi.findLastOccurredAt`). The insight runs' own traces are left
+out, by the conversations Langy says runs started since a day before the window
+(`LangyApi.findRunConversationIds`); a person's chat with Langy counts. If those cannot be
+read, all of Langy's traces are left out. None ends the run as `nothing`
 with the reason `no_new_traces`: Langy is never called. This is an assumption the owner
 may overrule. It is `nothing` and not `skipped`, because a skipped day counts towards
 turning the schedule off (below) and a quiet project is no fault of its person. The
