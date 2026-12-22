@@ -809,29 +809,6 @@ describe("given a new online evaluation", () => {
     expect(prompt).toHaveAccessibleName("Prompt");
   });
 
-  /** @scenario "Renaming a variable renames it in the judge's prompt" */
-  it("rewrites {{output}} to {{answer}} when the query renames output", async () => {
-    renderNew();
-    await pickEngine("llm_judge");
-    await setPrompt("Is {{output}} polite? Read {{input}} too.");
-    await user().click(screen.getByText("Query", { selector: "span" }));
-    const typeQuery = async (value: string) => {
-      fireEvent.change(screen.getByTestId("query-statement"), { target: { value } });
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-      });
-    };
-    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces");
-    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces");
-
-    const prompt = (await screen.findByTestId("judge-prompt")) as HTMLTextAreaElement;
-    await waitFor(() => expect(prompt.value).toBe("Is {{answer}} polite? Read {{input}} too."));
-    expect(prompt).toHaveAttribute("data-variables", "input,answer");
-  });
-
-  /** @scenario "Code is written in the workflow code editor" */
-  it("hands the lent code editor the query's variables as its inputs", async () => {
-    renderNew();
   /** @scenario "An LLM judge's prompt has a small switch in its corner to write messages instead" */
   it("switches the prompt to messages, with the prompt as the system message", async () => {
     renderNew();
@@ -939,6 +916,29 @@ describe("given a new online evaluation", () => {
     expect(screen.getByText("Write each message, or remove the empty one.")).toBeInTheDocument();
   });
 
+  /** @scenario "Renaming a variable renames it in the judge's prompt" */
+  it("rewrites {{output}} to {{answer}} when the query renames output", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite? Read {{input}} too.");
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    const typeQuery = async (value: string) => {
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value } });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+    };
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces");
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces");
+
+    const prompt = (await screen.findByTestId("judge-prompt")) as HTMLTextAreaElement;
+    await waitFor(() => expect(prompt.value).toBe("Is {{answer}} polite? Read {{input}} too."));
+    expect(prompt).toHaveAttribute("data-variables", "input,answer");
+  });
+
+  /** @scenario "Code is written in the workflow code editor" */
+  it("hands the lent code editor the query's variables as its inputs", async () => {
+    renderNew();
     await pickEngine("code");
     expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
   });
@@ -996,9 +996,9 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("llm_judge");
     const engine = screen.getByTestId("how-to-judge");
-    expect(engine).toHaveTextContent(
-      "Put {{input}}, {{output}} in the prompt where the judge should read them.",
-    );
+    expect(engine).not.toHaveTextContent("where the judge should read them");
+    await setPrompt("Is {{output}} polite?");
+    expect(engine).toHaveTextContent("Put {{input}} in the prompt where the judge should read it.");
     expect(engine).toHaveTextContent("A trace with nothing to judge");
     expect(engine).not.toHaveTextContent("Click an answer");
     expect(engine).not.toHaveTextContent("query's variables");
@@ -1507,22 +1507,27 @@ describe("given Save on a new evaluation", () => {
   });
 
   /** @scenario "Deterministic says why it is off where checks do not run every minute" */
-  it("says why Deterministic is off", () => {
+  it("says why Deterministic is off", async () => {
     renderNew();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
-    expect(screen.getByTestId("engine-note")).toHaveTextContent(
-      "Deterministic needs checks that run every minute, which this project does not have.",
-    );
+    await user().hover(screen.getByTestId("engine-hint-query"));
+    expect(
+      await screen.findByText(
+        "Deterministic needs checks that run every minute, which this project does not have.",
+      ),
+    ).toBeInTheDocument();
   });
 
   /** @scenario "Specialised model opens the form for ready-made evaluators" */
   it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
     const view = renderNew({ editorEnabled: true });
-    const note = screen.getByTestId("engine-note");
-    expect(note).toHaveTextContent(
-      "Specialised model opens the form for ready-made evaluators, such as RAG checks and content safety.",
-    );
-    expect(note).not.toHaveTextContent(/cannot be set up/);
+    await user().hover(screen.getByTestId("engine-hint-specialised"));
+    expect(
+      await screen.findByText(
+        "Opens the form for ready-made evaluators, such as RAG checks and content safety.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
     await user().click(screen.getByTestId("engine-specialised"));
     expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
@@ -2001,7 +2006,9 @@ describe("given a saved online evaluation", () => {
     renderNew();
     const row = screen.getByTestId("follow-up-actions");
     for (const box of within(row).getAllByRole("checkbox")) expect(box).toBeDisabled();
-    expect(row).toHaveTextContent("Follow-up actions cannot be set up here yet.");
+    expect(row).toHaveTextContent("These cannot be set up here yet.");
+    expect(row).toHaveTextContent(/^Follow-up/);
+    expect(row).not.toHaveTextContent("Follow-up actions");
   });
 
   /** @scenario "Uses version picks the label the evaluation follows" */
@@ -2090,10 +2097,7 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.getByTestId("engine-note")).toHaveTextContent(
-      "Specialised model opens the form for ready-made evaluators",
-    );
-    expect(screen.getByTestId("engine-note")).not.toHaveTextContent("Deterministic");
+    expect(screen.queryByTestId("engine-hint-query")).toBeNull();
   });
 
   /** @scenario "Deterministic over the default query asks for a true or false column" */
@@ -2600,7 +2604,7 @@ describe("given a peer lends the follow-up actions row", () => {
     lendFollowUps({ refuses: false });
     const row = screen.getByTestId("follow-up-actions");
     expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
-    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+    expect(row).not.toHaveTextContent("These cannot be set up here yet.");
   });
 
   it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {

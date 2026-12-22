@@ -35,6 +35,8 @@ import {
   codeForVariables,
   isMessagesJudge,
   isStarterCode,
+  judgePromptText,
+  promptVariablesOf,
   withPromptMode,
   withResultType,
   type JudgeDraft,
@@ -182,6 +184,8 @@ function JudgeBody({
 }) {
   const promptError = issueOf(issues, "prompt");
   const promptErrorId = useId();
+  const read = promptVariablesOf(judgePromptText(judge));
+  const unread = variables.filter((name) => !read.includes(name));
   const resultType = (
     <SegmentedControl
       size="xs"
@@ -207,7 +211,7 @@ function JudgeBody({
       ) : (
         <RowField label="Model">
           <HStack gap={2} flexWrap="wrap">
-            <Box flex="none" width="264px" maxWidth="100%">
+            <Box flex="1 1 180px" minWidth="180px" maxWidth="264px">
               <Lent
                 of={ModelSelectorToken}
                 props={{
@@ -257,14 +261,16 @@ function JudgeBody({
         {promptError ? (
           <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>
         ) : (
-          <Field.HelperText>
-            <VariablesHint
-              variables={variables}
-              lead="Put"
-              tail=" in the prompt where the judge should read them."
-              nameOf={(name) => `{{${name}}}`}
-            />
-          </Field.HelperText>
+          unread.length > 0 && (
+            <Field.HelperText>
+              <VariablesHint
+                variables={unread}
+                lead="Put"
+                tail={` in the prompt where the judge should read ${unread.length === 1 ? "it" : "them"}.`}
+                nameOf={(name) => `{{${name}}}`}
+              />
+            </Field.HelperText>
+          )
         )}
       </RowField>
 

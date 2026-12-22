@@ -164,3 +164,62 @@ export function langyFeedbackQuestionOf({
     "Read those traces and suggest how to change the prompt so it judges them the way I expect.",
   ].join("\n");
 }
+
+/** One message of a conversation transcript, as an opened Test it row shows it. */
+export type ReadableTurn = Readonly<{
+  role: "user" | "assistant" | "system" | "error";
+  text: string;
+}>;
+
+/** A variable the judge read, in the shape an opened row shows it to a person. */
+export type ReadableVariable =
+  | Readonly<{ kind: "turns"; turns: readonly ReadableTurn[] }>
+  | Readonly<{ kind: "json"; data: unknown }>
+  | Readonly<{ kind: "text"; text: string }>;
+
+const ROLE_MARK = /^(?:\*\*(User|Assistant|Error):\*\*|##\s+(System))\s*(.*)$/;
+
+function parsedJsonOf(text: string): unknown {
+  const trimmed = text.trim();
+  if (!/^[[{]/.test(trimmed)) return undefined;
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A transcript's messages, its headings, metadata bullets and turn headers dropped. */
+function turnsOfTranscript(text: string): ReadableTurn[] {
+  const turns: { role: ReadableTurn["role"]; lines: string[] }[] = [];
+  for (const line of text.split("\n")) {
+    const mark = ROLE_MARK.exec(line.trim());
+    if (mark) {
+      const role = (mark[1] ?? mark[2] ?? "").toLowerCase() as ReadableTurn["role"];
+      turns.push({ role, lines: mark[3] ? [mark[3]] : [] });
+      continue;
+    }
+    const current = turns.at(-1);
+    if (current === undefined || TRANSCRIPT_FRAME.test(line.trim())) continue;
+    current.lines.push(line);
+  }
+  return turns
+    .map(({ role, lines }) => ({ role, text: lines.join("\n").trim() }))
+    .filter((turn) => turn.text !== "");
+}
+
+/** Reads a variable for a person: a transcript as its messages, JSON as a tree, else its text. */
+export function readableVariableOf(value: unknown): ReadableVariable {
+  if (typeof value === "object" && value !== null) return { kind: "json", data: value };
+  if (typeof value !== "string") {
+    return {
+      kind: "text",
+      text: value === null || value === undefined ? "empty" : JSON.stringify(value),
+    };
+  }
+  const json = parsedJsonOf(value);
+  if (json !== undefined) return { kind: "json", data: json };
+  const turns = turnsOfTranscript(value);
+  if (turns.length > 0) return { kind: "turns", turns };
+  return { kind: "text", text: value.trim() === "" ? "empty" : value.trim() };
+}

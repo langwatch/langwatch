@@ -33,12 +33,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the editor is shown where checks that run every minute are not available
     When the editor opens
     Then Deterministic is dimmed and cannot be picked
-    And one line under the tiles says Deterministic needs checks that run every minute
+    And hovering its tile says Deterministic needs checks that run every minute
 
   @integration
   Scenario: Specialised model opens the form for ready-made evaluators
     When the editor opens
-    Then one line under the tiles says ready-made evaluators such as RAG checks and content safety are set up in their own form
+    Then hovering Specialised model says ready-made evaluators such as RAG checks and content safety are set up in their own form
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
     Then the online evaluation drawer opens for a new evaluation
@@ -693,7 +693,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: The judge's prompt and answers say what to do in plain words
     When LLM judge is picked
-    Then the prompt hint says to put {{input}} and {{output}} where the judge should read them
+    Then the default prompt, which reads {{input}} and {{output}}, shows no hint under it
+    When the prompt stops reading {{input}}
+    Then the prompt hint says to put {{input}} where the judge should read it
     And the answers say when a trace is skipped, with no line on clicking them
 
   @integration
@@ -701,6 +703,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the editor opens
     Then the follow-up actions are shown but cannot be ticked
     And a line under them says they cannot be set up here yet
+    And the row is labelled Follow-up, which reads right for one action or several
 
   @integration
   Scenario: Uses version picks the label the evaluation follows
@@ -739,3 +742,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a conversation variable whose transcript opens with a heading and a list of totals
     Then the row's snippet is the messages' text without the heading and totals
     And a row whose variables are only input and output has no snippet
+
+  @unit
+  Scenario: An opened Test it row reads its variables for a person
+    Given a judged row whose variables are a conversation transcript, a JSON object and a plain text
+    Then the transcript reads as its messages, each with its role, without the heading, totals or turn headers
+    And the JSON reads as a tree rather than one line of text
+    And the plain text reads as it is, an empty one as "empty"

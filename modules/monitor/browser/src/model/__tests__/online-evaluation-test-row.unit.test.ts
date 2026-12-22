@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   langyFeedbackQuestionOf,
   matchingSnippetOf,
+  readableVariableOf,
   skipWordsOf,
   testRowLinesOf,
 } from "../online-evaluation-test-row.ts";
@@ -42,6 +43,52 @@ describe("matchingSnippetOf", () => {
   /** @scenario "A conversation row's snippet drops the transcript's markdown frame" */
   it("has no snippet when the variables are only input and output", () => {
     expect(matchingSnippetOf({ input: "hi", output: "hello" })).toBeUndefined();
+  });
+});
+
+describe("readableVariableOf", () => {
+  /** @scenario "An opened Test it row reads its variables for a person" */
+  it("reads a transcript as its messages with their roles", () => {
+    const transcript = [
+      "# Conversation `c-1`",
+      "- **Turns:** 2",
+      "## System",
+      "You help with orders.",
+      "## Turn 1 · 2026-12-01T10:00:00Z · gpt · 1.2s",
+      "**User:**",
+      "",
+      "Where is my order 4471?",
+      "**Assistant:**",
+      "",
+      "It ships tomorrow.",
+      "---",
+    ].join("\n");
+    expect(readableVariableOf(transcript)).toEqual({
+      kind: "turns",
+      turns: [
+        { role: "system", text: "You help with orders." },
+        { role: "user", text: "Where is my order 4471?" },
+        { role: "assistant", text: "It ships tomorrow." },
+      ],
+    });
+  });
+
+  /** @scenario "An opened Test it row reads its variables for a person" */
+  it("reads JSON as a tree and plain text as it is", () => {
+    expect(readableVariableOf({ order_id: 4471 })).toEqual({
+      kind: "json",
+      data: { order_id: 4471 },
+    });
+    expect(readableVariableOf('{"status":"shipped"}')).toEqual({
+      kind: "json",
+      data: { status: "shipped" },
+    });
+    expect(readableVariableOf("Returns take 5 days")).toEqual({
+      kind: "text",
+      text: "Returns take 5 days",
+    });
+    expect(readableVariableOf("  ")).toEqual({ kind: "text", text: "empty" });
+    expect(readableVariableOf(3)).toEqual({ kind: "text", text: "3" });
   });
 });
 

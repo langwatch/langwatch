@@ -93,9 +93,9 @@ function SampleControl({
 function FollowUpActions({ isBatch }: { isBatch: boolean }) {
   return (
     <EditorRow
-      label="Follow-up actions"
+      label="Follow-up"
       testId="follow-up-actions"
-      helper="Follow-up actions cannot be set up here yet."
+      helper="These cannot be set up here yet."
     >
       {(isBatch ? BATCH_FOLLOW_UPS : FOLLOW_UPS).map((action) => (
         <HStack
@@ -176,7 +176,7 @@ export function WhenItRunsSection({
         )}
 
         {followUps ? (
-          <EditorRow label="Follow-up actions" testId="follow-up-actions">
+          <EditorRow label="Follow-up" testId="follow-up-actions">
             {followUps}
           </EditorRow>
         ) : (

@@ -5,6 +5,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Lent, useLentOperations } from "@langwatch/browser-host/lent";
+import { JsonValuePreview } from "@langwatch/design-system/json-value-preview";
 import {
   Alert,
   Badge,
@@ -33,6 +34,7 @@ import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.
 import {
   langyFeedbackQuestionOf,
   matchingSnippetOf,
+  readableVariableOf,
   skipWordsOf,
   testRowLinesOf,
 } from "../../model/online-evaluation-test-row.ts";
@@ -125,8 +127,39 @@ function isBooleanLabel(label: string | null): boolean {
 
 const TONE_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
 
-function variableText(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+const ROLE_WORDS = { user: "User", assistant: "Assistant", system: "System", error: "Error" };
+
+/** One variable as a person reads it: a transcript's messages, a JSON tree, or its text. */
+function ReadableValue({ value }: { value: unknown }) {
+  const readable = readableVariableOf(value);
+  if (readable.kind === "json") {
+    return <JsonValuePreview data={readable.data} maxHeight="200px" foldable />;
+  }
+  if (readable.kind === "text") {
+    return (
+      <Text textStyle="sm" whiteSpace="pre-wrap" wordBreak="break-word">
+        {readable.text}
+      </Text>
+    );
+  }
+  return (
+    <VStack align="stretch" gap={2} maxHeight="280px" overflowY="auto">
+      {readable.turns.map((turn, index) => (
+        <VStack key={index} align="stretch" gap={0.5}>
+          <Text
+            textStyle="2xs"
+            fontWeight="semibold"
+            color={turn.role === "error" ? "fg.error" : "fg.muted"}
+          >
+            {ROLE_WORDS[turn.role]}
+          </Text>
+          <Text textStyle="sm" whiteSpace="pre-wrap" wordBreak="break-word">
+            {turn.text}
+          </Text>
+        </VStack>
+      ))}
+    </VStack>
+  );
 }
 
 function TraceDetail({
@@ -145,48 +178,33 @@ function TraceDetail({
       paddingTop={1}
       data-testid={`test-detail-${trace.traceId}`}
     >
-      <VStack
-        align="stretch"
-        gap={1.5}
-        borderWidth="1px"
-        borderRadius="md"
-        bg="bg.panel"
-        paddingX={3}
-        paddingY={2}
-      >
-        {Object.entries(trace.variables).map(([name, value]) => (
-          <VStack key={name} align="stretch" gap={0.5}>
-            <Text textStyle="2xs" fontFamily="mono" fontWeight="semibold" color="orange.fg">
-              {`{{${name}}}`}
-            </Text>
-            <Box
-              as="pre"
-              textStyle="xs"
-              fontFamily="mono"
-              whiteSpace="pre-wrap"
-              wordBreak="break-word"
-              maxHeight="160px"
-              overflowY="auto"
-              borderLeftWidth="2px"
-              borderColor="orange.solid"
-              bg="orange.solid/8"
-              borderRightRadius="sm"
-              paddingX={2}
-              paddingY={1}
-            >
-              {variableText(value)}
-            </Box>
-          </VStack>
-        ))}
-      </VStack>
       {trace.details && (
-        <Text textStyle="xs" color="fg.muted" whiteSpace="pre-wrap">
-          <Text as="span" fontWeight="semibold" color="fg">
+        <Text textStyle="sm" whiteSpace="pre-wrap">
+          <Text as="span" fontWeight="semibold">
             Why:{" "}
           </Text>
           {trace.status === "skipped" ? skipWordsOf(trace.details) : trace.details}
         </Text>
       )}
+      <VStack
+        align="stretch"
+        gap={3}
+        borderWidth="1px"
+        borderColor="border.muted"
+        borderRadius="md"
+        bg="bg.subtle"
+        paddingX={3}
+        paddingY={2.5}
+      >
+        {Object.entries(trace.variables).map(([name, value]) => (
+          <VStack key={name} align="stretch" gap={1}>
+            <Text textStyle="xs" fontWeight="medium" color="fg.muted">
+              {name}
+            </Text>
+            <ReadableValue value={value} />
+          </VStack>
+        ))}
+      </VStack>
       <Text textStyle="2xs" color="fg.subtle">
         Trace {trace.traceId}
         {canViewCost && trace.costUsd !== null ? ` · ${USD.format(trace.costUsd)}` : ""}
@@ -385,7 +403,7 @@ function TraceRows({
             _last={{ borderBottomWidth: 0 }}
             bg={isOpen && fails ? "red.subtle/40" : undefined}
           >
-            <Box paddingX={3} paddingY={2} data-testid={`test-trace-${trace.traceId}`}>
+            <Box paddingX={3} paddingY={1.5} data-testid={`test-trace-${trace.traceId}`}>
               <Lent
                 of={TraceListRowToken}
                 props={{
@@ -538,7 +556,7 @@ function TestToolbar({
 }) {
   return (
     <HStack justify="space-between" gap={2} minHeight="32px">
-      <Text textStyle="xs" color="fg.muted">
+      <Text textStyle="xs" color="fg.muted" truncate minWidth={0}>
         {windowLine}
       </Text>
       <HStack gap={3} flexShrink={0}>
@@ -548,7 +566,7 @@ function TestToolbar({
           </Text>
         )}
         <Button
-          size="xs"
+          size="sm"
           variant="outline"
           bg="bg.panel"
           onClick={onRun}

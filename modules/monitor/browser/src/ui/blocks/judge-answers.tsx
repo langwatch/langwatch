@@ -39,7 +39,7 @@ function AnswerToggle({
   return (
     <HStack
       gap={0}
-      height="28px"
+      height="24px"
       borderRadius="full"
       bg={isFail ? "red.subtle" : "green.subtle"}
       color={isFail ? "red.fg" : "green.fg"}
@@ -48,10 +48,10 @@ function AnswerToggle({
       <Button
         size="sm"
         variant="plain"
-        height="28px"
-        paddingX={3}
+        height="24px"
+        paddingX={2.5}
         paddingY={1}
-        textStyle="sm"
+        textStyle="xs"
         color="inherit"
         fontWeight="medium"
         aria-pressed={isFail}

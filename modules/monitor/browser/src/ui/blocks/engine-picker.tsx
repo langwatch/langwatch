@@ -1,14 +1,15 @@
 /**
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Specialised
  * model opens the drawer that sets those evaluators up; Deterministic is dimmed where the
- * micro-batch does not run, Topic clustering away from batch level. One line under says why.
+ * micro-batch does not run, Topic clustering away from batch level. Hovering a tile says why.
  */
-import { Box, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 
 import {
   ENGINE_CHOICES,
-  engineNoteOf,
+  engineHintOf,
   isEngineOffered,
   type JudgeEngineKind,
 } from "../../model/online-evaluation-judge.ts";
@@ -29,7 +30,7 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
 function EngineIcon({
   kind,
-  size = 28,
+  size = 24,
   dimmed = false,
 }: {
   kind: EngineKind;
@@ -75,73 +76,82 @@ export function EnginePicker({
   isMicrobatchEnabled?: boolean;
 }) {
   return (
-    <VStack align="stretch" gap={1.5}>
-      <SimpleGrid
-        columns={{ base: 4, md: 7 }}
-        gap={1.5}
-        as="fieldset"
-        border="none"
-        padding={0}
-        margin={0}
-        minWidth={0}
-        aria-label="How to judge"
-        data-testid="engine-picker"
-      >
-        {ENGINE_CHOICES.map((choice) => {
-          const isPicked = value === choice.kind;
-          const isOffered = isEngineOffered({
-            needs: choice.needs,
-            isMicrobatchEnabled,
-            isBatch,
-          });
+    <SimpleGrid
+      columns={{ base: 4, md: 7 }}
+      gap={1.5}
+      as="fieldset"
+      border="none"
+      padding={0}
+      margin={0}
+      minWidth={0}
+      aria-label="How to judge"
+      data-testid="engine-picker"
+    >
+      {ENGINE_CHOICES.map((choice) => {
+        const isPicked = value === choice.kind;
+        const isOffered = isEngineOffered({
+          needs: choice.needs,
+          isMicrobatchEnabled,
+          isBatch,
+        });
+        const hint = engineHintOf({ kind: choice.kind, isMicrobatchEnabled, isBatch });
+        const tile = (
+          <Button
+            variant="outline"
+            height="full"
+            width="full"
+            paddingX={1}
+            paddingTop="7px"
+            paddingBottom="6px"
+            flexDirection="column"
+            justifyContent="flex-start"
+            gap={1}
+            whiteSpace="normal"
+            borderRadius="md"
+            bg="bg.panel"
+            borderColor={isPicked ? "orange.solid" : "border"}
+            borderStyle={value === null ? "dashed" : "solid"}
+            outline={isPicked ? "1px solid" : "none"}
+            outlineColor="orange.solid"
+            color={isPicked ? "fg" : "fg.muted"}
+            fontWeight={isPicked ? "medium" : "normal"}
+            textStyle="xs"
+            lineHeight="14px"
+            hyphens="auto"
+            textAlign="center"
+            _hover={{ bg: "bg.subtle", color: "fg" }}
+            _disabled={{
+              opacity: 1,
+              cursor: "not-allowed",
+              _hover: { bg: "bg.panel", color: "fg.muted" },
+            }}
+            aria-pressed={choice.opensDrawer ? undefined : isPicked}
+            disabled={disabled || !isOffered}
+            onClick={() => {
+              if (!isOffered) return;
+              if (choice.opensDrawer) onOpenDrawer();
+              else onChange(choice.kind);
+            }}
+            data-testid={`engine-${choice.kind}`}
+          >
+            <EngineIcon kind={choice.kind} dimmed={!isOffered} />
+            {choice.label}
+          </Button>
+        );
+        if (hint === undefined)
           return (
-            <Button
-              key={choice.kind}
-              variant="outline"
-              height="auto"
-              minHeight="78px"
-              paddingX={1}
-              paddingTop={2.5}
-              paddingBottom={2}
-              flexDirection="column"
-              justifyContent="flex-start"
-              gap={1.5}
-              whiteSpace="normal"
-              borderRadius="lg"
-              bg="bg.panel"
-              borderColor={isPicked ? "orange.solid" : "border"}
-              borderStyle={value === null ? "dashed" : "solid"}
-              outline={isPicked ? "1px solid" : "none"}
-              outlineColor="orange.solid"
-              color={isPicked ? "fg" : "fg.muted"}
-              fontWeight={isPicked ? "medium" : "normal"}
-              textStyle="xs"
-              lineHeight="1.2"
-              textAlign="center"
-              _hover={{ bg: "bg.subtle", color: "fg" }}
-              _disabled={{
-                opacity: 1,
-                cursor: "not-allowed",
-                _hover: { bg: "bg.panel", color: "fg.muted" },
-              }}
-              aria-pressed={choice.opensDrawer ? undefined : isPicked}
-              disabled={disabled || !isOffered}
-              onClick={() => {
-                if (!isOffered) return;
-                if (choice.opensDrawer) onOpenDrawer();
-                else onChange(choice.kind);
-              }}
-              data-testid={`engine-${choice.kind}`}
-            >
-              <EngineIcon kind={choice.kind} dimmed={!isOffered} />
-              {choice.label}
-            </Button>
+            <Box key={choice.kind} height="full">
+              {tile}
+            </Box>
           );
-        })}
-      </SimpleGrid>
-      <Text textStyle="xs" color="fg.muted" data-testid="engine-note">
-        {engineNoteOf({ isMicrobatchEnabled, isBatch })}
-      </Text>
-    </VStack>
+        return (
+          <Tooltip key={choice.kind} content={hint} showArrow>
+            <Box height="full" data-testid={`engine-hint-${choice.kind}`}>
+              {tile}
+            </Box>
+          </Tooltip>
+        );
+      })}
+    </SimpleGrid>
   );
 }
