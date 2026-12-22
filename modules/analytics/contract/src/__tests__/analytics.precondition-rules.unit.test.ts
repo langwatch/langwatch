@@ -23,6 +23,9 @@ describe("the precondition problems no run can apply", () => {
       { field: "input", rule: "matches_regex", value: "(a+)+$" },
       { field: "metadata.value", rule: "contains", value: "gold" },
       "legacy",
+      { field: "metadata.value", key: "metadata.", rule: "is", value: "gold" },
+      { field: "events.metrics.key", rule: "is", value: "vote" },
+      { field: "events.event_details.key", key: "", rule: "is", value: "feedback" },
     ]);
 
     expect(problems.map((problem) => problem.path)).toEqual([
@@ -33,6 +36,9 @@ describe("the precondition problems no run can apply", () => {
       [5, "value"],
       [6, "key"],
       [7],
+      [8, "key"],
+      [9, "key"],
+      [10, "key"],
     ]);
   });
 
@@ -44,6 +50,8 @@ describe("the precondition problems no run can apply", () => {
         { field: "metadata.value", key: "plan", rule: "is", value: "pro" },
         { field: "spans.model", rule: "contains", value: "gpt" },
         { field: "input", rule: "matches_regex", value: "mini$" },
+        { field: "metadata.value", key: "metadata.plan", rule: "is", value: "pro" },
+        { field: "events.metrics.key", key: "thumbs_up_down", rule: "is", value: "vote" },
       ]),
     ).toEqual([]);
   });

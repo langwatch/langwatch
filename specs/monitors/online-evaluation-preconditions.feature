@@ -3,7 +3,7 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 25 of 29 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # 26 of 30 scenarios bound. Remaining 4 @unimplemented scenarios:
   # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
   # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
   # - "Migration adds origin precondition": no migration test exists
@@ -222,7 +222,8 @@ Feature: Online Evaluation Preconditions Renewal
   Scenario: Each precondition element no run can apply is named by its position
     Given a precondition list holding an unknown field, an unknown rule, a value over 500 characters,
       a pattern that does not compile, a pattern that could take too long to match,
-      a metadata.value with no key, and an element that is not an object
+      a metadata.value whose key is missing or only the "metadata." prefix,
+      an event metric or detail key with no event type, and an element that is not an object
     When the list is checked
     Then each bad element is named by its position and the key that is wrong
     And a valid element, an empty list and the legacy {} have no problem
@@ -234,6 +235,13 @@ Feature: Online Evaluation Preconditions Renewal
     When the door validates the input
     Then it is refused as a validation error (422 over REST) naming "preconditions.1.rule"
     And nothing is written
+
+  @unit
+  Scenario: Try it out refuses a precondition the run would hold, naming the element
+    Given a precondition on "metadata.value" with no metadata key
+    When I try the preconditions out on sample traces
+    Then it is refused as a validation error on preconditions naming precondition 0
+    And no sample trace is shown as passing
 
   @unit
   Scenario: A stored precondition list with an invalid element holds the run with a named reason

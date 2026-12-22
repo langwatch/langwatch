@@ -224,11 +224,27 @@ function keyProblems(condition: Record<string, unknown>): KeyProblem[] {
     .filter((name) => condition[name] !== undefined && typeof condition[name] !== "string")
     .map((name) => ({ key: name, message: `"${name}" must be a string.` }));
   const { field, key } = condition;
-  if (field === "metadata.value" && (typeof key !== "string" || key.length === 0)) {
-    const message = 'the field "metadata.value" needs the metadata key to read in "key".';
-    problems.push({ key: "key", message });
+  if (typeof field !== "string") return problems;
+  const needs = KEYED_FIELDS[field];
+  if (needs !== undefined && effectiveKey({ field, key }) === "") {
+    problems.push({ key: "key", message: `the field "${field}" needs ${needs} in "key".` });
   }
   return problems;
+}
+
+/** The fields whose matcher reads nothing without a key, and what that key names. */
+const KEYED_FIELDS: Readonly<Record<string, string>> = {
+  "metadata.value": "the metadata key to read",
+  "events.metrics.key": "the event type to read",
+  "events.event_details.key": "the event type to read",
+};
+
+/** The key a matcher reads: a metadata key loses its `metadata.` prefix, as the matcher does. */
+function effectiveKey({ field, key }: { field: string; key: unknown }): string {
+  if (typeof key !== "string") return "";
+  if (field !== "metadata.value") return key;
+  const decoded = key.replaceAll("·", ".");
+  return decoded.replace(/^(langwatch\.)?metadata\./, "");
 }
 
 /** Why a `matches_regex` pattern cannot run: none when it can. */
