@@ -30,6 +30,9 @@ from ...models.post_api_evaluations_by_evaluator_evaluate_response_404 import (
 from ...models.post_api_evaluations_by_evaluator_evaluate_response_499 import (
     PostApiEvaluationsByEvaluatorEvaluateResponse499,
 )
+from ...models.post_api_evaluations_by_evaluator_evaluate_response_504 import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504,
+)
 from ...types import Response, safe_http_status
 
 
@@ -66,6 +69,7 @@ def _parse_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
     if response.status_code == 200:
@@ -128,6 +132,11 @@ def _parse_response(
 
         return response_499
 
+    if response.status_code == 504:
+        response_504 = PostApiEvaluationsByEvaluatorEvaluateResponse504.from_dict(response.json())
+
+        return response_504
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -145,6 +154,7 @@ def _build_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -171,6 +181,7 @@ def sync_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
     r"""Run an evaluator
 
@@ -183,7 +194,9 @@ def sync_detailed(
     evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
     failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
-    proxy between you and LangWatch closes requests that stay silent for long.
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result is still recorded.
 
     Args:
         evaluator (str):
@@ -194,7 +207,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -223,6 +236,7 @@ def sync(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
     r"""Run an evaluator
@@ -236,7 +250,9 @@ def sync(
     evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
     failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
-    proxy between you and LangWatch closes requests that stay silent for long.
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result is still recorded.
 
     Args:
         evaluator (str):
@@ -247,7 +263,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504
     """
 
     return sync_detailed(
@@ -271,6 +287,7 @@ async def asyncio_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
     r"""Run an evaluator
 
@@ -283,7 +300,9 @@ async def asyncio_detailed(
     evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
     failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
-    proxy between you and LangWatch closes requests that stay silent for long.
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result is still recorded.
 
     Args:
         evaluator (str):
@@ -294,7 +313,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -321,6 +340,7 @@ async def asyncio(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
     r"""Run an evaluator
@@ -334,7 +354,9 @@ async def asyncio(
     evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
     failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
     HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
-    proxy between you and LangWatch closes requests that stay silent for long.
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result is still recorded.
 
     Args:
         evaluator (str):
@@ -345,7 +367,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504
     """
 
     return (
