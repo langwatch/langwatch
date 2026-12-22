@@ -263,6 +263,7 @@ describe("given tool content under flat keys on a span of any type", () => {
     ["CrewAI's tool_input", [{ tool_input: { name: SECRET } }]],
     ["a flat tool_output key", { tool_output: SECRET }],
     ["a flattened tool_input attribute", { "crewai.task.tool_input": SECRET }],
+    ["a flattened agent step's observation", { "intermediate_steps.0.1": SECRET }],
     ["Gemini CLI's function_args", { function_args: { query: SECRET } }],
     ["a tool_parameters attribute", { tool_parameters: `{"command":"${SECRET}"}` }],
   ])("hides the value of %s", (_shape, value) => {
@@ -388,6 +389,21 @@ describe("given text that leads into a printed tool turn", () => {
   });
 });
 
+describe("given a model call with very many flattened tool messages", () => {
+  /** @scenario "Hidden tool calls inside model messages are redacted" */
+  it("hides them all without comparing every key with every message", () => {
+    const messages = Array.from({ length: 20_000 }, (_, index) => [
+      [`llm.input_messages.${index}.role`, "tool"],
+      [`llm.input_messages.${index}.content`, SECRET],
+    ]).flat();
+    const started = performance.now();
+    const hidden = hide(Object.fromEntries(messages));
+
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(JSON.stringify(hidden)).not.toContain(SECRET);
+  });
+});
+
 describe("given a crafted role value with no closing quote", () => {
   /** @scenario "A tool turn printed inside text is hidden from the line where it opens" */
   it("answers in linear time", () => {
@@ -396,5 +412,421 @@ describe("given a crafted role value with no closing quote", () => {
     hide(text);
 
     expect(performance.now() - started).toBeLessThan(200);
+  });
+});
+
+describe("given tool turns in the shapes agent frameworks record", () => {
+  /** @scenario "Agent frameworks' tool turns are hidden" */
+  it.each([
+    [
+      "an AutoGen call request, keeping its name and id",
+      {
+        source: "planner",
+        type: "ToolCallRequestEvent",
+        content: [{ id: "call_1", name: "lookup", arguments: `{"acct":"${SECRET}"}` }],
+      },
+      {
+        source: P,
+        type: "ToolCallRequestEvent",
+        content: [{ id: "call_1", name: "lookup", arguments: P }],
+      },
+    ],
+    [
+      "an AutoGen call execution, keeping its name and id",
+      {
+        type: "ToolCallExecutionEvent",
+        content: [{ call_id: "call_1", name: "lookup", content: SECRET, is_error: false }],
+      },
+      {
+        type: "ToolCallExecutionEvent",
+        content: [{ call_id: "call_1", name: "lookup", content: P, is_error: P }],
+      },
+    ],
+    [
+      "an AutoGen result message",
+      {
+        type: "FunctionExecutionResultMessage",
+        content: [{ call_id: "call_1", content: SECRET }],
+      },
+      { type: "FunctionExecutionResultMessage", content: [{ call_id: "call_1", content: P }] },
+    ],
+    [
+      "an AutoGen model message whose content is a bare call",
+      {
+        type: "AssistantMessage",
+        content: [{ id: "call_1", name: "lookup", arguments: SECRET }],
+      },
+      { type: "AssistantMessage", content: [{ id: "call_1", name: "lookup", arguments: P }] },
+    ],
+    [
+      "a Semantic Kernel call and result",
+      {
+        role: "assistant",
+        items: [
+          {
+            content_type: "function_call",
+            id: "c1",
+            function_name: "lookup",
+            plugin_name: "bank",
+            arguments: { acct: SECRET },
+          },
+          { content_type: "function_result", id: "c1", function_name: "lookup", result: SECRET },
+          { content_type: "text", text: "Checking." },
+        ],
+      },
+      {
+        role: "assistant",
+        items: [
+          {
+            content_type: "function_call",
+            id: "c1",
+            function_name: "lookup",
+            plugin_name: "bank",
+            arguments: P,
+          },
+          { content_type: "function_result", id: "c1", function_name: "lookup", result: P },
+          { content_type: "text", text: "Checking." },
+        ],
+      },
+    ],
+    [
+      "Gemini code execution in camel case",
+      {
+        role: "model",
+        parts: [
+          { text: "Running it." },
+          { executableCode: { language: "PYTHON", code: `print("${SECRET}")` } },
+          { codeExecutionResult: { outcome: "OUTCOME_OK", output: SECRET } },
+        ],
+      },
+      {
+        role: "model",
+        parts: [
+          { text: "Running it." },
+          { executableCode: { language: P, code: P } },
+          { codeExecutionResult: { outcome: P, output: P } },
+        ],
+      },
+    ],
+    [
+      "Gemini code execution in snake case",
+      { parts: [{ executable_code: { code: SECRET } }, { code_execution_result: SECRET }] },
+      { parts: [{ executable_code: { code: P } }, { code_execution_result: P }] },
+    ],
+    [
+      "LangChain agent steps, keeping the tool's name",
+      {
+        input: "What is my balance?",
+        intermediate_steps: [
+          [{ tool: "lookup", tool_input: { acct: SECRET }, log: SECRET }, { name: SECRET }],
+        ],
+      },
+      {
+        input: "What is my balance?",
+        intermediate_steps: [[{ tool: "lookup", tool_input: P, log: P }, P]],
+      },
+    ],
+    [
+      "an answer tied to its call only by call_id",
+      [{ call_id: "call_1", output: SECRET }],
+      [{ call_id: "call_1", output: P }],
+    ],
+    [
+      "a type in unexpected capitals",
+      [{ type: "TOOLCALL", name: "lookup", body: SECRET }],
+      [{ type: "TOOLCALL", name: "lookup", body: P }],
+    ],
+    [
+      "OpenInference's parameters nested under tool",
+      { tool: { name: "lookup", parameters: `{"acct":"${SECRET}"}` }, goal: "check" },
+      { tool: { name: "lookup", parameters: P }, goal: "check" },
+    ],
+  ])("hides the content of %s", (_shape, value, expected) => {
+    expect(hide(value)).toEqual(expected);
+  });
+
+  /** @scenario "Agent frameworks' tool turns are hidden" */
+  it.each([
+    [
+      "AutoGen's printed call",
+      `source='planner' content=[FunctionCall(id='call_1', arguments='{"acct":"${SECRET}"}', name='lookup')] type='ToolCallRequestEvent'`,
+    ],
+    [
+      "AutoGen's printed result",
+      `content=[FunctionExecutionResult(content='${SECRET}', name='lookup', call_id='call_1')]`,
+    ],
+    [
+      "LangChain's printed agent step",
+      `Steps: [(AgentAction(tool='lookup', tool_input='${SECRET}', log=''), 'done')]`,
+    ],
+    ["Gemini's printed code", `parts {\n  executable_code {\n    code: "${SECRET}"\n  }\n}`],
+    ["Gemini's printed JSON", `Output: {"codeExecutionResult":{"output":"${SECRET}"}}`],
+    [
+      "AutoGen's result event printed over several lines",
+      `Debug:\nToolCallExecutionEvent(\n    content=[\n        FunctionExecutionResult(\n            content='${SECRET}',\n            call_id='call_1'\n        )\n    ],\n    type='ToolCallExecutionEvent'\n)`,
+    ],
+    [
+      "LangChain agent steps printed into JSON cut short",
+      `{"intermediate_steps":[["tool='lookup' tool_input='${SECRET}' log=''","balance ${SECRET}`,
+    ],
+    [
+      "Gemini code execution in JSON cut short",
+      `{"parts":[{"executable_code":{"language":"PYTHON","code":"print('${SECRET}`,
+    ],
+    [
+      "an AutoGen call request in JSON cut short",
+      `{"type":"ToolCallRequestEvent","content":[{"id":"call_1","name":"lookup","arguments":"${SECRET}`,
+    ],
+    [
+      "a Semantic Kernel result in JSON cut short",
+      `{"content_type":"function_result","id":"c1","function_name":"lookup","result":"${SECRET}`,
+    ],
+  ])("hides %s", (_shape, text) => {
+    expect(hide(text)).not.toContain(SECRET);
+  });
+
+  /** @scenario "Agent frameworks' tool turns are hidden" */
+  it.each([
+    ["a phone call's record", { call_id: "phone-1", duration: 42, caller: "Ana" }],
+    ["a phone call's outcome", { call_id: "CA1", duration: 30, result: "answered" }],
+    ["a flattened phone call", { "call.call_id": "CA1", "call.result": "answered" }],
+    ["a printed phone call", 'Call log: {"call_id":"CA1","duration":30,"result":"answered"}'],
+    ["a document part", { content_type: "text/markdown", text: "Our refund policy" }],
+    ["an ordinary named thing", { id: "7", name: "Refund policy", description: "30 days" }],
+    ["an ordinary message type", { type: "TextMessage", source: "user", content: "Hello" }],
+  ])("keeps %s", (_shape, value) => {
+    expect(hide(value)).toEqual(value);
+  });
+});
+
+describe("given a tool call an agent wrote as text", () => {
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it.each([
+    [
+      "an XML call",
+      `Let me check.\n<function_calls>\n<invoke name="lookup"><parameter name="acct">${SECRET}</parameter></invoke>\n</function_calls>\nOne moment.`,
+      `Let me check.\n<function_calls>${P}</function_calls>\nOne moment.`,
+    ],
+    [
+      "an XML result",
+      `<function_results><result><output>${SECRET}</output></result></function_results> All done.`,
+      `<function_results>${P}</function_results> All done.`,
+    ],
+    [
+      "an XML call cut short",
+      `Checking.\n<function_calls>\n<invoke name="lookup"><parameter name="acct">${SECRET}`,
+      `Checking.\n<function_calls>${P}`,
+    ],
+    [
+      "a JSON call in tags",
+      `<tool_call>{"name":"lookup","arguments":{"acct":"${SECRET}"}}</tool_call>`,
+      `<tool_call>${P}</tool_call>`,
+    ],
+    [
+      "ReAct lines",
+      `Thought: I need the balance.\nAction: lookup\nAction Input: {"acct": "x",\n "pin": "${SECRET}"}\nObservation: balance ${SECRET}\nsecond line ${SECRET}\nThought: I know it now.\nFinal Answer: It is fine.`,
+      `Thought: I need the balance.\nAction: lookup\nAction Input: ${P}\nObservation: ${P}\nThought: I know it now.\nFinal Answer: It is fine.`,
+    ],
+  ])("hides the input and result of %s, keeping the text around them", (_shape, text, expected) => {
+    expect(hide(text)).toBe(expected);
+    expect(hide([{ role: "assistant", content: text }])).toEqual([
+      { role: "assistant", content: expected },
+    ]);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it.each([
+    "How do I parse <function_calls> blocks and <tool_response> tags in Python?",
+    "Action: book the venue\nOwner: Ana\nAction Input needed from finance by Friday",
+    "Action Input: this heading stands alone\nObservation: the sky is blue",
+    "Action: call the client\nWe agreed on this today.\nAction Input: the client's number",
+    "Wrap each call in <tool_call> and </tool_call> tags.",
+    "The model writes <tool_call>\nand then nothing else.",
+  ])("keeps prose that only names a tag or label: %s", (text) => {
+    expect(hide(text)).toBe(text);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it("hides a call whose tag holds the tool's name before its arguments", () => {
+    const call = `search\n<arg_key>q</arg_key>\n<arg_value>${SECRET}</arg_value>\n`;
+
+    expect(hide(`<tool_call>${call}</tool_call>`)).toBe(`<tool_call>${P}</tool_call>`);
+    expect(hide(`<tool_call>${call}`)).toBe(`<tool_call>${P}`);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it("keeps the answer written below a quoted ReAct block", () => {
+    const block = `Action: search\nAction Input: ${SECRET}\nObservation: ${SECRET}`;
+    const hidden = `Action: search\nAction Input: ${P}\nObservation: ${P}`;
+
+    expect(hide(`${block}\n\nSo the answer is 42.`)).toBe(`${hidden}\n\nSo the answer is 42.`);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it("hides every paragraph of an observation the agent goes on from", () => {
+    const text = `Action: search\nAction Input: x\nObservation: one\n\n${SECRET}\nThought: done`;
+
+    expect(hide(text)).toBe(`Action: search\nAction Input: ${P}\nObservation: ${P}\nThought: done`);
+  });
+
+  /** @scenario "A tool call an agent writes as text is hidden" */
+  it("reads many unclosed tags in linear time", () => {
+    const text = "<tool_call> and ".repeat(32 * 1024);
+    const started = performance.now();
+
+    expect(hide(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
+describe("given a tool payload that is an object with its own name and id", () => {
+  const customer = { id: SECRET, name: SECRET, email: "customer@example.com", type: SECRET };
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it.each([
+    [
+      "a tool message's tool_result",
+      { role: "tool", tool_call_id: "call_1", name: "get_customer", tool_result: customer },
+      { role: "tool", tool_call_id: "call_1", name: "get_customer", tool_result: P },
+    ],
+    [
+      "a tool message's list of results",
+      { role: "tool", tool_call_id: "call_1", tool_results: [customer, customer] },
+      { role: "tool", tool_call_id: "call_1", tool_results: P },
+    ],
+    [
+      "a tool part's input, arguments and output",
+      {
+        type: "tool_use",
+        id: "call_1",
+        name: "get_customer",
+        tool_input: customer,
+        arguments: customer,
+        output: customer,
+        function_call_arguments: customer,
+      },
+      {
+        type: "tool_use",
+        id: "call_1",
+        name: "get_customer",
+        tool_input: P,
+        arguments: P,
+        output: P,
+        function_call_arguments: P,
+      },
+    ],
+    [
+      "a tool_result outside any tool turn",
+      { step: "lookup", tool_result: customer },
+      { step: "lookup", tool_result: P },
+    ],
+    [
+      "a flattened tool_result",
+      { "step.tool_result.id": SECRET, "step.tool_result.name": SECRET, "step.name": "lookup" },
+      { "step.tool_result.id": P, "step.tool_result.name": P, "step.name": "lookup" },
+    ],
+  ])("hides the whole of %s", (_shape, value, expected) => {
+    expect(hide(value)).toEqual(expected);
+    expect(hide(JSON.stringify(value))).toBe(JSON.stringify(expected));
+  });
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it.each([
+    [
+      "tool_calls inside a tool turn",
+      {
+        role: "tool",
+        tool_calls: [
+          {
+            id: "call_1",
+            type: "function",
+            function: { name: "get_customer", arguments: customer },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_calls: [
+          { id: "call_1", type: "function", function: { name: "get_customer", arguments: P } },
+        ],
+      },
+    ],
+    [
+      "a function_call",
+      { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: customer } },
+      { role: "assistant", function_call: { id: "call_1", name: "get_customer", args: P } },
+    ],
+    [
+      "Bedrock's toolResult",
+      { toolResult: { toolUseId: "call_1", content: [{ json: customer }] } },
+      { toolResult: { toolUseId: "call_1", content: P } },
+    ],
+    [
+      "a list of results that name their calls",
+      { tool_results: [{ tool_call_id: "call_1", name: "get_customer", result: customer }] },
+      { tool_results: [{ tool_call_id: "call_1", name: "get_customer", result: P }] },
+    ],
+    [
+      "Gemini's functionResponse",
+      { functionResponse: { name: "get_customer", response: customer } },
+      { functionResponse: { name: "get_customer", response: P } },
+    ],
+  ])("keeps each call's name and id in %s", (_shape, value, expected) => {
+    expect(hide(value)).toEqual(expected);
+  });
+
+  /** @scenario "A tool result's own name and id are hidden with the rest of it" */
+  it("leaves a customer record outside a tool turn untouched", () => {
+    const value = { customer: { id: "cus_881", name: "Ana Example", type: "business" } };
+
+    expect(hide(value)).toEqual(value);
+  });
+});
+
+describe("given a LangChain structured-chat action", () => {
+  /** @scenario "A structured-chat action's input is hidden unless it is the final answer" */
+  it.each([
+    ["an object", { account: SECRET, name: SECRET }],
+    ["a string", `balance of ${SECRET}`],
+  ])("hides action_input holding %s and keeps the tool's name", (_shape, input) => {
+    const value = { action: "get_balance", action_input: input };
+    const expected = { action: "get_balance", action_input: P };
+
+    expect(hide(value)).toEqual(expected);
+    expect(hide([{ role: "assistant", content: JSON.stringify(value) }])).toEqual([
+      { role: "assistant", content: JSON.stringify(expected) },
+    ]);
+  });
+
+  /** @scenario "A structured-chat action's input is hidden unless it is the final answer" */
+  it("hides a flattened action_input", () => {
+    const value = { "output.action": "get_balance", "output.action_input.account": SECRET };
+
+    expect(hide(value)).toEqual({ ...value, "output.action_input.account": P });
+  });
+
+  /** @scenario "A structured-chat action's input is hidden unless it is the final answer" */
+  it("hides an action printed in a fenced block after the model's thought", () => {
+    const thought = "Thought: I need the balance.\nAction:\n```json\n";
+    const text = `${thought}{\n  "action": "get_balance",\n  "action_input": {"account": "${SECRET}"}\n}\n\`\`\``;
+
+    expect(hide(text)).toBe(`${thought}${P}`);
+  });
+
+  /** @scenario "A structured-chat action's input is hidden unless it is the final answer" */
+  it("hides an action whose JSON was cut short", () => {
+    expect(hide(`{"action": "get_balance", "action_input": {"account": "${SECRET}`)).toBe(P);
+  });
+
+  /** @scenario "A structured-chat action's input is hidden unless it is the final answer" */
+  it.each([
+    ["a final answer", { action: "Final Answer", action_input: "Your balance is 912.40." }],
+    ["an action with no action_input", { action: "refund", reason: "Damaged on arrival" }],
+    ["an action_input with no action", { action_input: "Typed into the form" }],
+  ])("keeps %s", (_shape, value) => {
+    expect(hide(value)).toEqual(value);
+    expect(hide(JSON.stringify(value))).toBe(JSON.stringify(value));
+    const fenced = `Action:\n\`\`\`json\n${JSON.stringify(value, null, 2)}\n\`\`\``;
+    expect(hide(fenced)).toBe(fenced);
   });
 });

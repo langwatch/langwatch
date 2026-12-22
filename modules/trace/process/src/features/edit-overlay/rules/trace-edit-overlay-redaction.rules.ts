@@ -17,6 +17,7 @@ import {
   hiddenCategoryAudience,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { createSpanAttributeRedactor } from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
 
 /**
@@ -47,14 +48,25 @@ export type TraceToolCallFacts =
   | Readonly<{ kind: "known"; toolSpanIds: ReadonlySet<string>; rootIsToolCall: boolean }>;
 
 /** How a hidden tools category narrows one span's or the trace's corrected content. */
-type ToolTurnView = Readonly<{ isToolCall: boolean; hide: <T>(value: T) => T }>;
+type ToolTurnView = Readonly<{
+  isToolCall: boolean;
+  /** A corrected error may still quote the tool that failed under this span. */
+  hidesError: boolean;
+  hide: <T>(value: T) => T;
+  hideParams: (params: TraceEditSpanPatch["params"]) => TraceEditSpanPatch["params"];
+}>;
 
-const TOOLS_VISIBLE: ToolTurnView = { isToolCall: false, hide: (value) => value };
+const TOOLS_VISIBLE: ToolTurnView = {
+  isToolCall: false,
+  hidesError: false,
+  hide: (value) => value,
+  hideParams: (params) => params,
+};
 
 /**
  * The content category each editable span field belongs to. `params` rides
  * under `input` because it carries the request payload; `name`, `type` and
- * `error` are structural and belong to no category, so they are never withheld.
+ * `error` belong to no category, though an error's text can repeat a tool's.
  */
 const SPAN_FIELD_CONTENT_CATEGORY: Record<TraceEditSpanField, "input" | "output" | null> = {
   name: null,
@@ -112,8 +124,14 @@ function readableFieldValue({
     return void 0;
   }
 
+  if (field === "error" && value !== null && tools.hidesError) {
+    return void 0;
+  }
+
   if (field === "params") {
-    return tools.hide(createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params));
+    return tools.hideParams(
+      createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params),
+    );
   }
 
   return category === null ? value : tools.hide(value);
@@ -396,6 +414,25 @@ function toolTurnViewFor({
   };
 
   const spansKnown = toolCalls?.kind === "known";
+  const traceMayHoldToolCall = !spansKnown || toolCalls.toolSpanIds.size > 0;
 
-  return ({ isToolCall }) => ({ isToolCall: !spansKnown || isToolCall === true, hide });
+  return ({ isToolCall }) => {
+    const hidesError = traceMayHoldToolCall || isToolCall;
+    // A corrected tool call's params are withheld whole before they reach this redactor.
+    const redact = createSpanAttributeRedactor({
+      protections,
+      isToolCall: false,
+      mayRepeatToolError: hidesError,
+    });
+
+    return {
+      isToolCall: !spansKnown || isToolCall,
+      hidesError,
+      hide,
+      hideParams: (params) => {
+        const hidden = redact(params);
+        return isSameValue(hidden, params) ? params : hidden;
+      },
+    };
+  };
 }

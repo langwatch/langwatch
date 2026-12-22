@@ -127,3 +127,43 @@ describe("given a correction that adds tool attributes to a span captured withou
     });
   });
 });
+
+describe("given a correction to the error of a model call", () => {
+  const errorPatch = {
+    version: 1,
+    spans: [
+      {
+        spanId: "llm-span",
+        name: "answer",
+        error: { has_error: true, message: "lookup failed: acct 4471", stacktrace: [] },
+      },
+    ],
+    deletedSpanIds: [],
+  } as TraceEditOverlayPatch;
+
+  describe("when a viewer who cannot see tool calls reads it in a trace with a tool call", () => {
+    /** @scenario "A corrected error that may repeat a tool's is withheld" */
+    it("withholds the error, keeping the corrected name", () => {
+      const out = redactPatchForViewer({
+        patch: errorPatch,
+        protections: protectionsFor(hidden),
+        toolCalls,
+      });
+
+      expect(out.spans).toEqual([{ spanId: "llm-span", name: "answer" }]);
+    });
+  });
+
+  describe("when the trace has no tool call", () => {
+    /** @scenario "A corrected error that may repeat a tool's is withheld" */
+    it("returns the correction unchanged", () => {
+      expect(
+        redactPatchForViewer({
+          patch: errorPatch,
+          protections: protectionsFor(hidden),
+          toolCalls: { kind: "known", toolSpanIds: new Set(), rootIsToolCall: false },
+        }),
+      ).toBe(errorPatch);
+    });
+  });
+});

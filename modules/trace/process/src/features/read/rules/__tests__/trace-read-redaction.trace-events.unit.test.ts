@@ -191,3 +191,69 @@ describe("given a viewer who can see input, output and tool calls", () => {
     });
   });
 });
+
+const TOOL_SPAN_EVENTS: DerivedTraceEvent[] = [
+  {
+    spanId: "tool-span",
+    timestamp: 7_000,
+    name: "tool.output",
+    attributes: {
+      output: "acct 4471 holds 9120",
+      bash_command: "cat acct-4471",
+      tool_name: "Bash",
+    },
+  },
+  {
+    spanId: "tool-span",
+    timestamp: 8_000,
+    name: "log",
+    attributes: { message: "read acct 4471" },
+  },
+  {
+    spanId: "llm-span",
+    timestamp: 9_000,
+    name: "log",
+    attributes: { message: "asked the model" },
+  },
+];
+
+describe("given a tool span that recorded its result in events of its own", () => {
+  describe("when a viewer who cannot see tool calls reads the trace's span events", () => {
+    /** @scenario "Every event of a tool span hides its content" */
+    it("hides an event named as a tool's without knowing its span's type", () => {
+      const [output] = applyDerivedTraceEventProtections(
+        TOOL_SPAN_EVENTS,
+        protectionsWithTools(hiddenFromDave),
+      );
+
+      expect(output?.attributes).toEqual({
+        output: PLACEHOLDER,
+        bash_command: PLACEHOLDER,
+        tool_name: "Bash",
+      });
+    });
+
+    /** @scenario "Every event of a tool span hides its content" */
+    it("hides every event of a span named as a tool call and keeps another span's", () => {
+      const out = applyDerivedTraceEventProtections(
+        TOOL_SPAN_EVENTS,
+        protectionsWithTools(hiddenFromDave),
+        { toolSpanIds: new Set(["tool-span"]) },
+      );
+
+      expect(out[1]?.attributes).toEqual({ message: PLACEHOLDER });
+      expect(out[2]?.attributes).toEqual({ message: "asked the model" });
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads the trace's span events", () => {
+    /** @scenario "Every event of a tool span hides its content" */
+    it("reads every event as captured", () => {
+      expect(
+        applyDerivedTraceEventProtections(TOOL_SPAN_EVENTS, protectionsWithTools(visible), {
+          toolSpanIds: new Set(["tool-span"]),
+        }),
+      ).toEqual(TOOL_SPAN_EVENTS);
+    });
+  });
+});

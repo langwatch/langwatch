@@ -58,8 +58,10 @@ import { PLATFORM_DEFAULT_RETENTION_DAYS } from "@langwatch/data-retention-contr
 import { z } from "zod";
 
 import { spanTreeAgentMarksOf } from "../../rules/agent-call-graph.rules.ts";
+import { TOOL_CALL_SPAN_KEYS } from "../../rules/trace-attribute-redaction.rules.ts";
 import {
   AGENT_MARK_ATTRIBUTES_SELECT,
+  chBoolean,
   chNumber,
   chString,
   chStringMap,
@@ -188,6 +190,15 @@ const SINGLE_SPAN_FETCH_SETTINGS = {
 } as const;
 
 /**
+ * Whether a span holds one of the keys, or a key under one, that make its detail a tool call's.
+ * It tests names in the map the summary already selects from, so it reads no further column.
+ */
+const TOOL_CALL_KEY_TEST = TOOL_CALL_SPAN_KEYS.map(
+  (key) => `k = '${key}' OR startsWith(k, '${key}.')`,
+).join(" OR ");
+const CARRIES_TOOL_CALL_SELECT = `arrayExists(k -> ${TOOL_CALL_KEY_TEST}, mapKeys(SpanAttributes)) AS CarriesToolCall`;
+
+/**
  * Light projection for span tree shape, avoiding heavy nested columns.
  */
 const SUMMARY_SPAN_SELECT = `
@@ -210,6 +221,7 @@ const SUMMARY_SPAN_SELECT = `
     nullIf(SpanAttributes['tool_use_id'], ''),
     SpanAttributes['gen_ai.tool.call.id']
   ) AS ToolUseId,
+  ${CARRIES_TOOL_CALL_SELECT},
   SpanAttributes['gen_ai.request.model'] AS Model,
   SpanAttributes['gen_ai.response.model'] AS ResponseModel,
   SpanAttributes['gen_ai.usage.cost'] AS Cost,
@@ -533,6 +545,7 @@ const spanSummaryQueryRowSchema = z.looseObject({
   RequestId: chString,
   QuerySource: chString,
   ToolUseId: chString,
+  CarriesToolCall: chBoolean.optional(),
   Model: chString,
   ResponseModel: chString,
   // `SpanAttributes[...]` materialises as the raw map value; ClickHouse
@@ -2086,6 +2099,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
       requestId: row.RequestId || null,
       querySource: row.QuerySource || null,
       toolUseId: row.ToolUseId || null,
+      carriesToolCall: row.CarriesToolCall ?? false,
       model: row.Model || null,
       cost,
       inputTokens,

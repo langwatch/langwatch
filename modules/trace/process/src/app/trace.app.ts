@@ -2450,11 +2450,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       protections,
       traceReadMapperPorts.spanProtection,
     );
-    const protectedSpan = traceReadMapperPorts.spanProtection.applySpanProtections(
-      targetSpan,
+    const protectedSpan = traceReadMapperPorts.spanProtection.applySpanProtections({
+      span: targetSpan,
       protections,
       redactions,
-    );
+    });
     const spanDetail = mapSpanToDetail(
       protectedSpan,
       rawEvents.map((e) => ({

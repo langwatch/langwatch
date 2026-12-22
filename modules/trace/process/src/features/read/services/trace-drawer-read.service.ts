@@ -23,6 +23,7 @@ import {
 } from "@langwatch/trace-contract";
 
 import { buildAgentCallGraph, visibleResourcesOf } from "../../../rules/agent-call-graph.rules.ts";
+import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   deriveTraceDropPrivacy,
   mapLegacySpanSummaryToTreeNode,
@@ -34,6 +35,7 @@ import {
 import { gateHeaderCost, resourceInfoOf } from "../../../rules/trace-view-gates.rules.ts";
 import { readsBraidedSpans, verifiedMarksOf } from "../../braid/rules/braided-span-owner.rules.ts";
 import { braidedTraceSummaryOf } from "../../braid/rules/braided-trace-totals.rules.ts";
+import { toolCallEventSpanIds } from "../rules/trace-read-redaction.rules.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 import type { TraceBraidedTotalsService } from "./trace-braided-totals.service.ts";
 import { TraceOwnerProtectionsService } from "./trace-owner-protections.service.ts";
@@ -147,7 +149,12 @@ export class TraceDrawerReadService {
     });
     return {
       ...page,
-      spans: await this.#owners.protectSpans({ ...input, spans: page.spans, reader: protections }),
+      spans: await this.#owners.protectSpans({
+        ...input,
+        spans: page.spans,
+        reader: protections,
+        isWholeTrace: page.spans.length >= page.total,
+      }),
     };
   }
 
@@ -348,7 +355,32 @@ export class TraceDrawerReadService {
       viewerUserId: input.viewerUserId,
       events,
       reader: protections,
+      toolSpanIds: await this.#toolSpanIds({ input, authorization, protections, events }),
     });
+  }
+
+  /**
+   * Which spans are tool calls, since an event row does not say. Read only when it can matter:
+   * the reader may not see tool calls, or an owner whose own rule may hide them holds an event.
+   */
+  async #toolSpanIds({
+    input,
+    authorization,
+    protections,
+    events,
+  }: OpenedTrace & {
+    input: TraceDrawerReadInput;
+    events: readonly DerivedTraceEvent[];
+  }): Promise<ReadonlySet<string>> {
+    const readerMaySee = !hiddenCategoryAudience({ protections, category: "tools" }).hidden;
+    if (readerMaySee && !events.some((event) => event.ownerProjectId)) return new Set();
+    const rows = await this.deps.reads.readSpanSummaries({
+      authorization,
+      traceId: input.traceId,
+      occurredAtMs: input.occurredAtMs,
+      reads: "spans",
+    });
+    return toolCallEventSpanIds({ events, rows });
   }
 
   /**

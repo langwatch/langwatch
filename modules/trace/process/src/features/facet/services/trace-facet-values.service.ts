@@ -6,7 +6,6 @@
 
 import { RequestValidationError } from "@langwatch/api/rest";
 import type { Authorization } from "@langwatch/authorization";
-import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
@@ -20,17 +19,13 @@ import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 
 import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
-import {
-  createAttributeRedactor,
-  hiddenCategoryAudience,
-  hiddenContentCategoryRules,
-  TOOL_ERROR_KEYS,
-} from "../../../rules/trace-attribute-redaction.rules.ts";
+import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   facetValuesCacheKey,
   type FacetValuesParams,
 } from "../../../rules/trace-list-cache-key.rules.ts";
 import { TraceTtlCacheService } from "../../../services/trace-ttl-cache.service.ts";
+import { mayReadAttributeKey } from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceTopicNamingService } from "../../topic/services/trace-topic-naming.service.ts";
 import { isExpressionCategorical } from "../rules/trace-facet-classification.rules.ts";
 import { batchedFacetSource } from "../rules/trace-facet-light-twin.rules.ts";
@@ -43,9 +38,10 @@ const ATTRIBUTE_KEY_REGEX = /^[a-zA-Z0-9_.-]+$/;
 const TRACE_ATTRIBUTE_PREFIX = "trace.attribute.";
 const TRACE_ATTRIBUTE_PREFIX_LEGACY = "attribute.";
 
+const EVENT_ATTRIBUTE_PREFIX = "event.attribute.";
 /** Prefixes the facet store reads an attribute key out of, as it spells them. */
 const STORE_ATTRIBUTE_PREFIXES: readonly string[] = [
-  "event.attribute.",
+  EVENT_ATTRIBUTE_PREFIX,
   "span.attribute.",
   TRACE_ATTRIBUTE_PREFIX_LEGACY,
 ];
@@ -54,38 +50,23 @@ function canReadCapturedContent(protections: Protections): boolean {
   return protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
 }
 
-/**
- * The content keys a hidden tools category withholds from facet values: its own keys, and the
- * input, output and error-text keys, which on a tool-call span carry its arguments and result.
- */
-function toolSpanContentRules(protections: Protections): { pattern: string; visibleTo: string }[] {
-  const tools = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!tools.hidden) return [];
-
-  return [...CONTENT_KEY_CATALOG.input, ...CONTENT_KEY_CATALOG.output, ...TOOL_ERROR_KEYS].map(
-    (pattern) => ({ pattern, visibleTo: tools.visibleTo }),
-  );
-}
-
 /** Registry facets whose values are captured text a hidden tools category can be quoting. */
 const TOOL_TEXT_FACET_KEYS: ReadonlySet<string> = new Set(["errorMessage"]);
 
-/** Whether the redactor leaves one probe key untouched for this viewer. */
+/** Whether a viewer may list one attribute's values: by the same key test as the span reads. */
 function mayReadAttributeValues({
   key,
+  prefix,
   protections,
 }: {
   key: string;
+  prefix: string;
   protections: Protections;
 }): boolean {
-  if (!canReadCapturedContent(protections)) return false;
-  const probe = { [key]: "" };
-  const hidden = [
-    ...(protections.hiddenAttributes ?? []),
-    ...hiddenContentCategoryRules({ protections, contentKeyCatalog: CONTENT_KEY_CATALOG }),
-    ...toolSpanContentRules(protections),
-  ];
-  return createAttributeRedactor({ hidden })(probe) === probe;
+  return (
+    canReadCapturedContent(protections) &&
+    mayReadAttributeKey({ key, isEventAttribute: prefix === EVENT_ATTRIBUTE_PREFIX, protections })
+  );
 }
 
 function unknownFacetError(
@@ -163,7 +144,7 @@ export class TraceFacetValuesService {
       if (!normalized.startsWith(prefix)) continue;
       if (normalized.length > prefix.length) {
         const key = normalized.slice(prefix.length);
-        if (!mayReadAttributeValues({ key, protections })) {
+        if (!mayReadAttributeValues({ key, prefix, protections })) {
           throw new TraceAttributeValuesWithheldError(trimmed);
         }
         return normalized;
@@ -208,7 +189,7 @@ export class TraceFacetValuesService {
   }): boolean {
     const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
     if (prefix !== undefined) {
-      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), protections });
+      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), prefix, protections });
     }
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
 

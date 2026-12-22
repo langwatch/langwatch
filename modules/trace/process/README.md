@@ -954,7 +954,7 @@ readFacetValues(params: { authorization: Authorization; timeRange: { from: numbe
 A sentence to a trace query, on the project's `traces.ai_search` model.
 
 ```typescript
-aiQuery(input: { projectId: string; authorization: Authorization; protections?: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
+aiQuery(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiQueryResult>;
 ```
 
 #### `aiAction`
@@ -962,7 +962,7 @@ aiQuery(input: { projectId: string; authorization: Authorization; protections?: 
 A sentence to an applied query or a new lens.
 
 ```typescript
-aiAction(input: { projectId: string; authorization: Authorization; protections?: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
+aiAction(input: { projectId: string; authorization: Authorization; protections: Protections; prompt: string; timeRange: { from: number; to: number }; }): Promise<AiActionResult>;
 ```
 
 #### `routeSearch`
@@ -970,7 +970,7 @@ aiAction(input: { projectId: string; authorization: Authorization; protections?:
 Enter on a sentence: a filter, a judgement, a phrase or the assistant.
 
 ```typescript
-routeSearch(input: RouteSearchInput & { authorization: Authorization; protections?: Protections }): Promise<RouteSearchResult>;
+routeSearch(input: RouteSearchInput & { authorization: Authorization; protections: Protections }): Promise<RouteSearchResult>;
 ```
 
 #### `authorizationForTrace`

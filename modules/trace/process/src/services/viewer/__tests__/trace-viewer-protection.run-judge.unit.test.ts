@@ -113,7 +113,11 @@ describe("TraceViewerProtectionService.resolveAsAdmins", () => {
         },
       } as Span;
 
-      const read = applySpanProtections(span, judgeView, new Set());
+      const read = applySpanProtections({
+        span,
+        protections: judgeView,
+        redactions: new Set(),
+      });
 
       expect(read.input).toEqual({ type: "text", value: "[REDACTED]" });
       expect(read.output).toEqual({ type: "text", value: "[REDACTED]" });

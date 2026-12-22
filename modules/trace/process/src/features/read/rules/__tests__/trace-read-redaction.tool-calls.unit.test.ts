@@ -613,3 +613,298 @@ describe("given dave cannot see tool calls and a tool call failed", () => {
     });
   });
 });
+
+const COMMAND = "cat /srv/ledger/acct-4471.csv";
+
+/** A coding agent's tool span: its command and file sit under keys that do not name a tool. */
+function commandToolSpan(overrides: Partial<Span> = {}): Span {
+  return {
+    span_id: "command-span",
+    trace_id: "trace-1",
+    parent_id: "agent-span",
+    type: "tool",
+    name: "claude_code.tool",
+    timestamps: { started_at: 1_000, finished_at: 2_000 },
+    params: {
+      tool_name: "Bash",
+      tool_use_id: "toolu_1",
+      full_command: COMMAND,
+      file_path: "/srv/ledger/acct-4471.csv",
+      statement: { sql: "select * from ledger where acct = 4471" },
+      duration_ms: 420,
+      success: "true",
+      result_tokens: 12,
+      session: { id: "sess-1" },
+      gen_ai: { usage: { input_tokens: 3 }, tool: { description: "Reads acct 4471" } },
+      langwatch: { span: { type: "tool" }, privacy: { dropped: "output" } },
+      service: { name: "agent-service" },
+    },
+    ...overrides,
+  } as Span;
+}
+
+/** The agent span above the tool: it fails with the tool's own error text. */
+function agentSpan(overrides: Partial<Span> = {}): Span {
+  return {
+    span_id: "agent-span",
+    trace_id: "trace-1",
+    type: "agent",
+    name: "assistant",
+    timestamps: { started_at: 500, finished_at: 2_500 },
+    error: {
+      has_error: true,
+      message: "lookup failed: acct 4471 missing",
+      stacktrace: ["at lookup(acct=4471)"],
+    },
+    params: {
+      exception: { message: "acct 4471 missing", stacktrace: "at lookup(acct=4471)" },
+      error: { message: "acct 4471 missing", type: "KeyError" },
+      full_command: "assistant --mode support",
+      release: { channel: "beta" },
+    },
+    ...overrides,
+  } as Span;
+}
+
+describe("given a tool span whose arguments sit under keys that do not name a tool", () => {
+  const toolsHidden = protectionsFor({ tools: hiddenFromDave });
+
+  describe("when dave, who cannot see tool calls, opens the trace", () => {
+    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    it("hides every value but the ones that carry no content", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
+        "command-span",
+      );
+
+      expect(tool?.params).toEqual({
+        tool_name: "Bash",
+        tool_use_id: "toolu_1",
+        full_command: PLACEHOLDER,
+        file_path: PLACEHOLDER,
+        statement: { sql: PLACEHOLDER },
+        duration_ms: 420,
+        success: "true",
+        result_tokens: 12,
+        session: { id: "sess-1" },
+        gen_ai: { usage: { input_tokens: 3 }, tool: { description: PLACEHOLDER } },
+        langwatch: { span: { type: "tool" }, privacy: { dropped: "output" } },
+        service: { name: "agent-service" },
+      });
+    });
+
+    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    it.each(["claude_code.tool.execution", "claude_code.tool.blocked_on_user"])(
+      "hides the command a %s phase repeats, though it is not typed as a tool",
+      (name) => {
+        const [phase] = protectSpans({
+          spans: [
+            commandToolSpan({
+              type: "span",
+              name,
+              params: { tool_name: "Bash", full_command: COMMAND },
+              output: { type: "text", value: "acct 4471 holds 9120" },
+            } as Partial<Span>),
+          ],
+          protections: toolsHidden,
+          spanProtection: traceReadMapperPorts.spanProtection,
+        });
+
+        expect(phase?.params).toEqual({ tool_name: "Bash", full_command: PLACEHOLDER });
+        expect(phase?.output).toEqual({ type: "text", value: PLACEHOLDER });
+      },
+    );
+
+    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    it("keeps the custom attributes of a span that is not a tool call", () => {
+      const agent = spanById(
+        applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
+        "agent-span",
+      );
+
+      expect(agent?.params).toMatchObject({
+        full_command: "assistant --mode support",
+        release: { channel: "beta" },
+      });
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the trace", () => {
+    /** @scenario "A tool span keeps only the attributes that carry no content" */
+    it("reads every attribute as captured", () => {
+      const tool = spanById(
+        applyTraceProtections(trace([commandToolSpan()]), protectionsFor({})),
+        "command-span",
+      );
+
+      expect(tool?.params).toEqual(commandToolSpan().params);
+    });
+  });
+});
+
+describe("given a span that repeats the error of the tool that failed under it", () => {
+  const toolsHidden = protectionsFor({ tools: hiddenFromDave });
+
+  describe("when dave, who cannot see tool calls, opens the trace", () => {
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it("hides the error text and exception attributes, keeping that the span failed", () => {
+      const agent = spanById(
+        applyTraceProtections(trace([agentSpan(), commandToolSpan()]), toolsHidden),
+        "agent-span",
+      );
+
+      expect(agent?.error).toEqual({ has_error: true, message: PLACEHOLDER, stacktrace: [] });
+      expect(agent?.params).toMatchObject({
+        exception: { message: PLACEHOLDER, stacktrace: PLACEHOLDER },
+        error: { message: PLACEHOLDER, type: "KeyError" },
+      });
+    });
+
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it("hides the error text when the read holds only part of the trace", () => {
+      const [agent] = protectSpans({
+        spans: [agentSpan()],
+        protections: toolsHidden,
+        spanProtection: traceReadMapperPorts.spanProtection,
+        traceMayHoldToolCall: true,
+      });
+      const alone = traceReadMapperPorts.spanProtection.applySpanProtections({
+        span: agentSpan(),
+        protections: toolsHidden,
+        redactions: new Set(),
+      });
+
+      expect(JSON.stringify([agent, alone])).not.toContain("4471");
+    });
+
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it("keeps the error text of a trace with no tool call", () => {
+      const agent = spanById(
+        applyTraceProtections(trace([agentSpan(), llmSpan()]), toolsHidden),
+        "agent-span",
+      );
+
+      expect(agent?.error).toEqual(agentSpan().error);
+      expect(agent?.params).toEqual(agentSpan().params);
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens the trace", () => {
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it("reads the error as captured", () => {
+      const agent = spanById(
+        applyTraceProtections(trace([agentSpan(), commandToolSpan()]), protectionsFor({})),
+        "agent-span",
+      );
+
+      expect(agent?.error).toEqual(agentSpan().error);
+      expect(agent?.params).toEqual(agentSpan().params);
+    });
+  });
+});
+
+const INPUT_REFS = "langwatch.reserved.media_refs.input";
+const OUTPUT_REFS = "langwatch.reserved.media_refs.output";
+const USER_IMAGE = { kind: "image", url: "/api/files/project-1/question", role: "user" };
+const TOOL_IMAGE = { kind: "image", url: "/api/files/project-1/statement", role: "user" };
+const TOOL_ROLE_IMAGE = { kind: "image", url: "/api/files/project-1/scan", role: "tool" };
+const REPLY_IMAGE = { kind: "image", url: "/api/files/project-1/reply", role: "assistant" };
+
+/** The refs a trace's metadata still holds for one side of its content. */
+function shownRefs(metadata: Trace["metadata"], key: string): unknown {
+  const serialized = metadata[key];
+  if (typeof serialized !== "string") throw new Error(`no media refs under ${key}`);
+
+  return JSON.parse(serialized);
+}
+
+/** Anthropic's shape: the user's own image, then a tool's image inside another user message. */
+function traceWithMedia(spans: "with spans" | "without spans" = "with spans"): Trace {
+  const llm: Span = {
+    ...llmSpan(),
+    input: {
+      type: "json",
+      value: [
+        { role: "user", content: [{ type: "image_url", image_url: { url: USER_IMAGE.url } }] },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tu_1",
+              content: [{ type: "image", source: { type: "url", url: TOOL_IMAGE.url } }],
+            },
+          ],
+        },
+        { role: "tool", content: [{ type: "image_url", image_url: { url: TOOL_ROLE_IMAGE.url } }] },
+      ],
+    },
+    output: {
+      type: "json",
+      value: [
+        {
+          role: "assistant",
+          content: [{ type: "image_url", image_url: { url: REPLY_IMAGE.url } }],
+        },
+      ],
+    },
+  };
+
+  return {
+    ...trace([llm]),
+    ...(spans === "without spans" ? { spans: undefined } : {}),
+    metadata: {
+      user_id: "ana",
+      [INPUT_REFS]: JSON.stringify([USER_IMAGE, TOOL_IMAGE, TOOL_ROLE_IMAGE]),
+      [OUTPUT_REFS]: JSON.stringify([REPLY_IMAGE]),
+    },
+  } as Trace;
+}
+
+describe("given a trace whose metadata references an image a tool returned", () => {
+  describe("when dave, who cannot see tool calls, reads it over REST", () => {
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("leaves out the tool's images and keeps the ones the shown messages hold", () => {
+      const { metadata } = applyTraceProtections(
+        traceWithMedia(),
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(shownRefs(metadata, INPUT_REFS)).toEqual([USER_IMAGE]);
+      expect(shownRefs(metadata, OUTPUT_REFS)).toEqual([REPLY_IMAGE]);
+      expect(metadata.user_id).toBe("ana");
+    });
+
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("leaves out every reference it cannot place when the spans were not read", () => {
+      const { metadata } = applyTraceProtections(
+        traceWithMedia("without spans"),
+        protectionsFor({ tools: hiddenFromDave }),
+      );
+
+      expect(metadata).toEqual({ user_id: "ana" });
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it over REST", () => {
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("keeps every reference", () => {
+      const captured = traceWithMedia();
+
+      expect(applyTraceProtections(captured, protectionsFor({})).metadata).toBe(captured.metadata);
+    });
+  });
+
+  describe("when a viewer who cannot see captured input reads it over REST", () => {
+    /** @scenario "Media references of hidden content are left out of a trace's metadata" */
+    it("leaves out the input references and keeps the output ones", () => {
+      const { metadata } = applyTraceProtections(
+        traceWithMedia(),
+        protectionsFor({ input: hiddenFromDave }),
+      );
+
+      expect(metadata).not.toHaveProperty([INPUT_REFS]);
+      expect(shownRefs(metadata, OUTPUT_REFS)).toEqual([REPLY_IMAGE]);
+    });
+  });
+});

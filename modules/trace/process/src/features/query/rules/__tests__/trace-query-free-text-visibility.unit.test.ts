@@ -98,3 +98,43 @@ describe("attribute filters and the viewer's content visibility", () => {
     });
   });
 });
+
+describe("attribute filters and a viewer's access to tool calls", () => {
+  const visible = { canSee: true, restrictVisibleTo: null };
+  const matcherFor = (canSee: boolean) =>
+    hiddenAttributeKeyMatcher({
+      protections: {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: {
+          input: visible,
+          output: visible,
+          system: visible,
+          tools: { canSee, restrictVisibleTo: "Admins" },
+        },
+      },
+      contentPrivacy: traceReadMapperPorts.contentPrivacy,
+      derivedPrefixes: traceDerivedAttrPrefixes,
+    });
+
+  describe("given a viewer who cannot see tool calls", () => {
+    /** @scenario "A filter on an attribute holding tool content matches nothing" */
+    it("hides the keys that hold tool content and no other", () => {
+      const isHidden = matcherFor(false);
+
+      expect(["tool_input", "full_command", "tool.parameters"].map(isHidden)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(["tool_name", "app.release_channel"].map(isHidden)).toEqual([false, false]);
+    });
+  });
+
+  describe("given a viewer who can see tool calls", () => {
+    /** @scenario "A filter on an attribute holding tool content matches nothing" */
+    it("hides none of them", () => {
+      expect(["tool_input", "full_command"].map(matcherFor(true))).toEqual([false, false]);
+    });
+  });
+});

@@ -47,6 +47,8 @@ export interface SpanSummaryRow {
   querySource: string | null;
   /** Tool-call join key (`tool_use_id` ?? `gen_ai.tool.call.id`). */
   toolUseId: string | null;
+  /** True when an attribute ties the whole span to one tool call, as the span detail judges it. */
+  carriesToolCall?: boolean;
   model: string | null;
   /** USD cost: SDK-reported, else computed from tokens × pricing at read time. */
   cost: number | null;

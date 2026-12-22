@@ -6,6 +6,7 @@ import {
   SHARE_MAX_FULL_SPANS,
   TraceNotFoundError,
   TraceWithheldOverPlanError,
+  type DerivedTraceEvent,
   type Protections,
   type Span,
   type SpanResourceInfo,
@@ -100,6 +101,8 @@ function span(index: number): Span {
   });
 }
 
+const VISIBLE = { canSee: true, restrictVisibleTo: null };
+
 type Setup = {
   resolved?: ShareWithProject | Error;
   archived?: boolean;
@@ -112,6 +115,8 @@ type Setup = {
   canSeeCosts?: boolean;
   visibilityCutoffMs?: number;
   canSeeCapturedInput?: boolean;
+  canSeeToolCalls?: boolean;
+  events?: DerivedTraceEvent[];
   computedInput?: string;
 };
 
@@ -129,6 +134,16 @@ function setup(options: Setup = {}) {
     canSeeCapturedInput: options.canSeeCapturedInput ?? true,
     canSeeCapturedOutput: true,
     visibilityCutoffMs: options.visibilityCutoffMs ?? null,
+    ...(options.canSeeToolCalls === undefined
+      ? {}
+      : {
+          contentCategories: {
+            input: VISIBLE,
+            output: VISIBLE,
+            system: VISIBLE,
+            tools: { canSee: options.canSeeToolCalls, restrictVisibleTo: "Admins" },
+          },
+        }),
   };
   const reads = createApiFixture<TraceApi>({
     readTraceSummary: async (input) => {
@@ -146,7 +161,7 @@ function setup(options: Setup = {}) {
     },
     readLangwatchSignals: async () => [],
     readSpanResources: async () => options.resources ?? [],
-    readTraceEvents: async () => [],
+    readTraceEvents: async () => options.events ?? [],
     readEvaluations: async () => ({}),
   });
   const shareApi = createApiFixture<ShareApi>({
@@ -364,6 +379,28 @@ describe("TraceSharedReadService", () => {
     });
 
     /** @scenario A very large trace shares its timeline without every step's detail */
+    /** @scenario "An event whose span was not read counts as a tool call's" */
+    it.each([
+      ["hides", false, "[REDACTED] (visible to Admins)"],
+      ["shows", true, "acct 4471"],
+    ])("%s an event whose span was not read", async (_does, canSeeToolCalls, message) => {
+      const { service } = setup({
+        canSeeToolCalls,
+        events: [
+          {
+            spanId: "beyond-limit",
+            timestamp: 1_000,
+            name: "log",
+            attributes: { message: "acct 4471" },
+          },
+        ],
+      });
+
+      const { events } = await service.getSharedTrace(ANONYMOUS);
+
+      expect(events[0]?.attributes.message).toBe(message);
+    });
+
     it("caps per-span detail and says so", async () => {
       const spans = Array.from({ length: SHARE_MAX_FULL_SPANS + 1 }, (_, index) => span(index));
       const { service } = setup({ spans });

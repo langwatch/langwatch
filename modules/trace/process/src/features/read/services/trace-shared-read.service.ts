@@ -45,6 +45,7 @@ import {
 } from "../../../rules/trace-view-gates.rules.ts";
 import type { TraceViewerProtectionService } from "../../../services/trace-viewer-protection.service.ts";
 import type { TraceRateLimitRepository } from "../../ingestion/repositories/trace-rate-limit.repository.ts";
+import { mayHoldToolCall, toolCallEventSpanIds } from "../rules/trace-read-redaction.rules.ts";
 
 /** Main's per-window ceilings: a person refreshing never meets them; a fan-out driver does. */
 const SHARE_READ_LIMIT_WINDOW_SECONDS = 60;
@@ -227,14 +228,17 @@ export class TraceSharedReadService {
         nodes: summaryRows.map(mapLegacySpanSummaryToTreeNode),
         protections,
       }),
-      spansFull: mapSpansToDetailDtos(
-        isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
+      spansFull: mapSpansToDetailDtos({
+        spans: isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
         protections,
-        mappers,
-      ),
+        ports: mappers,
+        traceMayHoldToolCall: mayHoldToolCall(fullSpans),
+      }),
       spanSignals: signalRows.map((row) => ({ spanId: row.spanId, signals: row.signals })),
       resources: gateResources({ resources: resourceInfoOf(resourceRows), protections }),
-      events: mappers.spanProtection.applyDerivedTraceEventProtections(eventRows, protections),
+      events: mappers.spanProtection.applyDerivedTraceEventProtections(eventRows, protections, {
+        toolSpanIds: toolCallEventSpanIds({ events: eventRows, rows: summaryRows }),
+      }),
       isSpanDetailTruncated,
       evaluations: gateEvaluations({
         evaluations: evaluationsSchema.parse(evaluationsByTrace[traceId] ?? []),

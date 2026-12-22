@@ -9,6 +9,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   type Protections,
+  type SpanSummaryRow,
   type SpanTreeNode,
   type TraceApi,
   TraceWithheldOverPlanError,
@@ -49,6 +50,28 @@ function treeNode(node: Pick<SpanTreeNode, "spanId" | "cost" | "ownerProjectId">
   };
 }
 
+function summaryRow(row: Pick<SpanSummaryRow, "spanId" | "spanType">): SpanSummaryRow {
+  return {
+    parentSpanId: null,
+    spanName: "step",
+    durationMs: 1,
+    statusCode: 1,
+    toolName: null,
+    requestId: null,
+    querySource: null,
+    toolUseId: null,
+    model: null,
+    cost: null,
+    inputTokens: null,
+    outputTokens: null,
+    cacheReadTokens: null,
+    cacheCreationTokens: null,
+    startTimeMs: 0,
+    updatedAtMs: 0,
+    ...row,
+  };
+}
+
 const treeNodes = [
   treeNode({ spanId: "reader-span", cost: 0.5 }),
   treeNode({ spanId: "owner-span", cost: 0.25, ownerProjectId: OWNER }),
@@ -68,6 +91,7 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       nextCursor: null,
     })),
     readSpanTreeDelta: vi.fn<TraceApi["readSpanTreeDelta"]>(async () => treeNodes),
+    readSpansPage: vi.fn<TraceApi["readSpansPage"]>(async () => ({ spans: [], total: 0 })),
     readSpanSummaries: vi.fn<TraceApi["readSpanSummaries"]>(async () => []),
     readLangwatchSignals: vi.fn<TraceApi["readLangwatchSignals"]>(async () => [
       { spanId: "reader-span", signals: ["genai"] },
@@ -147,6 +171,100 @@ describe("the drawer's views of a braided trace", () => {
         ["reader-span", "hello"],
         ["owner-span", "[REDACTED]"],
       ]);
+    });
+  });
+
+  describe("when a reader who cannot see tool calls opens the timeline of a tool span", () => {
+    const visible = { canSee: true, restrictVisibleTo: null };
+    const withTools = (canSee: boolean): Protections => ({
+      ...readerSees,
+      canSeeCapturedOutput: true,
+      contentCategories: {
+        input: visible,
+        output: visible,
+        system: visible,
+        tools: { canSee, restrictVisibleTo: "Admins" },
+      },
+    });
+
+    /** @scenario "Every event of a tool span hides its content" */
+    it("hides an ordinary event on the tool span and keeps another span's", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readTraceEvents.mockResolvedValueOnce([
+        { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
+        { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
+      ]);
+      reads.readSpanSummaries.mockResolvedValueOnce([
+        summaryRow({ spanId: "tool-span", spanType: "tool" }),
+        summaryRow({ spanId: "llm-span", spanType: "llm" }),
+      ]);
+
+      const events = await service.traceEvents(view);
+
+      expect(events.map((event) => event.attributes.message)).toEqual([
+        "[REDACTED] (visible to Admins)",
+        "asked",
+      ]);
+    });
+
+    /** @scenario "An event whose span was not read counts as a tool call's" */
+    it("hides an event whose span is not among the rows read", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readTraceEvents.mockResolvedValueOnce([
+        { spanId: "beyond-limit", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
+        { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
+      ]);
+      reads.readSpanSummaries.mockResolvedValueOnce([
+        summaryRow({ spanId: "llm-span", spanType: "llm" }),
+      ]);
+
+      const events = await service.traceEvents(view);
+
+      expect(events.map((event) => event.attributes.message)).toEqual([
+        "[REDACTED] (visible to Admins)",
+        "asked",
+      ]);
+    });
+
+    /** @scenario "Every event of a tool span hides its content" */
+    it("shows a reader who can see tool calls the event without reading the span types", async () => {
+      const { reads, service, view } = drawer({ reader: withTools(true) });
+      reads.readTraceEvents.mockResolvedValueOnce([
+        { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
+      ]);
+
+      const events = await service.traceEvents(view);
+
+      expect(events[0]?.attributes.message).toBe("acct 4471");
+      expect(reads.readSpanSummaries).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it.each([
+      [
+        "hides a span's error on a page that is not the whole trace",
+        2,
+        "[REDACTED] (visible to Admins)",
+      ],
+      ["keeps a span's error when the page is the whole trace, with no tool call", 1, "timed out"],
+    ])("%s", async (_case, total, message) => {
+      const { reads, service, view } = drawer({ reader: withTools(false) });
+      reads.readSpansPage.mockResolvedValueOnce({
+        spans: [
+          {
+            span_id: "llm-span",
+            trace_id: "trace-1",
+            type: "llm",
+            timestamps: { started_at: 1, finished_at: 2 },
+            error: { has_error: true, message: "timed out", stacktrace: [] },
+          },
+        ],
+        total,
+      });
+
+      const page = await service.spansPage({ ...view, limit: 1, offset: 0 });
+
+      expect(page.spans[0]?.error?.message).toBe(message);
     });
   });
 

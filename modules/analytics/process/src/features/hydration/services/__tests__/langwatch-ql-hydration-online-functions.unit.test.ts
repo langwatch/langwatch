@@ -10,10 +10,8 @@ import type {
 } from "@langwatch/analytics-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Span, Trace } from "@langwatch/trace-contract";
-import { applyTraceProtections } from "@langwatch/trace-process/testing";
 import { describe, expect, it, vi } from "vitest";
 
-import { traceProtectionsOf } from "../../../../rules/lwql-trace-protections.rules.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "../../../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import {
   LangWatchQLHydrationComputeService,
@@ -269,33 +267,38 @@ describe("given span_output over a trace", () => {
   });
 
   describe("when the named span is a tool call", () => {
-    const readAs = (canSeeTools: boolean) =>
+    const PLACEHOLDER = "[REDACTED] (visible to members of this project)";
+    const orderTrace = (output: Span["output"]) =>
+      trace({ spans: [{ name: "get_order", type: "tool", output }] });
+
+    const readAs = ({ canSeeTools }: { canSeeTools: boolean }) =>
       hydration({
-        traces: [trace({ spans: [{ name: "get_order", type: "tool", output: json(ORDER) }] })],
+        traces: [orderTrace(json(ORDER))],
         protections: {
           catalogue: EVERY_CATALOGUE_PERMISSION,
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           contentCategories: { tools: { canSee: canSeeTools } },
         },
-        // The trace module's own redaction, under the protections production hands it.
+        // Answers as the trace module does, from the protections the read was handed. The hiding
+        // itself is proved in trace's trace-read-redaction.unlabelled-tools.unit.test.ts.
         protect: (entry, protections) =>
-          applyTraceProtections(entry, traceProtectionsOf({ protections })),
+          protections.contentCategories?.tools?.canSee === false
+            ? orderTrace(text(PLACEHOLDER))
+            : entry,
       });
 
     /** @scenario "span_output of a tool span reads the placeholder for a caller who cannot see tool calls" */
     it("reads the placeholder for a caller who cannot see tool calls", async () => {
-      const { run } = readAs(false);
+      const { run } = readAs({ canSeeTools: false });
 
-      const [whole] = (await run(spanOutput("get_order", "$"))).rows;
-      expect(whole?.value).toMatch(/^\[REDACTED\]/);
-      expect(JSON.stringify(whole)).not.toContain("shipped");
+      expect((await run(spanOutput("get_order", "$"))).rows).toEqual([{ value: PLACEHOLDER }]);
       expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([{ value: null }]);
     });
 
     /** @scenario "span_output of a tool span reads the placeholder for a caller who cannot see tool calls" */
     it("reads the value for a caller who can see tool calls", async () => {
-      const { run } = readAs(true);
+      const { run } = readAs({ canSeeTools: true });
 
       expect((await run(spanOutput("get_order", "$"))).rows).toEqual([
         { value: JSON.stringify(ORDER) },

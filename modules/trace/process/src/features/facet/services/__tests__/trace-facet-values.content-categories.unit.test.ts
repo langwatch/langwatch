@@ -75,6 +75,64 @@ describe("given a viewer who can see tool calls", () => {
   });
 });
 
+const TOOL_CONTENT_FACETS = [
+  "span.attribute.tool_input",
+  "span.attribute.function_args",
+  "span.attribute.tool.parameters",
+  "span.attribute.crewai.task.tool_output",
+  "span.attribute.gen_ai.tool.description",
+  "span.attribute.gen_ai.tool.definitions",
+  "span.attribute.full_command",
+  "span.attribute.tool_args_0",
+  "span.attribute.tool_kwargs",
+  "span.attribute.model_request_parameters",
+  "span.attribute.error",
+  "span.attribute.status.message",
+  "span.attribute.span.error.message",
+  "span.attribute.otel.status_description",
+  "span.attribute.file_path",
+  "span.attribute.llm.input_messages.1.message.content",
+  "trace.attribute.tool_input",
+  "event.attribute.content",
+  "event.attribute.message",
+  "event.attribute.output",
+  "event.attribute.gen_ai.evaluation.explanation",
+];
+const ORDINARY_FACETS = [
+  "span.attribute.tool_name",
+  "span.attribute.gen_ai.tool.name",
+  "span.attribute.gen_ai.tool.call.id",
+  "span.attribute.gen_ai.request.model",
+  "span.attribute.gen_ai.usage.input_tokens",
+  "span.attribute.error.type",
+  "span.attribute.otel.status_code",
+  "span.attribute.app.release_channel",
+  "trace.attribute.metadata.team",
+  "event.attribute.exception.type",
+  "event.attribute.app.step",
+];
+
+describe("given attributes a facet cannot tie to a span or event", () => {
+  describe("when a viewer who cannot see tool calls asks for their values", () => {
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it.each(TOOL_CONTENT_FACETS)("withholds %s", (field) => {
+      expect(resolves(field, hidden)).toBe(false);
+    });
+
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it.each(ORDINARY_FACETS)("still offers %s", (field) => {
+      expect(resolves(field, hidden)).toBe(true);
+    });
+  });
+
+  describe("when a viewer who can see tool calls asks for their values", () => {
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it.each([...TOOL_CONTENT_FACETS, ...ORDINARY_FACETS])("offers %s", (field) => {
+      expect(resolves(field, visible)).toBe(true);
+    });
+  });
+});
+
 describe("given the sidebar's facet payload", () => {
   const payload = {
     facets: [

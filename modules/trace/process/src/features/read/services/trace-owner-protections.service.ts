@@ -13,6 +13,7 @@ import {
 } from "../../../rules/trace-read-mappers.rules.ts";
 import { gateTreeCostByOwner } from "../../../rules/trace-view-gates.rules.ts";
 import { ownerAudienceNamed, protectByOwner } from "../../braid/rules/braided-span-owner.rules.ts";
+import { mayHoldToolCall } from "../rules/trace-read-redaction.rules.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 
 type TraceOwnerProtectionsDependencies = Readonly<{
@@ -50,15 +51,19 @@ export class TraceOwnerProtectionsService {
     return new Map(resolved);
   }
 
+  /** `isWholeTrace` false or absent: a tool call may sit outside `spans`, so its error may too. */
   async protectSpans({
     viewerUserId,
     spans,
     reader,
+    isWholeTrace = false,
   }: {
     viewerUserId: string;
     spans: readonly OwnedSpan[];
     reader: Protections;
+    isWholeTrace?: boolean;
   }): Promise<Span[]> {
+    const traceMayHoldToolCall = !isWholeTrace || mayHoldToolCall(spans);
     const owners = await this.ownerProtections({
       viewerUserId,
       ownerProjectIds: spans.map((span) => span.ownerProjectId),
@@ -72,6 +77,7 @@ export class TraceOwnerProtectionsService {
           spans: group,
           protections: groupProtections,
           spanProtection: this.deps.mappers.spanProtection,
+          traceMayHoldToolCall,
         }),
     });
   }
@@ -80,10 +86,12 @@ export class TraceOwnerProtectionsService {
     viewerUserId,
     events,
     reader,
+    toolSpanIds,
   }: {
     viewerUserId: string;
     events: DerivedTraceEvent[];
     reader: Protections;
+    toolSpanIds: ReadonlySet<string>;
   }): Promise<DerivedTraceEvent[]> {
     const owners = await this.ownerProtections({
       viewerUserId,
@@ -94,7 +102,11 @@ export class TraceOwnerProtectionsService {
       reader,
       owners,
       protect: (group, groupProtections) =>
-        this.deps.mappers.spanProtection.applyDerivedTraceEventProtections(group, groupProtections),
+        this.deps.mappers.spanProtection.applyDerivedTraceEventProtections(
+          group,
+          groupProtections,
+          { toolSpanIds },
+        ),
     });
   }
 

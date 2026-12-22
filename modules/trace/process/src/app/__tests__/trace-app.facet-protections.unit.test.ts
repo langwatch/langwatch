@@ -8,11 +8,15 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   type CategoryVisibility,
   type Protections,
+  type TraceListRead,
   traceFacetsQuerySchema,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { CLICKHOUSE_FACET_CATALOG } from "../../features/facet/repositories/clickhouse/clickhouse.trace-facet-registry.mapper.ts";
+import { TraceFacetValuesService } from "../../features/facet/services/trace-facet-values.service.ts";
+import { TraceTopicNamingService } from "../../features/topic/services/trace-topic-naming.service.ts";
 import type { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
 import type { TracesListReader } from "../trace.app.ts";
 import { createTraceAppHarness } from "./support/trace-app.harness.ts";
@@ -42,6 +46,14 @@ function protectionsFor(tools: CategoryVisibility): Protections {
   };
 }
 
+const facetValues = TraceFacetValuesService.create({
+  repository: createApiFixture<TraceListRead>({}, "list repository"),
+  topicNaming: TraceTopicNamingService.create({
+    topicNames: { findNamesByIds: async () => new Map() },
+  }),
+  facets: CLICKHOUSE_FACET_CATALOG,
+});
+
 function appFor(protections: Protections) {
   return createTraceAppHarness({
     projects: createApiFixture<ProjectApi>(
@@ -55,6 +67,7 @@ function appFor(protections: Protections) {
       list: createApiFixture<TracesListReader>(
         {
           getFacetValues: async () => ERROR_VALUES,
+          resolveFacetKey: (input) => facetValues.resolveFacetKey(input),
           getDiscover: async () => ({ facets: [ERROR_FACET], pending: false }),
           getFacets: async () => [ERROR_FACET],
         },
@@ -124,6 +137,48 @@ describe("given a stored error message that quotes a failed tool call", () => {
     /** @scenario "A failed tool call's error text is hidden on the span and on the trace" */
     it.each(FACET_READS)("lists the error text in %s", async (_path, read) => {
       expect(JSON.stringify(await read(protectionsFor(visible)))).toContain(TOOL_ERROR_TEXT);
+    });
+  });
+});
+
+/** The REST read that names one field, which resolves the key instead of emptying the values. */
+const readField = ({ field, tools }: { field: string; tools: CategoryVisibility }) =>
+  appFor(protectionsFor(tools)).readTraceFacetsForApiKey({
+    projectId: PROJECT_ID,
+    authorization: PROOF,
+    principal: null,
+    query: traceFacetsQuerySchema.parse({ field }),
+  });
+
+const TOOL_CONTENT_FIELDS = [
+  "errorMessage",
+  "span.attribute.tool_input",
+  "span.attribute.full_command",
+  "trace.attribute.tool.parameters",
+  "event.attribute.content",
+];
+
+describe("given a REST facet read that names one field", () => {
+  describe("when a viewer who cannot see tool calls names a field that may hold tool content", () => {
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it.each(TOOL_CONTENT_FIELDS)("refuses to list %s", async (field) => {
+      await expect(readField({ field, tools: hidden })).rejects.toMatchObject({
+        code: "trace_attribute_values_withheld",
+      });
+    });
+
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it("still lists an ordinary custom attribute", async () => {
+      await expect(
+        readField({ field: "span.attribute.app.release_channel", tools: hidden }),
+      ).resolves.toMatchObject({ total: 1 });
+    });
+  });
+
+  describe("when a viewer who can see tool calls names the same field", () => {
+    /** @scenario "Facet values under a key that may hold tool content are withheld" */
+    it.each(TOOL_CONTENT_FIELDS)("lists %s", async (field) => {
+      expect(JSON.stringify(await readField({ field, tools: visible }))).toContain(TOOL_ERROR_TEXT);
     });
   });
 });

@@ -27,6 +27,7 @@ import type {
   TraceHeader,
   TraceListItem,
   TraceLogRecordDto,
+  TraceMediaRef,
   TraceSummaryData,
   TruncatedAttribute,
 } from "@langwatch/trace-contract";
@@ -43,6 +44,18 @@ import {
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
 import { evaluationEventContentGate } from "../features/read/rules/trace-evaluation-event-redaction.rules.ts";
 import {
+  findSerializedMediaRefsShownIn,
+  mediaRefsShownIn,
+  storedFileUrlsIn,
+} from "../features/read/rules/trace-media-ref-redaction.rules.ts";
+import {
+  createSpanAttributeRedactor,
+  isToolCallSpan,
+  mayHoldToolCall,
+  mayReadAttributeKey,
+} from "../features/read/rules/trace-read-redaction.rules.ts";
+import {
+  hideAttributeToolTurns,
   hideEventToolTurns,
   hideToolTurns,
 } from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
@@ -70,13 +83,19 @@ type TraceSpanDisplay = Readonly<{
  * content wherever it rides along inside `params` and events.
  */
 type TraceSpanProtection = Readonly<{
-  applySpanProtections(span: Span, protections: Protections, redactions: Set<string>): Span;
+  applySpanProtections(input: {
+    span: Span;
+    protections: Protections;
+    redactions: Set<string>;
+    traceMayHoldToolCall?: boolean;
+  }): Span;
   extractRedactionsFromAllSpanInputs(spans: Span[]): string[];
   extractRedactionsFromAllSpanOutputs(spans: Span[]): string[];
   redactObject<T>(object: T, redactions: Set<string>): T;
   applyDerivedTraceEventProtections(
     events: DerivedTraceEvent[],
     protections: Protections,
+    facts?: { toolSpanIds?: ReadonlySet<string> },
   ): DerivedTraceEvent[];
 }>;
 
@@ -320,11 +339,19 @@ export function mapSpanDetailsByOwner({
   braids: readonly (SpanBraid | null)[];
   ports: TraceReadMapperMembers;
 }): SpanDetail[] {
+  // Asked of the whole trace: an owner's group alone would not show another owner's tool call.
+  const traceMayHoldToolCall = mayHoldToolCall(spans);
   const details = protectByOwner({
     items: spans,
     reader: protections,
     owners,
-    protect: (group, groupProtections) => mapSpansToDetailDtos(group, groupProtections, ports),
+    protect: (group, groupProtections) =>
+      mapSpansToDetailDtos({
+        spans: group,
+        protections: groupProtections,
+        ports,
+        traceMayHoldToolCall,
+      }),
   });
   return details.map((detail, index) => {
     const braid = braids[index];
@@ -332,18 +359,25 @@ export function mapSpanDetailsByOwner({
   });
 }
 
-/** One project's spans under its protections, hidden content scrubbed wherever it rides along. */
+/**
+ * One project's spans under its protections, hidden content scrubbed wherever it rides along.
+ * `traceMayHoldToolCall` is needed when `spans` is only part of the trace.
+ */
 export function protectSpans({
   spans,
   protections,
   spanProtection,
+  traceMayHoldToolCall = mayHoldToolCall(spans),
 }: {
   spans: Span[];
   protections: Protections;
   spanProtection: TraceSpanProtection;
+  traceMayHoldToolCall?: boolean;
 }): Span[] {
   const redactions = buildSpanContentRedactions(spans, protections, spanProtection);
-  return spans.map((span) => spanProtection.applySpanProtections(span, protections, redactions));
+  return spans.map((span) =>
+    spanProtection.applySpanProtections({ span, protections, redactions, traceMayHoldToolCall }),
+  );
 }
 
 /**
@@ -384,23 +418,39 @@ export function protectEnrichedSpans({
 }
 
 /**
- * Full per-span redaction pipeline: protections, DTO mapping, content redaction,
- * privacy annotations. Single shared implementation prevents drift. Per-span
- * events deliberately absent (ADR-057 follow-up).
+ * Full per-span redaction pipeline: protections, DTO mapping, content redaction, privacy
+ * annotations. Per-span events deliberately absent (ADR-057 follow-up). `traceMayHoldToolCall`
+ * is needed when `spans` is only part of the trace.
  */
-export function mapSpansToDetailDtos(
-  spans: Span[],
-  protections: Protections,
-  ports: TraceReadMapperMembers,
-): SpanDetail[] {
+export function mapSpansToDetailDtos({
+  spans,
+  protections,
+  ports,
+  traceMayHoldToolCall = mayHoldToolCall(spans),
+}: {
+  spans: Span[];
+  protections: Protections;
+  ports: TraceReadMapperMembers;
+  traceMayHoldToolCall?: boolean;
+}): SpanDetail[] {
   const redactions = buildSpanContentRedactions(spans, protections, ports.spanProtection);
   return spans.map((span) => {
     const detail = mapSpanToDetail(
-      ports.spanProtection.applySpanProtections(span, protections, redactions),
+      ports.spanProtection.applySpanProtections({
+        span,
+        protections,
+        redactions,
+        traceMayHoldToolCall,
+      }),
       [],
       ports.spanDisplay,
     );
-    const redacted = redactV2Content(detail, protections, ports.contentPrivacy);
+    const redacted = redactV2Dto({
+      dto: detail,
+      protections,
+      contentPrivacy: ports.contentPrivacy,
+      areParamsProtected: true,
+    });
     const detailParams = detail.params as Record<string, unknown> | null;
     redacted.contentPrivacy = buildContentPrivacy(
       protections,
@@ -486,8 +536,9 @@ export function canSearchCapturedContent(protections: V2Protections): boolean {
 }
 
 /**
- * Whether an attribute key holds a value the viewer may not read: a restricted custom attribute,
- * a hidden category's content key, or captured input/output (and its derived keys) when hidden.
+ * Whether an attribute key holds a value the viewer may not read: one the span reads or facets
+ * would hide, or captured input/output (and its derived keys) when hidden. The filter names no
+ * event, so an event-only key is not judged here.
  */
 export function hiddenAttributeKeyMatcher({
   protections,
@@ -512,9 +563,10 @@ export function hiddenAttributeKeyMatcher({
     patterns.push(`${derivedPrefixes[side]}*`);
     for (const key of contentPrivacy.contentKeyCatalog[side]) patterns.push(key, `${key}.*`);
   }
-  if (patterns.length === 0) return () => false;
   const matchers = compileAttributePatterns(patterns);
-  return (key) => matchesAnyAttributePattern(key, matchers);
+  return (key) =>
+    matchesAnyAttributePattern(key, matchers) ||
+    !mayReadAttributeKey({ key, isEventAttribute: false, protections });
 }
 
 /**
@@ -623,6 +675,31 @@ function dropRedactedMediaRefs<T extends RedactableV2Dto>(
 }
 
 /**
+ * Under a hidden tools category, the media refs the shown input and output do not hold. A V2 row
+ * carries no spans to prove where a ref came from, so any other ref fails closed.
+ */
+function dropToolMediaRefs(redacted: RedactableV2Dto): void {
+  const shownUrls = storedFileUrlsIn([redacted.input, redacted.output]);
+  for (const key of ["inputMediaRefs", "outputMediaRefs"] as const) {
+    if (!redacted[key]) continue;
+    const refs = mediaRefsShownIn({ refs: redacted[key] as TraceMediaRef[], shownUrls });
+    if (refs.length > 0) redacted[key] = refs;
+    else delete redacted[key];
+  }
+  if (!redacted.attributes) return;
+
+  const attributes = { ...redacted.attributes };
+  for (const key of [RESERVED_INPUT_MEDIA_REFS, RESERVED_OUTPUT_MEDIA_REFS]) {
+    const serialized = attributes[key];
+    if (serialized === undefined) continue;
+    const kept = findSerializedMediaRefsShownIn({ serialized, shownUrls });
+    if (kept === undefined) delete attributes[key];
+    else attributes[key] = kept;
+  }
+  redacted.attributes = attributes;
+}
+
+/**
  * Custom attribute rules with a restrict disposition, plus the attribute keys of every content
  * category hidden from the viewer: replace the matched attribute values (header attributes, span
  * params, span-event attributes) with the placeholder naming who can see them.
@@ -632,12 +709,21 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   dto,
   protections,
   contentPrivacy,
+  areParamsProtected,
 }: {
   redacted: T & V2RedactionFlags;
   dto: T;
   protections: V2Protections;
   contentPrivacy: TraceContentPrivacy;
+  areParamsProtected: boolean;
 }): void {
+  // Span-detail events carry their own attribute records (list-item events
+  // do not, hence the localized cast instead of a constraint field).
+  const { events } = dto as { events?: { attributes?: Record<string, unknown> }[] };
+  const hasEventAttributes = events?.some((event) => event.attributes) === true;
+  const hasOpenParams = redacted.params != null && !areParamsProtected;
+  if (!redacted.attributes && !hasOpenParams && !hasEventAttributes) return;
+
   const hidden = [
     ...(protections.hiddenAttributes ?? []),
     ...hiddenContentCategoryRules({
@@ -653,16 +739,12 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   if (redacted.attributes) {
     redacted.attributes = redactor(redacted.attributes);
   }
-  if (redacted.params) {
+  if (hasOpenParams) {
     redacted.params = redactor(redacted.params);
   }
+  if (!hasEventAttributes) return;
 
-  // Span-detail events carry their own attribute records (list-item events
-  // do not, hence the localized cast instead of a constraint field).
-  const events = (dto as { events?: { attributes?: Record<string, unknown> }[] }).events;
-  if (!events?.some((event) => event.attributes)) return;
-
-  (redacted as Record<string, unknown>).events = events.map((event) =>
+  (redacted as Record<string, unknown>).events = events?.map((event) =>
     event.attributes ? { ...event, attributes: redactor(event.attributes) } : event,
   );
 }
@@ -708,6 +790,24 @@ export function redactV2Content<T extends RedactableV2Dto>(
   protections: V2Protections,
   contentPrivacy: TraceContentPrivacy,
 ): T & V2RedactionFlags {
+  return redactV2Dto({ dto, protections, contentPrivacy, areParamsProtected: false });
+}
+
+/**
+ * {@link redactV2Content}, told whether `params` already came through the span protections: those
+ * hid every key these steps would, so only the turns the viewer may not see are left to strip.
+ */
+function redactV2Dto<T extends RedactableV2Dto>({
+  dto,
+  protections,
+  contentPrivacy,
+  areParamsProtected,
+}: {
+  dto: T;
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+  areParamsProtected: boolean;
+}): T & V2RedactionFlags {
   // A field is redacted only when there WAS content the viewer may not see, so a
   // genuinely empty input never renders the placeholder. The audience label
   // rides along so the drawer can say who it is visible to.
@@ -735,10 +835,10 @@ export function redactV2Content<T extends RedactableV2Dto>(
   };
 
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
-  redactHiddenAttributes({ redacted, dto, protections, contentPrivacy });
+  redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, areParamsProtected });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
   gateEvaluationEventsForViewer({ redacted, protections });
-  hideToolTurnsForViewer({ redacted, protections });
+  hideToolTurnsForViewer({ redacted, protections, areParamsProtected });
 
   return redacted;
 }
@@ -746,6 +846,7 @@ export function redactV2Content<T extends RedactableV2Dto>(
 /** The fields of a V2 read a tool turn can ride in, beyond input, output, params, attributes. */
 type ToolTurnCarriers = {
   type?: string | null;
+  name?: string | null;
   rootSpanType?: string | null;
   error?: unknown;
   events?: { name?: string; attributes?: Record<string, unknown> }[];
@@ -772,9 +873,11 @@ function gateEvaluationEventsForViewer<T extends RedactableV2Dto>({
 function hideToolTurnsForViewer<T extends RedactableV2Dto>({
   redacted,
   protections,
+  areParamsProtected,
 }: {
   redacted: T & V2RedactionFlags;
   protections: V2Protections;
+  areParamsProtected: boolean;
 }): void {
   const audience = hiddenCategoryAudience({ protections, category: "tools" });
   if (!audience.hidden) return;
@@ -788,12 +891,26 @@ function hideToolTurnsForViewer<T extends RedactableV2Dto>({
   if (typeof carriers.error === "string" && carriers.error !== "") carriers.error = placeholder;
   redacted.input = redacted.input == null ? redacted.input : hide(redacted.input);
   redacted.output = redacted.output == null ? redacted.output : hide(redacted.output);
-  if (redacted.params) redacted.params = hide(redacted.params);
-  if (redacted.attributes) redacted.attributes = hide(redacted.attributes);
+  dropToolMediaRefs(redacted);
+  const isToolCall = isToolCallSpan(carriers);
+  if (redacted.params && !areParamsProtected) {
+    // `applySpanProtections` knew the trace and already hid the error text where it had to.
+    redacted.params = createSpanAttributeRedactor({
+      protections,
+      isToolCall,
+      mayRepeatToolError: false,
+    })(redacted.params);
+  }
+  if (redacted.attributes) {
+    redacted.attributes = createSpanAttributeRedactor({
+      protections,
+      isToolCall: false,
+      mayRepeatToolError: true,
+    })(redacted.attributes);
+  }
   if (carriers.events) {
-    const wholeEvents = carriers.type === "tool";
     carriers.events = carriers.events.map((event) =>
-      hideEventToolTurns({ event, placeholder, whole: wholeEvents }),
+      hideEventToolTurns({ event, placeholder, whole: isToolCall }),
     );
   }
 }
@@ -1189,7 +1306,7 @@ function withLogToolTurnsHidden({
     protections.contentCategories?.tools?.restrictVisibleTo ?? "members of this project",
   );
   const body = hideToolTurns(row.body, placeholder) as string;
-  const attributes = hideToolTurns(row.attributes, placeholder) as typeof row.attributes;
+  const attributes = hideAttributeToolTurns(row.attributes, placeholder);
   const unchanged =
     body === row.body && JSON.stringify(attributes) === JSON.stringify(row.attributes);
 

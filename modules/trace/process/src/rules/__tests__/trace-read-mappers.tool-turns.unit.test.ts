@@ -443,3 +443,114 @@ describe("given a span not typed as a tool call whose content carries flat tool 
     expect(out.attributes).toEqual(FLAT_TOOL_CONTENT);
   });
 });
+
+const TOOL_OUTPUT_EVENT = { name: "tool.output", attributes: { output: "acct 4471: 912.40" } };
+const EXCEPTION_EVENT = {
+  name: "exception",
+  attributes: { "exception.type": "KeyError", "exception.message": "acct 4471 missing" },
+};
+const LOG_EVENT = { name: "log", attributes: { message: "started" } };
+const SPAN_EVENTS = [TOOL_OUTPUT_EVENT, EXCEPTION_EVENT, LOG_EVENT];
+
+describe("given a span detail whose events carry a tool's result or repeat its error", () => {
+  const detailAs = (span: { type: string; name: string }, protections: V2Protections) =>
+    redactV2Content(
+      { ...span, input: null, output: null, events: SPAN_EVENTS },
+      protections,
+      contentPrivacy,
+    ).events;
+
+  describe("when a viewer who cannot see tool calls opens a tool's execution phase", () => {
+    /** @scenario "Every event of a tool span hides its content" */
+    it("hides the content of every event", () => {
+      expect(
+        detailAs({ type: "span", name: "claude_code.tool.execution" }, toolsOnlyRestricted),
+      ).toEqual([
+        { name: "tool.output", attributes: { output: PLACEHOLDER } },
+        {
+          name: "exception",
+          attributes: { "exception.type": "KeyError", "exception.message": PLACEHOLDER },
+        },
+        { name: "log", attributes: { message: PLACEHOLDER } },
+      ]);
+    });
+  });
+
+  describe("when a viewer who cannot see tool calls opens the span above the tool", () => {
+    /** @scenario "A tool's error repeated by the spans above it is hidden" */
+    it("hides the exception and tool events and keeps the span's own", () => {
+      const events = detailAs({ type: "agent", name: "assistant" }, toolsOnlyRestricted);
+
+      expect(JSON.stringify(events)).not.toContain("4471");
+      expect(events[2]).toEqual(LOG_EVENT);
+    });
+  });
+
+  describe("when a viewer who can see tool calls opens either span", () => {
+    /** @scenario "Every event of a tool span hides its content" */
+    it("reads every event as captured", () => {
+      expect(detailAs({ type: "tool", name: "claude_code.tool" }, allVisible)).toEqual(SPAN_EVENTS);
+    });
+  });
+});
+
+const TOOL_IMAGE = {
+  kind: "image" as const,
+  url: "/api/files/project-1/statement",
+  role: "user" as const,
+};
+const USER_IMAGE = {
+  kind: "image" as const,
+  url: "/api/files/project-1/question",
+  role: "user" as const,
+};
+const MEDIA_ROW = {
+  input: JSON.stringify([
+    { role: "user", content: [{ type: "image_url", image_url: { url: USER_IMAGE.url } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: TOOL_IMAGE.url }] },
+  ]),
+  output: "Here it is.",
+  inputMediaRefs: [USER_IMAGE, TOOL_IMAGE],
+  attributes: {
+    "langwatch.reserved.media_refs.input": JSON.stringify([USER_IMAGE, TOOL_IMAGE]),
+    "service.name": "support",
+  },
+};
+
+describe("given a list row or header that references an image a tool returned", () => {
+  describe("when a viewer who cannot see tool calls reads it", () => {
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("leaves the tool's image out of the parsed refs and the reserved attribute", () => {
+      const out = redactV2Content(MEDIA_ROW, toolsOnlyRestricted, contentPrivacy);
+
+      expect(out.inputMediaRefs).toEqual([USER_IMAGE]);
+      expect(out.attributes).toEqual({
+        "langwatch.reserved.media_refs.input": JSON.stringify([USER_IMAGE]),
+        "service.name": "support",
+      });
+    });
+
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("leaves out every image when the shown text holds no address", () => {
+      const out = redactV2Content(
+        { ...MEDIA_ROW, input: "What is on this statement?" },
+        toolsOnlyRestricted,
+        contentPrivacy,
+      );
+
+      expect(out.inputMediaRefs).toBeUndefined();
+      expect(out.attributes).toEqual({ "service.name": "support" });
+      expect(out.input).toBe("What is on this statement?");
+    });
+  });
+
+  describe("when a viewer who can see tool calls reads it", () => {
+    /** @scenario "Media returned by a tool is not referenced" */
+    it("keeps every reference", () => {
+      const out = redactV2Content(MEDIA_ROW, allVisible, contentPrivacy);
+
+      expect(out.inputMediaRefs).toEqual([USER_IMAGE, TOOL_IMAGE]);
+      expect(out.attributes).toEqual(MEDIA_ROW.attributes);
+    });
+  });
+});
