@@ -213,6 +213,12 @@ Feature: Evaluation service boundary
     Then the cleanup finds the trace erased and deletes the run
 
   @unit
+  Scenario: A cleanup run that fails partway through a page counts the rows it wrote, on retry
+    Given a page of leaked runs whose second rewrite fails after the first was written
+    When the step runs again from its checkpoint
+    Then the report counts both runs as rewritten
+
+  @unit
   Scenario: The stored-error cleanup keeps the erasure check of a tenant it passes
     Given a page written for a tenant whose erasure check is pending
     And no ClickHouse route reaches that tenant any more

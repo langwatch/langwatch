@@ -160,6 +160,31 @@ async function eraseCopiesOfErasedTraces<Row extends StoredErrorRow>({
 }
 
 /**
+ * Saves the checkpoint of a failed run and rethrows its error. When the save fails too, both are
+ * thrown together, the run's error first and as the cause, so a refusal is still recognised.
+ */
+async function saveThenRethrow({
+  save,
+  report,
+  error,
+}: {
+  save: Sweep<StoredErrorRow>["save"];
+  report: StoredErrorRedactionReport;
+  error: unknown;
+}): Promise<never> {
+  try {
+    await save(report);
+  } catch (saveError) {
+    throw new AggregateError(
+      [error, saveError],
+      "The step failed and its checkpoint could not be saved",
+      { cause: error },
+    );
+  }
+  throw error;
+}
+
+/**
  * Runs the erasure check of rows just written and answers how many stay written. When the lookup
  * fails, the page is saved as done with its check pending, and the step fails: a retry runs the
  * check first, so a copy of an erased trace never outlives the step.
@@ -182,8 +207,11 @@ async function checkErasures<Row extends StoredErrorRow>({
     });
     return pending.writtenKeys.filter((key) => !erased.has(key)).length;
   } catch (error) {
-    await save({ ...afterPage, pendingErasureCheck: pending });
-    throw error;
+    return saveThenRethrow({
+      save,
+      report: { ...afterPage, pendingErasureCheck: pending },
+      error,
+    });
   }
 }
 
@@ -221,8 +249,7 @@ async function rewritePage<Row extends StoredErrorRow>({
     return await rewriteAll({ rows, tenantId, changed, signal, written });
   } catch (error) {
     progress.current = checkpoint();
-    await save(progress.current);
-    throw error;
+    return saveThenRethrow({ save, report: progress.current, error });
   }
 }
 

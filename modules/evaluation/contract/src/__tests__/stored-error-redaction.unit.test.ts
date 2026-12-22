@@ -470,6 +470,7 @@ describe("redactStoredErrorTexts", () => {
 });
 
 describe("redactStoredErrorTexts after a failed page", () => {
+  /** @scenario "A cleanup run that fails partway through a page counts the rows it wrote, on retry" */
   it("saves the rows a failed page wrote before its failure, and counts them on retry", async () => {
     const rows = rowsOf({
       tenant_a: [
@@ -503,6 +504,35 @@ describe("redactStoredErrorTexts after a failed page", () => {
 
     expect(stopped.pendingErasureCheck?.writtenKeys).toEqual(["a1"]);
     expect(report.rowsRewritten).toBe(2);
+  });
+
+  it("keeps the rewrite's error when the checkpoint after it cannot be saved", async () => {
+    const rows = rowsOf(seed);
+    const writeFailed = new Error("write failed");
+    const saveFailed = new Error("save failed");
+    rows.rewriteErrorTexts = async () => {
+      throw writeFailed;
+    };
+    let saves = 0;
+
+    const run = redactStoredErrorTexts({
+      rows,
+      redact,
+      findErasedTraceIds: async () => [],
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => {
+        saves += 1;
+        if (saves > 1) throw saveFailed;
+      },
+    });
+
+    await expect(run).rejects.toMatchObject({
+      name: "AggregateError",
+      cause: writeFailed,
+      errors: [writeFailed, saveFailed],
+    });
   });
 });
 
