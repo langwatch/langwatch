@@ -1,6 +1,6 @@
 import type { MonitorApi, MonitorMoveItem } from "@langwatch/monitor-contract";
 import type {
-  STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,
+  STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
   StaffAccessFunctionInput,
   StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
@@ -21,7 +21,9 @@ type MoveReadsDeps = Readonly<{ monitors: Pick<MonitorApi, "moveToQueries"> }>;
  * writes nothing. Ids, types and reasons only; a stored query's text never leaves.
  */
 export class StaffAccessOnlineEvaluationMoveReadsService {
-  readonly reads: StaffAccessFunctionRuns<keyof typeof STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS>;
+  readonly reads: StaffAccessFunctionRuns<
+    keyof typeof STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS
+  >;
 
   private constructor(private readonly deps: MoveReadsDeps) {
     this.reads = { "org.online_evaluations_move": (call) => this.move(call) };

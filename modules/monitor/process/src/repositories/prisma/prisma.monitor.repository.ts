@@ -31,6 +31,7 @@ import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
+import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
@@ -172,11 +173,10 @@ export class PrismaMonitorRepository
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
     const rows = await this.prisma.monitor.findMany({
       where: { projectId: input.projectId },
-      orderBy: { createdAt: "asc" },
       include: { evaluator: true },
     });
 
-    return rows.map(mapMonitorWithEvaluator);
+    return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */

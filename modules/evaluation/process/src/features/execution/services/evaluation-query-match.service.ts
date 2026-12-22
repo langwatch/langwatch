@@ -1,7 +1,12 @@
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { monitorRunsAfterOf, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  monitorRunsAfterOf,
+  readsConversationsView,
+  runsAtConversationLevel,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -11,8 +16,6 @@ import {
   conversationEndCheckOf,
   CONVERSATION_SKIP,
   isQuietEnd,
-  readsConversationsView,
-  runsAtConversationLevel,
 } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DEPENDENT_SKIP,

@@ -21,6 +21,7 @@ import { Prisma } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
+import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -269,7 +270,6 @@ export class PrismaEvaluatorRepository
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {
     const rows = await this.prisma.evaluator.findMany({
       where: { projectId: input.projectId, archivedAt: null },
-      orderBy: { updatedAt: "desc" },
     });
 
     const copyCounts = await this.prisma.evaluator.groupBy({
@@ -287,12 +287,14 @@ export class PrismaEvaluatorRepository
       }
     }
 
-    return rows.map((row) =>
-      mapRow({
-        ...row,
-        _count: { copiedEvaluators: countsByEvaluatorId.get(row.id) ?? 0 },
-      }),
-    );
+    return rows
+      .map((row) =>
+        mapRow({
+          ...row,
+          _count: { copiedEvaluators: countsByEvaluatorId.get(row.id) ?? 0 },
+        }),
+      )
+      .toSorted(compareEvaluatorsForList);
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

@@ -16259,6 +16259,9 @@ importers:
       '@langwatch/account-suspension-contract':
         specifier: workspace:*
         version: link:../../account-suspension/contract
+      '@langwatch/analytics-contract':
+        specifier: workspace:*
+        version: link:../../analytics/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api

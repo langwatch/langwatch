@@ -33,6 +33,7 @@ import {
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
@@ -84,7 +85,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId)
-      .toSorted((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
+      .toSorted(compareMonitorsForList)
       .map((row) => this.#withEvaluator(row));
   }
 

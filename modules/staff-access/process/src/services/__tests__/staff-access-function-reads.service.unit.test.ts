@@ -16,6 +16,7 @@ import { StaffAccessExperimentReplayFunctionService } from "../staff-access-expe
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
+import { StaffAccessOnlineEvaluationConfigReadsService } from "../staff-access-online-evaluation-config-reads.service.ts";
 import { StaffAccessOnlineEvaluationMoveReadsService } from "../staff-access-online-evaluation-move-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
@@ -141,6 +142,12 @@ function evaluatorErrorsOver({
     }),
     onlineEvaluationMove: StaffAccessOnlineEvaluationMoveReadsService.create({
       monitors: createApiFixture({}),
+    }),
+    onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
+      projects: createApiFixture({}),
+      monitors: createApiFixture({}),
+      featureFlags: createApiFixture({}),
+      modelProviders: createApiFixture({}),
     }),
     digest: StaffAccessDigestFunctionService.create({ digest: createApiFixture({}) }),
     privacy: StaffAccessPrivacyFunctionService.create({

@@ -16,6 +16,7 @@ import {
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
+  llmJudgeVerdictSchemaOf,
 } from "../evaluation-llm-judge.rules.ts";
 
 /** A catalogue model whose input window is 128000 tokens. */
@@ -86,10 +87,51 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         );
 
         expect(request.system).toBe(
-          "Did the agent solve it?\n\n# Categories\n- solved: The agent solved the problem\n- unsolved: The agent did not solve it",
+          "Did the agent solve it?. Always output a valid json for the function call",
+        );
+        expect(userTextOf(request)).toBe(
+          "# Output\nDone!\n\n# Task\nDid the agent solve it?\n\n# Categories\n- solved: The agent solved the problem\n- unsolved: The agent did not solve it",
         );
         expect(request.schema.validate({ reasoning: "r", label: "solved" })).toBe(true);
         expect(request.schema.validate({ reasoning: "r", label: "maybe" })).toBe(false);
+      });
+    });
+  });
+
+  describe("given a category judge with the categories not applicable and Pass", () => {
+    const schema = llmJudgeVerdictSchemaOf({
+      resultType: "category",
+      categories: [
+        { name: "not applicable", description: "" },
+        { name: "Pass", description: "" },
+      ],
+    });
+
+    describe("when the judge answers a category in other case, spacing or quotes", () => {
+      /** @scenario A category label in other case, spacing or quotes is read as that category */
+      it("records the category's own name", () => {
+        const labelOf = (label: string) =>
+          (schema.parse({ reasoning: "r", label }) as { label: string }).label;
+
+        expect(labelOf("Not  Applicable")).toBe("not applicable");
+        expect(labelOf(" pass ")).toBe("Pass");
+        expect(labelOf('"Pass"')).toBe("Pass");
+        expect(schema.validate({ reasoning: "r", label: "partial" })).toBe(false);
+      });
+    });
+
+    describe("when two categories fold to the same label", () => {
+      it("refuses the answer rather than pick one", () => {
+        const twins = llmJudgeVerdictSchemaOf({
+          resultType: "category",
+          categories: [
+            { name: "Pass", description: "" },
+            { name: "pass", description: "" },
+          ],
+        });
+
+        expect(twins.validate({ reasoning: "r", label: "PASS" })).toBe(false);
+        expect(twins.validate({ reasoning: "r", label: "pass" })).toBe(true);
       });
     });
   });
