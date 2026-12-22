@@ -56,6 +56,19 @@ Feature: Mistral model provider
     And a stream ends on the response.completed event
 
   @unit
+  Scenario: A Responses call to Mistral keeps the caller's instructions
+    Given a Mistral credential
+    When the gateway dispatches a /v1/responses call with instructions
+    Then Mistral receives the instructions as the first system message, before the input turns
+
+  @unit
+  Scenario: A Responses call to Mistral refuses the fields a chat completion cannot carry
+    Given a Mistral credential
+    When a /v1/responses call sets previous_response_id, conversation, background or max_tool_calls
+    Then the gateway answers 400 unsupported_parameter naming the field
+    And the call never reaches Mistral
+
+  @unit
   Scenario: The credential check asks the models route the gateway will call
     Given a Mistral credential whose base URL is "https://mistral-proxy.internal"
     When the credential is checked

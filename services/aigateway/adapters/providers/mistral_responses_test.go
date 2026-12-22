@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -221,4 +222,59 @@ func TestMistral_NamedToolChoiceKeepsOnlyTheForcedTool(t *testing.T) {
 	require.Len(t, upstreamBody.Tools, 1, string(sent))
 	assert.Equal(t, "answer", upstreamBody.Tools[0].Function.Name)
 	assert.Equal(t, "any", upstreamBody.ToolChoice)
+}
+
+// @scenario "A Responses call to Mistral keeps the caller's instructions"
+func TestMistral_InstructionsArriveAsTheFirstSystemMessage(t *testing.T) {
+	upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
+	router := newTestRouter(t)
+
+	body := `{"model":"mistral/mistral-5-nano","instructions":"Answer only in French","input":[{"role":"developer","content":"Be brief."},{"role":"user","content":"Hi"}]}`
+	_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+	require.NoError(t, err)
+
+	_, sent, _, _ := upstream.snapshot()
+	var upstreamBody struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+		Instructions any `json:"instructions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(sent), &upstreamBody), sent)
+	require.Len(t, upstreamBody.Messages, 3, sent)
+	assert.Equal(t, "system", upstreamBody.Messages[0].Role)
+	assert.Equal(t, "Answer only in French", upstreamBody.Messages[0].Content)
+	assert.Equal(t, "system", upstreamBody.Messages[1].Role)
+	assert.Equal(t, "Be brief.", upstreamBody.Messages[1].Content)
+	assert.Equal(t, "user", upstreamBody.Messages[2].Role)
+	assert.Nil(t, upstreamBody.Instructions, sent)
+}
+
+// @scenario "A Responses call to Mistral refuses the fields a chat completion cannot carry"
+func TestMistral_RefusesFieldsAChatCompletionCannotCarry(t *testing.T) {
+	fields := map[string]string{
+		"previous_response_id": `"resp_123"`,
+		"conversation":         `"conv_123"`,
+		"background":           `true`,
+		"max_tool_calls":       `2`,
+	}
+	for name, value := range fields {
+		t.Run(name, func(t *testing.T) {
+			upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
+			router := newTestRouter(t)
+			body := fmt.Sprintf(`{"model":"mistral/mistral-5-nano","input":"hi",%q:%s}`, name, value)
+
+			_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+			require.Error(t, err)
+			assert.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
+			assert.Contains(t, err.Error(), name)
+
+			_, err = router.DispatchStream(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+			assert.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "stream: got %v", err)
+
+			_, _, _, hits := upstream.snapshot()
+			assert.Zero(t, hits, "a refused call never reaches Mistral")
+		})
+	}
 }

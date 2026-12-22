@@ -10,7 +10,6 @@ import (
 	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
-	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -46,12 +45,52 @@ func buildResponsesRequest(bfCtx *bfschemas.BifrostContext, call translatedRespo
 	if bfReq == nil {
 		return nil, fmt.Errorf("responses body could not be converted")
 	}
+	if refusal := refusedOnChatLane(bfReq, call.model); refusal != nil {
+		return nil, refusal
+	}
 	bfReq.Provider = call.provider
 	bfReq.Model = call.model
 	bfReq.Fallbacks = nil
+	instructionsAsSystem(bfReq)
 	developerAsSystem(bfReq)
 	keepOnlyForcedTool(bfReq)
 	return bfReq, nil
+}
+
+// refusedOnChatLane refuses the Responses fields a chat completion cannot
+// carry, so the answer is never one the caller did not ask for.
+func refusedOnChatLane(bfReq *bfschemas.BifrostResponsesRequest, model string) *paramRefusalError {
+	p := bfReq.Params
+	if p == nil {
+		return nil
+	}
+	label := "mistral/" + model
+	switch {
+	case p.PreviousResponseID != nil:
+		return refusedFunctionally("previous_response_id", label, "Mistral keeps no stored responses, so the earlier turns would silently be missing")
+	case p.Conversation != nil:
+		return refusedFunctionally("conversation", label, "Mistral keeps no stored conversations, so the earlier turns would silently be missing")
+	case p.Background != nil && *p.Background:
+		return refusedFunctionally("background", label, "the background response id the caller expects to poll would be silently absent")
+	case p.MaxToolCalls != nil:
+		return refusedFunctionally("max_tool_calls", label, "the tool-call cap would be silently unenforced")
+	}
+	return nil
+}
+
+// instructionsAsSystem moves the caller's instructions to a system message at
+// the front of the input: bifrost builds chat messages from the input only.
+func instructionsAsSystem(bfReq *bfschemas.BifrostResponsesRequest) {
+	if bfReq.Params == nil || bfReq.Params.Instructions == nil || *bfReq.Params.Instructions == "" {
+		return
+	}
+	system := bfschemas.ResponsesMessage{
+		Type:    bfschemas.Ptr(bfschemas.ResponsesMessageTypeMessage),
+		Role:    bfschemas.Ptr(bfschemas.ResponsesInputMessageRoleSystem),
+		Content: &bfschemas.ResponsesMessageContent{ContentStr: bfReq.Params.Instructions},
+	}
+	bfReq.Input = append([]bfschemas.ResponsesMessage{system}, bfReq.Input...)
+	bfReq.Params.Instructions = nil
 }
 
 // keepOnlyForcedTool narrows the tools to the one a named tool_choice forces.
@@ -94,7 +133,7 @@ func (r *BifrostRouter) prepareTranslated(ctx context.Context, call translatedRe
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, call.cred), time.Time{})
 	bfReq, err := buildResponsesRequest(bfCtx, call)
 	if err != nil {
-		return nil, nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
+		return nil, nil, classifyRequestBuildError(ctx, err)
 	}
 	bfReq.Provider = r.pinnedProvider(call.cred, bfReq.Provider)
 	return bfCtx, bfReq, nil
