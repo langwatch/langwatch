@@ -1584,8 +1584,8 @@ importers:
         specifier: 'catalog:'
         version: 2.4.2
       tar:
-        specifier: ^8.1.6
-        version: 8.1.7
+        specifier: ^8.1.9
+        version: 8.1.9
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -31047,8 +31047,8 @@ packages:
   tar-stream@3.2.0:
     resolution: {integrity: sha512-ojzvCvVaNp6aOTFmG7jaRD0meowIAuPc3cMMhSgKiVWws1GyHbGd/xvnyuRKcKlMpt3qvxx6r0hreCNITP9hIg==}
 
-  tar@8.1.7:
-    resolution: {integrity: sha512-3UV/00hTZUoslA2syKZQlFlQwxNwy40Qcy3YCKBV3dOCkhbseSsF3GtTRXoFAoJXFtfm7QrBM0nkfj0CQED+AQ==}
+  tar@8.1.9:
+    resolution: {integrity: sha512-Plyss5boVYRxjz6MJKWsEvXdCsIHqIheY/E/ZqbNIbsPhh0IBIvfumnSHzjeZT3tNV3k5+37+YR5sGoFi9ZIBg==}
     engines: {node: '>=22'}
 
   tdigest@0.1.2:
@@ -44399,7 +44399,7 @@ snapshots:
       - bare-buffer
       - react-native-b4a
 
-  tar@8.1.7: {}
+  tar@8.1.9: {}
 
   tdigest@0.1.2:
     dependencies:
