@@ -51,9 +51,9 @@ export const LOCAL_GATEWAY_URL = "http://localhost:5563";
 const LOCAL_ENDPOINT = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
 /**
- * The AI gateway for an endpoint: the one named (option, then `LANGWATCH_GATEWAY_URL`), the
- * Cloud gateway for the Cloud endpoint, the local one for a localhost endpoint, else `null`, so
- * a key is never sent to a host its owner did not choose (specs/typescript-sdk/models-helper.feature).
+ * The AI gateway for an endpoint: the one named, the Cloud gateway for the Cloud endpoint, the
+ * local one for a localhost endpoint, else `null`, so a key never reaches a host its owner did
+ * not choose. Spec: specs/typescript-sdk/models-helper.feature.
  */
 export const resolveGatewayUrl = ({
   gatewayUrl,

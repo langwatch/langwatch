@@ -137,7 +137,7 @@ describe("ModelsApiService", () => {
     });
   });
 
-  describe("pii", () => {
+  describe("when detecting or redacting personal data", () => {
     /** @scenario "Detecting personal data sends the text to the PII detect route" */
     it("POSTs the text to /v1/pii/detect and returns the entities", async () => {
       const answer = { entities: [{ type: "EMAIL_ADDRESS", start: 9, end: 26 }] };
@@ -169,7 +169,7 @@ describe("ModelsApiService", () => {
     });
   });
 
-  describe("gateway address", () => {
+  describe("when resolving the gateway address", () => {
     /** @scenario "LANGWATCH_GATEWAY_URL names the gateway" */
     it("uses LANGWATCH_GATEWAY_URL without its trailing slash", async () => {
       vi.stubEnv("LANGWATCH_GATEWAY_URL", "https://gateway.example.com/");

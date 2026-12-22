@@ -143,6 +143,7 @@ def test_a_refusal_raises_with_status_code_and_message() -> None:
     assert raised.value.status == 402
     assert raised.value.code == "credits_exhausted"
     assert "Your LangWatch organisation is out of model credits." in str(raised.value)
+    assert "plan" not in str(raised.value)
 
 
 # @scenario "A charged call is sent once and never retried"
@@ -201,3 +202,18 @@ def test_langwatch_models_is_the_facade_even_after_its_module_is_imported() -> N
         assert isinstance(langwatch.models, ModelsFacade)
     finally:
         langwatch.__dict__.pop("models", None)
+
+
+# @scenario "Listing the models returns each LangWatch model with its price"
+def test_a_helper_built_without_a_key_reads_the_key_configured_later(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    handler, calls = recorder({"object": "list", "data": []})
+    helper = ModelsFacade(
+        endpoint=CLOUD, http_client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    monkeypatch.setenv("LANGWATCH_API_KEY", "sk-lw-configured-later")
+
+    helper.list()
+
+    assert calls[0][2] == "Bearer sk-lw-configured-later"

@@ -11,12 +11,12 @@ export interface ModelPricing {
   input_per_1m_tokens_usd?: number;
   output_per_1m_tokens_usd?: number;
   per_1m_characters_usd?: number;
-  tiers?: Array<{
+  tiers?: {
     below_input_tokens?: number | null;
     input_per_1m_tokens_usd: number;
     pricing_version?: string;
     charged_from?: string;
-  }>;
+  }[];
 }
 
 /** One model on the gateway's list, in the OpenAI shape plus its price. */
@@ -35,7 +35,7 @@ export type DecisionQuestion =
       type: "choice";
       name: string;
       instructions: string;
-      choices: Array<{ value: string | number | boolean; description?: string }>;
+      choices: { value: string | number | boolean; description?: string }[];
     };
 
 export interface DecideParams {
@@ -48,7 +48,7 @@ export interface DecideParams {
 /** The gateway's Decisions answer, as it sent it. */
 export interface DecisionResult {
   model: string;
-  answers: Array<Record<string, unknown> & { type: string; name: string }>;
+  answers: (Record<string, unknown> & { type: string; name: string })[];
   usage?: Record<string, unknown>;
 }
 

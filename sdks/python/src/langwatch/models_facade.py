@@ -54,8 +54,8 @@ class ModelsFacade:
 
     def __init__(
         self,
-        api_key: str,
-        endpoint: str,
+        api_key: Optional[str] = None,
+        endpoint: Optional[str] = None,
         gateway_url: Optional[str] = None,
         http_client: Optional[httpx.Client] = None,
     ) -> None:
@@ -67,8 +67,9 @@ class ModelsFacade:
 
     @classmethod
     def from_global(cls) -> "ModelsFacade":
-        """Build on the configured key and endpoint (setup() or the environment)."""
-        return cls(api_key=get_api_key(), endpoint=get_endpoint())
+        """Read the configured key and endpoint (setup() or the environment) at
+        each call, so a later setup() still reaches a helper taken earlier."""
+        return cls()
 
     def list(self) -> List[Dict[str, Any]]:
         """The LangWatch models this key may call, each with its ``pricing``."""
@@ -87,17 +88,19 @@ class ModelsFacade:
     def _request(
         self, operation: str, method: str, path: str, body: Optional[Dict[str, Any]] = None
     ) -> Any:
-        gateway = resolve_gateway_url(self._endpoint, self._gateway_url)
+        endpoint = self._endpoint if self._endpoint is not None else get_endpoint()
+        api_key = self._api_key if self._api_key is not None else get_api_key()
+        gateway = resolve_gateway_url(endpoint, self._gateway_url)
         if gateway is None:
             raise GatewayUrlRequiredError(
-                f"{operation}: no AI gateway address for {self._endpoint}. "
+                f"{operation}: no AI gateway address for {endpoint}. "
                 "Set LANGWATCH_GATEWAY_URL to your gateway's URL."
             )
         response = self._http.request(
             method,
             gateway + path,
             json=body,
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            headers={"Authorization": f"Bearer {api_key}"},
         )
         raise_for_status(response, operation=operation)
         return response.json()
