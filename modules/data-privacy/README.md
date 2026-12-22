@@ -59,6 +59,16 @@ organization.
   ([ADR-201](../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md),
   `specs/pii-redaction-billing.feature`).
 
+- **Financing.** On Cloud, an organization with `release_pii_redaction_model_free` is financed:
+  LangWatch pays the model until one of its admins changes a PII setting. That change is refused
+  with `pii_financing_acceptance_required` until an organization admin accepts the price, which
+  ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
+  `setForScope`) do not ask. Once its unpriced calls cost LangWatch over 30 USD in a UTC month
+  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
+  `financing_capped`, and billing posts one notice to the plan-limit Slack channel. No text is
+  stored unredacted because of the cap. Evaluator checks and `/v1/pii` calls have no rule-based
+  check to fall back on, so they stay on the model at no price (`specs/pii-model-financing.feature`).
+
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed
   rate, or "Included for your organization" with `release_pii_redaction_model_free`), and the rule
