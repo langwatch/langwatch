@@ -142,7 +142,7 @@ const RECIPE_VARIANT = {
   banded: "outline",
 } as const;
 
-/** frame keeps the panel's border and drops its fill, shadow and blur. */
+/** frame keeps the panel's border and drops its fill and shadow. */
 const FRAME = { background: "transparent", boxShadow: "none", backdropFilter: "none" } as const;
 
 /** panel-fill: the panel (border, radius, shadow, ground) filling a bounded parent. */
