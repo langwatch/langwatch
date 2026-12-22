@@ -4,7 +4,7 @@
 # is off by default this release, so an install that sets no reader value renders
 # exactly as before. Turned on, a hook Secret holds its password and URL before the
 # access-render Job runs, and the app, the workers and that Job read the URL from it.
-# The cross-tenant CLICKHOUSE_OPS_URL reaches the worker only (ADR-272 Decided 14).
+# The cross-tenant CLICKHOUSE_OPS_URL leaves the api once the reader and writer are both on (ADR-272 Decided 14).
 #
 # Usage (from charts/langwatch):
 #   helm dependency build .
@@ -190,22 +190,30 @@ env_values_in() {
   ' "$render"
 }
 
-# @scenario "The chart gives CLICKHOUSE_OPS_URL to the worker and never to the api"
+# @scenario "The chart keeps CLICKHOUSE_OPS_URL on the api until the reader and the writer are both on"
 test_ops_url_reaches_the_worker_only() {
   local out="${TMPDIR:-/tmp}/ops-url.yaml" err="${TMPDIR:-/tmp}/ops-url.err"
   local ops=(--set 'app.extraEnvs[0].name=CLICKHOUSE_OPS_URL' --set-string 'app.extraEnvs[0].value=http://ops:pw@ch:8123/langwatch'
     --set 'app.extraEnvs[1].name=APP_ONLY_FLAG' --set-string 'app.extraEnvs[1].value=kept')
+  local both=(--set clickhouse.appReader.enabled=true --set clickhouse.appWriter.enabled=true)
   if ! render_to "$out" "$err" --set autogen.enabled=true "${ops[@]}"; then
     fail "ops-render" "render with CLICKHOUSE_OPS_URL in app.extraEnvs failed: $(cat "$err")"
     return
   fi
+  # Off by default, Ops EXPLAIN still runs in the api, so the api keeps the credential.
+  [[ "$(env_values_in "$out" "app/deployment.yaml" CLICKHOUSE_OPS_URL)" == "http://ops:pw@ch:8123/langwatch" ]] ||
+    fail "ops-api-off" "with the switches off the api container lost CLICKHOUSE_OPS_URL, so Ops EXPLAIN answers 503."
+  if ! render_to "$out" "$err" --set autogen.enabled=true "${both[@]}" "${ops[@]}"; then
+    fail "ops-render-on" "render with the reader, the writer and CLICKHOUSE_OPS_URL failed: $(cat "$err")"
+    return
+  fi
   [[ -z "$(env_values_in "$out" "app/deployment.yaml" CLICKHOUSE_OPS_URL)" ]] ||
-    fail "ops-api" "the api container carries CLICKHOUSE_OPS_URL, a credential that reads every tenant."
+    fail "ops-api" "with the reader and the writer on, the api container carries CLICKHOUSE_OPS_URL, a credential that reads every tenant."
   [[ "$(env_values_in "$out" "app/deployment.yaml" APP_ONLY_FLAG)" == "kept" ]] ||
     fail "ops-api-others" "dropping CLICKHOUSE_OPS_URL also dropped the api container's other extraEnvs."
   [[ "$(env_values_in "$out" "workers/deployment.yaml" CLICKHOUSE_OPS_URL)" == "http://ops:pw@ch:8123/langwatch" ]] ||
     fail "ops-workers" "the workers container lost CLICKHOUSE_OPS_URL, so Ops EXPLAIN has no credential."
-  if ! render_to "$out" "$err" --set autogen.enabled=true --set workers.enabled=false "${ops[@]}"; then
+  if ! render_to "$out" "$err" --set autogen.enabled=true --set workers.enabled=false "${both[@]}" "${ops[@]}"; then
     fail "ops-sidecar-render" "render with workers.enabled=false failed: $(cat "$err")"
     return
   fi
@@ -226,4 +234,4 @@ if [[ $failures -gt 0 ]]; then
   exit 1
 fi
 
-echo "PASS: the app reader is off by default and renders as before; enabled, a pre-install/pre-upgrade hook Secret holds its URL for the app, the workers and the render Job; sampling adds the enforcing URL and rate; enforce sets CLICKHOUSE_TENANCY_ENFORCE; an operator Secret is read instead of generated; LangWatchQL off still delivers the reader; CLICKHOUSE_OPS_URL reaches the worker only"
+echo "PASS: the app reader is off by default and renders as before; enabled, a pre-install/pre-upgrade hook Secret holds its URL for the app, the workers and the render Job; sampling adds the enforcing URL and rate; enforce sets CLICKHOUSE_TENANCY_ENFORCE; an operator Secret is read instead of generated; LangWatchQL off still delivers the reader; CLICKHOUSE_OPS_URL stays on the api until the reader and the writer are both on"

@@ -54,7 +54,7 @@ const CONSUMER: EventingConfig = {
 };
 
 /** A role's stores over a client holding the reader and the writer, recording what each is sent. */
-function storesOver({ eventing }: { eventing: EventingConfig }) {
+function storesOver({ eventing, systemUrl }: { eventing: EventingConfig; systemUrl?: string }) {
   const skipped: SkippedTenantCheck[] = [];
   const sent: QueryRequest[] = [];
   const written: InsertRequest[] = [];
@@ -85,6 +85,7 @@ function storesOver({ eventing }: { eventing: EventingConfig }) {
     secrets: {},
     rateLimit: { requests: 60, seconds: 60 },
     clickhouse: {
+      ...(systemUrl === undefined ? {} : { url: systemUrl }),
       readerUrl: "http://reader.invalid:8123",
       writerUrl: "http://writer.invalid:8123",
     },
@@ -120,6 +121,20 @@ describe("given a role's stores over the reader and the writer credentials alone
       } finally {
         await producer.stores.members.close();
         await consumer.stores.members.close();
+      }
+    });
+  });
+
+  describe("when the api's producer eventing is built beside the system credential", () => {
+    /** @scenario "An api that still holds the system credential keeps the event-log index check" */
+    it("checks the event-log index as main does", async () => {
+      const producer = storesOver({ eventing: PRODUCER, systemUrl: "http://system.invalid:8123" });
+      try {
+        producer.stores.members.read("eventing");
+
+        await vi.waitFor(() => expect(producer.skipped.length).toBeGreaterThan(0));
+      } finally {
+        await producer.stores.members.close();
       }
     });
   });

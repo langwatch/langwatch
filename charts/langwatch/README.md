@@ -377,10 +377,10 @@ The enforce switch is `CLICKHOUSE_TENANCY_ENFORCE` for the shared server and
 render read it when they write each reader's profile. A value that is neither is refused
 by name, and the reader is not provisioned on that server.
 
-`CLICKHOUSE_OPS_URL`, the staff-only credential Ops EXPLAIN reads every tenant with, is
-the worker's alone (ADR-272 Decided 14). Set it under `workers.extraEnvs`. Set under
-`app.extraEnvs`, it still reaches the worker container, and the chart drops it from the
-api container. A Secret in `app.extraEnvFrom` reaches both, so do not put it there.
+`CLICKHOUSE_OPS_URL` is the staff-only credential Ops EXPLAIN reads every tenant with.
+Ops EXPLAIN still runs in the api, so set it under `app.extraEnvs`. With the reader and the
+writer both on, the chart drops it from the api container, as ADR-272 Decided 14 moves
+EXPLAIN to the worker; until that move lands, Ops EXPLAIN is unavailable in that mode.
 
 | Prerequisite                                                                                                                     | Why                                                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

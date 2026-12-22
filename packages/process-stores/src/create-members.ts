@@ -161,6 +161,12 @@ function clickhouseConfigured(config: ProcessConfig): boolean {
   );
 }
 
+/** The system credential, shared or on an organisation's route: it may send skip-check reads. */
+function holdsSystemCredential(config: ProcessConfig): boolean {
+  const clickhouse = config.clickhouse;
+  return Boolean(clickhouse?.url?.trim()) || (clickhouse?.privateRoutes?.length ?? 0) > 0;
+}
+
 function clickhouseMember({
   config,
   tenantDirectory,
@@ -253,15 +259,15 @@ function eventingMember({
       : eventLogMembers({
           clickhouse: read("clickhouse"),
           organizationOf: (tenantId: string) => tenantDirectory().organizationForTenant(tenantId),
-          indexed: eventing.store.kind !== "producer-only",
+          indexed: eventing.store.kind !== "producer-only" || holdsSystemCredential(config),
         })),
   });
 }
 
 /**
  * The event log a role reads, and for a draining role its aggregate index's readiness from the
- * marker row. The producer (the api) checks none: the check skips the tenant check, which the api
- * never sends (ADR-272 Decided 3), so its few event reads stay unbounded.
+ * marker row. An api on the reader alone checks none: the check skips the tenant check, which it
+ * never sends (ADR-272 Decided 3). An api holding the system credential keeps main's bound.
  */
 function eventLogMembers({
   clickhouse,

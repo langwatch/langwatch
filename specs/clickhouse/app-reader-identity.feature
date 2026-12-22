@@ -237,6 +237,12 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then it sends no statement that skips the tenant check
     And a draining role over the same client checks the index, which the api no longer sends
 
+  @unit
+  Scenario: An api that still holds the system credential keeps the event-log index check
+    Given the api's producer eventing over a client that also holds the system credential, as every install with the switches off does
+    When its stores build the eventing member
+    Then it checks the event-log index as main does, so its event reads keep their time bound
+
   # Distribution (ADR-272 slice 4, Decided 4 and 6): the upgrade walks every server the router knows.
 
   @unit
@@ -350,8 +356,10 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
   # The cross-tenant ops credential (ADR-272 Decided 14): Ops reads run in the worker, so only it holds the URL.
 
   @integration
-  Scenario: The chart gives CLICKHOUSE_OPS_URL to the worker and never to the api
+  Scenario: The chart keeps CLICKHOUSE_OPS_URL on the api until the reader and the writer are both on
     Given "CLICKHOUSE_OPS_URL" set in "app.extraEnvs"
-    When the chart renders
+    When the chart renders with the reader and the writer off
+    Then the api container carries it, as Ops EXPLAIN still runs there
+    When the chart renders with both on
     Then the workers container carries it, and so does the worker sidecar with "workers.enabled" off
     And the api container does not, while keeping its other extraEnvs

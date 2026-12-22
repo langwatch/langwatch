@@ -212,11 +212,11 @@ spec:
 
             {{- with .Values.app.extraEnvs}}
             {{- include "langwatch.assertNoReservedTimeoutEnvs" (dict "envs" . "path" "app.extraEnvs") }}
-            {{- /* CLICKHOUSE_OPS_URL reads every tenant: the worker container keeps it, the api never
-                   holds it (ADR-272 Decided 14). With the reader and the writer on, the system URL,
-                   its password and its CLICKHOUSE_URL__* routes are dropped by name too. */}}
+            {{- /* With the reader and the writer on, the api holds no credential that reads every
+                   tenant (ADR-272 Decided 14): CLICKHOUSE_OPS_URL, the system URL, its password and
+                   its CLICKHOUSE_URL__* routes are dropped by name. Off, the api keeps them. */}}
             {{- range . }}
-            {{- if not (or (eq .name "CLICKHOUSE_OPS_URL") (and $readerWriterOnly (or (has .name $systemEnv) (hasPrefix "CLICKHOUSE_URL__" .name)))) }}
+            {{- if not (and $readerWriterOnly (or (eq .name "CLICKHOUSE_OPS_URL") (has .name $systemEnv) (hasPrefix "CLICKHOUSE_URL__" .name))) }}
             {{- toYaml (list .) | nindent 12 }}
             {{- end }}
             {{- end }}
