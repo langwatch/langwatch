@@ -1,0 +1,242 @@
+/**
+ * @vitest-environment jsdom
+ * What an admin is asked before a PII change on an organization LangWatch pays the PII model for.
+ * Spec: modules/data-privacy/specs/pii-model-financing.feature
+ */
+
+import type { DataPrivacySnapshot } from "@langwatch/data-privacy-contract";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import DataPrivacyScreen from "../data-privacy-screen.tsx";
+import {
+  api,
+  levelRadio,
+  organizationRuleWith,
+  pickedLevel,
+  projectRuleWith,
+  renderScreen,
+  snapshotWith,
+} from "./data-privacy-screen.pii-level.fixture.tsx";
+
+vi.mock("../../../behavior/data-privacy-api.ts", async () => {
+  const { fakeDataPrivacyApi } = await import("./data-privacy-screen.pii-level.fixture.tsx");
+  return { dataPrivacyApi: fakeDataPrivacyApi() };
+});
+
+type Financing = DataPrivacySnapshot["piiModelFinancing"];
+
+const FINANCED: Financing = {
+  kind: "financed",
+  estimatedMonthlyNanoUsd: 12_400_000_000,
+  canAccept: true,
+};
+const QUESTION = "Start paying for PII redaction?";
+const EDIT_PROJECT_RULE = { rule: "PROJECT:proj-1:false" };
+
+/** The page of a Strict organization on the free list, with a Strict project rule. */
+function pageOf({
+  financing,
+  canWriteOrganization = true,
+  query = {},
+}: {
+  financing: Financing;
+  canWriteOrganization?: boolean;
+  query?: Record<string, string>;
+}) {
+  api.snapshot = snapshotWith({
+    level: "strict",
+    rules: [
+      organizationRuleWith({ pii: { level: "strict" } }),
+      projectRuleWith({
+        pii: { level: "strict" },
+        categories: { input: { disposition: "drop" } },
+      }),
+    ],
+    canWriteOrganization,
+    financing,
+  });
+  return renderScreen({ screenElement: <DataPrivacyScreen />, flagOn: true, free: true, query });
+}
+
+const user = userEvent.setup();
+
+async function saveDrawerAtEssential() {
+  await user.click(await screen.findByLabelText("PII redaction"));
+  await user.click(await screen.findByRole("option", { name: /^Essential/ }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+}
+
+async function deleteProjectRule() {
+  await user.click(screen.getByRole("button", { name: "Actions for Web App privacy rule" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  await user.click(await screen.findByRole("button", { name: "Delete rule" }));
+}
+
+const question = () => screen.findByRole("dialog", { name: QUESTION });
+const answer = async (name: string) =>
+  user.click(within(await question()).getByRole("button", { name }));
+const questionGone = () =>
+  waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: QUESTION, hidden: true })).not.toBeInTheDocument(),
+  );
+
+describe("given the Data Privacy page of an organization LangWatch pays the PII model for", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe("when an admin changes PII and accepts the price", () => {
+    /** @scenario "The page asks with the estimated monthly cost and saves once accepted" */
+    it("asks from the rule drawer with the monthly cost, then saves with the acceptance", async () => {
+      pageOf({ financing: FINANCED, query: EDIT_PROJECT_RULE });
+
+      await saveDrawerAtEssential();
+
+      const estimate = within(await question()).getByTestId("pii-financing-estimate").textContent;
+      expect(estimate).toContain("About $12.40 a month");
+      expect(estimate).toContain("$0.50 per 1M characters");
+      expect(api.setForScope).not.toHaveBeenCalled();
+      await answer("Accept and save");
+
+      await waitFor(() =>
+        expect(api.setForScope).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: { scopeType: "PROJECT", scopeId: "proj-1" },
+            config: expect.objectContaining({ pii: { level: "essential" } }),
+            acceptPaidPii: true,
+          }),
+        ),
+      );
+    });
+
+    /** @scenario "The page asks with the estimated monthly cost and saves once accepted" */
+    it("asks from the level picker", async () => {
+      pageOf({ financing: FINANCED });
+
+      await user.click(levelRadio("Essential"));
+      await answer("Accept and save");
+
+      await waitFor(() =>
+        expect(api.setForScope).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: { scopeType: "ORGANIZATION", scopeId: "org-1" },
+            config: { pii: { level: "essential" } },
+            acceptPaidPii: true,
+          }),
+        ),
+      );
+    });
+
+    /** @scenario "The page asks with the estimated monthly cost and saves once accepted" */
+    it("asks before deleting a rule that sets PII", async () => {
+      pageOf({ financing: FINANCED });
+
+      await deleteProjectRule();
+      await answer("Accept and save");
+
+      await waitFor(() =>
+        expect(api.removeForScope).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scope: { scopeType: "PROJECT", scopeId: "proj-1" },
+            acceptPaidPii: true,
+          }),
+        ),
+      );
+    });
+  });
+
+  describe("when an admin cancels the question", () => {
+    /** @scenario "Cancelling the question leaves the settings as they were" */
+    it("writes nothing and shows no failure", async () => {
+      const { host } = pageOf({ financing: FINANCED });
+
+      await user.click(levelRadio("Essential"));
+      await answer("Cancel");
+      await questionGone();
+      expect(pickedLevel()).toBe("Strict");
+      await deleteProjectRule();
+      await answer("Cancel");
+      await questionGone();
+
+      expect(api.setForScope).not.toHaveBeenCalled();
+      expect(api.removeForScope).not.toHaveBeenCalled();
+      expect(host.failures).toEqual([]);
+    });
+  });
+
+  describe("when the organization has no recent use of the model", () => {
+    /** @scenario "With no recent use the page asks with the published price alone" */
+    it("shows the published price and says there is nothing to estimate from", async () => {
+      pageOf({ financing: { kind: "financed", estimatedMonthlyNanoUsd: null, canAccept: true } });
+
+      await user.click(levelRadio("Essential"));
+
+      const estimate = within(await question()).getByTestId("pii-financing-estimate").textContent;
+      expect(estimate).toContain("$0.50 per 1M characters");
+      expect(estimate).toContain("There is no recent use to estimate a monthly cost from.");
+      expect(estimate).not.toContain("About $");
+    });
+  });
+
+  describe("when a project admin changes PII", () => {
+    /** @scenario "A reader who cannot accept is told an organization admin has to" */
+    it("says an organization admin has to, and writes nothing", async () => {
+      pageOf({
+        financing: { kind: "financed", estimatedMonthlyNanoUsd: 1, canAccept: false },
+        canWriteOrganization: false,
+        query: EDIT_PROJECT_RULE,
+      });
+
+      await saveDrawerAtEssential();
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "An organization admin has to change this",
+      });
+      await user.click(within(dialog).getByRole("button", { name: "Got it" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(api.setForScope).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given a change the page has nothing to ask about", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /** @scenario "The page asks nothing when LangWatch does not pay or PII stays the same" */
+  it("saves a PII change where LangWatch pays nothing", async () => {
+    pageOf({ financing: { kind: "none" }, query: EDIT_PROJECT_RULE });
+
+    await saveDrawerAtEssential();
+
+    await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
+    expect(api.setForScope.mock.calls[0]?.[0]).not.toHaveProperty("acceptPaidPii");
+    expect(screen.queryByRole("dialog", { name: QUESTION })).toBeNull();
+  });
+
+  /** @scenario "The page asks nothing when LangWatch does not pay or PII stays the same" */
+  it("saves a rule whose PII stays the same where LangWatch pays", async () => {
+    pageOf({ financing: FINANCED, query: EDIT_PROJECT_RULE });
+
+    const drawer = within(await screen.findByRole("dialog", { name: "Edit privacy rule" }));
+    await user.click(drawer.getByRole("combobox", { name: "Output" }));
+    await user.click(await screen.findByRole("option", { name: /^Dropped/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
+    expect(api.setForScope.mock.calls[0]?.[0]).not.toHaveProperty("acceptPaidPii");
+    expect(screen.queryByRole("dialog", { name: QUESTION })).toBeNull();
+  });
+});
+
+describe("given an organization on the free list whose admin accepted the price", () => {
+  /** @scenario "Once the financing ended the page shows the price instead of Included" */
+  it("shows Strict at its published price", () => {
+    pageOf({ financing: { kind: "ended" } });
+
+    expect(screen.getByTestId("pii-redaction-model-price").textContent).toContain("$0.50");
+  });
+});

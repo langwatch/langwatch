@@ -38,6 +38,7 @@ export {
   creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  piiFinancingCapNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,

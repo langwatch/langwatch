@@ -44,6 +44,7 @@ import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scop
 import type { PiiModelMetrics } from "./pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationModelService } from "./pii-evaluation-model.service.ts";
 import { PiiLineAnswersService } from "./pii-line-answers.service.ts";
+import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
@@ -105,6 +106,8 @@ type ModelServiceInput = {
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   /** Who pays for a priced Strict batch once credits are released (ADR-250). */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  /** Whether LangWatch pays for the organization's model, and until when. */
+  financing: Pick<PiiModelFinancingService, "stateOf">;
   spend: PiiRedactionSpendService;
   metrics: PiiModelMetrics;
   pieceAnswers?: PiiPieceAnswersService | undefined;

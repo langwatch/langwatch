@@ -46,6 +46,12 @@ export type DataPrivacyOrganizationScopeTarget = {
 /** Who an organization-anchored write is for: a signed-in person, or null for an API key. */
 export type DataPrivacyOptionalCallerInput = { userId: string | null };
 
+/**
+ * Whether the caller accepts paying for a PII model LangWatch financed until now; a PII change on
+ * such an organization is refused without it (pii-model-financing.feature).
+ */
+export type DataPrivacyPaidPiiInput = { acceptPaidPii?: boolean | undefined };
+
 export type DataPrivacyLogRecord = {
   body: string;
   attributes: Record<string, string>;
@@ -114,7 +120,11 @@ export interface DataPrivacyApi {
 
   /** The level this project's PII is redacted at; a custom entity list reads as STRICT. */
   getPiiRedactionLevel(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
-  /** Writes the level into the project's own rule, keeping every other field it sets. */
+  /**
+   * Writes the level into the project's own rule, keeping every other field it sets.
+   * @throws {PiiFinancingAcceptanceRequiredError} for a change on an organization LangWatch pays
+   * the PII model for, which only its settings page can make
+   */
   setPiiRedactionLevel(input: {
     projectId: string;
     level: DataPrivacyPiiRedactionLevel;
@@ -139,9 +149,12 @@ export interface DataPrivacyApi {
    */
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot>;
   setScopeRule(
-    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
+    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy>;
-  removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  removeScopeRule(
+    input: DataPrivacyScopeTarget & DataPrivacyCallerInput & DataPrivacyPaidPiiInput,
+  ): Promise<void>;
   /** The settings snapshot for the organization itself, with no project in scope. */
   getOrganizationSnapshot(
     input: { organizationId: string } & DataPrivacyCallerInput,
@@ -155,10 +168,15 @@ export interface DataPrivacyApi {
   setOrganizationScopeRule(
     input: DataPrivacyOrganizationScopeTarget & {
       config: DataPrivacyConfig;
-    } & DataPrivacyOptionalCallerInput,
+    } & DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy>;
   /** Removes the rule at a target of this organization, refused as the write is. */
-  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void>;
+  removeOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget &
+      DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
+  ): Promise<void>;
   /**
    * Records an organization admin's acceptance of the PII Redaction Model's price, which a
    * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The

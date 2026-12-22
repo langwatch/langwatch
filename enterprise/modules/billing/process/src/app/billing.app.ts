@@ -60,6 +60,7 @@ import {
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
+  type PiiFinancingCapNotice,
 } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import type {
@@ -242,6 +243,9 @@ type StripeWebhookComposition = Readonly<{
   stripeConsistencyDelayMs?: number;
 }>;
 
+/** What operators hear about an organization another module asks billing to tell them of. */
+type OperatorAlerts = Pick<BillingUsageNoticeService, "sendSlackPiiFinancingCap">;
+
 type PaymentRecoveryComposition = Readonly<{
   emails: PaymentRecoveryEmailChannel;
   publicBaseUrl: string;
@@ -395,6 +399,7 @@ export class BillingModule
       usageWarnings: BillingModule.#composeUsageWarnings(setup, notices, stamps),
       resourceLimitAlerts,
       lifecycle,
+      operatorAlerts: notices,
       webhook: {
         host: SlackBillingWebhookHostChannel.create({ notices }),
         creditsAlerts: notices,
@@ -559,6 +564,7 @@ export class BillingModule
     lifecycle,
     billingRoles,
     credits,
+    operatorAlerts,
   }: {
     repositories: Pick<
       BillingRepositories,
@@ -606,6 +612,8 @@ export class BillingModule
     billingRoles?: CheckoutBillingRoles;
     /** Prepaid credits' checkout; absent, it returns to the default public address, unreleased. */
     credits?: CreditsComposition;
+    /** Operators' Slack; absent, a notice asked by another module answers that it was not sent. */
+    operatorAlerts?: OperatorAlerts;
   }): BillingModule {
     const { isSaas, nodeEnvironment } = config;
     const repository = repositories.connectedBilling;
@@ -644,6 +652,7 @@ export class BillingModule
       nodeEnvironment,
     });
     const gate = {
+      operatorAlerts,
       authorization: peers.authorization,
       overview,
       subscriptionPlans,
@@ -1305,6 +1314,7 @@ export class BillingModule
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
   readonly #creditsReleased: CreditsReleased;
+  readonly #operatorAlerts: OperatorAlerts | undefined;
   readonly #autoTopUp: CreditAutoTopUpService | undefined;
   #autoTopUpChecks: EventingCommandSender<CheckAutoTopUpCommandData> | undefined;
 
@@ -1313,6 +1323,7 @@ export class BillingModule
     opsFacts,
     creditBalance,
     creditsReleased,
+    operatorAlerts,
     paymentRecovery,
     overPlan,
     stripeWebhook,
@@ -1334,6 +1345,7 @@ export class BillingModule
     creditBalance: CreditBalanceService;
     /** The release flag read buying shares; the box is available only where it answers true. */
     creditsReleased: CreditsReleased;
+    operatorAlerts: OperatorAlerts | undefined;
     /** Auto top-up (ADR-253); absent off LangWatch Cloud, without Stripe or its flag binding. */
     autoTopUp: CreditAutoTopUpService | undefined;
     paymentRecovery: PaymentRecoveryService | undefined;
@@ -1369,6 +1381,7 @@ export class BillingModule
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
     this.#creditsReleased = creditsReleased;
+    this.#operatorAlerts = operatorAlerts;
     this.#autoTopUp = autoTopUp;
   }
 
@@ -1409,6 +1422,10 @@ export class BillingModule
   /** The one credits ran out email, when routing found nobody paying (ADR-250 decision 7). */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void> {
     return this.#creditBalance.noticeRanOut(input);
+  }
+
+  async noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean> {
+    return (await this.#operatorAlerts?.sendSlackPiiFinancingCap(input)) ?? false;
   }
 
   /**

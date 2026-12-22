@@ -82,6 +82,12 @@ type PiiRedactionAnsweredCall = Readonly<{
   priced: boolean;
 }>;
 
+type FreeCallRecorder = (call: {
+  organizationId: string;
+  characters: number;
+  costNanoUsd: number;
+}) => void;
+
 type PiiRedactionSpendDeps = Readonly<{
   /**
    * Keys the request id, so it is no hash of the text anyone can recompute. Absent only where
@@ -89,6 +95,8 @@ type PiiRedactionSpendDeps = Readonly<{
    */
   requestIdKey: Uint8Array | undefined;
   recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
+  /** Told what each unpriced call cost, for LangWatch's monthly cap; absent, none is counted. */
+  recordFreeCall?: FreeCallRecorder | undefined;
   log: SpendLogger;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -99,6 +107,7 @@ export class PiiRedactionSpendService {
   static create(input: {
     requestIdKey: Uint8Array | undefined;
     recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
+    recordFreeCall?: FreeCallRecorder | undefined;
     log?: SpendLogger;
     now?: () => number;
     /** The wait before a retried write; a test passes one that resolves at once. */
@@ -146,6 +155,11 @@ export class PiiRedactionSpendService {
       free: !call.priced,
       occurredAt: this.deps.now(),
     });
+
+    if (!call.priced) {
+      const { organizationId, characters, costNanoUsd } = fact;
+      this.deps.recordFreeCall?.({ organizationId, characters, costNanoUsd });
+    }
 
     const attempts = { mayLand: false };
     try {

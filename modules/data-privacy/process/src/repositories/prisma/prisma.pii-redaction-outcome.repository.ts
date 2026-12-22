@@ -5,6 +5,7 @@ import type {
 import { prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 
+import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
 import { utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
 import {
   PiiRedactionOutcomeRepository,
@@ -29,6 +30,13 @@ type UsageRow = {
   oversizedBatches: number;
 };
 
+type ModelDayRow = {
+  day: Date;
+  characters: bigint;
+  freeCharacters: bigint;
+  freeCostNanoUsd: bigint;
+};
+
 /** The daily outcome and usage tallies over Postgres: one atomic add per flush, platform reads. */
 export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepository {
   static readonly tables = prismaTables("PiiRedactionDailyOutcome", "PiiRedactionDailyUsage");
@@ -46,11 +54,11 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
     if (tallies.length === 0) return;
     const usageRows = tallies.map(
       (t) =>
-        Prisma.sql`(${new Date(t.day)}::date, ${t.organizationId}, ${t.use}, ${t.outcome}, ${t.batches}, ${t.texts}, ${t.characters}, ${t.calls}, ${t.heldTexts}, ${t.heldCalls}, ${t.oversizedBatches}, now())`,
+        Prisma.sql`(${new Date(t.day)}::date, ${t.organizationId}, ${t.use}, ${t.outcome}, ${t.batches}, ${t.texts}, ${t.characters}, ${t.calls}, ${t.heldTexts}, ${t.heldCalls}, ${t.oversizedBatches}, ${t.freeCharacters}, ${t.freeCostNanoUsd}, now())`,
     );
     const writes = [
       this.database.$executeRaw`
-        INSERT INTO "PiiRedactionDailyUsage" ("day", "organizationId", "use", "outcome", "batches", "texts", "characters", "calls", "heldTexts", "heldCalls", "oversizedBatches", "updatedAt")
+        INSERT INTO "PiiRedactionDailyUsage" ("day", "organizationId", "use", "outcome", "batches", "texts", "characters", "calls", "heldTexts", "heldCalls", "oversizedBatches", "freeCharacters", "freeCostNanoUsd", "updatedAt")
         VALUES ${Prisma.join(usageRows)}
         ON CONFLICT ("day", "organizationId", "use", "outcome") DO UPDATE SET
           "batches" = "PiiRedactionDailyUsage"."batches" + EXCLUDED."batches",
@@ -61,10 +69,14 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
           "heldCalls" = "PiiRedactionDailyUsage"."heldCalls" + EXCLUDED."heldCalls",
           "oversizedBatches" =
             "PiiRedactionDailyUsage"."oversizedBatches" + EXCLUDED."oversizedBatches",
+          "freeCharacters" =
+            "PiiRedactionDailyUsage"."freeCharacters" + EXCLUDED."freeCharacters",
+          "freeCostNanoUsd" =
+            "PiiRedactionDailyUsage"."freeCostNanoUsd" + EXCLUDED."freeCostNanoUsd",
           "updatedAt" = now()`,
     ];
     // The tally keys on use too, so trace masking rows are already one per day, org and outcome.
-    const masking = tallies.filter((t) => t.use === "trace_masking");
+    const masking = tallies.filter((t) => t.use === "trace_masking" && t.batches > 0);
     if (masking.length > 0) {
       const outcomeRows = masking.map(
         (t) =>
@@ -112,6 +124,7 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
         "heldTexts", "heldCalls", "oversizedBatches"
       FROM "PiiRedactionDailyUsage"
       WHERE "day" BETWEEN ${new Date(days.firstDay)}::date AND ${new Date(days.lastDay)}::date
+        AND "batches" > 0
       ORDER BY "day", "organizationId", "use", "outcome"`;
     return rows.map((row) => ({
       day: row.day.getTime(),
@@ -125,6 +138,35 @@ export class PrismaPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       heldTexts: Number(row.heldTexts),
       heldCalls: Number(row.heldCalls),
       oversizedBatches: Number(row.oversizedBatches),
+    }));
+  }
+
+  async findModelDays({
+    organizationId,
+    ...range
+  }: {
+    organizationId: string;
+    since: number;
+    until: number;
+  }): Promise<PiiModelDay[]> {
+    if (range.until <= range.since) return [];
+    const days = utcDaysOf(range);
+    const rows = await this.database.$queryRaw<ModelDayRow[]>`
+      SELECT "day",
+        SUM("characters")::bigint AS "characters",
+        SUM("freeCharacters")::bigint AS "freeCharacters",
+        SUM("freeCostNanoUsd")::bigint AS "freeCostNanoUsd"
+      FROM "PiiRedactionDailyUsage"
+      WHERE "organizationId" = ${organizationId}
+        AND "outcome" = 'ok'
+        AND "day" BETWEEN ${new Date(days.firstDay)}::date AND ${new Date(days.lastDay)}::date
+      GROUP BY "day"
+      ORDER BY "day"`;
+    return rows.map((row) => ({
+      day: row.day.getTime(),
+      characters: Number(row.characters),
+      freeCharacters: Number(row.freeCharacters),
+      freeCostNanoUsd: Number(row.freeCostNanoUsd),
     }));
   }
 }

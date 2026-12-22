@@ -7,12 +7,9 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 
-import {
-  failureName,
-  PII_REDACTION_MODEL_FLAG,
-  PII_REDACTION_MODEL_FREE_FLAG,
-} from "../rules/pii-redaction-model.rules.ts";
+import { failureName, PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
+import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
@@ -27,8 +24,8 @@ const ORGANIZATION_TTL_MS = 60_000;
 
 /**
  * Where a batch goes: the model, priced or not, Presidio, or Presidio for a reason it counts:
- * self-hosted without the licence, Cloud at a price no organization admin accepted, or Cloud
- * with credits released and nobody paying (ADR-250).
+ * self-hosted without the licence, Cloud at a price no organization admin accepted, Cloud with
+ * credits released and nobody paying (ADR-250), or past the month's cap of what LangWatch pays.
  */
 type Refused = Readonly<{ organizationId: string; firstInAMinute: boolean }>;
 type PiiRedactionModelRouting =
@@ -37,6 +34,7 @@ type PiiRedactionModelRouting =
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>)
   | (Refused & Readonly<{ kind: "no_credits" }>)
+  | (Refused & Readonly<{ kind: "financing_capped" }>)
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
@@ -58,6 +56,8 @@ type RoutingDependencies = {
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   /** Who pays for a priced Strict batch once credits are released (ADR-250). */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  /** Whether LangWatch pays for the organization's model, and until when. */
+  financing: Pick<PiiModelFinancingService, "stateOf">;
   now: () => number;
 };
 
@@ -70,8 +70,6 @@ export class PiiRedactionModelRoutingService {
   readonly #organizations: ProjectLookupCacheService<string>;
   /** Each organization's Enterprise licence, keyed by organization id; self-hosted only. */
   readonly #licences: ProjectLookupCacheService<boolean>;
-  /** Each organization's free-list entry, keyed by organization id; Cloud only. */
-  readonly #free: ProjectLookupCacheService<boolean>;
   /** Whether each organization accepted the model's price, keyed by organization id; Cloud only. */
   readonly #acceptances: ProjectLookupCacheService<boolean>;
   /** Whether each organization is on a paid plan, keyed by organization id; Cloud evaluations. */
@@ -84,7 +82,6 @@ export class PiiRedactionModelRoutingService {
       ProjectLookupCacheService.create<T>({ ttlMs: ORGANIZATION_TTL_MS, now: deps.now });
     this.#organizations = cache<string>();
     this.#licences = cache<boolean>();
-    this.#free = cache<boolean>();
     this.#acceptances = cache<boolean>();
     this.#paid = cache<boolean>();
   }
@@ -142,8 +139,8 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Cloud: the free list reaches the model unpriced, an admin's acceptance priced when someone
-   * pays (ADR-250), neither stays on Presidio. Read once, here: a call is priced as it was
+   * Cloud: a financed organization is unpriced until the month's cap, an accepted one priced when
+   * someone pays (ADR-250), any other on Presidio. Read once, here: a call is priced as it was
    * routed, never by a read made after it answered (ADR-201). A failed payer read throws.
    */
   async #cloudRoutingOf({
@@ -151,8 +148,12 @@ export class PiiRedactionModelRoutingService {
   }: {
     organizationId: string;
   }): Promise<PiiRedactionModelRouting> {
-    if (await this.#isFreeListed({ organizationId }))
-      return { kind: "model", organizationId, priced: false };
+    const financing = await this.deps.financing.stateOf({ organizationId });
+    if (financing.state === "financed") return { kind: "model", organizationId, priced: false };
+    if (financing.state === "capped") {
+      const { firstInAMinute } = financing;
+      return { kind: "financing_capped", organizationId, firstInAMinute };
+    }
 
     let firstInAMinute = false;
     const accepted = await this.#acceptances.get(organizationId, () => {
@@ -167,9 +168,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a free-listed
-   * organization on Cloud or a licensed one self-hosted, priced for a paid one on Cloud. Every
-   * other organization is refused by plan; a failed read is `routing_error`.
+   * Where an evaluator or guardrail check goes (ADR-213): the model, unpriced for a financed
+   * organization on Cloud, capped or not, or a licensed one self-hosted, priced for a paid one on
+   * Cloud. Every other one is refused by plan; a failed read is `routing_error`.
    */
   async evaluationRoutingOf({ projectId }: { projectId: string }): Promise<EvaluationRouting> {
     try {
@@ -181,7 +182,8 @@ export class PiiRedactionModelRoutingService {
           ? { kind: "model", organizationId, priced: false }
           : { kind: "plan_required", organizationId };
       }
-      if (await this.#isFreeListed({ organizationId })) {
+      const { state } = await this.deps.financing.stateOf({ organizationId });
+      if (state === "financed" || state === "capped") {
         return { kind: "model", organizationId, priced: false };
       }
       const paid = await this.#paid.get(organizationId, async () => {
@@ -198,16 +200,6 @@ export class PiiRedactionModelRoutingService {
       );
       return { kind: "routing_error" };
     }
-  }
-
-  /** Whether the organization pays nothing for the model, on any plan; Cloud only. */
-  #isFreeListed({ organizationId }: { organizationId: string }): Promise<boolean> {
-    return this.#free.get(organizationId, () =>
-      this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }),
-    );
   }
 
   /** Whether the organization holds an Enterprise licence, and whether this read asked for it. */

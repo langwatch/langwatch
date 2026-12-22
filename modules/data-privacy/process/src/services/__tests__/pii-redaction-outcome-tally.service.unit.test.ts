@@ -39,6 +39,13 @@ const usageRow = ({ outcome, batches }: { outcome: string; batches: number }) =>
   oversizedBatches: 0,
 });
 
+/** The same row as one flush writes it: beside the counts, no unpriced call. */
+const writtenRow = (row: { outcome: string; batches: number }) => ({
+  ...usageRow(row),
+  freeCharacters: 0,
+  freeCostNanoUsd: 0,
+});
+
 /** A repository that records each write and refuses the ones it is told to. */
 class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
   readonly writes: PiiRedactionOutcomeTally[][] = [];
@@ -64,6 +71,12 @@ class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
 
   findUsage(range: { since: number; until: number }): Promise<PiiRedactionUsageCount[]> {
     return this.rows.findUsage(range);
+  }
+
+  findModelDays(
+    input: Parameters<PiiRedactionOutcomeRepository["findModelDays"]>[0],
+  ): ReturnType<PiiRedactionOutcomeRepository["findModelDays"]> {
+    return this.rows.findModelDays(input);
   }
 }
 
@@ -151,7 +164,7 @@ describe("given the PII redaction outcome tally", () => {
 
       await tally.flush();
 
-      expect(repository.writes).toEqual([[usageRow({ outcome: "ok", batches: 100 })]]);
+      expect(repository.writes).toEqual([[writtenRow({ outcome: "ok", batches: 100 })]]);
     });
   });
 
@@ -166,7 +179,7 @@ describe("given the PII redaction outcome tally", () => {
 
       await tally.flush();
 
-      expect(repository.writes.at(-1)).toEqual([usageRow({ outcome: "busy", batches: 2 })]);
+      expect(repository.writes.at(-1)).toEqual([writtenRow({ outcome: "busy", batches: 2 })]);
       expect(warnings).toHaveLength(1);
     });
   });
@@ -208,7 +221,7 @@ describe("given the PII redaction outcome tally", () => {
       await tally.close();
       await tally.close();
 
-      expect(repository.writes).toEqual([[usageRow({ outcome: "busy", batches: 1 })]]);
+      expect(repository.writes).toEqual([[writtenRow({ outcome: "busy", batches: 1 })]]);
     });
 
     /** @scenario "A process that stops cleanly writes its pending tally" */

@@ -1,46 +1,69 @@
 /**
- * Writing and removing a rule from the settings page or an organization key: the target is
- * checked against the organization the write lands in before anything is stored, and only an
- * organization admin may add an API key to a rule's audience (ADR-208).
+ * Writing and removing a rule from the settings page or an organization key: checked against the
+ * organization it lands in first; only an organization admin may add an API key to an audience
+ * (ADR-208) or change PII where LangWatch pays the model (pii-model-financing.feature).
  */
 import type {
   DataPrivacyCallerInput,
   DataPrivacyConfig,
   DataPrivacyOptionalCallerInput,
   DataPrivacyOrganizationScopeTarget,
+  DataPrivacyPaidPiiInput,
+  DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
   DataPrivacyScopeTarget,
 } from "@langwatch/data-privacy-contract";
 
+import { withPiiRedactionLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
+import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { DataPrivacyScopeAuthorizationService } from "./data-privacy-scope-authorization.service.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
+import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 
-type RuleStore = Pick<DataPrivacyService, "setForScope" | "removeForScope">;
+type RuleStore = Pick<
+  DataPrivacyService,
+  "setForScope" | "removeForScope" | "setPiiRedactionLevel"
+>;
+type RuleWriteDependencies = {
+  rules: RuleStore;
+  scopeAuthorization: DataPrivacyScopeAuthorizationService;
+  permissions: DataPrivacyPermissionsService;
+  scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
+  financing: Pick<PiiModelFinancingService, "writeRule">;
+};
+
+/** What a write or removal names, whichever page or key it came from. */
+type RuleTargetInput = {
+  scope: DataPrivacyScope;
+  personalOnly: boolean;
+} & DataPrivacyOptionalCallerInput &
+  DataPrivacyPaidPiiInput;
 
 export class DataPrivacyRuleWriteService {
-  static create(options: {
-    rules: RuleStore;
-    scopeAuthorization: DataPrivacyScopeAuthorizationService;
-    permissions: DataPrivacyPermissionsService;
-  }): DataPrivacyRuleWriteService {
-    return new DataPrivacyRuleWriteService(
-      options.rules,
-      options.scopeAuthorization,
-      options.permissions,
-    );
+  static create(options: RuleWriteDependencies): DataPrivacyRuleWriteService {
+    return new DataPrivacyRuleWriteService(options);
   }
 
-  private constructor(
-    private readonly rules: RuleStore,
-    private readonly scopeAuthorization: DataPrivacyScopeAuthorizationService,
-    private readonly permissions: DataPrivacyPermissionsService,
-  ) {}
+  private readonly rules: RuleStore;
+  private readonly scopeAuthorization: DataPrivacyScopeAuthorizationService;
+  private readonly permissions: DataPrivacyPermissionsService;
+  private readonly scopes: RuleWriteDependencies["scopes"];
+  private readonly financing: RuleWriteDependencies["financing"];
+
+  private constructor(options: RuleWriteDependencies) {
+    this.rules = options.rules;
+    this.scopeAuthorization = options.scopeAuthorization;
+    this.permissions = options.permissions;
+    this.scopes = options.scopes;
+    this.financing = options.financing;
+  }
 
   /** A write from a project's page, anchored to that project's organization. */
   async setScopeRule(
-    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
+    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     const organizationId = await this.authorizeProjectAnchoredWrite(input);
     const mayNameNewKeys = await this.permissions.canManageOrganization({
@@ -48,30 +71,23 @@ export class DataPrivacyRuleWriteService {
       organizationId,
     });
 
-    return this.rules.setForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-      config: input.config,
-      mayNameNewKeys,
-    });
+    return this.write({ input, organizationId, mayNameNewKeys });
   }
 
-  async removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
+  async removeScopeRule(
+    input: DataPrivacyScopeTarget & DataPrivacyCallerInput & DataPrivacyPaidPiiInput,
+  ): Promise<void> {
     const organizationId = await this.authorizeProjectAnchoredWrite(input);
 
-    await this.rules.removeForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-    });
+    await this.remove({ input, organizationId });
   }
 
   /** A write anchored to the organization; `userId: null` is an organization key. */
   async setOrganizationScopeRule(
     input: DataPrivacyOrganizationScopeTarget & {
       config: DataPrivacyConfig;
-    } & DataPrivacyOptionalCallerInput,
+    } & DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     const organizationId = await this.scopeAuthorization.assertScopeBelongsToOrganization(input);
     // An API key is bounded by its own grants, so it keeps the rule's keys and adds none.
@@ -79,22 +95,71 @@ export class DataPrivacyRuleWriteService {
       input.userId !== null &&
       (await this.permissions.canManageOrganization({ userId: input.userId, organizationId }));
 
-    return this.rules.setForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
-      config: input.config,
-      mayNameNewKeys,
+    return this.write({ input, organizationId, mayNameNewKeys });
+  }
+
+  async removeOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget &
+      DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
+  ): Promise<void> {
+    const organizationId = await this.scopeAuthorization.assertScopeBelongsToOrganization(input);
+
+    await this.remove({ input, organizationId });
+  }
+
+  /** The project's own level by an organization key, which has no way to accept paying. */
+  async setPiiRedactionLevel(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    const { organizationId } = await this.scopes.getScopeFacts({ projectId: input.projectId });
+    await this.financing.writeRule({
+      target: {
+        organizationId,
+        scope: { scopeType: "PROJECT", scopeId: input.projectId },
+        personalOnly: false,
+      },
+      piiAfter: (config) => withPiiRedactionLevel({ config, level: input.level }).pii,
+      userId: null,
+      acceptPaidPii: false,
+      write: () => this.rules.setPiiRedactionLevel(input),
     });
   }
 
-  async removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void> {
-    const organizationId = await this.scopeAuthorization.assertScopeBelongsToOrganization(input);
+  private write({
+    input,
+    organizationId,
+    mayNameNewKeys,
+  }: {
+    input: RuleTargetInput & { config: DataPrivacyConfig };
+    organizationId: string;
+    mayNameNewKeys: boolean;
+  }): Promise<DataPrivacyPolicy> {
+    const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
+    return this.financing.writeRule({
+      target,
+      piiAfter: () => input.config.pii,
+      userId: input.userId,
+      acceptPaidPii: input.acceptPaidPii,
+      write: () => this.rules.setForScope({ ...target, config: input.config, mayNameNewKeys }),
+    });
+  }
 
-    await this.rules.removeForScope({
-      organizationId,
-      scope: input.scope,
-      personalOnly: input.personalOnly,
+  private remove({
+    input,
+    organizationId,
+  }: {
+    input: RuleTargetInput;
+    organizationId: string;
+  }): Promise<void> {
+    const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
+    return this.financing.writeRule({
+      target,
+      piiAfter: () => undefined,
+      userId: input.userId,
+      acceptPaidPii: input.acceptPaidPii,
+      write: () => this.rules.removeForScope(target),
     });
   }
 

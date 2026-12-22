@@ -105,6 +105,8 @@ export type PiiRedactionModelFallbackReason =
   | "not_accepted"
   /** Cloud, priced, credits released, and neither credits nor the monthly bill pays (ADR-250). */
   | "no_credits"
+  /** Cloud, paid by LangWatch, and this month's cost passed the cap (pii-model-financing). */
+  | "financing_capped"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 

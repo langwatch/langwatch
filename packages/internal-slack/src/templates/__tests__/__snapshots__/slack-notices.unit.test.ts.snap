@@ -455,6 +455,78 @@ $12,500.00",
 }
 `;
 
+exports[`given the Slack notice registry > when pii-financing-cap / past the monthly cap is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ PII redaction we pay for passed its cap",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Month*
+2026-12",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Our cost*
+$30.42",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Cap*
+$30.00",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">Its Strict traces use the rule-based check until the 1st (UTC). Contact the organization about paying for the PII model.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-financing-cap_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ PII redaction we pay for passed its cap · Organization id: organization_KAXYxPR8MU · Month: 2026-12 · Our cost: $30.42 · Cap: $30.00",
+}
+`;
+
 exports[`given the Slack notice registry > when plan-limit-reached / monthly traces is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

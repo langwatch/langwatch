@@ -13,7 +13,12 @@ import {
   piiRedactionModelOfferOf,
 } from "../model/pii-redaction-level-offer.ts";
 
-export function usePiiRedactionModelOffer(): PiiRedactionModelOffer {
+export function usePiiRedactionModelOffer({
+  financingEnded,
+}: {
+  /** An admin accepted paying, so the free list no longer prices the model at nothing. */
+  financingEnded: boolean;
+}): PiiRedactionModelOffer {
   const flags = useUiFlags();
   const { isSaaS } = useUiDeployment();
   const host = useDataPrivacyHost();
@@ -22,7 +27,8 @@ export function usePiiRedactionModelOffer(): PiiRedactionModelOffer {
     mayManageLicence: host.mayManageLicence(),
     isSaaS,
     modelFlag: flags.flag(FrontendFlags.release_pii_redaction_model_enabled),
-    freeFlag: flags.flag(FrontendFlags.release_pii_redaction_model_free) === true,
+    freeFlag:
+      !financingEnded && flags.flag(FrontendFlags.release_pii_redaction_model_free) === true,
     splitFlag: flags.flag(FrontendFlags.release_pii_redaction_model_split_enabled) === true,
     currency: host.billingCurrency(),
     readPrice: () => host.refreshBillingCurrency(),

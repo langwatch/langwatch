@@ -135,7 +135,12 @@ async function creditsCustomer({
     processStore: InMemoryProcessStore.createForTesting(),
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
-  await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  await app.setForScope({
+    organizationId: ORGANIZATION_ID,
+    scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+    personalOnly: false,
+    config: { pii: { level: "strict" } },
+  });
 
   const send = async (span: OtlpSpan) => {
     await app.redactSpan({

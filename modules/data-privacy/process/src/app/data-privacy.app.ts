@@ -10,6 +10,7 @@ import {
   type DataPrivacyMetricAttributes,
   type DataPrivacyOptionalCallerInput,
   type DataPrivacyOrganizationScopeTarget,
+  type DataPrivacyPaidPiiInput,
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
@@ -68,6 +69,7 @@ import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
@@ -256,6 +258,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
         }
         await spendCommands.current.recordSpendPriced.send(fact);
       },
+      // Self-hosted, every call is unpriced and none is LangWatch's to pay.
+      recordFreeCall: config.isSaas ? (call) => outcomes.recordFreeCall(call) : void 0,
     });
     // Its calls, durations and outcomes carry its own method and evaluator labels, so
     // Presidio's series stay Presidio's.
@@ -280,6 +284,28 @@ export class DataPrivacyModule implements DataPrivacyApi {
       featureFlags: dependencies.featureFlags,
       billing: dependencies.billing,
     });
+    const privacy = DataPrivacyService.create({
+      repository: repositories.policies,
+      scopes: projectScopes,
+      lineage: dependencies.permissions,
+      departments: repositories.directory,
+      apiKeys: channels.apiKeys,
+    });
+    const permissions = DataPrivacyPermissionsService.create({ authz: dependencies.permissions });
+    const acceptance = PiiRedactionModelAcceptanceService.create({
+      organizations: dependencies.organizations,
+    });
+    // One state read a minute per organization, shared by traces, evaluators and /v1/pii.
+    const financing = PiiModelFinancingService.create({
+      repository: repositories.financing,
+      usage: repositories.outcomes,
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+      acceptance,
+      permissions,
+      rules: privacy,
+      selfHosted: !config.isSaas,
+    });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
       pieceAnswers,
@@ -289,6 +315,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
       payers,
+      financing,
       spend,
       metrics,
     });
@@ -302,18 +329,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
         metrics,
       }),
     });
-    const privacy = DataPrivacyService.create({
-      repository: repositories.policies,
-      scopes: projectScopes,
-      lineage: dependencies.permissions,
-      departments: repositories.directory,
-      apiKeys: channels.apiKeys,
-    });
-    const permissions = DataPrivacyPermissionsService.create({ authz: dependencies.permissions });
-    const acceptance = PiiRedactionModelAcceptanceService.create({
-      organizations: dependencies.organizations,
-    });
-
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
@@ -332,6 +347,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         apiKeys: channels.apiKeys,
         acceptance,
+        financing,
       }),
       ruleWrites: DataPrivacyRuleWriteService.create({
         rules: privacy,
@@ -340,6 +356,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
           permissions,
         }),
         permissions,
+        scopes: projectScopes,
+        financing,
       }),
       contentDrop: ContentDropPolicyService.create(),
       spanContentDrop: OtlpSpanContentDropService.create({
@@ -353,6 +371,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
         payers,
+        financing,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
@@ -417,7 +436,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     projectId: string;
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void> {
-    return this.#privacy.setPiiRedactionLevel(input);
+    return this.#ruleWrites.setPiiRedactionLevel(input);
   }
 
   getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope> {
@@ -433,12 +452,15 @@ export class DataPrivacyModule implements DataPrivacyApi {
   }
 
   setScopeRule(
-    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
+    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     return this.#ruleWrites.setScopeRule(input);
   }
 
-  removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
+  removeScopeRule(
+    input: DataPrivacyScopeTarget & DataPrivacyCallerInput & DataPrivacyPaidPiiInput,
+  ): Promise<void> {
     return this.#ruleWrites.removeScopeRule(input);
   }
 
@@ -454,12 +476,17 @@ export class DataPrivacyModule implements DataPrivacyApi {
   setOrganizationScopeRule(
     input: DataPrivacyOrganizationScopeTarget & {
       config: DataPrivacyConfig;
-    } & DataPrivacyOptionalCallerInput,
+    } & DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     return this.#ruleWrites.setOrganizationScopeRule(input);
   }
 
-  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void> {
+  removeOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget &
+      DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
+  ): Promise<void> {
     return this.#ruleWrites.removeOrganizationScopeRule(input);
   }
 

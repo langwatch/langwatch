@@ -18,11 +18,9 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { z } from "zod";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
-import {
-  PII_REDACTION_MODEL_FLAG,
-  PII_REDACTION_MODEL_FREE_FLAG,
-} from "../rules/pii-redaction-model.rules.ts";
+import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
+import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
@@ -41,6 +39,8 @@ type PiiGatewayCallDependencies = {
   selfHosted: boolean;
   /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  /** Whether LangWatch pays for the organization's model; the monthly cap refuses no API call. */
+  financing: Pick<PiiModelFinancingService, "stateOf">;
   spend: Pick<PiiRedactionSpendService, "record">;
   now: () => number;
 };
@@ -134,6 +134,11 @@ export class PiiGatewayCallService {
     );
   }
 
+  async #isFinanced({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const { state } = await this.deps.financing.stateOf({ organizationId });
+    return state === "financed" || state === "capped";
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -154,12 +159,7 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
-    const free =
-      this.deps.selfHosted ||
-      (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-        kind: "organization",
-        organizationId,
-      }));
+    const free = this.deps.selfHosted || (await this.#isFinanced({ organizationId }));
     if (!free) await this.#refuseUnpaid({ organizationId });
 
     const startedAt = this.deps.now();

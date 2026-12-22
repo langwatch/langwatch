@@ -1,0 +1,108 @@
+/**
+ * @vitest-environment node
+ * The PII model financing records, memory and Postgres backends answering alike. Postgres runs
+ * with LANGWATCH_TEST_DATABASE_URL. Spec: modules/data-privacy/specs/pii-model-financing.feature
+ */
+import { randomBytes } from "node:crypto";
+
+import { createLogger } from "@langwatch/observability";
+import {
+  PrismaConfigService,
+  PrismaConnectionService,
+  PrismaTenancyGuardService,
+} from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { cleanupTestRows } from "@langwatch/test-harness/prisma";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { MemoryPiiModelFinancingRepository } from "../memory/memory.pii-model-financing.repository.ts";
+import type { PiiModelFinancingRepository } from "../pii-model-financing.repository.ts";
+import { PrismaPiiModelFinancingRepository } from "../prisma/prisma.pii-model-financing.repository.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const DECEMBER = Date.UTC(2026, 11, 1);
+const JANUARY = Date.UTC(2027, 0, 1);
+
+type Backend = Readonly<{
+  repository: () => PiiModelFinancingRepository;
+  organization: (name: string) => string;
+}>;
+
+function contractCases(backend: Backend): void {
+  describe("given several processes that see one organization pass the cap", () => {
+    /** @scenario "Many processes send one cap notice" */
+    it("gives the month's notice to one of them, and the next month's again", async () => {
+      const repository = backend.repository();
+      const organizationId = backend.organization("acme");
+      const december = { organizationId, monthStart: DECEMBER };
+
+      const claims = await Promise.all(
+        Array.from({ length: 8 }, () => repository.claimCapNotice(december)),
+      );
+
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      await expect(
+        repository.claimCapNotice({ organizationId, monthStart: JANUARY }),
+      ).resolves.toBe(true);
+    });
+
+    it("lets a notice that was given back be taken again", async () => {
+      const repository = backend.repository();
+      const december = { organizationId: backend.organization("acme"), monthStart: DECEMBER };
+      await repository.claimCapNotice(december);
+
+      await repository.releaseCapNotice(december);
+
+      await expect(repository.claimCapNotice(december)).resolves.toBe(true);
+      await expect(repository.claimCapNotice(december)).resolves.toBe(false);
+    });
+  });
+
+  describe("when an admin's acceptance is recorded", () => {
+    it("ends that organization's financing alone, noticed before or not", async () => {
+      const repository = backend.repository();
+      const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+      await repository.claimCapNotice({ organizationId: acme, monthStart: DECEMBER });
+      await repository.claimCapNotice({ organizationId: globex, monthStart: DECEMBER });
+
+      await repository.recordEnded({ organizationId: acme, userId: "user-1", endedAt: DECEMBER });
+      await repository.recordEnded({ organizationId: acme, userId: "user-2", endedAt: JANUARY });
+
+      await expect(repository.isEnded({ organizationId: acme })).resolves.toBe(true);
+      await expect(repository.isEnded({ organizationId: globex })).resolves.toBe(false);
+    });
+  });
+}
+
+describe("given the memory PII model financing records", () => {
+  contractCases({
+    repository: () => MemoryPiiModelFinancingRepository.create(),
+    organization: (name) => `organization-${name}`,
+  });
+});
+
+describe.skipIf(!DB_URL)("given the Postgres PII model financing records", () => {
+  const prisma = PrismaConnectionService.create({
+    guard: PrismaTenancyGuardService.create(),
+    logger: createLogger("pii-model-financing-contract"),
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }))
+    .client as PrismaClient;
+  const organizations: string[] = [];
+
+  afterAll(async () => {
+    await cleanupTestRows(
+      prisma,
+      organizations.map((organizationId) => ["piiModelFinancing", { organizationId }]),
+    );
+    await prisma.$disconnect();
+  });
+
+  contractCases({
+    repository: () => PrismaPiiModelFinancingRepository.create({ prisma }),
+    organization: (name) => {
+      const organizationId = `organization-${name}-${randomBytes(5).toString("hex")}`;
+      organizations.push(organizationId);
+      return organizationId;
+    },
+  });
+});

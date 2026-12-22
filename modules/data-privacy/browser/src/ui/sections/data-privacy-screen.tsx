@@ -27,6 +27,10 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
 import {
+  type PiiFinancingConsent,
+  usePiiFinancingConsent,
+} from "../../behavior/use-pii-financing-consent.ts";
+import {
   type AcceptPiiRedactionModel,
   usePiiRedactionModelAcceptance,
 } from "../../behavior/use-pii-redaction-model-acceptance.ts";
@@ -61,6 +65,7 @@ import {
 } from "../../model/privacy-anchor.ts";
 import { EffectiveSummary } from "../blocks/effective-summary.tsx";
 import { NoPrivacyRules } from "../blocks/no-privacy-rules.tsx";
+import { PiiFinancingDialog } from "../blocks/pii-financing-dialog.tsx";
 import { PrivacyRuleDrawer, type PrivacyScopeEntry } from "../blocks/privacy-rule-drawer.tsx";
 import { PrivacyRulesTable } from "../blocks/privacy-rules-table.tsx";
 import { RemoveRuleConfirmDialog } from "../blocks/remove-rule-confirm-dialog.tsx";
@@ -77,8 +82,11 @@ export default function DataPrivacyScreen() {
 function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: PrivacyAnchor }) {
   const { teamId } = host.scope();
   const projectId = anchorProjectId(anchor);
-  const piiRedactionModelOffer = usePiiRedactionModelOffer();
   const snapshotQuery = usePrivacySnapshot(anchor);
+  const piiRedactionModelOffer = usePiiRedactionModelOffer({
+    financingEnded: snapshotQuery.data?.piiModelFinancing?.kind === "ended",
+  });
+  const paidPii = usePiiFinancingConsent({ snapshot: snapshotQuery.data, host });
 
   const available = snapshotQuery.data?.available;
   const filterAvailable = {
@@ -147,11 +155,14 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
   const closeRuleDrawer = () => setRuleAddress(void 0);
 
   const removeRule = async (rule: DataPrivacyRule) => {
+    const target = {
+      scope: { scopeType: rule.scopeType, scopeId: rule.scopeId },
+      personalOnly: rule.personalOnly,
+    };
+    const paid = await paidPii.ask([{ ...target, config: undefined }]);
+    if (paid === "cancelled") return setRuleToRemove(null);
     try {
-      await writes.remove({
-        scope: { scopeType: rule.scopeType, scopeId: rule.scopeId },
-        personalOnly: rule.personalOnly,
-      });
+      await writes.remove({ ...target, ...(paid === "accepted" && { acceptPaidPii: true }) });
       void invalidate();
       setRuleToRemove(null);
       host.succeeded({ title: "Privacy rule removed" });
@@ -206,6 +217,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
             host={host}
             anchor={anchor}
             snapshot={snapshot}
+            paidPii={paidPii}
             onSaved={() => void invalidate()}
           />
         )}
@@ -222,11 +234,12 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
           />
         )}
         <RemoveRuleConfirmDialog
-          rule={ruleToRemove}
+          rule={paidPii.question ? null : ruleToRemove}
           isRemoving={writes.isRemoving}
           onCancel={() => setRuleToRemove(null)}
           onConfirm={() => (ruleToRemove ? removeRule(ruleToRemove) : undefined)}
         />
+        <PiiFinancingDialog consent={paidPii} />
 
         {snapshot && (
           <EffectiveSummary
@@ -251,6 +264,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
             acceptance={modelAcceptance}
             onAccept={acceptance.accept}
             accepting={acceptanceInFlight}
+            paidPii={paidPii}
           />
         )}
       </VStack>
@@ -293,6 +307,53 @@ function usePendingSave(open: boolean) {
 }
 
 /**
+ * Saves the drawer's config to each picked scope, once the reader answered whether to start paying
+ * for PII redaction. The question belongs to its drawer: closing it writes nothing.
+ */
+function useDrawerSave({
+  host,
+  writes,
+  open,
+  paidPii,
+  onSaved,
+  onClose,
+}: {
+  host: DataPrivacyHostApi;
+  writes: ReturnType<typeof usePrivacyRuleWrites>;
+  open: boolean;
+  paidPii: PiiFinancingConsent;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const cancelPaidPii = useEffectEvent(() => paidPii.cancel());
+  useEffect(() => {
+    if (!open) cancelPaidPii();
+  }, [open]);
+
+  return async (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
+    const changes = scopes.map((scope) => ({
+      scope: { scopeType: scope.scopeType, scopeId: scope.scopeId },
+      personalOnly: !!scope.personalOnly,
+      config,
+    }));
+    const paid = await paidPii.ask(changes);
+    if (paid === "cancelled") return;
+    try {
+      await Promise.all(
+        changes.map((change) =>
+          writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
+        ),
+      );
+      onSaved();
+      host.succeeded({ title: savedTitle(scopes.length) });
+      onClose();
+    } catch (error) {
+      host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
+    }
+  };
+}
+
+/**
  * The drawer over the page's snapshot, saving one rule per picked scope. An admin confirming
  * Strict's price accepts it first; a reader who cannot accept it is not asked.
  */
@@ -308,6 +369,7 @@ function PrivacyRuleDrawerMount({
   acceptance,
   onAccept,
   accepting,
+  paidPii,
 }: {
   host: DataPrivacyHostApi;
   anchor: PrivacyAnchor;
@@ -321,30 +383,15 @@ function PrivacyRuleDrawerMount({
   onAccept: AcceptPiiRedactionModel;
   /** The page's acceptance in flight, shared with the organization picker. */
   accepting: InFlight;
+  /** Asked before a PII change that ends LangWatch paying for the organization's redaction. */
+  paidPii: PiiFinancingConsent;
 }) {
   const { organizationId, teamId } = host.scope();
   const projectId = anchorProjectId(anchor);
   const writes = usePrivacyRuleWrites(anchor);
   const available = snapshot.available;
 
-  const save = async (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
-    try {
-      await Promise.all(
-        scopes.map((scope) =>
-          writes.save({
-            scope: { scopeType: scope.scopeType, scopeId: scope.scopeId },
-            personalOnly: !!scope.personalOnly,
-            config,
-          }),
-        ),
-      );
-      onSaved();
-      host.succeeded({ title: savedTitle(scopes.length) });
-      onClose();
-    } catch (error) {
-      host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
-    }
-  };
+  const save = useDrawerSave({ host, writes, open, paidPii, onSaved, onClose });
   const [pending, setPending] = usePendingSave(open);
   // The price of Strict and a key reading restricted content each ask first (ADR-208).
   const stepFor = (config: DataPrivacyConfig) =>

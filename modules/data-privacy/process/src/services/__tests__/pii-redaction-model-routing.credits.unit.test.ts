@@ -28,6 +28,7 @@ import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.se
 import { PiiRedactionModelRoutingService } from "../pii-redaction-model-routing.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
 const MINUTE_MS = 60_000;
@@ -104,6 +105,7 @@ function setup({
     selfHosted: false,
     entitlements,
     payers: PiiRedactionPayerService.create({ featureFlags, billing, now }),
+    financing: financingOverMemory({ featureFlags, now }).financing,
     now,
   });
   const route = () => routing.routingOf({ projectId: PROJECT_ID });

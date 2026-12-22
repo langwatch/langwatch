@@ -1,5 +1,6 @@
 import type {
   LicensePurchaseNotificationPayload,
+  PiiFinancingCapNotice,
   PlanLimitNotificationContext,
   ResourceLimitNotificationContext,
   SelfHostedSignalNotificationPayload,
@@ -13,6 +14,7 @@ import {
   creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  piiFinancingCapNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   seatRequestedNotice,
@@ -43,6 +45,8 @@ import {
 } from "./billing-error-reporter.service.ts";
 
 const logger = createLogger("ee:notification-service");
+
+const NANO_USD_PER_USD = 1_000_000_000;
 
 const DEFAULT_APP_URL = "https://app.langwatch.ai";
 
@@ -313,6 +317,27 @@ export class NotificationService {
           origin,
         }),
       errorLog: "Failed to send Slack duplicate subscription notification",
+    });
+  }
+
+  /** Operators hear LangWatch stopped paying for an organization's PII model; false if unsent. */
+  async sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message: (origin) =>
+        piiFinancingCapNotice.render({
+          props: {
+            organizationId: input.organizationId,
+            month: input.month,
+            spentUsd: input.spentNanoUsd / NANO_USD_PER_USD,
+            capUsd: input.capNanoUsd / NANO_USD_PER_USD,
+            adminUrl: this.getAdminLink(input.organizationId),
+          },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII financing cap alert",
+      errorLog: "Failed to send the Slack PII financing cap notification",
     });
   }
 

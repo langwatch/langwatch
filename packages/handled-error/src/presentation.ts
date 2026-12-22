@@ -5072,6 +5072,11 @@ const presentations = {
     describe: () =>
       "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
   },
+  pii_financing_acceptance_required: {
+    title: "An admin must accept paying for PII redaction",
+    describe: () =>
+      "LangWatch has been paying for this organization's PII redaction. Changing its PII settings moves it to the paid price, which an organization admin accepts in Settings, then Data privacy. The PII settings were not changed.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>

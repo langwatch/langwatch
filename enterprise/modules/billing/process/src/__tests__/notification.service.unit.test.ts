@@ -116,6 +116,40 @@ describe("NotificationService", () => {
     });
   });
 
+  describe("sendSlackPiiFinancingCap()", () => {
+    const passedCap = {
+      organizationId: "organization_acme",
+      month: "2026-12",
+      spentNanoUsd: 30_420_000_000,
+      capNanoUsd: 30_000_000_000,
+    };
+    const withPlanLimitChannel = () =>
+      createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("posts the organization, the month, the cost and the cap to the plan-limit channel", async () => {
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(true);
+
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+      for (const told of ["organization_acme", "2026-12", "$30.42", "$30.00"]) {
+        expect(sentJson()).toContain(told);
+      }
+    });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("answers that nothing was sent without that channel, or when Slack refuses", async () => {
+      await expect(service.sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+
+      mockSlackSend.mockRejectedValueOnce(new Error("slack refused"));
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+    });
+  });
+
   describe("sendUsageLimitEmail()", () => {
     const emailParams = {
       to: "admin@acme.com",

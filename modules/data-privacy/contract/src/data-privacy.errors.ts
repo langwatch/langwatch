@@ -118,6 +118,23 @@ export class PiiCreditsRequiredError extends HandledError {
   }
 }
 
+/**
+ * A PII change on an organization whose PII model LangWatch pays for, saved without an admin
+ * accepting to pay for it from now on (pii-model-financing.feature). Nothing was changed.
+ */
+export class PiiFinancingAcceptanceRequiredError extends HandledError {
+  declare readonly code: "pii_financing_acceptance_required";
+
+  constructor() {
+    super(
+      "pii_financing_acceptance_required",
+      "An organization admin must accept paying for PII redaction before these PII settings change.",
+      { httpStatus: 409, ...remediation("pii_financing_acceptance_required") },
+    );
+    this.name = "PiiFinancingAcceptanceRequiredError";
+  }
+}
+
 /** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";

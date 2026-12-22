@@ -1235,6 +1235,13 @@ const registry = {
     ],
   },
 
+  pii_financing_acceptance_required: {
+    tips: [
+      "An organization admin makes the change in Settings, then Data privacy, and accepts the monthly price there",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
   pii_price_not_accepted: {
     tips: [
       "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",

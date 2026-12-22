@@ -195,11 +195,25 @@ export interface BillingApi {
    */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
   /**
+   * LangWatch stopped paying for the organization's PII model this month: tells operators on the
+   * plan-limit Slack channel. False when nothing was sent; it never throws for a failed send.
+   */
+  noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
+  /**
    * Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a
    * usage-billed organisation, nobody, `unknown` when the balance could not be read, or the
    * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
    */
   getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 }
+
+/** What LangWatch paid for an organization's PII model in a UTC month, and the most it pays. */
+export type PiiFinancingCapNotice = Readonly<{
+  organizationId: string;
+  /** The UTC month, as `2026-12`. */
+  month: string;
+  spentNanoUsd: number;
+  capNanoUsd: number;
+}>;
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

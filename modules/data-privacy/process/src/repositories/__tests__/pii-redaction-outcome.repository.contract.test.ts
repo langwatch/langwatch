@@ -34,7 +34,16 @@ const tally = (row: { day: number; organizationId: string; outcome: string; batc
   heldTexts: 0,
   heldCalls: 0,
   oversizedBatches: 0,
+  freeCharacters: 0,
+  freeCostNanoUsd: 0,
 });
+
+/** A row as staff reports read it: with no figures of the unpriced calls. */
+const reported = ({
+  freeCharacters: _characters,
+  freeCostNanoUsd: _cost,
+  ...count
+}: ReturnType<typeof tally>) => count;
 
 type Backend = Readonly<{
   repository: () => PiiRedactionOutcomeRepository;
@@ -116,9 +125,9 @@ function contractCases(backend: Backend): void {
 
         const usage = await repository.findUsage({ since: day(7), until: day(8) });
         expect(usage.filter((row) => row.organizationId === acme)).toEqual([
-          { ...evaluator },
+          reported(evaluator),
           {
-            ...strict,
+            ...reported(strict),
             batches: 4,
             texts: 12,
             characters: 34_000,
@@ -131,6 +140,50 @@ function contractCases(backend: Backend): void {
         const outcomes = await repository.findTallies({ since: day(7), until: day(8) });
         expect(outcomes.filter((row) => row.organizationId === acme)).toEqual([
           { day: day(7), organizationId: acme, outcome: "ok", batches: 4 },
+        ]);
+      });
+    });
+  });
+
+  describe("given free and priced model calls of two organizations", () => {
+    describe("when one organization's days are read", () => {
+      /** @scenario "What free calls cost is summed per organization and month" */
+      it("sums its unpriced calls per day, whatever used the model, and reports as before", async () => {
+        const repository = backend.repository();
+        const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+        const answered = {
+          ...tally({ day: day(10), organizationId: acme, outcome: "ok", batches: 1 }),
+          characters: 900,
+        };
+        const free = {
+          ...tally({ day: day(10), organizationId: acme, outcome: "ok", batches: 0 }),
+          freeCharacters: 1_000,
+          freeCostNanoUsd: 7_000_000_000,
+        };
+        await repository.addTallies([
+          answered,
+          { ...free, use: "evaluator", freeCharacters: 50, freeCostNanoUsd: 5 },
+          { ...free, day: day(12), freeCharacters: 3, freeCostNanoUsd: 2 },
+          { ...free, day: day(9) },
+          { ...free, organizationId: globex },
+          { ...answered, outcome: "timeout", characters: 40 },
+        ]);
+        await repository.addTallies([free]);
+        await repository.addTallies([free]);
+
+        const days = await repository.findModelDays({
+          organizationId: acme,
+          since: day(10),
+          until: day(13),
+        });
+        expect(days).toEqual([
+          { day: day(10), characters: 900, freeCharacters: 2_050, freeCostNanoUsd: 14_000_000_005 },
+          { day: day(12), characters: 0, freeCharacters: 3, freeCostNanoUsd: 2 },
+        ]);
+        const usage = await repository.findUsage({ since: day(10), until: day(13) });
+        expect(usage.filter((row) => row.organizationId === acme)).toEqual([
+          reported(answered),
+          { ...reported(answered), outcome: "timeout", characters: 40 },
         ]);
       });
     });

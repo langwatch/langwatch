@@ -7,6 +7,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { piiModelFinancingSchema } from "./data-privacy.pii-financing.ts";
 import {
   dataPrivacyConfigSchema,
   DATA_PRIVACY_SCOPE_TYPES,
@@ -115,6 +116,8 @@ const dataPrivacySnapshotSchemaDefinition = z
      * False for a personal-account project, which has no organization to accept it.
      */
     piiRedactionModelAccepted: z.boolean(),
+    /** Whether LangWatch pays for the organization's PII model; absent reads as `none`. */
+    piiModelFinancing: piiModelFinancingSchema.optional(),
   })
   .strict();
 export interface DataPrivacySnapshotSchema extends Named<
