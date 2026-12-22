@@ -133,15 +133,19 @@ every row the move writes, and so does this release with the editor flag turned 
    trace its empty preconditions would pass. A query match drops it before the preconditions are
    checked, readers never see it, and each write stores it again or drops it with the query.
    The move gives the same mark to rows the editor saved before this write rule, with their own
-   query and empty preconditions, and reports each as `query_only_marked`.
+   query and empty preconditions, and reports each as `query_only_marked`. A row from before the
+   rule with its own query and stored preconditions keeps them, and with the flag off runs on
+   those alone.
 
    With the editor flag off, a moved conversation-level monitor takes the thread path, sampled by
    trace id, exactly as before. A quiet end the micro-batch matched before the flag turned off (or
    the query was cleared) was the thread command, so it goes back to the thread path and is judged
    on its preconditions; an end the end attribute marked is dropped, as its thread command still runs.
-   A quiet end already queued when its owner clears the query or turns the flag off is lost, as
-   before this change. When the full queue refuses a quiet end, the debounced thread command judges
-   it itself on that path; a per-trace end check is dropped, as before.
+   A quiet end already queued when its owner clears the query is removed with the monitor's queue.
+   One already queued when the flag turns off stays until the queue expires (24 hours after its
+   last write) and is judged if the flag returns first. When the full queue refuses a quiet end,
+   the debounced thread command judges it itself on that path; a per-trace end check is dropped,
+   as before.
 
 7. **The query stays the move's mapping after the move.** When a write without a query changes
    the level, execution mode, preconditions or idle timeout, and the stored query and end rule are
@@ -156,13 +160,15 @@ every row the move writes, and so does this release with the editor flag turned 
      off is not moved: the organization is held (`person`), the report lists the project as
      `editor_flag_off`, and the hourly pass moves it once the flag is on. A flag that cannot be
      read moves nothing either, but holds the organization as `pending`: the pass retries it by
-     itself, and it reads as failed after 24 hours.
+     itself, and it reads as failed after 24 hours. A held project still gets the query-only mark
+     of decision 6, which only the old path reads.
    - Self-hosted (`isSaas` false): every install moves on upgrade, whatever the flag says. The flag
      is off by default there (`defaultValue: false`, no self-hosted default), so moved rows run on
      their preconditions and the legacy fields (decisions 4 and 9).
    - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
-     Cloud organizations without the flag are held instead and nothing is written for them.
+     Cloud organizations without the flag are held instead: no evaluator moves and no query is
+     written for them.
 
 9. **The flag-off rule.** langwatch/langwatch#10865 makes a monitor with a query judge nothing
    while the editor flag is off. A moved monitor is the exception, decided by the monitor
@@ -210,11 +216,12 @@ reads; on the previous release, and on this one with the flag off, the monitor r
 preconditions, which judge the same traces (decision 9). The previous release does not check
 preconditions after a query matches (decision 6) and never reads the mark, so with the flag on it
 judges every trace, or every conversation end, of a moved monitor whose preconditions are not
-empty. An evaluation saved with its own query judges nothing on that path (decision 6). A
-rollback on Cloud turns the editor flag off for moved organizations first. A self-hosted rollback
-is a `helm upgrade` to the previous chart version, never `helm rollback`, with
+empty. An evaluation carrying the query-only mark judges nothing on that path; an older row with
+its own query and stored preconditions runs on those (decision 6). A rollback on Cloud turns the
+editor flag off for moved organizations first. A self-hosted rollback is a `helm upgrade` to the
+previous chart version, never `helm rollback`, with no newer `images.*.tag` left in the values and
 `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the app's and the workers' `extraEnvs`; Compose pins the
-previous image tag with the same variable in its env file. The override wins over Ops, force-enable
+previous image tags with the same variable in its env file. The override wins over Ops, force-enable
 and anything `extraEnvFrom` loads. The operator checks the pods with `printenv`, and removes the
 override (or sets `1`) on the next upgrade. The upgrade framework has no per-step rollback note,
 so the self-hosting upgrade page carries it.

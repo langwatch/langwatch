@@ -99,7 +99,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given LangWatch Cloud
     And a project with release_online_evaluations_editor off
     When the move runs for the organization
-    Then nothing in that project is written, its evaluators included
+    Then no evaluator in that project moves and no evaluation there gets a query
+    And the query-only precondition is the only thing the move writes there
     And the report lists the project as held with "editor_flag_off"
     And the step holds the organization for a person
 
@@ -108,7 +109,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given LangWatch Cloud
     And a project whose release_online_evaluations_editor cannot be read
     When the move runs for the organization
-    Then nothing in that project is written
+    Then no evaluator in that project moves and no evaluation there gets a query
+    And the query-only precondition is the only thing the move writes there
     And the report lists the project as held with "editor_flag_unreadable"
     And the step keeps the organization pending, so the next pass asks again
 

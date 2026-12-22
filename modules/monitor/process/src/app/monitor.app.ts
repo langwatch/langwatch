@@ -12,10 +12,7 @@ import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   MonitorApi,
   monitorConfig,
-  MonitorNotFoundError,
   MonitorSourceProjectForbiddenError,
-  monitorSettingsSchema,
-  storedMonitorLevel,
   type Monitor,
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
@@ -60,11 +57,8 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
-import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
-import { storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
-import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
@@ -76,6 +70,7 @@ import {
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorSaveService } from "../services/monitor-save.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -119,6 +114,7 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  #saves: MonitorSaveService;
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
@@ -146,6 +142,11 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#saves = MonitorSaveService.create({
+      monitors: this.#monitors,
+      queries: this.#queries,
+      dependencies: this.#dependencies,
+    });
     this.#move = MonitorMoveService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
@@ -270,94 +271,16 @@ export class MonitorModule implements MonitorApi {
     assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
-  /** Writes the query fields only where the project has them, with the plan derived from them. */
-  async create(input: MonitorCreateInput): Promise<Monitor> {
-    const columns = await this.#queries.columnsFor({ projectId: input.projectId, write: input });
-    await this.#dependencies.assertSavable({
-      projectId: input.projectId,
-      matchPlan: columns.matchPlan,
-    });
-    return this.#asReaderSees(
-      await this.#monitors.create({
-        ...input,
-        ...columns,
-        preconditions: storedPreconditionsOf({ input, columns, existing: undefined }),
-      }),
-    );
+  create(input: MonitorCreateInput): Promise<Monitor> {
+    return this.#saves.create(input);
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
-    return this.#save({ input, resumesAutoPause: true, namesPreconditions: true });
+    return this.#saves.update(input);
   }
 
-  /**
-   * Writes the monitor; only a full settings save may resume one that paused itself. A write that
-   * names the preconditions, or gives a monitor its first query, makes a query match answer to
-   * them (ADR-271); any other patch keeps the mark, so an older query row stays as is (ADR-239).
-   */
-  async #save({
-    input,
-    resumesAutoPause,
-    namesPreconditions,
-    retried = false,
-  }: {
-    input: MonitorUpdateInput;
-    resumesAutoPause: boolean;
-    namesPreconditions: boolean;
-    retried?: boolean;
-  }): Promise<Monitor> {
-    const [[existing], unreadable] = await Promise.all([
-      this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
-      this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
-    ]);
-    const columns = await this.#queries.columnsFor({
-      projectId: input.projectId,
-      write: input,
-      existing,
-      unreadable,
-    });
-    await this.#dependencies.assertSavable({
-      projectId: input.projectId,
-      monitorId: input.id,
-      matchPlan: columns.matchPlan,
-    });
-    const write = {
-      ...input,
-      ...columns,
-      ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
-    };
-    // A system-created evaluation turned into another workload is billed from this write on.
-    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
-    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
-    const addsFirstQuery = !existing?.query && typeof columns.query === "string";
-    // The query-only mark reads the query this write keeps, so the write holds to it (ADR-271).
-    const keepsQuery = existing && columns.query === undefined;
-    try {
-      return await this.#asReaderSees(
-        await this.#monitors.update({
-          ...input,
-          ...columns,
-          preconditions: storedPreconditionsOf({ input, columns, existing }),
-          ...(repurposed ? { systemCreated: false } : {}),
-          ...(resumed ? { enabled: true } : {}),
-          ...(namesPreconditions || addsFirstQuery
-            ? { preconditionsAfterQuery: true as const }
-            : {}),
-          ...(keepsQuery ? { readQuery: existing.query ?? null } : {}),
-        }),
-      );
-    } catch (error) {
-      if (!keepsQuery || retried || !(error instanceof MonitorNotFoundError)) throw error;
-      return this.#save({ input, resumesAutoPause, namesPreconditions, retried: true });
-    }
-  }
-
-  async #asReaderSees(monitor: Monitor): Promise<Monitor> {
-    const [shown] = await this.#queries.forReaders({
-      projectId: monitor.projectId,
-      monitors: [monitor],
-    });
-    return shown ?? monitor;
+  patch(input: MonitorPatchInput): Promise<Monitor> {
+    return this.#saves.patch(input);
   }
 
   /**
@@ -367,46 +290,6 @@ export class MonitorModule implements MonitorApi {
    */
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
     return this.#monitors.upsertForExperiment(input);
-  }
-
-  /** Applies a partial change, keeping every field the caller did not mention. */
-  async patch(input: MonitorPatchInput): Promise<Monitor> {
-    const { id, projectId, changes } = input;
-    const existing = await this.#monitors.getById({ id, projectId });
-    await this.#monitors.assertPatchParametersWillRun({ existing, changes });
-
-    // Settings that no longer parse against their evaluator's schema are
-    // replaced with an empty object rather than carried forward, so a monitor
-    // whose evaluator changed shape does not fail every later edit.
-    const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
-
-    return this.#save({
-      resumesAutoPause: false,
-      namesPreconditions: changes.preconditions !== undefined,
-      input: {
-        id,
-        projectId,
-        name: changes.name ?? existing.name,
-        checkType: changes.checkType ?? existing.checkType,
-        executionMode: changes.executionMode ?? existing.executionMode,
-        preconditions: changes.preconditions ?? existing.preconditions,
-        parameters:
-          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
-        mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
-        sample: changes.sample ?? existing.sample,
-        // A patch names what it changes, so a monitor that paused itself stays paused.
-        enabled: changes.enabled,
-        evaluatorId: changes.evaluatorId,
-        evaluatorLabel: changes.evaluatorLabel,
-        actorId: input.actorId,
-        level: changes.level,
-        query: changes.query,
-        endRule: changes.endRule,
-        schedule: changes.schedule,
-        dailyCapUsd: changes.dailyCapUsd,
-        threadIdleTimeout: changes.threadIdleTimeout,
-      },
-    });
   }
 
   /** Enables or disables a monitor the project actually has. */
@@ -452,7 +335,7 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.#asReaderSees(
+      return await this.#saves.asReaderSees(
         await this.replicate({
           sourceMonitorId: monitorId,
           sourceProjectId,
