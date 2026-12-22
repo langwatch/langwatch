@@ -176,12 +176,16 @@ export interface GatewayPricedSpend {
   readonly teamId: string;
   /** The key the spend is billed to, so its budgets are debited. Absent for a project's own. */
   readonly virtualKeyId?: string;
+  /** The key's owner, so their personal and group budgets are debited too. */
+  readonly principalUserId?: string;
   /** How the ledger, the budgets and the meters group this spend. */
   readonly requestType: string;
   readonly model: string;
   /** The stamp of the rating that produced the price. Never empty. */
   readonly rateVersion: string;
   readonly inputTokens: number;
+  /** Output tokens the call reported, stored beside the price. Never re-rated. */
+  readonly outputTokens?: number;
   /** Characters the price was counted on, for a call priced per character. Never re-rated. */
   readonly inputChars?: number;
   /** The CUSTOMER price, which is what every ledger consumer charges. */

@@ -280,7 +280,14 @@
     "kind": "data",
     "mode": "background",
     "owner": "evaluator",
-    "description": "Records on every workflow evaluator the workflow version it runs today, so a later publish no longer changes it.",
+    "description": "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned."
+  },
+  {
+    "id": "evaluator:unpin-automatic-workflow-versions",
+    "kind": "data",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
     "needsOldWritersGone": true
   },
   {
@@ -409,6 +416,14 @@
     "mode": "background",
     "owner": "identity",
     "description": "Removes the access, refresh and ID tokens older releases stored after each OAuth or SSO sign-in.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "instant-eval:fill-eval-results-by-question",
+    "kind": "data",
+    "mode": "background",
+    "owner": "instant-eval",
+    "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
     "needsOldWritersGone": true
   },
   {

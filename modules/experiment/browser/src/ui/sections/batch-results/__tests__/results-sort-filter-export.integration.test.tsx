@@ -176,7 +176,7 @@ describe("results table sort and filter", () => {
   });
   afterEach(cleanup);
 
-  /** @scenario "The sort and filter buttons show on the header and stay marked while they act" */
+  /** @scenario "The sort and filter controls show on the header and stay marked while they act" */
   it("filters a dataset column from its header and shows the filter as a chip", async () => {
     const user = userEvent.setup();
     renderWithDesignSystem(<Table />);
@@ -211,13 +211,15 @@ describe("results table sort and filter", () => {
     expect(shownQuestions().some((text) => text.includes("refund please"))).toBe(false);
   });
 
-  /** @scenario "The sort and filter buttons show on the header and stay marked while they act" */
+  /** @scenario "The sort and filter controls show on the header and stay marked while they act" */
   it("shows every header's sort and filter buttons without hovering", () => {
     renderWithDesignSystem(<Table />);
     for (const key of ["dataset:question", "target:t1"]) {
       expect(screen.getByTestId(`column-sort-${key}`)).toBeVisible();
       expect(screen.getByTestId(`column-control-${key}`)).toBeVisible();
     }
+    expect(screen.getByRole("button", { name: "Sort question" })).toHaveTextContent("question");
+    expect(screen.queryAllByRole("button", { name: /^Sort / })).toHaveLength(2);
     expect(screen.queryByTestId("failed-checks-only")).not.toBeInTheDocument();
   });
 
@@ -236,6 +238,15 @@ describe("results table sort and filter", () => {
       shownQuestions().map((text) => text.match(/refund now|refund please|where is it/)?.[0]),
     ).toEqual(["refund now", "refund please", "where is it"]);
     expect(screen.getByLabelText("Stop sorting by question")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("column-sort-dataset:question"));
+    expect(screen.getByTestId("column-sort-dataset:question")).toHaveAttribute(
+      "data-sorted",
+      "desc",
+    );
+    expect(
+      shownQuestions().map((text) => text.match(/refund now|refund please|where is it/)?.[0]),
+    ).toEqual(["where is it", "refund please", "refund now"]);
   });
 
   /** @scenario "Adding an evaluator score filter from + Filter" */
@@ -290,6 +301,12 @@ describe("results table sort and filter", () => {
     renderWithDesignSystem(<PopoverTable />);
 
     const scoredOne = screen.getByTestId("chip-1");
+    const toggle = within(scoredOne).getByRole("button", {
+      name: "Sort or filter by this evaluator",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(scoredOne).queryByTestId("quick-filter-score-below")).not.toBeInTheDocument();
+    await user.click(toggle);
     await user.click(within(scoredOne).getByTestId("quick-filter-score-below"));
 
     await waitFor(() =>
