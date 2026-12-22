@@ -696,18 +696,17 @@ func TestPeekStream(t *testing.T) {
 
 // A forwarded upstream error must drive credential fallback by its real HTTP
 // status: terminal 4xx (e.g. an Anthropic "credit balance too low" 400) is
-// non-retryable so the gateway stops instead of burning the next key on a
-// pointless retry; 404 ("model not served here"), 429 and 5xx stay retryable
-// so the fallback chain still kicks in.
+// non-retryable; 401/403 name the credential, so the next one gets a turn;
+// 404, 429 and 5xx stay retryable.
 func TestClassifyProviderError_UpstreamError(t *testing.T) {
 	cases := []struct {
 		status int
 		want   retry.Reason
 	}{
 		{400, retry.ReasonNonRetryable},
-		{401, retry.ReasonNonRetryable},
+		{401, retry.ReasonCredentialRejected},
 		{402, retry.ReasonNonRetryable},
-		{403, retry.ReasonNonRetryable},
+		{403, retry.ReasonCredentialRejected},
 		{404, retry.ReasonNotFound},
 		{422, retry.ReasonNonRetryable},
 		{429, retry.ReasonRateLimit},
@@ -729,33 +728,31 @@ func TestClassifyProviderError_HerrCodes(t *testing.T) {
 	assert.Equal(t, retry.ReasonNonRetryable, classifyProviderError(herr.New(ctx, domain.ErrBadRequest, nil)))
 }
 
-// A credential that cannot authenticate, and a slot that does not serve the
-// model, fail identically on every credential in the chain. Retrying them
-// spends the chain to arrive at the same answer more slowly — and, while these
-// wore provider_timeout, recorded a breaker failure on each attempt, pushing a
-// healthy provider's circuit toward open.
+// A slot that does not serve the request fails identically on every
+// credential, so it stops the chain without moving the breaker.
 // @scenario "A terminal setup failure does not spend the fallback chain"
 func TestClassifyProviderError_ProviderSetupFailuresDoNotRetry(t *testing.T) {
-	ctx := context.Background()
-	for _, code := range []herr.Code{
-		domain.ErrProviderCredentialInvalid,
-		domain.ErrProviderCredentialRejected,
-		domain.ErrProviderConfigInvalid,
-	} {
-		reason := classifyProviderError(herr.New(ctx, code, nil))
+	reason := classifyProviderError(herr.New(context.Background(), domain.ErrProviderConfigInvalid, nil))
 
-		assert.Equalf(t, retry.ReasonNotDialed, reason,
-			"%s repeats identically on every credential", code)
-		// Asserting the enum alone proves nothing here: classifyProviderError's
-		// default arm already answers NonRetryable, so this test passed with the
-		// case arms deleted. What the code arms have to earn is the BREAKER
-		// consequence — NonRetryable credits a success (pkg/retry recordBreaker's
-		// default), which force-closes an open circuit on a provider that never
-		// answered. ReasonNotDialed records nothing; pkg/retry's own test pins
-		// that, and this pins that these codes reach it.
-		assert.NotEqualf(t, retry.ReasonNonRetryable, reason,
-			"%s never reached the upstream, so it must not credit the slot as alive", code)
+	assert.Equal(t, retry.ReasonNotDialed, reason)
+}
+
+// A credential the gateway or the provider refuses is a verdict on that row
+// only, so the walk moves to the next credential.
+func TestClassifyProviderError_RejectedCredentialsFallThrough(t *testing.T) {
+	ctx := context.Background()
+	for _, err := range []error{
+		herr.New(ctx, domain.ErrProviderCredentialInvalid, nil),
+		herr.New(ctx, domain.ErrProviderCredentialRejected, nil),
+		&domain.UpstreamError{StatusCode: 401, ErrorCode: "token_invalidated"},
+		&domain.UpstreamError{StatusCode: 403, ErrorType: "permission_error"},
+		&domain.UpstreamError{StatusCode: 400, ErrorCode: "invalid_api_key"},
+	} {
+		assert.Equalf(t, retry.ReasonCredentialRejected, classifyProviderError(err), "%v", err)
 	}
+	assert.Equal(t, retry.ReasonNonRetryable,
+		classifyProviderError(&domain.UpstreamError{StatusCode: 400, ErrorType: "invalid_request_error", ErrorCode: "invalid_value"}),
+		"a request the client made invalid is not a credential problem")
 }
 
 // The caller hanging up must beat Bifrost's no-fallback marker, which its

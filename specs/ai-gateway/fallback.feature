@@ -11,10 +11,11 @@ Feature: Provider fallback chain
   chain it usually means this provider does not serve that model), the gateway
   walks the VK's fallback chain, as far as the key's attempt budget allows: a
   key with no chain gets one attempt and the error reaches the caller.
-  Terminal errors (400/401/403) are returned as-is so the real problem is
-  visible. Terminal is not the same as the caller's fault: a 401 or 403 is
-  usually the operator's provider credential, and switching credentials would
-  hide the thing they have to fix.
+  A provider that refuses the credential (401, 403, a revoked or invalid key)
+  also walks the chain: the next slot holds a different key, and one stale
+  provider row must not fail every call. The skip is logged and counted per
+  credential so the dead row stays visible. Terminal errors (400 and other
+  client errors) are returned as-is so the real problem is visible.
 
   See contract.md §7.
 
@@ -65,20 +66,39 @@ Feature: Provider fallback chain
       And the error envelope type is "bad_request"
       And the response includes the upstream error message for debugging
 
-    @integration @unimplemented
-    Scenario: primary 401 (provider creds bad) returns as-is
-      Given "pc_openai_primary" returns 401 from OpenAI (invalid provider API key)
+    @unit
+    Scenario: A request the client made invalid does not fall through
+      Given "pc_openai_primary" returns 400 because the request body is invalid
       When I POST /v1/chat/completions
-      Then the client receives 500 with error.type "internal_error"
-      And the error.message hints at a provider credential issue (so the customer fixes their pc_*)
+      Then the client receives that 400
       And "pc_anthropic_secondary" is NOT called
+      And no credential is counted as rejected
 
-    @integration @unimplemented
-    Scenario: primary 403 (provider refuses the account) returns as-is
-      Given "pc_openai_primary" returns 403 from OpenAI
+  Rule: A credential the provider rejects falls through to the next one
+
+    A stale provider row early in the chain used to fail every call even when
+    a working provider sat later in it. The rejection says the key is bad, not
+    that the request is, so the next credential gets its turn. The gateway's
+    own virtual-key authentication fails before any provider is chosen and
+    never reaches the chain.
+
+    @unit
+    Scenario: A credential the provider rejects falls through to the next one in the chain
+      Given "pc_openai_primary" holds a key OpenAI answers 401 "token_invalidated"
+      And "pc_anthropic_secondary" holds a working key
       When I POST /v1/chat/completions
-      Then fallback does NOT trigger
-      And the error propagates so the customer fixes the account it names
+      Then the client receives 200 from the second provider
+      And the fallback count is 1
+      And the skip is logged and counted against "pc_openai_primary" and its provider type
+      And no key material is logged or used as a label
+
+    @unit
+    Scenario: Every credential rejected returns the last provider's error
+      Given every provider in the chain answers 401 "invalid_api_key"
+      When I POST /v1/chat/completions
+      Then every provider in the chain is tried
+      And the client receives the last provider's 401 in today's error shape
+      And each rejection is counted against its own credential
 
   Rule: Which failures walk the chain is not per-key configuration
 
