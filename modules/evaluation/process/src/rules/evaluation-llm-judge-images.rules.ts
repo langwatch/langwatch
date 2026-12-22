@@ -19,7 +19,8 @@ const MARKDOWN_IMAGE = /^!\[[^\]]*\]\((.+)\)$/s;
 function isImageAddress(value: string): boolean {
   if (value.startsWith("data:image/")) return true;
   if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) return false;
-  const path = new URL(value).pathname.toLowerCase();
+  // Python's urlparse takes the last segment's `;` parameters off the path.
+  const path = new URL(value).pathname.toLowerCase().replace(/;[^/]*$/, "");
   return IMAGE_EXTENSIONS.some((extension) => path.endsWith(extension));
 }
 

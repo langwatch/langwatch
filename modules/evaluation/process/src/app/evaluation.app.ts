@@ -662,6 +662,7 @@ export class EvaluationModule implements EvaluationApiContract {
         projects: dependencies.projects,
         evaluators: dependencies.evaluators,
         stableBlocks: monitorErrorRates,
+        nlpServiceUrl: config.nlpServiceUrl,
       }),
       editorFlag,
     });

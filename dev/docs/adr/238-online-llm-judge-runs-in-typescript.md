@@ -29,6 +29,10 @@
    engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
    So does a judge whose mapped input, output or one context is an image (a data URI, an image URL
    or a markdown image, as langevals detects it), unless its prompt names a variable of its own.
+   So does every judge on an install with no NLP service configured (`LANGWATCH_NLP_SERVICE`
+   unset), since judge calls go through that service and an upgrade must not break a working judge.
+   A judge that reads a variable of its own, in its prompt or as a selected stable variable, has no
+   langevals equivalent: there it fails with `evaluator_config_error`, naming `langwatch_nlp`.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
@@ -89,6 +93,8 @@ model, so no new row appears in the Default models settings.
 
 - This judge reads text only for now; images and audio in the trace reach it with media
   evaluations (plan row E19). Until then langevals keeps judging the runs that read an image.
+- Before langevals is removed, two cases need an answer: judges that read an image, and installs
+  with no NLP service.
 - langevals is not called for these runs; its LLM judges stay for flag-off projects, guardrails,
   re-scores and the evaluations API until the migration phase.
 

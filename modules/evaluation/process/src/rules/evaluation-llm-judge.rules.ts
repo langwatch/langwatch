@@ -128,12 +128,47 @@ function namedContentOf(prompt: string): Set<ContentKey> {
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }
 
-/** A variable the prompt names, other than input, output and contexts, that carries text. */
+/** A variable with text other than input, output and contexts, which langevals never reads. */
+function isOwnVariable({ name, data }: { name: string; data: Record<string, unknown> }): boolean {
+  if ((CONTENT_KEYS as readonly string[]).includes(name)) return false;
+  return Object.hasOwn(data, name) && textOf(data[name]) !== "";
+}
+
+/** The variables of its own the prompt names that carry text. */
+function namedVariablesOf({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Record<string, unknown>;
+}): string[] {
+  return [...prompt.matchAll(PLACEHOLDER)].flatMap(([, name]) =>
+    name && isOwnVariable({ name, data }) ? [name] : [],
+  );
+}
+
+/** Whether the prompt names a variable of its own that carries text. */
 function hasNamedVariableText({ prompt, data }: { prompt: string; data: Record<string, unknown> }) {
-  return [...prompt.matchAll(PLACEHOLDER)].some(([, name]) => {
-    if (!name || (CONTENT_KEYS as readonly string[]).includes(name)) return false;
-    return Object.hasOwn(data, name) && textOf(data[name]) !== "";
-  });
+  return namedVariablesOf({ prompt, data }).length > 0;
+}
+
+/**
+ * The variables a judge reads that langevals would leave out: those its prompt names and the
+ * stable ones its query selects. The trace's own system instructions are extra context, not one.
+ */
+export function llmJudgeOwnVariablesOf({
+  prompt,
+  data,
+  stable,
+}: {
+  prompt: string;
+  data: Record<string, unknown>;
+  stable: { names: readonly string[]; contextOnly: readonly string[] };
+}): string[] {
+  const selected = stable.names.filter(
+    (name) => !stable.contextOnly.includes(name) && isOwnVariable({ name, data }),
+  );
+  return [...new Set([...namedVariablesOf({ prompt, data }), ...selected])];
 }
 
 /** `{{name}}` in the prompt filled with the value of that name; unknown names stay. */

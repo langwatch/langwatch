@@ -121,7 +121,7 @@ spec:
               value: {{ join "," .Values.langevals.security.allowedProxyHosts | quote }}
             {{- end }}
             {{- /* The engine proxy a bound evaluator call may go through (ADR-203). */}}
-            {{- if not (has "LANGWATCH_NLP_SERVICE" $envNames) }}
+            {{- if and (include "langwatch.nlpServiceConfigured" .) (not (has "LANGWATCH_NLP_SERVICE" $envNames)) }}
             - name: LANGWATCH_NLP_SERVICE
               value: {{ include "langwatch.nlpServiceUrl" . | quote }}
             {{- end }}

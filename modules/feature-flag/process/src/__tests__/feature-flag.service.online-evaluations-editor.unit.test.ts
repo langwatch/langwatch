@@ -20,7 +20,7 @@ function buildService(environment: Record<string, string>) {
 }
 
 describe("the release_online_evaluations_editor default", () => {
-  describe.each([
+  describe.each<{ deployment: string; environment: Record<string, string> }>([
     { deployment: "LangWatch Cloud", environment: { IS_SAAS: "true" } },
     { deployment: "a self-hosted install", environment: {} },
   ])("given $deployment", ({ environment }) => {

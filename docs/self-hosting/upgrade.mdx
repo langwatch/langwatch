@@ -30,11 +30,19 @@ The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledge
 
 After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Three things change:
 
-- **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured. If you run LangEvals without the NLP service, enable `langwatch_nlp` before you upgrade, or LLM judge evaluations fail. A judge that reads an image still runs on LangEvals.
+- **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured. A judge that reads an image still runs on LangEvals.
 - **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 
-To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page. Topics that already moved stay on their online evaluation. To bring the daily clustering back for a project, disable its **Topics** evaluation.
+#### If you run without the NLP service
+
+Your LLM judges and topic clustering stay on LangEvals and keep working. Two things need the NLP service: moving topics to an online evaluation, and LLM judges that read a variable other than the input, output and contexts. Without it, those judges fail with an error that names `langwatch_nlp`.
+
+LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
+
+#### Go back to the old editor
+
+To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page. Online evaluations with a query you wrote in the new editor stop judging while the flag is off. Topics that already moved stay on their online evaluation. To bring the daily clustering back for a project, disable its **Topics** evaluation.
 
 ### PII evaluations need the PII model and an Enterprise license
 
@@ -46,7 +54,7 @@ To enable the model:
 2. On Helm, set `piiRedactionModel.enabled=true`, or `piiRedactionModel.externalEndpoint` for a model you run elsewhere. Without Helm, set `PII_REDACTION_MODEL_ENDPOINT` to the model's address on the api and the workers.
 3. Restart LangWatch.
 
-See [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) for the memory and CPU it needs. Until then, the online evaluations list marks these evaluations as **Not judging**, and their Results tab shows the error.
+See [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) for the memory and CPU it needs. Until then, the online evaluations list marks an evaluation as **Not judging** when every trace in the time window failed, or shows how many traces failed with an error when only some did. The Results tab shows the error.
 
 ## Automatic identity and access migration
 
