@@ -27,6 +27,8 @@
    engine). An `llm_judge` engine
    runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable, any other
    engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
+   So does a judge whose mapped input, output or one context is an image (a data URI, an image URL
+   or a markdown image, as langevals detects it), unless its prompt names a variable of its own.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
@@ -85,9 +87,8 @@ model, so no new row appears in the Default models settings.
 
 ## Consequences
 
-- Judges read text only for now; images and audio in the trace reach the judge with media
-  evaluations (plan row E19). A judge whose mapped data is an image URL reads the URL as text while
-  the flag is on.
+- This judge reads text only for now; images and audio in the trace reach it with media
+  evaluations (plan row E19). Until then langevals keeps judging the runs that read an image.
 - langevals is not called for these runs; its LLM judges stay for flag-off projects, guardrails,
   re-scores and the evaluations API until the migration phase.
 

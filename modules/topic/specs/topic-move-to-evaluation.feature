@@ -354,6 +354,11 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
+  Scenario: The move waits until every process of the previous release is gone
+    Given an older worker would handle backfill results as new ones
+    Then the step is declared to run only once every serving process ships it
+
+  @unit
   Scenario: The editor flag alone moves the project and writes its history
     When the step runs for the project
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation

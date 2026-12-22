@@ -36,8 +36,8 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = def
       run: ({ checkpoint, dryRun, signal }) =>
         app.seedClusteringSchedulesStep({ ...resumeOf(checkpoint), dryRun, signal }),
     }),
-    // Moves a project once its organization's editor flag is on; until then the project keeps
-    // the daily clustering and its readers read it (ADR-266).
+    // Moves a project while its editor flag is on, as it is by default; with the flag turned off
+    // the project keeps the daily clustering and its readers read it (ADR-266).
     defineMigrationStep({
       id: "topic:move-daily-to-evaluation",
       kind: "tenant",
@@ -46,6 +46,8 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = def
       title: "Topics move to a topic clustering online evaluation",
       description:
         "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history.",
+      // An older worker would handle the history as new results: alerts, billing, dependents.
+      needsOldWritersGone: true,
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: true,

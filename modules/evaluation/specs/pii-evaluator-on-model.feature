@@ -91,6 +91,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check is refused with the code pii_model_plan_required
 
     @unit
+    Scenario: An online PII evaluation without the plan is an error, not a skip
+      Given an online PII evaluation of a self-hosted organization without the Enterprise licence
+      When it runs for a trace
+      Then the run is an error that says PII detection needs an Enterprise licence
+      And it counts toward the monitor's error rate
+
+    @unit
     Scenario: The refusal reaches the caller instead of a Presidio result
       Given data-privacy refuses the check with the code pii_model_plan_required
       When the evaluation runs

@@ -24,6 +24,7 @@ import {
   llmJudgeOmissionNoteOf,
   llmJudgeTokenBudgetOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
+import { isImageReference } from "./evaluation-llm-judge-images.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
@@ -209,6 +210,22 @@ function textOf(value: unknown): string {
 function contentOf(data: Record<string, unknown>): LlmJudgeContent {
   const contexts = (toLangevalsContexts(data.contexts) ?? []).filter((text) => text.trim());
   return { input: textOf(data.input), output: textOf(data.output), contexts };
+}
+
+/**
+ * Whether a judge reads an image langevals would show its model: the input, the output or a
+ * context is one. A prompt naming another variable stays here, since langevals fills none.
+ */
+export function llmJudgeReadsImage({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Record<string, unknown>;
+}): boolean {
+  const { input, output, contexts } = contentOf(data);
+  if (![input, output, ...contexts].some(isImageReference)) return false;
+  return !hasNamedVariableText({ prompt, data });
 }
 
 /** The sections of the content the prompt does not name, in langevals' order. */

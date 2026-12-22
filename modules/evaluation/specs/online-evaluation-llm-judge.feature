@@ -38,6 +38,18 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then each runs on the path it ran on before
 
   @unit
+  Scenario: A judge that reads an image stays on langevals
+    Given a project with release_online_evaluations_editor on
+    When the judge's input, output or a context is nothing but an image: a data URI, an image URL or a markdown image
+    Then langevals answers it and judgeStructured is never called
+
+  @unit
+  Scenario: Text that only mentions an image is judged in TypeScript
+    Given a project with release_online_evaluations_editor on
+    When the judge's output is text with an image link in it, or its prompt names a variable of its own
+    Then the judge is asked through judgeStructured
+
+  @unit
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version
     When an evaluation runs for a trace

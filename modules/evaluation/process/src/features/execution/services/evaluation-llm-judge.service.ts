@@ -30,6 +30,7 @@ import type { Trace } from "@langwatch/trace-contract";
 
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
+  llmJudgeReadsImage,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
@@ -198,6 +199,8 @@ export class EvaluationLlmJudgeService {
       spans: trace?.spans,
     });
     const judged = { ...data.placeholders, ...stable.values, ...data.data };
+    const { prompt } = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
+    if (llmJudgeReadsImage({ prompt, data: judged })) return ELSEWHERE;
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
     const queued = monitor?.queued === true ? { queued: true } : {};

@@ -253,6 +253,57 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the judge's output is nothing but an image", () => {
+      /** @scenario A judge that reads an image stays on langevals */
+      it.each([
+        ["a data URI", "data:image/png;base64,iVBORw0KGgo="],
+        ["an image URL", " https://cdn.example.com/chart.PNG?width=200 "],
+        ["a markdown image", "![a chart](https://cdn.example.com/chart.webp)"],
+      ])("hands %s to langevals and asks no judge here", async (_name, value) => {
+        const { service, evaluate, calls } = buildService({
+          trace: buildTrace({ output: { value } }),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(evaluate).toHaveBeenCalledTimes(1);
+        expect(calls).toHaveLength(0);
+      });
+    });
+
+    describe("when text only mentions an image or the prompt names its own variable", () => {
+      /** @scenario Text that only mentions an image is judged in TypeScript */
+      it("judges text with an image link in it here", async () => {
+        const { service, evaluate, calls } = buildService({
+          trace: buildTrace({
+            output: { value: "See https://cdn.example.com/chart.png for the totals." },
+          }),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(calls).toHaveLength(1);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+
+      /** @scenario Text that only mentions an image is judged in TypeScript */
+      it("judges an image output here when the prompt reads another variable", async () => {
+        const { service, evaluate, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: { model: MODEL, prompt: "The first check said {{upstream_result}}" },
+          variables: {
+            output: "https://cdn.example.com/chart.png",
+            upstream_result: "unresolved",
+          },
+        });
+
+        expect(calls).toHaveLength(1);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
     describe("when the trace's ingestion dropped a PII category", () => {
       /** @scenario The verdict goes through the shared result augmenter */
       it("records the result the augmenter returns for the dropped categories", async () => {

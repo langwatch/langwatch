@@ -794,7 +794,8 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "topic",
-    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history."
+    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history.",
+    "needsOldWritersGone": true
   },
   {
     "id": "trace:link-unowned-trace-media",
