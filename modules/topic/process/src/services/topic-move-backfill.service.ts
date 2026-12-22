@@ -11,6 +11,7 @@ import {
   type TopicMoveBackfillCheckpoint,
   type TopicMoveBackfillWindow,
 } from "../rules/topic-move.rules.ts";
+import type { TopicMovePaceService } from "./topic-move-pace.service.ts";
 
 /** Results sent at once inside a page. */
 const SEND_CONCURRENCY = 50;
@@ -18,6 +19,8 @@ const SEND_CONCURRENCY = 50;
 type TopicMoveBackfillDeps = Readonly<{
   traces: Pick<TraceApi, "readTopicAssignmentPage">;
   evaluations: Pick<EvaluationApi, "reportEvaluation">;
+  /** The sending rate every project of this worker shares. */
+  pace: Pick<TopicMovePaceService, "waitForSlot">;
 }>;
 
 export type TopicMoveBackfillReport = Readonly<{
@@ -52,7 +55,7 @@ export type TopicMoveBackfillInput = Readonly<{
   resumeFrom: TopicMoveBackfillCheckpoint;
   /** Saves the window and position on the version this pass last read. */
   onPage: (position: BackfillPosition) => Promise<TopicMoveBackfillSave>;
-  /** Whether the evaluation is still the move's, asked before each page. */
+  /** Whether the evaluation is still the move's, asked before each page is sent. */
   isLive: () => Promise<boolean>;
   signal?: AbortSignal;
   waitForRoom?: () => Promise<void>;
@@ -112,7 +115,6 @@ export class TopicMoveBackfillService {
     let skipped = 0;
     for (let pageIndex = 0; pageIndex < TOPIC_MOVE_BACKFILL_PAGES_PER_PASS; pageIndex++) {
       if (signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
-      if (!(await input.isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
       const page = await this.deps.traces.readTopicAssignmentPage({
         projectId,
         occurredSinceMs: at.window.sinceMs,
@@ -120,6 +122,9 @@ export class TopicMoveBackfillService {
         ...(at.after ? { after: at.after } : {}),
         limit: TOPIC_MOVE_BACKFILL_PAGE,
       });
+      await this.deps.pace.waitForSlot({ results: page.assignments.length, signal });
+      if (signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
+      if (!(await input.isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
       const counts = await this.sendPage({
         projectId,
         monitorId,

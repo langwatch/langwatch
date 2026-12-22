@@ -130,6 +130,19 @@ describe("TopicMoveService re-runs and holds", () => {
       expect(h.monitors).toHaveLength(1);
     });
 
+    /** @scenario "Without the NLP service a project keeps the daily clustering" */
+    it("holds the project and creates nothing when no NLP service is configured", async () => {
+      const h = harness({ nlpServiceUrl: null });
+
+      await expect(h.move()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { reason: "nlp_service_not_configured" },
+      });
+      expect(h.evaluators).toHaveLength(0);
+      expect(h.monitors).toHaveLength(0);
+    });
+
     it("waits without a person when the flag cannot be read", async () => {
       const h = harness({ flag: "unreadable" });
 

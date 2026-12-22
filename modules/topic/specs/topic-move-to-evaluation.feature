@@ -168,6 +168,13 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When the backfill reads them two at a time
     Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
 
+  @unit
+  Scenario: Every project a worker moves shares one sending rate
+    Given many projects are moved at the same time after an upgrade
+    When each has a full page of backfill results to send
+    Then the pages go out one after another at a fixed number of results a minute
+    And a project with few results takes only its own share of that rate
+
   # --- Idempotent, checkpointed, gated ---
 
   @unit
@@ -352,6 +359,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then nothing is created and the project is held, waiting on the flag
     When the flag is turned on and the step runs again
     Then the project is moved
+
+  @unit
+  Scenario: Without the NLP service a project keeps the daily clustering
+    Given an install with no NLP service configured, whose daily clustering runs on LangEvals
+    When the step runs for the project
+    Then nothing is created and the project is held, waiting on the service
 
   @unit
   Scenario: The move waits until every process of the previous release is gone

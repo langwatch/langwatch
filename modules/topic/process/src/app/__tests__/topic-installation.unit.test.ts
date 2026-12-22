@@ -19,7 +19,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [topicProcessModule],
-    config: {},
+    config: { topic: { nlpServiceUrl: undefined } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>({}) }),

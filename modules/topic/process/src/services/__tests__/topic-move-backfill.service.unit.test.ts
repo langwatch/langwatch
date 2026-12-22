@@ -10,6 +10,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import {
   abortAfterReports,
   assigned,
@@ -29,6 +30,7 @@ describe("TopicMoveBackfillService", () => {
       const service = TopicMoveBackfillService.create({
         traces: createApiFixture<TraceApi>({}),
         evaluations: createApiFixture<EvaluationApi>({}),
+        pace: TopicMovePaceService.create({ now: () => NOW }),
       });
       const saved: unknown[] = [];
 

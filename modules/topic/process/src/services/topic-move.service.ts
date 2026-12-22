@@ -37,12 +37,21 @@ type TopicMoveDeps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
+  /** The NLP service the new clustering's model calls need; absent, the project is not moved. */
+  nlpServiceUrl: string | undefined;
 }>;
 
-type FlagHold = {
+type MoveHold = {
   status: "migrated";
   heldReason: "person" | "pending";
   report: Record<string, unknown>;
+};
+
+/** The daily clustering runs on LangEvals, so without the NLP service it keeps the project. */
+const NLP_SERVICE_HOLD: MoveHold = {
+  status: "migrated",
+  heldReason: "person",
+  report: { reason: "nlp_service_not_configured" },
 };
 
 type MigrateTenantArgs = Readonly<{
@@ -125,6 +134,7 @@ export class TopicMoveService {
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
     }
+    if (!this.deps.nlpServiceUrl) return NLP_SERVICE_HOLD;
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const saved = await this.deps.provisioning.provision({ projectId, existing });
     if ("status" in saved) return saved;
@@ -230,7 +240,7 @@ export class TopicMoveService {
   }: {
     projectId: string;
     organizationId: string;
-  }): Promise<FlagHold | undefined> {
+  }): Promise<MoveHold | undefined> {
     const state = await this.deps.flags.resolveEnabledState(EDITOR_FLAG, {
       kind: "project",
       projectId,
