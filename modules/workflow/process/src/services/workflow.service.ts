@@ -13,6 +13,7 @@ import {
   WorkflowNotFoundError,
   WorkflowNotPublishedError,
   WorkflowVersionNotFoundError,
+  WorkflowVersionTakenError,
   WorkflowVersionRequiredError,
   type Workflow,
   type WorkflowEvaluatorFields,
@@ -292,12 +293,20 @@ export class WorkflowService {
     const autoSaved = versions.find((version) => version.autoSaved);
     // An autosave rewrites the one autosaved row, so it keeps that row's number.
     const autoSavedNumber = autoSaved?.version ?? String(major + 1);
+    const versionNumber = command.autoSaved ? autoSavedNumber : String(command.dsl.version);
+    const taken = versions.some((row) => row.version === versionNumber && row !== autoSaved);
+    if (taken) {
+      throw new WorkflowVersionTakenError({
+        workflowId: command.workflowId,
+        version: versionNumber,
+      });
+    }
     const persist: PersistWorkflowVersionInput = {
       id: this.id(WORKFLOW_VERSION_KSUID_RESOURCE),
       workflowId: command.workflowId,
       projectId: command.projectId,
       parentId: workflow.currentVersionId,
-      version: command.autoSaved ? autoSavedNumber : String(command.dsl.version),
+      version: versionNumber,
       autoSaved: command.autoSaved,
       commitMessage: command.commitMessage,
       authorId: command.authorId,

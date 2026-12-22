@@ -142,3 +142,120 @@ export function matchesPreconditions({
 export function preconditionsReadEvents(preconditions: readonly PreconditionCondition[]): boolean {
   return preconditions.some((condition) => condition.field.startsWith("events."));
 }
+
+/** The longest precondition value a run compares, as the sample preview refuses longer ones. */
+export const PRECONDITION_VALUE_MAX_LENGTH = 500;
+
+/** One element of a precondition list no run can apply, by its path within the list. */
+export type PreconditionProblem = Readonly<{
+  path: readonly (string | number)[];
+  message: string;
+}>;
+
+const OFFERED_FIELDS_TEXT = PRECONDITION_OFFERED_FIELDS.join(", ");
+
+/**
+ * Every element of a precondition list that no run can apply: an unknown field or rule, or a
+ * value that is empty, too long or not a usable pattern. A list that is not an array is the
+ * legacy `{}` and has none. @see specs/monitors/online-evaluation-preconditions.feature
+ */
+export function findPreconditionProblems(preconditions: unknown): PreconditionProblem[] {
+  if (!Array.isArray(preconditions)) return [];
+  return preconditions.flatMap((element: unknown, index) => elementProblems(element, index));
+}
+
+/** One wrong key of an element: the key's name and why, before the element's position is known. */
+type KeyProblem = Readonly<{ key: string; message: string }>;
+
+function elementProblems(element: unknown, index: number): PreconditionProblem[] {
+  if (element === null || typeof element !== "object" || Array.isArray(element)) {
+    return [
+      {
+        path: [index],
+        message: `Precondition ${index} must be an object with "field", "rule" and "value".`,
+      },
+    ];
+  }
+  const condition = element as Record<string, unknown>;
+  return [
+    ...fieldProblems(condition),
+    ...ruleProblems(condition),
+    ...valueProblems(condition),
+    ...keyProblems(condition),
+  ].map(({ key, message }) => ({
+    path: [index, key],
+    message: `Precondition ${index}: ${message}`,
+  }));
+}
+
+function fieldProblems({ field }: Record<string, unknown>): KeyProblem[] {
+  if (PRECONDITION_OFFERED_FIELDS.some((known) => known === field)) return [];
+  return [
+    {
+      key: "field",
+      message: `unknown field ${JSON.stringify(field)}. Fields: ${OFFERED_FIELDS_TEXT}.`,
+    },
+  ];
+}
+
+function ruleProblems({ rule }: Record<string, unknown>): KeyProblem[] {
+  if (PRECONDITION_RULES.some((known) => known === rule)) return [];
+  return [
+    {
+      key: "rule",
+      message: `unknown rule ${JSON.stringify(rule)}. Rules: ${PRECONDITION_RULES.join(", ")}.`,
+    },
+  ];
+}
+
+function valueProblems({ rule, value }: Record<string, unknown>): KeyProblem[] {
+  if (typeof value !== "string" || value.length === 0) {
+    return [{ key: "value", message: "the value must be a non-empty string." }];
+  }
+  if (value.length > PRECONDITION_VALUE_MAX_LENGTH) {
+    const message = `the value is longer than ${PRECONDITION_VALUE_MAX_LENGTH} characters.`;
+    return [{ key: "value", message }];
+  }
+  return rule === "matches_regex" ? patternProblems(value) : [];
+}
+
+function keyProblems(condition: Record<string, unknown>): KeyProblem[] {
+  const problems: KeyProblem[] = (["key", "subkey"] as const)
+    .filter((name) => condition[name] !== undefined && typeof condition[name] !== "string")
+    .map((name) => ({ key: name, message: `"${name}" must be a string.` }));
+  const { field, key } = condition;
+  if (typeof field !== "string") return problems;
+  const needs = KEYED_FIELDS[field];
+  if (needs !== undefined && effectiveKey({ field, key }) === "") {
+    problems.push({ key: "key", message: `the field "${field}" needs ${needs} in "key".` });
+  }
+  return problems;
+}
+
+/** The fields whose matcher reads nothing without a key, and what that key names. */
+const KEYED_FIELDS: Readonly<Record<string, string>> = {
+  "metadata.value": "the metadata key to read",
+  "events.metrics.key": "the event type to read",
+  "events.event_details.key": "the event type to read",
+};
+
+/** The key a matcher reads: a metadata key loses its `metadata.` prefix, as the matcher does. */
+function effectiveKey({ field, key }: { field: string; key: unknown }): string {
+  if (typeof key !== "string") return "";
+  if (field !== "metadata.value") return key;
+  const decoded = key.replaceAll("·", ".");
+  return decoded.replace(/^(langwatch\.)?metadata\./, "");
+}
+
+/** Why a `matches_regex` pattern cannot run: none when it can. */
+function patternProblems(pattern: string): KeyProblem[] {
+  try {
+    new RegExp(pattern, "gi");
+  } catch {
+    return [{ key: "value", message: "the value is not a valid regular expression." }];
+  }
+  if (safe(pattern)) return [];
+  const message =
+    "the pattern could take too long to match; simplify it (avoid nested repetition).";
+  return [{ key: "value", message }];
+}
