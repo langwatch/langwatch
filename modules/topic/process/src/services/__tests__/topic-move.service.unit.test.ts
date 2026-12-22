@@ -9,8 +9,10 @@ import {
   parseStoredEvaluatorEngine,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
+import type { IntentContext } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
+import { createTopicClusteringRunHandler } from "../../eventing/topic-clustering.intent.ts";
 import { dailySlotCron } from "../../rules/topic-clustering-process.rules.ts";
 import {
   assigned,
@@ -101,6 +103,22 @@ describe("TopicMoveService", () => {
           h.service.findActiveDefaultEvaluations({ projectId: PROJECT }),
         ).resolves.toEqual([]);
       }
+    });
+
+    /** @scenario "Turning the editor flag off keeps a moved project's topics on its evaluation" */
+    it("still answers the active topic evaluation once the editor flag is off", async () => {
+      const h = harness();
+      await h.move();
+
+      h.state.flag = "off";
+
+      await expect(h.service.findActiveDefaultEvaluations({ projectId: PROJECT })).resolves.toEqual(
+        [{ projectId: PROJECT, monitorId: MOVE_MONITOR, evaluatorId: h.evaluators[0]?.id }],
+      );
+      const daily = dailyClusteringOf(h);
+      await daily.handler({ runId: "20261222", page: 1, searchAfter: null }, dailyContext());
+      expect(daily.pages).toEqual([]);
+      expect(daily.recorded).toEqual([]);
     });
 
     /** @scenario "A project the step has not moved has no default topic evaluation" */
@@ -213,3 +231,43 @@ describe("TopicMoveService", () => {
     });
   });
 });
+
+/** The daily clustering handler wired to the move service as the topic app wires it. */
+function dailyClusteringOf(h: ReturnType<typeof harness>) {
+  const pages: string[] = [];
+  const recorded: string[] = [];
+  const handler = createTopicClusteringRunHandler({
+    runPort: {
+      runClusteringPage: ({ projectId }: { projectId: string }) => {
+        pages.push(projectId);
+        return Promise.resolve({
+          mode: "incremental",
+          tracesProcessed: 0,
+          topicsCount: 0,
+          subtopicsCount: 0,
+        });
+      },
+    },
+    commands: {
+      recordClusteringRunStarted: () => Promise.resolve(void recorded.push("started")),
+      recordClusteringRunCompleted: () => Promise.resolve(void recorded.push("completed")),
+      recordClusteringRunFailed: () => Promise.resolve(void recorded.push("failed")),
+    },
+    classifyError: () => ({ code: "internal", isUserActionable: false }),
+    metrics: { incrementPageTotal: () => undefined, observePageDuration: () => undefined },
+    readsFromEvaluation: async (input) =>
+      (await h.service.findActiveDefaultEvaluations(input)).length > 0,
+  });
+  return { handler, pages, recorded };
+}
+
+function dailyContext(): IntentContext {
+  return {
+    processName: "topicClustering",
+    projectId: PROJECT,
+    processKey: PROJECT,
+    tenantId: PROJECT,
+    messageKey: `process:${PROJECT}:run:20261222:page-1`,
+    attempt: 1,
+  };
+}

@@ -173,6 +173,12 @@ daily clustering and langevals can be removed later (row 9.3).
       deletes or disables the evaluation brings the daily clustering back at its next slot, so
       topics never stop silently. A project not moved yet (its organization's flag off, or no
       topics) keeps the daily clustering and its readers read it as before.
+    - Turning `release_online_evaluations_editor` off after the move changes nothing here: a
+      batch evaluation running topic clustering keeps its clock, its run, its items and its
+      daily cap whatever the flag says (`batchRunsWithoutEditor`). Its settled facts still wait
+      for the flag: only alerts made in the editor read them. Resuming the
+      daily clustering instead would recluster everything since its last run, judge again what
+      the evaluation judged, and switch the readers back and forth on every flip.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
       topics come from the evaluation, with a link to it, in place of the manual run card.
@@ -208,6 +214,13 @@ before the switch, so a few traces labelled just before it are relabelled. The p
 while it serves are not projected, and its daily clustering resumes for moved projects, clustering
 over a model that now also holds the evaluation's topics. Every topic the evaluation added carries
 its centroid, so the previous release's incremental clustering can use it.
+
+While both releases serve and a moved project's organization has
+`release_online_evaluations_editor` off, this release can run a topic window whose items a
+previous-release worker takes and drops, since that worker checks the flag on every batch item.
+Those traces get no topic from that window. This lasts only through a rollout or a rollback, for
+projects whose flag was turned off after the move; it is accepted rather than adding a recovery
+record for the dropped items.
 
 ## Consequences
 

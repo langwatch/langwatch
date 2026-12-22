@@ -2,7 +2,7 @@
  * @vitest-environment node
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
-import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { MONITOR_MOVED_QUERY, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -135,36 +135,93 @@ describe("a trace-level monitor with a stored match plan", () => {
   });
 
   describe("when the plan does not decide", () => {
-    /** @scenario "Without the flag the preconditions decide" */
-    it("leaves the preconditions in charge without the flag and reads no summary", async () => {
+    /** @scenario "Without the flag a monitor with a query judges nothing" */
+    it("judges nothing without the flag, though its preconditions are empty", async () => {
       const harness = matchHarness({ flag: false });
 
       const { deps, events } = await prepare({
-        monitor: queryMonitor({
-          plan: planOf([CHANNEL_WEB]),
-          preconditions: REFUSING_PRECONDITIONS,
-        }),
+        monitor: { ...queryMonitor({ plan: planOf([CHANNEL_WEB]) }), preconditions: [] },
         harness,
+        attempt: 1,
       });
 
-      expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(events).toEqual([]);
+      expect(deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
 
-    /** @scenario "A flag that cannot be read leaves the preconditions in charge" */
-    it("reads an unreadable flag as off", async () => {
-      const harness = matchHarness({ flag: new Error("flag store down") });
+    /** @scenario "A query the upgrade moved from empty preconditions runs on them without the flag" */
+    it("runs the upgrade's every-trace query on its preconditions without the flag", async () => {
+      const harness = matchHarness({ flag: false });
 
-      const { events } = await prepare({
-        monitor: queryMonitor({
-          plan: planOf([CHANNEL_WEB]),
-          preconditions: REFUSING_PRECONDITIONS,
-        }),
+      const { deps } = await prepare({
+        monitor: {
+          ...queryMonitor({ plan: planOf([]), query: MONITOR_MOVED_QUERY }),
+          executionMode: "ON_MESSAGE",
+          preconditions: [],
+        },
+        harness,
+        attempt: 1,
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A query the upgrade moved from empty preconditions runs on them without the flag" */
+    it("leaves a moved query's own preconditions in charge without the flag", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: {
+          ...queryMonitor({
+            plan: planOf([]),
+            query: MONITOR_MOVED_QUERY,
+            preconditions: REFUSING_PRECONDITIONS,
+          }),
+          executionMode: "ON_MESSAGE",
+        },
         harness,
       });
 
       expect(events).toEqual([PRECONDITIONS_UNMET]);
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A query the upgrade moved from empty preconditions runs on them without the flag" */
+    it("still judges nothing without the flag for a query the editor wrote", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: {
+          ...queryMonitor({
+            plan: planOf([CHANNEL_WEB]),
+            query: MONITOR_MOVED_QUERY + "\nWHERE x",
+          }),
+          executionMode: "ON_MESSAGE",
+          preconditions: [],
+        },
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A flag that cannot be read judges nothing for a monitor with a query" */
+    it("reads an unreadable flag as off and judges nothing", async () => {
+      const harness = matchHarness({ flag: new Error("flag store down") });
+
+      const { deps, events } = await prepare({
+        monitor: { ...queryMonitor({ plan: planOf([CHANNEL_WEB]) }), preconditions: [] },
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
     });
 
@@ -200,6 +257,23 @@ describe("a trace-level monitor with a stored match plan", () => {
 
       expect(events).toEqual([PRECONDITIONS_UNMET]);
       expect(harness.traces.findSummary).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Without the flag a conversation-level monitor with a query judges no conversation" */
+    it("judges no conversation-level monitor with a query without the flag", async () => {
+      const harness = matchHarness({ flag: false });
+
+      const { deps, events } = await prepare({
+        monitor: {
+          ...queryMonitor({ plan: planOf([CHANNEL_WEB]), level: "thread" }),
+          preconditions: [],
+        },
+        harness,
+        attempt: 2,
+      });
+
+      expect(events).toEqual(skippedBecause(QUERY_MATCH_SKIP.editorOff));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
   });
 

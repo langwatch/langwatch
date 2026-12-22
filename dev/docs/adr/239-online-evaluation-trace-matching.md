@@ -53,7 +53,12 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    miss is dropped. Every read is bounded by tenant and trace id. A span read that hits its row
    cap says so, and the trace is dropped rather than matched on part of its spans.
 7. **Flag and scope.** Only with `release_online_evaluations_editor` on, a query and a plan, at
-   trace level. Everything else, and an unreadable flag, runs on preconditions as before.
+   trace level. A monitor without a query runs on preconditions as before. A monitor with a query
+   judges nothing while the flag is off or unreadable, at trace and conversation level alike: the
+   editor saves its preconditions empty, so running them would judge every trace with no daily
+   cap. The online evaluations list marks it "Needs the new editor" (`Monitor.waitsForEditor`).
+   The one exception is the every-trace query the upgrade writes from empty preconditions
+   (`queryRunsAsPreconditions`): it keeps running on those preconditions and is not marked.
 8. **Plan version 2.** A version 1 plan, a condition without a filter or a variable without a
    source is skipped as stale until the monitor is saved again. A micro-batch plan is left alone
    on arrival: the first attempt drops it with no event and no run row, and the micro-batch

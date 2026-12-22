@@ -196,6 +196,29 @@ describe("<OnlineEvaluationsTable />", () => {
     ).toBeInTheDocument();
   });
 
+  /** @scenario "Without the flag the list shows an evaluation that needs the new editor" */
+  it("badges an enabled evaluation that waits for the editor, with why in its tooltip", async () => {
+    const user = userEvent.setup();
+    renderTable(
+      <OnlineEvaluationsTable
+        {...defaultProps}
+        rows={[{ ...rows[1]!, waitsForEditor: true }, rows[0]!]}
+      />,
+    );
+
+    const badge = screen.getByTestId("monitor-waits-for-editor");
+    expect(badge).toHaveTextContent("Needs the new editor");
+    expect(screen.getAllByText("Active")).toHaveLength(1);
+
+    await user.hover(badge);
+
+    expect(
+      await screen.findByText(/It judges no traces until the editor is back on/, undefined, {
+        timeout: 2_000,
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("shows an explicit state when performance analytics cannot load", () => {
     renderTable(
       <OnlineEvaluationsTable

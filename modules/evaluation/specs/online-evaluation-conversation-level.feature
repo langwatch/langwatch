@@ -56,11 +56,11 @@ Feature: A conversation-level online evaluation is judged once per end
     Then it is dropped with no run
 
   @unit
-  Scenario: Without the flag a marked arrival is dropped and the thread path runs as before
+  Scenario: Without the flag a marked arrival and the thread command are both dropped
     Given release_online_evaluations_editor is off
-    When a marked arrival command is prepared
-    Then it is dropped with no run
-    And the delayed thread command is judged on its preconditions as before
+    When a marked arrival command and the delayed thread command are prepared
+    Then both are dropped with no run and no trace read
+    And the thread command is not judged on the empty preconditions the editor saved
 
   @unit
   Scenario: A conversation is sampled by its id, the same for every trace
@@ -69,10 +69,10 @@ Feature: A conversation-level online evaluation is judged once per end
     Then both are in the sample, or both are out of it
 
   @unit
-  Scenario: Without the flag a conversation-level monitor samples each trace as before
+  Scenario: Without the flag a conversation-level monitor with a query judges no conversation
     Given release_online_evaluations_editor is off and the evaluation samples 50%
     When traces of the same conversation settle
-    Then each trace is sampled by its own id, as the thread path did
+    Then none of them is read or judged, sampled or not
 
   @unit
   Scenario: One command reads the flag once, for its sample and its route

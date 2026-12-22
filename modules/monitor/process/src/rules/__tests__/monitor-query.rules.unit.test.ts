@@ -4,9 +4,11 @@
  * @see modules/monitor/specs/monitor-query.feature
  */
 import type { LangWatchQLStatementDescription } from "@langwatch/analytics-contract";
+import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { endConditionIssues } from "../monitor-query.rules.ts";
+import { endConditionIssues, waitsForEditor } from "../monitor-query.rules.ts";
 
 function describedAs(texts: string[]): LangWatchQLStatementDescription {
   return {
@@ -46,5 +48,49 @@ describe("endConditionIssues", () => {
       ).toEqual([]);
       expect(codesFor(" ( a = 1 )  and b = 2 ", ["a = 1", "b = 2"])).toEqual([]);
     });
+  });
+});
+
+describe("waitsForEditor", () => {
+  const query = "SELECT TraceId FROM traces";
+  const judge = "langevals/llm_boolean";
+  const plain: Omit<Parameters<typeof waitsForEditor>[0], "query" | "level" | "checkType"> = {
+    executionMode: "ON_MESSAGE",
+    preconditions: [],
+    dailyCapUsd: null,
+    endRule: null,
+    schedule: null,
+    threadIdleTimeout: null,
+  };
+
+  /** @scenario "Without the flag the query fields are neither read nor written" */
+  it("marks a monitor with a query, but not a topic clustering batch nor one without", () => {
+    expect(waitsForEditor({ ...plain, query, level: "trace", checkType: judge })).toBe(true);
+    expect(waitsForEditor({ ...plain, query, level: "batch", checkType: judge })).toBe(true);
+    expect(
+      waitsForEditor({
+        ...plain,
+        query,
+        level: "batch",
+        checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
+      }),
+    ).toBe(false);
+    expect(waitsForEditor({ ...plain, query: null, level: "trace", checkType: judge })).toBe(false);
+  });
+
+  /** @scenario "A moved query runs as its preconditions while the editor flag is off" */
+  it("never marks the upgrade's every-trace query, but marks one the editor saved with a cap", () => {
+    const moved: Parameters<typeof waitsForEditor>[0] = {
+      ...plain,
+      query: MONITOR_MOVED_QUERY,
+      level: "trace",
+      checkType: judge,
+    };
+
+    expect(waitsForEditor(moved)).toBe(false);
+    expect(waitsForEditor({ ...moved, dailyCapUsd: 5 })).toBe(true);
+    expect(
+      waitsForEditor({ ...moved, query: "SELECT TraceId FROM traces WHERE TotalCost > 1" }),
+    ).toBe(true);
   });
 });

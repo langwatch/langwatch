@@ -8,8 +8,10 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. After the
   plan matches, the stored preconditions are checked on the same trace with the same function the
   old path uses (a new evaluation from the editor writes none; an edit writes back the ones it
-  kept). Monitors with no query, monitors at conversation level
-  and projects without the flag run on their preconditions as before.
+  kept). Monitors with no query and monitors at conversation level run on their preconditions as
+  before. While the project has the flag off, a monitor whose query the upgrade moved from its
+  preconditions runs on them; any other query judges nothing, since the editor saves its
+  preconditions empty and empty preconditions would judge every trace with no daily cap.
   ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-271.
 
   Background:
@@ -46,19 +48,28 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And a batch item, which carries no trace fields, is never checked against them
 
   @unit
-  Scenario: Without the flag the preconditions decide
+  Scenario: Without the flag a monitor with a query judges nothing
     Given the project has release_online_evaluations_editor off
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
+    And a trace-level monitor with a query and the empty preconditions the editor saves
     When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
-    And no trace summary is read for the plan
+    Then it is dropped because its query runs only while the editor is on
+    And no trace summary is read for the plan and no result is recorded
 
   @unit
-  Scenario: A flag that cannot be read leaves the preconditions in charge
-    Given the editor flag cannot be read for the project
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
+  Scenario: A query the upgrade moved from empty preconditions runs on them without the flag
+    Given the project has release_online_evaluations_editor off
+    And a trace-level online evaluation whose query is the every-trace query the upgrade wrote from its empty preconditions
+    And it has no daily cap, end rule or schedule
     When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
+    Then it is judged on its preconditions, as before the upgrade
+    And a query the editor wrote, even one that starts the same, still judges nothing
+
+  @unit
+  Scenario: A flag that cannot be read judges nothing for a monitor with a query
+    Given the editor flag cannot be read for the project
+    And a trace-level monitor with a query and the empty preconditions the editor saves
+    When the evaluation is prepared
+    Then it is dropped because its query runs only while the editor is on
 
   @unit
   Scenario: A monitor without a query runs on its preconditions
