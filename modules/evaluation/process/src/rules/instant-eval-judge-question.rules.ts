@@ -49,7 +49,21 @@ export interface InstantEvalJudgeInputs {
   readonly input?: string;
   readonly output?: string;
   readonly contexts?: readonly string[];
+  /** Other variables the prompt names, such as a conversation transcript, in prompt order. */
+  readonly named?: readonly InstantEvalNamedInput[];
 }
+
+/** One `{{name}}` the prompt names, other than input, output and contexts, with its text. */
+export interface InstantEvalNamedInput {
+  readonly name: string;
+  readonly text: string;
+}
+
+/** `{{name}}` in a prompt, as the LLM judge reads it. */
+export const INSTANT_EVAL_PROMPT_PLACEHOLDER = /\{\{\s*([A-Za-z_][\w.]*)\s*\}\}/g;
+
+/** The mapped fields that are written as their own sections, never as named variables. */
+export const INSTANT_EVAL_CONTENT_KEYS: readonly string[] = ["input", "output", "contexts"];
 
 type InstantEvalJudgeRequest =
   | {
@@ -81,7 +95,7 @@ export function buildInstantEvalJudgeRequest({
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
-  const question = questionOf(judge);
+  const question = questionOf({ judge, named: inputs.named ?? [] });
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
   if (roomBytes === 0) return { kind: "no_room_for_text" };
@@ -121,9 +135,15 @@ export function scoreOnJudgeRange({
   return isFractionScale({ min, max }) || !isWholeRange({ min, max }) ? mapped : Math.round(mapped);
 }
 
-function questionOf(judge: InstantEvalJudge): InstantEvalQuestion {
+function questionOf({
+  judge,
+  named,
+}: {
+  judge: InstantEvalJudge;
+  named: readonly InstantEvalNamedInput[];
+}): InstantEvalQuestion {
   const id = INSTANT_EVAL_JUDGE_QUESTION_ID;
-  const instructions = judge.settings.prompt;
+  const instructions = pointedAtSections({ prompt: judge.settings.prompt, named });
   switch (judge.evaluatorType) {
     case "langevals/llm_boolean":
       return { id, kind: "boolean", instructions, criteria: BOOLEAN_CRITERIA };
@@ -132,6 +152,26 @@ function questionOf(judge: InstantEvalJudge): InstantEvalQuestion {
     case "langevals/llm_category":
       return { id, kind: "category", instructions, options: judge.settings.categories };
   }
+}
+
+/** A named variable the text carries reads as a pointer to its section, never as raw braces. */
+function pointedAtSections({
+  prompt,
+  named,
+}: {
+  prompt: string;
+  named: readonly InstantEvalNamedInput[];
+}): string {
+  const carried = new Set(named.map(({ name }) => name));
+  return prompt.replace(INSTANT_EVAL_PROMPT_PLACEHOLDER, (whole, name: string) =>
+    carried.has(name) ? `the ${sectionLabelOf(name).toLowerCase()} below` : whole,
+  );
+}
+
+/** `conversation` as `Conversation`, `user_query` as `User query`. */
+function sectionLabelOf(name: string): string {
+  const words = name.replace(/[_.]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function askedRangeOf(settings: InstantEvalJudgeScoreRange): { min: number; max: number } {
@@ -167,7 +207,7 @@ interface Section {
 }
 
 /** The labels langevals `build_content_parts` writes, so a prompt can still point at them. */
-function sectionsOf({ input, output, contexts }: InstantEvalJudgeInputs): Section[] {
+function sectionsOf({ input, output, contexts, named }: InstantEvalJudgeInputs): Section[] {
   const sections: Section[] = [];
   if (input?.trim()) sections.push({ label: "Input", body: input });
   if (output?.trim()) sections.push({ label: "Output", body: output });
@@ -177,6 +217,9 @@ function sectionsOf({ input, output, contexts }: InstantEvalJudgeInputs): Sectio
       label: "Contexts",
       body: kept.map((context, index) => `${index + 1}. ${context}`).join("\n"),
     });
+  }
+  for (const { name, text } of named ?? []) {
+    if (text.trim()) sections.push({ label: sectionLabelOf(name), body: text });
   }
   return sections;
 }

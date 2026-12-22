@@ -18,6 +18,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
+import { evaluatorDataOfVariables } from "../../../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
@@ -323,6 +324,35 @@ describe("Feature: A decision model judge asks several questions in one request"
 
       expect(questionIdsOf(calls[0])).toEqual(["judge"]);
       expect(result.status).toBe("processed");
+    });
+  });
+});
+
+describe("Feature: A conversation-level decision judge reads the transcript", () => {
+  describe("given a statement row holding the conversation as {{conversation}}", () => {
+    /** @scenario "A decision judge reads the conversation its prompt names" */
+    it("judges the transcript instead of skipping with nothing to judge", async () => {
+      const { service, calls } = buildService({
+        judge: answering([{ questionId: "judge", probability: 0.2 }]),
+      });
+      const transcript = "# Conversation `c-1`\n\n## Turn 1\n\n**User:**\n\nWhere is my order?";
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: evaluatorDataOfVariables({
+          evaluatorType: "langevals/llm_boolean",
+          variables: { TraceId: "trace-1", ConversationId: "c-1", conversation: transcript },
+        }),
+        settings: {
+          model: INSTANT_EVAL_JUDGE_MODEL_ID,
+          prompt: "Read {{conversation}}.\nAnswer true if the user got frustrated.",
+        },
+      });
+
+      expect(result.status).toBe("processed");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.text).toContain("Where is my order?");
     });
   });
 });
