@@ -336,7 +336,7 @@ Feature: AI Gateway — transparent upstream error forwarding
   @bdd @error-transparency @unit
   Scenario: A parameter refusal leaves the credential's circuit breaker alone
     Given "vk-demo" has a credential whose circuit breaker is half-open
-    And the gateway refuses the request with unsupported_parameter before dialing the provider
+    And the gateway refuses the request before dialing the provider, as unsupported_parameter or bad_request
     When the client calls the gateway with "vk-demo"
     Then no other credential is dialed
     And the credential's circuit breaker is not moved by the refusal

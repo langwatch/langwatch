@@ -137,11 +137,11 @@ func TestHandleChat_ChainExhausted_SurfacesLastProviderError(t *testing.T) {
 // breaker leaves the walk in.
 type blockedBreaker struct{}
 
-func (blockedBreaker) Allow(string) bool          { return false }
-func (blockedBreaker) RecordSuccess(string)       {}
-func (blockedBreaker) RecordFailure(string)       {}
-func (blockedBreaker) Release(string)             {}
-func (blockedBreaker) State(string) breaker.State { return breaker.Open }
+func (blockedBreaker) Admit(string) (uint64, bool) { return 0, false }
+func (blockedBreaker) RecordSuccess(string)        {}
+func (blockedBreaker) RecordFailure(string)        {}
+func (blockedBreaker) Release(string, uint64)      {}
+func (blockedBreaker) State(string) breaker.State  { return breaker.Open }
 
 // @scenario "An open circuit breaker surfaces circuit_open, not internal_error"
 func TestHandleChat_CircuitOpen_TypedError(t *testing.T) {
@@ -191,11 +191,11 @@ type countingBreaker struct {
 	failures  int
 }
 
-func (b *countingBreaker) Allow(string) bool          { return true }
-func (b *countingBreaker) RecordSuccess(string)       { b.successes++ }
-func (b *countingBreaker) RecordFailure(string)       { b.failures++ }
-func (b *countingBreaker) Release(string)             {}
-func (b *countingBreaker) State(string) breaker.State { return breaker.Closed }
+func (b *countingBreaker) Admit(string) (uint64, bool) { return 0, true }
+func (b *countingBreaker) RecordSuccess(string)        { b.successes++ }
+func (b *countingBreaker) RecordFailure(string)        { b.failures++ }
+func (b *countingBreaker) Release(string, uint64)      {}
+func (b *countingBreaker) State(string) breaker.State  { return breaker.Closed }
 
 // @scenario "Provider 4xx answers do not open the circuit breaker"
 func TestHandleChat_429DoesNotCountAsBreakerFailure(t *testing.T) {

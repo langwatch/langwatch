@@ -424,9 +424,9 @@ func classifyProviderError(err error) retry.Reason {
 		// crediting that here would force an open breaker closed on a provider
 		// that is genuinely down.
 		return retry.ReasonNotDialed
-	case herr.IsCode(err, domain.ErrUnsupportedParameter):
-		// The gateway refused the request before dialing, so the slot's
-		// health is unknown: no fallback, and the breaker stays where it was.
+	case herr.IsCode(err, domain.ErrUnsupportedParameter), herr.IsCode(err, domain.ErrBadRequest):
+		// The gateway refused or could not build the request before dialing,
+		// so the slot's health is unknown: no fallback, breaker untouched.
 		return retry.ReasonNotDialed
 	case herr.IsCode(err, domain.ErrRequestAbandoned):
 		// The caller went away. Says nothing about the slot, so it neither

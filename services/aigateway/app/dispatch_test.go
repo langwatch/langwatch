@@ -728,7 +728,7 @@ func TestClassifyProviderError_HerrCodes(t *testing.T) {
 	assert.Equal(t, retry.ReasonTimeout, classifyProviderError(herr.New(ctx, domain.ErrProviderTimeout, nil)))
 	assert.Equal(t, retry.ReasonRateLimit, classifyProviderError(herr.New(ctx, domain.ErrRateLimited, nil)))
 	assert.Equal(t, retry.ReasonRetryable5xx, classifyProviderError(herr.New(ctx, domain.ErrProviderError, nil)))
-	assert.Equal(t, retry.ReasonNonRetryable, classifyProviderError(herr.New(ctx, domain.ErrBadRequest, nil)))
+	assert.Equal(t, retry.ReasonNotDialed, classifyProviderError(herr.New(ctx, domain.ErrBadRequest, nil)))
 }
 
 // A credential that cannot authenticate, and a slot that does not serve the
@@ -817,10 +817,17 @@ func TestClassifyProviderError_HonorsNoFallbackMarker(t *testing.T) {
 
 // @scenario "A parameter refusal leaves the credential's circuit breaker alone"
 func TestClassifyProviderError_ParameterRefusalIsNotDialed(t *testing.T) {
-	reason := classifyProviderError(herr.New(context.Background(), domain.ErrUnsupportedParameter, nil))
+	for _, code := range []herr.Code{domain.ErrUnsupportedParameter, domain.ErrBadRequest} {
+		reason := classifyProviderError(herr.New(context.Background(), code, nil))
 
-	assert.Equal(t, retry.ReasonNotDialed, reason,
-		"a refusal decided before dialing says nothing about the slot, so it must neither fall back nor credit the breaker")
+		assert.Equalf(t, retry.ReasonNotDialed, reason,
+			"%s is decided before dialing and says nothing about the slot, so it must neither fall back nor credit the breaker", code)
+	}
+}
+
+func allowed(b *breaker.Registry, id string) bool {
+	_, ok := b.Admit(id)
+	return ok
 }
 
 // A refused half-open probe must hand the probe back, or the slot stays
@@ -841,5 +848,5 @@ func TestParameterRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
 	require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
 	assert.Len(t, el.Events(), 1, "a refusal never dials the next credential")
 	assert.Equal(t, breaker.HalfOpen, b.State("cred-1"), "the refusal neither closes nor reopens the circuit")
-	assert.True(t, b.Allow("cred-1"), "a later request can take the half-open probe")
+	assert.True(t, allowed(b, "cred-1"), "a later request can take the half-open probe")
 }

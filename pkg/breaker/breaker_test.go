@@ -8,6 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func allow(r *Registry, id string) bool {
+	_, ok := r.Admit(id)
+	return ok
+}
+
 func testOpts(clock func() time.Time) Options {
 	return Options{
 		Threshold:    3,
@@ -21,7 +26,7 @@ func TestAllow_ClosedState(t *testing.T) {
 	now := time.Now()
 	r := NewRegistry(testOpts(func() time.Time { return now }))
 
-	assert.True(t, r.Allow("slot-a"), "new slot should allow requests (closed state)")
+	assert.True(t, allow(r, "slot-a"), "new slot should allow requests (closed state)")
 }
 
 func TestRecordFailure_OpensAfterThreshold(t *testing.T) {
@@ -32,7 +37,7 @@ func TestRecordFailure_OpensAfterThreshold(t *testing.T) {
 		r.RecordFailure("slot-a")
 	}
 
-	assert.False(t, r.Allow("slot-a"), "breaker should be open after 3 failures")
+	assert.False(t, allow(r, "slot-a"), "breaker should be open after 3 failures")
 	assert.Equal(t, Open, r.State("slot-a"))
 }
 
@@ -44,14 +49,14 @@ func TestAllow_OpensToHalfOpenAfterDuration(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		r.RecordFailure("slot-a")
 	}
-	require.False(t, r.Allow("slot-a"))
+	require.False(t, allow(r, "slot-a"))
 
 	// Advance past the open duration.
 	now = now.Add(6 * time.Second)
 
-	assert.True(t, r.Allow("slot-a"), "should allow one probe request in half-open")
+	assert.True(t, allow(r, "slot-a"), "should allow one probe request in half-open")
 	// Second probe while in-flight should be rejected.
-	assert.False(t, r.Allow("slot-a"), "should reject second probe in half-open")
+	assert.False(t, allow(r, "slot-a"), "should reject second probe in half-open")
 }
 
 func TestRecordSuccess_ResetsToClosedFromHalfOpen(t *testing.T) {
@@ -63,12 +68,12 @@ func TestRecordSuccess_ResetsToClosedFromHalfOpen(t *testing.T) {
 	}
 
 	now = now.Add(6 * time.Second)
-	require.True(t, r.Allow("slot-a")) // half-open probe
+	require.True(t, allow(r, "slot-a")) // half-open probe
 
 	r.RecordSuccess("slot-a")
 
 	assert.Equal(t, Closed, r.State("slot-a"))
-	assert.True(t, r.Allow("slot-a"), "should allow all requests after reset to closed")
+	assert.True(t, allow(r, "slot-a"), "should allow all requests after reset to closed")
 }
 
 func TestRecordFailure_HalfOpenReopens(t *testing.T) {
@@ -80,12 +85,12 @@ func TestRecordFailure_HalfOpenReopens(t *testing.T) {
 	}
 
 	now = now.Add(6 * time.Second)
-	require.True(t, r.Allow("slot-a")) // half-open probe
+	require.True(t, allow(r, "slot-a")) // half-open probe
 
 	r.RecordFailure("slot-a")
 
 	assert.Equal(t, Open, r.State("slot-a"))
-	assert.False(t, r.Allow("slot-a"), "should be open again after half-open failure")
+	assert.False(t, allow(r, "slot-a"), "should be open again after half-open failure")
 }
 
 func TestState_ReportsCorrectly(t *testing.T) {
@@ -139,12 +144,45 @@ func TestRelease_FreesTheHalfOpenProbeWithoutClosing(t *testing.T) {
 	}
 
 	now = now.Add(6 * time.Second)
-	require.True(t, r.Allow("slot-a"))  // half-open probe
-	require.False(t, r.Allow("slot-a")) // probe held
+	probe, ok := r.Admit("slot-a")
+	require.True(t, ok)
+	require.NotZero(t, probe, "the half-open admission carries a ticket")
+	require.False(t, allow(r, "slot-a"), "probe held")
 
-	r.Release("slot-a")
+	r.Release("slot-a", probe)
 
 	assert.Equal(t, HalfOpen, r.State("slot-a"), "a released probe neither closes nor reopens the circuit")
-	assert.True(t, r.Allow("slot-a"), "a later request can take the probe")
-	assert.False(t, r.Allow("slot-a"), "and only one at a time")
+	assert.True(t, allow(r, "slot-a"), "a later request can take the probe")
+	assert.False(t, allow(r, "slot-a"), "and only one at a time")
+}
+
+// A request admitted while the circuit was closed holds no ticket, so when it
+// ends without reaching the slot it cannot free a probe a later request took.
+func TestRelease_AStaleTicketCannotFreeAnotherRequestsProbe(t *testing.T) {
+	now := time.Now()
+	r := NewRegistry(testOpts(func() time.Time { return now }))
+
+	staleProbe, ok := r.Admit("slot-a") // request A, admitted while closed
+	require.True(t, ok)
+	require.Zero(t, staleProbe)
+	for i := 0; i < 3; i++ {
+		r.RecordFailure("slot-a")
+	}
+	now = now.Add(6 * time.Second)
+	probeB, ok := r.Admit("slot-a") // request B takes the probe
+	require.True(t, ok)
+
+	r.Release("slot-a", staleProbe) // A abandons
+
+	assert.False(t, allow(r, "slot-a"), "B still holds the only probe")
+
+	// A ticket from an earlier half-open round is just as stale.
+	r.RecordFailure("slot-a")
+	now = now.Add(6 * time.Second)
+	probeD, ok := r.Admit("slot-a")
+	require.True(t, ok)
+	r.Release("slot-a", probeB)
+	assert.False(t, allow(r, "slot-a"), "an old round's ticket frees nothing")
+	r.Release("slot-a", probeD)
+	assert.True(t, allow(r, "slot-a"), "the owner's ticket frees the probe")
 }

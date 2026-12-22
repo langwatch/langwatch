@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/langwatch/langwatch/pkg/breaker"
 )
 
 // mockBreaker is a simple BreakerChecker for testing.
@@ -25,10 +28,14 @@ func newMockBreaker() *mockBreaker {
 	}
 }
 
-func (m *mockBreaker) Allow(id string) bool    { return !m.blocked[id] }
-func (m *mockBreaker) RecordSuccess(id string) { m.recorded[id] = "success" }
-func (m *mockBreaker) RecordFailure(id string) { m.recorded[id] = "failure" }
-func (m *mockBreaker) Release(id string)       { m.released[id] = true }
+func (m *mockBreaker) Admit(id string) (uint64, bool) { return 1, !m.blocked[id] }
+func (m *mockBreaker) RecordSuccess(id string)        { m.recorded[id] = "success" }
+func (m *mockBreaker) RecordFailure(id string)        { m.recorded[id] = "failure" }
+func (m *mockBreaker) Release(id string, probe uint64) {
+	if probe != 0 {
+		m.released[id] = true
+	}
+}
 
 // The breaker exists to answer "is this slot healthy", and only an outcome that
 // actually reached the slot can answer it. Crediting a success for a request
@@ -41,7 +48,7 @@ func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
 		t.Run(string(reason), func(t *testing.T) {
 			breaker := newMockBreaker()
 
-			recordBreaker(breaker, "slot-1", reason)
+			recordBreaker(breaker, admission{id: "slot-1", probe: 1}, reason)
 
 			if got, ok := breaker.recorded["slot-1"]; ok {
 				t.Fatalf("%s recorded %q on the breaker; it must record nothing", reason, got)
@@ -59,7 +66,7 @@ func TestRecordBreakerIgnoresOutcomesThatNeverReachedTheSlot(t *testing.T) {
 func TestRecordBreakerStillCreditsAnAnsweredTerminalError(t *testing.T) {
 	breaker := newMockBreaker()
 
-	recordBreaker(breaker, "slot-1", ReasonNonRetryable)
+	recordBreaker(breaker, admission{id: "slot-1", probe: 1}, ReasonNonRetryable)
 
 	if breaker.recorded["slot-1"] != "success" {
 		t.Fatalf("an answered terminal error must prove the slot alive, got %q",
@@ -352,4 +359,147 @@ func TestWalk_BreakerRecordsByReason(t *testing.T) {
 			assert.Equal(t, tc.want, b.recorded["a"])
 		})
 	}
+}
+
+// halfOpenRegistry returns a real breaker whose slots "a" and "b" are open with
+// their cooldown passed, so the next admission to each takes the probe.
+func halfOpenRegistry(t *testing.T) *breaker.Registry {
+	t.Helper()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	r := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: clock})
+	r.RecordFailure("a")
+	r.RecordFailure("b")
+	now = now.Add(2 * time.Second)
+	return r
+}
+
+func probeFree(r *breaker.Registry, id string) bool {
+	probe, ok := r.Admit(id)
+	if ok {
+		r.Release(id, probe)
+	}
+	return ok
+}
+
+// Every way a walk can end leaves no half-open probe reserved without a
+// request behind it: the probe is either resolved by an outcome the slot gave,
+// released because the slot was never reached, or never taken at all.
+func TestWalk_EveryExitLeavesNoProbeHeld(t *testing.T) {
+	errUnreached := errors.New("not dialed")
+	cases := []struct {
+		name      string
+		opts      Options
+		attempt   func(ctx context.Context, slot string) (string, error)
+		classify  func(error) Reason
+		wantState map[string]breaker.State
+	}{
+		{
+			name:      "success closes the circuit",
+			attempt:   func(context.Context, string) (string, error) { return "ok", nil },
+			wantState: map[string]breaker.State{"a": breaker.Closed, "b": breaker.HalfOpen},
+		},
+		{
+			name:      "answered terminal error closes the circuit",
+			attempt:   func(context.Context, string) (string, error) { return "", errFatal },
+			classify:  func(error) Reason { return ReasonNonRetryable },
+			wantState: map[string]breaker.State{"a": breaker.Closed, "b": breaker.HalfOpen},
+		},
+		{
+			name:      "provider failure on every slot reopens both",
+			attempt:   func(context.Context, string) (string, error) { return "", errRetryable },
+			classify:  func(error) Reason { return ReasonRetryable5xx },
+			wantState: map[string]breaker.State{"a": breaker.Open, "b": breaker.Open},
+		},
+		{
+			name:      "refusal before dialing releases the probe",
+			attempt:   func(context.Context, string) (string, error) { return "", errUnreached },
+			classify:  func(error) Reason { return ReasonNotDialed },
+			wantState: map[string]breaker.State{"a": breaker.HalfOpen, "b": breaker.HalfOpen},
+		},
+		{
+			name: "caller abandoning mid-attempt releases the probe",
+			attempt: func(context.Context, string) (string, error) {
+				return "", context.Canceled
+			},
+			classify:  func(error) Reason { return ReasonContextDone },
+			wantState: map[string]breaker.State{"a": breaker.HalfOpen, "b": breaker.HalfOpen},
+		},
+		{
+			name: "attempt budget spent never takes the next slot's probe",
+			opts: Options{MaxAttempts: 1},
+			attempt: func(context.Context, string) (string, error) {
+				return "", errRetryable
+			},
+			classify:  func(error) Reason { return ReasonRetryable5xx },
+			wantState: map[string]breaker.State{"a": breaker.Open, "b": breaker.HalfOpen},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := halfOpenRegistry(t)
+			opts := tc.opts
+			opts.Breaker = r
+
+			_, el, _ := Walk(context.Background(), opts, []string{"a", "b"}, tc.attempt, tc.classify)
+			el.Release()
+
+			for slot, want := range tc.wantState {
+				assert.Equalf(t, want, r.State(slot), "state of %s", slot)
+				if want != breaker.Open {
+					assert.Truef(t, probeFree(r, slot), "%s must leave no probe held", slot)
+				}
+			}
+		})
+	}
+}
+
+func TestWalk_ContextAlreadyDoneTakesNoProbe(t *testing.T) {
+	r := halfOpenRegistry(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, el, err := Walk(ctx, Options{Breaker: r}, []string{"a", "b"},
+		func(context.Context, string) (string, error) { return "ok", nil }, nil)
+	el.Release()
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.True(t, probeFree(r, "a"))
+	assert.True(t, probeFree(r, "b"))
+}
+
+func TestWalk_PanickingAttemptReleasesItsProbe(t *testing.T) {
+	r := halfOpenRegistry(t)
+
+	assert.PanicsWithValue(t, "boom", func() {
+		_, _, _ = Walk(context.Background(), Options{Breaker: r}, []string{"a"},
+			func(context.Context, string) (string, error) { panic("boom") }, nil)
+	})
+
+	assert.Equal(t, breaker.HalfOpen, r.State("a"))
+	assert.True(t, probeFree(r, "a"), "a panic must not strand the probe")
+}
+
+// A request admitted while the circuit was closed and abandoned after another
+// request took the half-open probe must not free that probe.
+func TestWalk_StaleAbandonedAttemptKeepsAnotherRequestsProbe(t *testing.T) {
+	now := time.Now()
+	r := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: func() time.Time { return now }})
+	var probeB uint64
+
+	_, el, _ := Walk(context.Background(), Options{Breaker: r}, []string{"a"},
+		func(context.Context, string) (string, error) {
+			r.RecordFailure("a") // others open the circuit while A is in flight
+			now = now.Add(2 * time.Second)
+			var ok bool
+			probeB, ok = r.Admit("a") // B takes the probe
+			require.True(t, ok)
+			return "", context.Canceled // A abandons
+		}, func(error) Reason { return ReasonContextDone })
+	el.Release()
+
+	_, ok := r.Admit("a")
+	assert.False(t, ok, "B still holds the only probe")
+	r.Release("a", probeB)
+	assert.True(t, probeFree(r, "a"))
 }
