@@ -3,9 +3,9 @@ Feature: LangWatch Models usage
   I want to see what they cost me and how often they ran
   So that the figure matches my invoice and I know where it came from
 
-  The page reads the spend ledger: confirmed rows of the Instant Evals judge and the PII
-  model, each request at its latest version, in whole UTC days. It counts the same rows and
-  sums the same column as billing, so for an administrator and a calendar month the two
+  The page reads the spend ledger: confirmed rows of the Instant Evals judge, the PII model
+  and LangWatch models calls paid from credits, each request at its latest version, in whole
+  UTC days. It counts the same rows and sums the same column as billing, so for an administrator and a calendar month the two
   sums are equal to the nano-USD. The invoice can still be lower: free usage and usage from
   before billing started are not invoiced.
 
@@ -13,9 +13,9 @@ Feature: LangWatch Models usage
 
     @unit
     Scenario: The total equals the sum billing makes over the same rows
-      Given confirmed Instant and PII rows in two projects of one organization
+      Given confirmed Instant, PII and credit-paid model rows in two projects of one organization
       When the organization's administrator reads a calendar month
-      Then the total equals the sum of both request types billing reads over the same window
+      Then the total equals the sum of every request type billing reads over the same window
       And the by-day rows, the by-model rows and the by-project rows each add up to the total
 
     @unit
@@ -45,6 +45,12 @@ Feature: LangWatch Models usage
       And the by-model rows still add up to the total
 
   Rule: Only what is charged is counted
+
+    @unit
+    Scenario: A call paid from credits is counted
+      Given a confirmed LangWatch models call paid from the organization's credits
+      When the usage is read
+      Then it is counted under its project and model, at the cost it was charged
 
     @unit
     Scenario: Rows that are not charged are left out

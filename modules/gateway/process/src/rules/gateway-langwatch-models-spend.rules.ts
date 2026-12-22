@@ -14,6 +14,7 @@ import {
   INSTANT_EVAL_REQUEST_TYPE,
   INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL,
   INSTANT_EVAL_SPEND_MODEL,
+  LANGWATCH_MODELS_REQUEST_TYPE,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   findLangWatchHostedModel,
@@ -26,10 +27,14 @@ import {
 
 import type { LangWatchModelsSpendGroup } from "../repositories/gateway-langwatch-models-spend.repository.ts";
 
-/** The request types the page counts. The customer's own decision model is not charged. */
+/**
+ * The request types the page counts: in-app calls, PII redaction, and model calls paid from
+ * credits (LangWatch API keys). The customer's own decision model is not charged.
+ */
 export const LANGWATCH_MODELS_REQUEST_TYPES: readonly string[] = [
   INSTANT_EVAL_REQUEST_TYPE,
   PII_REDACTION_REQUEST_TYPE,
+  LANGWATCH_MODELS_REQUEST_TYPE,
 ];
 
 /**
