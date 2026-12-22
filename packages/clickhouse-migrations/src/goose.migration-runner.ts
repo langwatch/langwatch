@@ -690,6 +690,8 @@ export interface RetryWhileReplicasMissingDeps<T> {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (message: string) => void;
+  /** Stops the retries: no new attempt starts once it aborts, such as when the lease is lost. */
+  signal?: AbortSignal | undefined;
 }
 
 const TOO_FEW_REPLICAS =
@@ -769,9 +771,11 @@ export async function retryWhileReplicasMissing<T>({
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = Date.now,
   log = (message) => logger.info(message),
+  signal,
 }: RetryWhileReplicasMissingDeps<T>): Promise<T> {
   const startedAt = now();
   for (let attempt = 1; ; attempt++) {
+    signal?.throwIfAborted();
     try {
       return await run();
     } catch (error) {
@@ -1142,6 +1146,7 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
     run: () => bootstrapDatabase(config, options.verbose, waitLeftSeconds()),
     waitSeconds,
     phase: "bootstrap",
+    signal: options.signal,
   });
 
   // On a server that enforces the AggregatingMergeTree dimension check, the
@@ -1167,6 +1172,7 @@ export async function migrateUp(options: GooseOptions = {}): Promise<string> {
         }),
       waitSeconds: options.waitSeconds ?? DEFAULT_CLICKHOUSE_WAIT_SECONDS,
       phase: "migrate",
+      signal: options.signal,
     });
   }
   logger.info("ClickHouse migrations completed.");

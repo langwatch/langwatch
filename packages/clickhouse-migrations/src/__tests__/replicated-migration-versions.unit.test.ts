@@ -155,6 +155,26 @@ describe("goose on a replicated ClickHouse", () => {
       expect(run.logs[0]).toContain("too busy to run a migration statement");
     });
 
+    it("starts no new attempt once the run is aborted", async () => {
+      const controller = new AbortController();
+      const run = refusedRun({ refusals: Number.POSITIVE_INFINITY, error: busy });
+      const sleep = async (ms: number) => {
+        await run.deps.sleep(ms);
+        controller.abort(new Error("upgrade lease lost"));
+      };
+
+      await expect(
+        retryWhileReplicasMissing({
+          ...run.deps,
+          sleep,
+          waitSeconds: 180,
+          phase: "migrate",
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow("upgrade lease lost");
+      expect(run.runs()).toBe(1);
+    });
+
     it("does not replay a write after a dropped connection, which may still be running", async () => {
       const run = refusedRun({ refusals: 1, error: reset });
 
