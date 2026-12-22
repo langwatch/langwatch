@@ -161,9 +161,12 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
       errorsByCode: [{ code: "evaluator_timeout", count: 1 }],
       lastErrorAt,
     });
-    // Seeded ids are random and may hold any digits, so look for the error text itself.
-    expect(JSON.stringify(counts)).not.toContain("card is 4111");
-    expect(JSON.stringify(counts)).not.toContain("the customer said");
+    // The seeded ids and timestamp are random and may hold any digits, so mask them first.
+    const counted = JSON.stringify(counts)
+      .replaceAll(projectId, "<project>")
+      .replaceAll(String(lastErrorAt), "<last-error-at>");
+    expect(counted).not.toContain("4111");
+    expect(counted).not.toContain("the customer said");
     expect(JSON.stringify(counts)).not.toContain("Secret evaluator name");
   });
 
