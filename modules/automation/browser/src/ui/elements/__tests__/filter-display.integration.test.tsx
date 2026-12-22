@@ -124,4 +124,35 @@ describe("FilterDisplay", () => {
       expect(screen.queryByText("true")).toBeNull();
     });
   });
+
+  describe("given a stored evaluation state no evaluation reports", () => {
+    /** @scenario "A stored condition that can never match is flagged in the list and the view" */
+    it("renders a warning chip naming the value", () => {
+      renderFilters({ filters: { "evaluations.state": { "monitor-1": ["Error_Message"] } } });
+
+      expect(screen.getByTestId("unmatchable-filter-chip")).toHaveTextContent(
+        "never matches: Error_Message",
+      );
+    });
+
+    /** @scenario "A stored condition that can never match is flagged in the list and the view" */
+    it("keeps a live alternative visible and marks only the dead value", () => {
+      renderFilters({
+        filters: { "evaluations.state": { "monitor-1": ["processed", "Error_Message"] } },
+      });
+
+      const chip = screen.getByTestId("unmatchable-filter-chip");
+      expect(chip).toHaveTextContent("processed, Error_Message");
+      expect(chip).toHaveTextContent("never matches, ignored: Error_Message");
+    });
+
+    /** @scenario "A stored condition that can never match is flagged in the list and the view" */
+    it("flags an empty stored state as (empty)", () => {
+      renderFilters({ filters: { "evaluations.state": { "monitor-1": [""] } } });
+
+      expect(screen.getByTestId("unmatchable-filter-chip")).toHaveTextContent(
+        "never matches: (empty)",
+      );
+    });
+  });
 });

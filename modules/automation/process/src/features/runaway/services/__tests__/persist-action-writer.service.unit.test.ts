@@ -3,11 +3,13 @@ import {
   type Dataset,
   type DatasetApi,
   DatasetNotFoundError,
+  DatasetRecordIdTakenError,
   InvalidColumnError,
 } from "@langwatch/dataset-contract";
 import { refusesRetry } from "@langwatch/group-queue";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { PersistActionWriterService } from "../persist-action-writer.service.ts";
@@ -25,6 +27,7 @@ function writerOver(datasets: Partial<DatasetApi>) {
   const writer = PersistActionWriterService.create({
     datasets: createApiFixture<DatasetApi>(datasets),
     annotations: createApiFixture<AnnotationApi>(),
+    labels: createApiFixture<TraceApi>(),
     logger,
   });
   const warnings = () => lines.filter((line) => line.level === 40);
@@ -83,6 +86,89 @@ describe("PersistActionWriterService.addToDataset", () => {
       await writer.addToDataset(write);
 
       expect(warnings()).toEqual([]);
+    });
+  });
+
+  describe("given selected columns named another way than the dataset's columns", () => {
+    /** @scenario "A selected column lands in the dataset column of the same name written another way" */
+    it("writes TraceId into trace_id and keeps an exact name ahead of a loose one", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["trace_id", "input", "score"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        matchesLooseNames: true,
+        datasetRecords: [
+          {
+            id: "row-1",
+            TraceId: "trace-1",
+            Score: 0.2,
+            input: "hi",
+            Input: "shadowed",
+            Reason: "r",
+          },
+        ],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([
+        [{ id: "row-1", trace_id: "trace-1", score: 0.2, input: "hi" }],
+      ]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["Input", "Reason"] }),
+      ]);
+    });
+
+    /** @scenario "A selected column written another way is matched only when one column answers it" */
+    it("matches only a loose name one column answers, in any script", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["答案", "Trace ID", "trace_id", "toString"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        matchesLooseNames: true,
+        datasetRecords: [{ id: "row-1", 问题: "q", TraceId: "trace-1", ToString: "s" }],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([[{ id: "row-1", toString: "s" }]]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["问题", "TraceId"] }),
+      ]);
+    });
+  });
+
+  describe("given a saved mapping whose column is now written another way", () => {
+    /** @scenario "A saved mapping only writes the columns it names exactly" */
+    it("drops the stale key instead of writing it into a look-alike column", async () => {
+      const appended: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+      const { writer, warnings } = writerOver({
+        findBySlugOrId: async () => datasetWith(["名前", "trace_id", "answer"]),
+        batchCreateRecords: async (input) => {
+          appended.push(input);
+          return [];
+        },
+      });
+
+      await writer.addToDataset({
+        ...write,
+        datasetRecords: [{ id: "row-1", 質問: "q", TraceId: "trace-1", answer: "a" }],
+      });
+
+      expect(appended.map(({ entries }) => entries)).toEqual([[{ id: "row-1", answer: "a" }]]);
+      expect(warnings()).toEqual([
+        expect.objectContaining({ droppedColumns: ["質問", "TraceId"] }),
+      ]);
     });
   });
 
@@ -190,5 +276,42 @@ describe("PersistActionWriterService.addToDataset", () => {
       expect(refusal).toBe(outage);
       expect(refusesRetry(refusal)).toBe(false);
     });
+  });
+});
+
+describe("PersistActionWriterService.addToDataset on a redelivery", () => {
+  function recorded(batchCreateRecords: DatasetApi["batchCreateRecords"]) {
+    return writerOver({
+      findBySlugOrId: async () => datasetWith(["question"]),
+      batchCreateRecords,
+    });
+  }
+
+  it("asks the dataset to skip ids it holds only when redelivered", async () => {
+    const asked: Parameters<DatasetApi["batchCreateRecords"]>[0][] = [];
+    const { writer } = recorded(async (input) => {
+      asked.push(input);
+      return [];
+    });
+
+    await writer.addToDataset(write);
+    await writer.addToDataset({ ...write, redelivered: true });
+
+    expect(asked.map((input) => input.skipExistingIds)).toEqual([undefined, true]);
+  });
+
+  /** @scenario "A row id another dataset holds is not retried" */
+  it("turns a row id another dataset holds into a refusal that is not retried", async () => {
+    const taken = new DatasetRecordIdTakenError(["trigger-1-trace-1-0"]);
+    const { writer } = recorded(async () => {
+      throw taken;
+    });
+
+    const refusal = await refusalOf(writer.addToDataset({ ...write, redelivered: true }));
+
+    expect(refusal).toEqual(
+      expect.objectContaining({ code: "automation_dataset_unavailable", reasons: [taken] }),
+    );
+    expect(refusesRetry(refusal)).toBe(true);
   });
 });

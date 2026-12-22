@@ -34,12 +34,12 @@ function doorOver(app: EvaluationApi) {
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
-  return (path: string) =>
+  return (path: string, extra: Record<string, unknown> = {}) =>
     mounted.fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ data: { input: "hi", output: "go away" } }),
+        body: JSON.stringify({ data: { input: "hi", output: "go away" }, ...extra }),
       }),
     );
 }
@@ -83,6 +83,79 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a saved workflow evaluator", () => {
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("names the evaluator to the run", async () => {
+      const { app, runs } = appRecordingRuns({
+        listCustomEvaluators: async () =>
+          [
+            { id: "workflow_1", name: "Judge", versions: [{ dsl: { edges: [], nodes: [] } }] },
+          ] as never,
+        resolveSavedEvaluator: async () => ({
+          checkType: "custom/workflow_1",
+          settings: {},
+          name: "Judge",
+          evaluatorId: "evaluator_judge",
+          evaluatorVersion: 1,
+          verdictEngine: null,
+        }),
+      });
+
+      const response = await doorOver(app)("/api/evaluations/evaluators/judge/evaluate");
+
+      expect(response.status).toBe(200);
+      expect(runs[0]).toMatchObject({ evaluatorId: "evaluator_judge", evaluatorVersion: 1 });
+    });
+  });
+
+  describe("given a monitor on a saved workflow evaluator", () => {
+    const monitor = {
+      id: "monitor-1",
+      name: "Judge",
+      checkType: "custom/workflow_1",
+      parameters: {},
+      enabled: true,
+      evaluatorId: "evaluator_judge",
+      evaluatorVersion: 1,
+    };
+    const publishedAsksNothing = async () =>
+      [{ id: "workflow_1", name: "Judge", versions: [{ dsl: { edges: [], nodes: [] } }] }] as never;
+
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("names the monitor's evaluator to the run", async () => {
+      const { app, runs } = appRecordingRuns({
+        findMonitorBySlug: async () => monitor,
+        listCustomEvaluators: publishedAsksNothing,
+        resolveSavedEvaluator: async () => ({ requiredFields: ["input"] }) as never,
+      });
+
+      const response = await doorOver(app)("/api/evaluations/judge-monitor/evaluate");
+
+      expect(response.status).toBe(200);
+      expect(runs[0]).toMatchObject({ evaluatorId: "evaluator_judge", evaluatorVersion: 1 });
+    });
+
+    /** @scenario "The evaluate API checks a workflow monitor's input against the version it runs" */
+    it("refuses a call missing a field the version it runs asks for", async () => {
+      const addressed: string[] = [];
+      const { app, runs } = appRecordingRuns({
+        findMonitorBySlug: async () => monitor,
+        listCustomEvaluators: publishedAsksNothing,
+        resolveSavedEvaluator: async ({ idOrSlug }) => {
+          addressed.push(idOrSlug);
+          return { requiredFields: ["context"] } as never;
+        },
+      });
+
+      const response = await doorOver(app)("/api/evaluations/judge-monitor/evaluate");
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(await response.json())).toContain("context");
+      expect(addressed).toEqual(["evaluator_judge:1"]);
+      expect(runs).toEqual([]);
+    });
+  });
+
   describe("given a monitor on an LLM judge evaluator whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("runs it with the monitor's judge engine", async () => {
@@ -102,6 +175,49 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       expect(response.status).toBe(200);
       expect(runs[0]?.verdictEngine).toEqual(FAILS_ON_TRUE);
+    });
+  });
+});
+
+describe("Feature: A guardrail run keeps LangWatch Instant on the single call", () => {
+  const monitor = {
+    id: "monitor-1",
+    name: "Rude",
+    checkType: "langevals/llm_boolean",
+    parameters: { prompt: "Return true when the output is rude" },
+    enabled: true,
+    evaluatorVersion: 1,
+  };
+
+  describe("given a guardrail evaluate call", () => {
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run the guardrail mark", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      const response = await doorOver(app)("/api/guardrails/rude-monitor/evaluate");
+
+      expect(response.status).toBe(200);
+      expect(runs[0]?.isGuardrail).toBe(true);
+    });
+
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run the mark when as_guardrail is set on the evaluate path", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      await doorOver(app)("/api/evaluations/rude-monitor/evaluate", { as_guardrail: true });
+
+      expect(runs[0]?.isGuardrail).toBe(true);
+    });
+  });
+
+  describe("given a plain evaluate call", () => {
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run no guardrail mark", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      await doorOver(app)("/api/evaluations/rude-monitor/evaluate");
+
+      expect(runs[0]).not.toHaveProperty("isGuardrail");
     });
   });
 });

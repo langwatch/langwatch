@@ -1,4 +1,5 @@
 import {
+  MONITOR_ERROR_RATE_WINDOW_MS,
   monitorErrorRateBuckets,
   type MonitorErrorRateCounts,
 } from "../../rules/monitor-error-rate.rules.ts";
@@ -10,6 +11,7 @@ import type {
 type RevisionState = {
   runs: Map<number, number>;
   errors: Map<number, number>;
+  setupErrors: Map<number, number>;
   messages: Map<number, Map<string, number>>;
   reported: boolean;
 };
@@ -21,6 +23,8 @@ function keyOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey): s
 /** The Redis counts in one process; a refusing twin stands in for an unreachable store. */
 export class MemoryMonitorErrorRateRepository implements MonitorErrorRateRepository {
   readonly #revisions = new Map<string, RevisionState>();
+  /** When each monitor's stable block was last sent, by `<projectId>:<monitorId>:<digest>`. */
+  readonly #stableBlocks = new Map<string, number>();
 
   private constructor(private readonly refuse: boolean) {}
 
@@ -32,6 +36,7 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     input: MonitorRevisionKey & {
       outcome: "processed" | "error";
       errorMessage?: string;
+      isSetupError?: boolean;
       now: number;
     },
   ): Promise<MonitorErrorRateCounts> {
@@ -42,6 +47,9 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     state.runs.set(newest, (state.runs.get(newest) ?? 0) + 1);
     if (input.outcome === "error") {
       state.errors.set(newest, (state.errors.get(newest) ?? 0) + 1);
+      if (input.isSetupError) {
+        state.setupErrors.set(newest, (state.setupErrors.get(newest) ?? 0) + 1);
+      }
       if (input.errorMessage) {
         const tallies = state.messages.get(newest) ?? new Map<string, number>();
         tallies.set(input.errorMessage, (tallies.get(input.errorMessage) ?? 0) + 1);
@@ -50,7 +58,19 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     }
     const sum = (counts: Map<number, number>) =>
       buckets.reduce((total, bucket) => total + (counts.get(bucket) ?? 0), 0);
-    return { runs: sum(state.runs), errors: sum(state.errors) };
+    return {
+      runs: sum(state.runs),
+      errors: sum(state.errors),
+      setupErrors: sum(state.setupErrors),
+    };
+  }
+
+  async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
+    const state = this.#state(input);
+    return monitorErrorRateBuckets(input.now).reduce(
+      (total, bucket) => total + (state.runs.get(bucket) ?? 0),
+      0,
+    );
   }
 
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
@@ -75,12 +95,44 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     this.#state(input).reported = false;
   }
 
+  async hasStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+    withinMs: number;
+  }): Promise<boolean> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    const sentAt = this.#stableBlocks.get(`${input.projectId}:${input.monitorId}:${input.digest}`);
+    return (
+      sentAt !== undefined &&
+      input.now - sentAt < Math.min(input.withinMs, MONITOR_ERROR_RATE_WINDOW_MS)
+    );
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    const key = `${input.projectId}:${input.monitorId}:${input.digest}`;
+    this.#stableBlocks.set(key, Math.max(this.#stableBlocks.get(key) ?? input.now, input.now));
+  }
+
   #state(input: MonitorRevisionKey): RevisionState {
     if (this.refuse) throw new Error("monitor error-rate store is unreachable");
     const key = keyOf(input);
     let state = this.#revisions.get(key);
     if (!state) {
-      state = { runs: new Map(), errors: new Map(), messages: new Map(), reported: false };
+      state = {
+        runs: new Map(),
+        errors: new Map(),
+        setupErrors: new Map(),
+        messages: new Map(),
+        reported: false,
+      };
       this.#revisions.set(key, state);
     }
     return state;

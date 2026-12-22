@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import {
   type GatewayA2aTargetWire,
   type GatewayConnectUpstream,
-  type parseVirtualKeyConfig,
+  parseVirtualKeyConfig,
   type GatewayBudget,
   type ModelProvider,
   type VirtualKey,
@@ -16,6 +16,7 @@ import {
   type GatewayResolvedBudget,
   effectiveBudgetPeriod,
   type GatewayBudgetResource,
+  GatewayHostedPriceTiersUnsupportedError,
 } from "@langwatch/gateway-contract";
 /**
  * The wire shapes the Go data plane reads, and the pure mapping from control-plane rows onto them.
@@ -30,6 +31,8 @@ import {
   type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { type Instant, toDate } from "@langwatch/time";
+
+import { keyScopesReachProject } from "./gateway-a2a-target.rules.ts";
 
 type GuardrailWire = {
   id: string;
@@ -664,18 +667,24 @@ export function langwatchModelsBundleWire({
         id: model.id,
         aliases: [...model.aliases],
         owned_by: "langwatch",
-        pricing:
-          model.listedPrice.unit === "tokens"
-            ? {
-                input_per_1m_tokens_usd: model.listedPrice.inputUsdPer1M,
-                output_per_1m_tokens_usd: model.listedPrice.outputUsdPer1M,
-                is_average: model.listedPrice.isAverage,
-                ...(model.listedPrice.routePricingVersion
-                  ? { pricing_version: model.listedPrice.routePricingVersion }
-                  : {}),
-              }
-            : { per_1m_characters_usd: model.listedPrice.usdPer1M, is_average: false },
+        pricing: hostedPricingWire(model),
       })),
+  };
+}
+
+/** A listed price as the gateway reads it; a tiered one is refused until the gateway reads them. */
+function hostedPricingWire({ id, listedPrice }: LangWatchHostedModel): HostedModelWire["pricing"] {
+  if (listedPrice.unit === "characters") {
+    return { per_1m_characters_usd: listedPrice.usdPer1M, is_average: false };
+  }
+  if (listedPrice.tiers) throw new GatewayHostedPriceTiersUnsupportedError(id);
+  return {
+    input_per_1m_tokens_usd: listedPrice.inputUsdPer1M,
+    output_per_1m_tokens_usd: listedPrice.outputUsdPer1M,
+    is_average: listedPrice.isAverage,
+    ...(listedPrice.routePricingVersion
+      ? { pricing_version: listedPrice.routePricingVersion }
+      : {}),
   };
 }
 
@@ -691,16 +700,18 @@ export const NO_PROVIDER_EXCLUSIONS = {
 
 /**
  * A key's bundle as it may serve: a LangWatch models key gets the hosted models and none of its
- * project's provider credentials or agent targets (ruling 2), keeping its budgets; others as built.
+ * project's provider credentials or agent targets (ruling 2), keeping its budgets; a customer key
+ * with LangWatch models on gets them beside its own reach (ADR-270); others as built.
  */
 export function confineToLangwatchModels({
-  vkId,
+  vk,
+  traceProject,
   payload,
-}: {
-  vkId: string;
-  payload: GatewayConfigPayload;
-}): GatewayConfigPayload {
-  if (!isLangwatchModelsKeyId(vkId)) return payload;
+}: ServedKey & { payload: GatewayConfigPayload }): GatewayConfigPayload {
+  if (!isLangwatchModelsKeyId(vk.id)) {
+    const models = servedLangwatchModels({ vk, traceProject });
+    return models.length === 0 ? payload : { ...payload, ...langwatchModelsBundleWire({ models }) };
+  }
   return {
     ...payload,
     ...langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }),
@@ -711,9 +722,26 @@ export function confineToLangwatchModels({
   };
 }
 
+/** A key and the trace project materialise resolved for it. */
+type ServedKey = { vk: VirtualKeyWithScopes; traceProject: { id: string; teamId: string } | null };
+
+/** LangWatch models on, and a trace project the key reaches to carry the calls (ADR-270). */
+function servesLangwatchModels({ vk, traceProject }: ServedKey): boolean {
+  if (!traceProject || !parseVirtualKeyConfig(vk.config).langwatchModels) return false;
+  return keyScopesReachProject({ vk, project: traceProject });
+}
+
+/** The LangWatch models a key serves; a customer key never gets PII, kept for Strict (ADR-270). */
+function servedLangwatchModels({ vk, traceProject }: ServedKey): readonly LangWatchHostedModel[] {
+  if (isLangwatchModelsKeyId(vk.id)) return LANGWATCH_HOSTED_MODELS;
+  if (!servesLangwatchModels({ vk, traceProject })) return [];
+  return LANGWATCH_HOSTED_MODELS.filter((model) => model.job !== "pii");
+}
+
 /** A LangWatch models key's extra version part: its served list, so a changed price moves it. */
-export function langwatchModelsVersionParts({ vkId }: { vkId: string }): string[] {
-  if (!isLangwatchModelsKeyId(vkId)) return [];
-  const served = JSON.stringify(langwatchModelsBundleWire({ models: LANGWATCH_HOSTED_MODELS }));
+export function langwatchModelsVersionParts(key: ServedKey): string[] {
+  const models = servedLangwatchModels(key);
+  if (models.length === 0) return [];
+  const served = JSON.stringify(langwatchModelsBundleWire({ models }));
   return [createHash("sha256").update(served).digest("hex").slice(0, 16)];
 }

@@ -1,4 +1,8 @@
-import { isQueueStagingClosed, type ExhaustedOutcome } from "@langwatch/group-queue";
+import {
+  isQueueStagingClosed,
+  isTenantBacklogFull,
+  type ExhaustedOutcome,
+} from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
@@ -395,6 +399,7 @@ export class ProjectionRouter<
           deduplication?: DeduplicationStrategy<EventType>;
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
+          onExhausted?: ExhaustedOutcome;
           spanAttributes: (event: EventType) => Record<string, string | number | boolean>;
         };
       }
@@ -412,6 +417,7 @@ export class ProjectionRouter<
           deduplication: subscriber.options?.deduplication,
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
+          onExhausted: subscriber.options?.onExhausted,
           spanAttributes: (event) => ({
             "subscriber.name": name,
             "event.type": event.type,
@@ -478,6 +484,7 @@ export class ProjectionRouter<
           options: {
             disabled: subscriber.options?.disabled,
             delay: subscriber.options?.delay,
+            onExhausted: subscriber.options?.onExhausted,
             deduplication:
               subscriber.options?.deduplication ??
               (subscriber.options?.makeJobId
@@ -1692,6 +1699,13 @@ export class ProjectionRouter<
           error,
           reason: "the queue's drain finished during shutdown; kept for re-drive",
         },
+        message,
+      );
+      return;
+    }
+    if (isTenantBacklogFull(error)) {
+      this.logger.warn(
+        { ...fields, error, reason: "the tenant's queue backlog is full; kept for re-drive" },
         message,
       );
       return;

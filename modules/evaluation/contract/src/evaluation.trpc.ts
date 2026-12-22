@@ -21,11 +21,15 @@ import {
 } from "./evaluation-trpc.schemas.ts";
 import {
   monitorPerformanceForProjectInputSchema,
+  onlineEvaluationBatchesInputSchema,
+  onlineEvaluationBatchesSchema,
   onlineEvaluationPerformanceSchema,
   onlineEvaluationResultsInputSchema,
   onlineEvaluationResultsSchema,
   onlineEvaluationSummariesInputSchema,
   onlineEvaluationSummariesSchema,
+  onlineEvaluationTopicsInputSchema,
+  onlineEvaluationTopicsSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
@@ -112,4 +116,14 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("getOnlineEvaluationResults")
   .withInput(onlineEvaluationResultsInputSchema)
   .withOutput(onlineEvaluationResultsSchema)
+
+  /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
+  .query("listOnlineEvaluationBatches")
+  .withInput(onlineEvaluationBatchesInputSchema)
+  .withOutput(onlineEvaluationBatchesSchema)
+
+  /** A topic clustering evaluation's topics, with the share another evaluation passed (ADR-262). */
+  .query("listOnlineEvaluationTopics")
+  .withInput(onlineEvaluationTopicsInputSchema)
+  .withOutput(onlineEvaluationTopicsSchema)
   .build();

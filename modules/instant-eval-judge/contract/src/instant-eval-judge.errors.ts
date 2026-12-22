@@ -46,22 +46,42 @@ export class InstantEvalFreeBudgetExhaustedError extends HandledError {
 }
 
 /**
+ * A judge call was paid but its priced fact could not be recorded after retries under its one
+ * request id, so it fails rather than report a cost the ledger never holds (ADR-174 decision 8).
+ */
+export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
+  declare readonly code: "instant_eval_spend_not_recorded";
+
+  constructor(options: { reasons?: readonly Error[] } = {}) {
+    super(
+      "instant_eval_spend_not_recorded",
+      "The judgement could not be recorded right now. Try again in a moment.",
+      { httpStatus: 503, fault: "platform", retryable: true, ...options },
+    );
+    this.name = "InstantEvalJudgeSpendNotRecordedError";
+  }
+}
+
+/**
  * The caller's stop, reaching a routed call after some of its legs were paid. Named as an abort
  * so every caller still treats it as a stop; it carries what those legs spent, to be billed.
  */
 export class InstantEvalJudgeStoppedError extends Error {
   readonly inputTokens: number;
+  readonly outputTokens: number;
   readonly costNanoUsd: number;
   /** What the caller was charged for those legs, once the judge recorded them. */
   readonly priceUsd: number | undefined;
 
   constructor({
     inputTokens,
+    outputTokens = 0,
     costNanoUsd,
     priceUsd,
     cause,
   }: {
     inputTokens: number;
+    outputTokens?: number;
     costNanoUsd: number;
     priceUsd?: number;
     cause: unknown;
@@ -69,7 +89,41 @@ export class InstantEvalJudgeStoppedError extends Error {
     super("The judgement was stopped by its caller after some of its calls were paid", { cause });
     this.name = "AbortError";
     this.inputTokens = inputTokens;
+    this.outputTokens = outputTokens;
     this.costNanoUsd = costNanoUsd;
     this.priceUsd = priceUsd;
+  }
+}
+
+/** Why the judge cannot use the gateway an operator asked for (ADR-190 decision 15). */
+export type InstantEvalGatewayProblem =
+  | "half_set"
+  | "base_url_not_https"
+  | "not_a_judging_host"
+  | "key_not_structural"
+  | "key_unreadable";
+
+const GATEWAY_PROBLEM_WORDS: Readonly<Record<InstantEvalGatewayProblem, string>> = {
+  half_set: "set both INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY, or neither",
+  base_url_not_https:
+    "INSTANT_EVAL_GATEWAY_BASE_URL must be an https URL, or the virtual key would travel in clear",
+  not_a_judging_host: "it is set on a host that does not run the judge; unset it there",
+  key_not_structural:
+    "the gateway shows the key as not found, revoked, or not minted with traceContent structural",
+  key_unreadable: "the gateway key could not be read (an outage, not a bad key)",
+};
+
+/**
+ * The gateway settings cannot be honoured. The judge logs it at error and keeps every gateway leg
+ * shut, never calling providers directly; it never stops the app from starting (ADR-190
+ * decision 15). The message never carries the key or the lookup's own error text.
+ */
+export class InstantEvalGatewayMisconfiguredError extends Error {
+  readonly problem: InstantEvalGatewayProblem;
+
+  constructor(problem: InstantEvalGatewayProblem) {
+    super(`Instant Evals gateway: ${GATEWAY_PROBLEM_WORDS[problem]}`);
+    this.name = "InstantEvalGatewayMisconfiguredError";
+    this.problem = problem;
   }
 }

@@ -287,7 +287,7 @@ cursor/gemini`, `langwatch instrument <tool>`, `langwatch whoami`,
   (org-admin-only via `organization:manage` permission, plus the
   governance flag). Wired to real `api.activityMonitor.{summary,
 spendByUser, ingestionSourcesHealth, recentAnomalies}` tRPC
-  procedures; **no mocked fixtures**: empty data renders a setup
+  procedures; **no mocked data**: empty data renders a setup
   checklist (publish a RoutingPolicy, connect an IngestionSource),
   data renders live cards + per-user table + source-health strip.
   Read-mostly daily-use surface; admin authoring lives at the

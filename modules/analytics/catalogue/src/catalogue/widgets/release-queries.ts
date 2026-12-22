@@ -233,8 +233,8 @@ GROUP BY after`;
 
 /**
  * Checks passed before and after the newest change, the after side reweighted to the before
- * side's topic mix, each check on its trace's time. Past the guard before_start is at or after
- * START - 7 days, so both reads restate it as a constant their dedup starts from (ADR-009).
+ * side's topic mix so a shift in what users ask is no regression. A check counts on its trace's
+ * time; the constant bounds follow from the windows, so each scan can use one (ADR-010).
  */
 export const ROLLOUT_CHECKS_SQL = `WITH ${AROUND_CHANGE}
 SELECT sum(before_passed) / nullIf(sum(before_judged), 0) AS before_rate,

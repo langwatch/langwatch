@@ -19,13 +19,13 @@ watching. Those runs reach Grafana and the logs only, never PostHog.
 
 ### Query runs (server, every run)
 
-| Signal                                                   | Where   | How                                                                                                | Why                                          |
-| -------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `lwql_queries_total{caller,outcome}`                     | Grafana | `LangWatchQLRunTelemetryService`, after each run ends                                              | how many runs, from where, and how many fail |
-| `lwql_query_duration_seconds{caller}`                    | Grafana | same                                                                                               | which callers are slow                       |
-| `lwql_rows_read{caller}`                                 | Grafana | same                                                                                               | which callers read the most data             |
-| `lwql_dashboard_widget_failures_total{template,outcome}` | Grafana | same, for a failed dashboard widget run that was not cancelled                                     | which stock widget keeps failing, and how    |
-| "LangWatchQL executed" / "failed" log line               | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code | find the run behind a slow or failing number |
+| Signal                                                   | Where   | How                                                                                                                      | Why                                                               |
+| -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `lwql_queries_total{caller,outcome,target}`              | Grafana | `LangWatchQLRunTelemetryService`, after each run ends; `target` is `shared` or `private`, the ClickHouse its route chose | how many runs, from where, on which ClickHouse, and how many fail |
+| `lwql_query_duration_seconds{caller}`                    | Grafana | same                                                                                                                     | which callers are slow                                            |
+| `lwql_rows_read{caller}`                                 | Grafana | same                                                                                                                     | which callers read the most data                                  |
+| `lwql_dashboard_widget_failures_total{template,outcome}` | Grafana | same, for a failed dashboard widget run that was not cancelled                                                           | which stock widget keeps failing, and how                         |
+| "LangWatchQL executed" / "failed" log line               | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code                       | find the run behind a slow or failing number                      |
 
 The Grafana board is `docs/langwatchql-queries-dashboard.json`. Its "Failed
 widget queries" tables list failed widget runs by project, newest first.
@@ -134,11 +134,12 @@ link does not send it again.
   change every module's events.
 - `dashboards.viewed.widget` also counts a card that is half visible only while
   the board lays out. If it looks high, require 500 ms on screen.
-- No sampling. Metrics add a fixed set of series per process (about 6 callers
-  times their outcomes and buckets, plus at most one widget-failure series per
-  stock widget and `custom`, times the outcomes). Of those, 79 widget-failure
-  series (78 stock widgets and `custom`, at `query_memory_exceeded`) are written
-  at 0 when the process starts. Log and PostHog volume grow with runs and board
+- No sampling. Metrics add a fixed set of series per process (9 callers,
+  `unnamed` included, times their outcomes, targets and buckets, plus at most
+  one widget-failure series per stock widget and `custom`, times the outcomes).
+  Of those, 97 at `query_memory_exceeded` are written at 0 when the process
+  starts: 79 widget-failure series (78 stock widgets and `custom`) and 18 run
+  series (9 callers on each of the 2 targets). Log and PostHog volume grow with runs and board
   views; measure after the first production week.
 
 ## Memory limit hits
@@ -150,8 +151,8 @@ A run over the profile's memory cap fails with code 241, counted as
 - **The alert (pending).** `sum(increase(lwql_queries_total{outcome="query_memory_exceeded"}[15m])) > 0`,
   a warning with no pending period. It will be a Grafana-managed rule; see
   "Not done yet". Each process writes every caller's `query_memory_exceeded`
-  series at 0 when its query telemetry starts, so the first hit shows as an
-  increase. A first hit landing before the first scrape shows no `increase()`,
+  series at 0, on both the `shared` and the `private` target, when its query
+  telemetry starts, so the first hit shows as an increase. A first hit landing before the first scrape shows no `increase()`,
   because the scraper never saw the 0.
 - **The daily count.** `lwql_dashboard_widget_failures_total{template,outcome}`
   counts every failed dashboard widget run, memory limit or any other code.

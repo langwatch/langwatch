@@ -177,6 +177,10 @@ export interface AuthApi {
   findDialableIdentityProviderOrigins(): string[];
   /** The social providers this deployment mounted, by the id the sign-in rail dials. */
   findMountedSocialMethodIds(): string[];
+  /** The mounted ones offered now: out of any release flag, read per call (ADR-268 v4). */
+  findOfferedSocialMethodIds(): Promise<string[]>;
+  /** The mounted ones a release flag still holds back, read per call (ADR-268 v4). */
+  findHeldBackSocialMethodIds(): Promise<string[]>;
   /**
    * The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose
    * actor is not the session's user, or a session that is gone, reads as none.

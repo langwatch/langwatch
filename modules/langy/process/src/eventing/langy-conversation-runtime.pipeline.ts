@@ -14,7 +14,7 @@ import type {
 } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { LangyWorker } from "../channels/langy-worker.channel.ts";
+import type { LangyTurnHolder, LangyWorker } from "../channels/langy-worker.channel.ts";
 import type { LangySessionKeyService } from "../features/session-key/services/langy-session-key.service.ts";
 import { RedisLangyEffectRepository } from "../repositories/redis/redis.langy-effect.repository.ts";
 import type { LangyTokenBufferRedisRepository } from "../repositories/redis/redis.langy-token-buffer.repository.ts";
@@ -52,8 +52,15 @@ import {
   type LangyWebPushSubscriberDeps,
 } from "./langy-web-push.subscriber.ts";
 
-/** The two command senders this pipeline's own effects need back. */
+/** The command senders this pipeline's own effects need back. */
 interface RedisLangyConversationRuntimeRepository {
+  recordTurnHandoff(data: {
+    tenantId: string;
+    occurredAt: number;
+    conversationId: string;
+    turnId: string;
+    token: string;
+  }): Promise<void>;
   failAgentResponse(data: {
     tenantId: string;
     occurredAt: number;
@@ -88,9 +95,13 @@ interface EventingLangyConversationAdapterOptions {
   broadcast: LangyConversationUpdateChannel;
   /** Postgres-authoritative logical-send receipts and active-turn claims. */
   admissions: Pick<LangyTurnAdmissionCapability, "confirmAccepted" | "release">;
-  buffer: Pick<LangyTokenBufferRedisRepository, "liveness" | "appendStatus" | "markError">;
+  buffer: Pick<
+    LangyTokenBufferRedisRepository,
+    "liveness" | "appendStatus" | "markError" | "markEnd"
+  >;
   handoffStore: Pick<LangyTurnHandoffRedisRepository, "read" | "stash" | "isStopped">;
   worker: LangyWorker;
+  turnHolder: LangyTurnHolder;
   titleGenerator: LangyTitleGenerator;
   sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke">;
   /** The folder's owed connect turn (ADR-129); presence is read at handle time. */
@@ -115,6 +126,15 @@ export class EventingLangyConversationAdapter {
   ): EventingLangyConversationAdapter {
     return new EventingLangyConversationAdapter(options);
   }
+
+  private readonly recordHandoff = new Deferred<
+    (args: {
+      projectId: string;
+      conversationId: string;
+      turnId: string;
+      token: string;
+    }) => Promise<void>
+  >("langyRecordTurnHandoff");
 
   private readonly failTurn = new Deferred<
     (args: {
@@ -144,8 +164,7 @@ export class EventingLangyConversationAdapter {
     const effectPorts = RedisLangyEffectRepository.create({
       handoffStore: options.handoffStore,
       worker: options.worker,
-      mintSessionKey: ({ userId, projectId, organizationId, conversation }) =>
-        options.sessionKeys.mintForUser({ userId, projectId, organizationId, conversation }),
+      mintSessionKey: (input) => options.sessionKeys.mintForUser(input),
       revokeSessionKey: ({ apiKeyId, projectId }) =>
         options.sessionKeys.revoke({ apiKeyId, projectId }),
       titleGenerator: options.titleGenerator,
@@ -189,8 +208,10 @@ export class EventingLangyConversationAdapter {
       buffer: options.buffer,
       conversations: conversationReader,
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },
-      worker: options.worker,
+      turnDispatch: effectPorts.workerDispatch,
+      recordHandoff: { recordTurnHandoff: (args) => this.recordHandoff.fn(args) },
       handoffStore: options.handoffStore,
+      turnHolder: options.turnHolder,
     });
     const broadcastSubscriber = createLangyConversationUpdateBroadcastSubscriber({
       broadcast: options.broadcast,
@@ -243,6 +264,15 @@ export class EventingLangyConversationAdapter {
   }
 
   connectCommands(commands: RedisLangyConversationRuntimeRepository): void {
+    this.recordHandoff.resolve(({ projectId, conversationId, turnId, token }) =>
+      commands.recordTurnHandoff({
+        tenantId: projectId,
+        occurredAt: nowInstant().epochMilliseconds,
+        conversationId,
+        turnId,
+        token,
+      }),
+    );
     this.failTurn.resolve((args) =>
       commands.failAgentResponse({
         tenantId: args.projectId,

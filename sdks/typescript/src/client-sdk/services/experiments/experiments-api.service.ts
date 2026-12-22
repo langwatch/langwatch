@@ -254,6 +254,39 @@ export interface ExperimentRunResultsResponse {
   completeness?: ExperimentRunCompleteness;
 }
 
+/** `GET /api/v1/experiments/{experiment}/runs/{runId}/feedback`, asked under experiments:view. */
+export interface ExperimentRunFeedbackResponse {
+  /** Only verdicts on outputs the run still holds, newest first. */
+  feedback: ExperimentResultFeedback[];
+  /** More verdicts exist than the server read; the newest are returned. */
+  isTruncated: boolean;
+}
+
+/**
+ * How far a run's verdicts were read: all of them, only the newest (the server caps a read), or
+ * none because the read failed or the key may not see them.
+ */
+export type ExperimentFeedbackStatus = "complete" | "truncated" | "unavailable";
+
+/** One person's thumb, and comment, on one output of a run. */
+export interface ExperimentResultFeedback {
+  id: string;
+  /** The run row of an output with no trace; a traced output is named by `traceId`. */
+  rowIndex: number;
+  targetId: string;
+  traceId: string | null;
+  verdict: "up" | "down";
+  comment: string | null;
+  /** The label the author gave the output, such as "Wrong tone"; null when none. */
+  category: string | null;
+  /** Null once the author's account is erased. */
+  author: { id: string; name: string | null } | null;
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Epoch milliseconds. */
+  updatedAt: number;
+}
+
 /** What is stored of a run against what the run reported; `expected` is null when unreported. */
 export interface ExperimentRunCompleteness {
   complete: boolean;
@@ -351,6 +384,9 @@ export class ExperimentsApiServiceError extends Error {
   }
 }
 
+/** How long the optional verdicts read may take before the results return without them. */
+const FEEDBACK_READ_TIMEOUT_MS = 15_000;
+
 export class ExperimentsApiService {
   private readonly apiClient: LangwatchApiClient;
 
@@ -373,14 +409,16 @@ export class ExperimentsApiService {
   private async getUndeclaredEndpoint<T>({
     path,
     operation,
+    signal,
   }: {
     path: string;
     operation: string;
+    signal?: AbortSignal;
   }): Promise<T> {
     type UntypedClient = {
       GET: (
         path: string,
-        init?: { parseAs?: "json" },
+        init?: { parseAs?: "json"; signal?: AbortSignal },
       ) => Promise<{ data?: unknown; error?: unknown; response: Response }>;
     };
 
@@ -388,6 +426,7 @@ export class ExperimentsApiService {
     try {
       result = await (this.apiClient as unknown as UntypedClient).GET(path, {
         parseAs: "json",
+        signal,
       });
     } catch (error) {
       this.handleApiError(operation, error);
@@ -705,6 +744,65 @@ export class ExperimentsApiService {
       });
     }
     return body;
+  }
+
+  /**
+   * People's thumbs and comments on the outputs a run still holds. `experiment` is the
+   * experiment's slug or id.
+   */
+  async getRunFeedback({
+    experiment,
+    runId,
+    signal,
+  }: {
+    experiment: string;
+    runId: string;
+    signal?: AbortSignal;
+  }): Promise<ExperimentRunFeedbackResponse> {
+    const path =
+      `/api/v1/experiments/${encodeURIComponent(experiment)}` +
+      `/runs/${encodeURIComponent(runId)}/feedback`;
+    return this.getUndeclaredEndpoint<ExperimentRunFeedbackResponse>({
+      path,
+      operation: `get feedback for run "${runId}"`,
+      signal,
+    });
+  }
+
+  /**
+   * A run's verdicts for its result rows, never failing the read of the results themselves:
+   * a refused, failed or late read (past `timeoutMs`) answers none, marked unavailable.
+   */
+  async readRunFeedback({
+    experiment,
+    runId,
+    timeoutMs = FEEDBACK_READ_TIMEOUT_MS,
+  }: {
+    experiment: string;
+    runId: string;
+    timeoutMs?: number;
+  }): Promise<{ feedback: ExperimentResultFeedback[]; status: ExperimentFeedbackStatus }> {
+    const unavailable = { feedback: [], status: "unavailable" as const };
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<typeof unavailable>((resolve) => {
+      timer = setTimeout(() => {
+        abort.abort();
+        resolve(unavailable);
+      }, timeoutMs);
+    });
+    const read = this.getRunFeedback({ experiment, runId, signal: abort.signal }).then(
+      (answer) => ({
+        feedback: answer.feedback,
+        status: answer.isTruncated ? ("truncated" as const) : ("complete" as const),
+      }),
+      () => unavailable,
+    );
+    try {
+      return await Promise.race([read, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

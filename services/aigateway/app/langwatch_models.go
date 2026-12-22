@@ -65,17 +65,26 @@ func errOperationUnsupported(ctx context.Context, model string) error {
 }
 
 // refuseHostedModelsCall answers what the gateway itself knows about a
-// LangWatch models call before it reaches the door: only a LangWatch key may
-// make one, System One and Decisions do not stream, and they name a model the
-// key holds.
+// LangWatch models call before it reaches the door: a LangWatch key makes any,
+// a virtual key only System One and Decisions on a model its config serves
+// (ADR-270); it carries no Idempotency-Key (replay has no stored answer yet, so
+// a retry would run and charge again), and the question routes do not stream.
 func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call HostedCall) error {
-	if !bundle.LangWatchModelsOnly {
+	routeName, asksQuestions := questionRouteNames[call.Operation]
+	if !bundle.LangWatchModelsOnly && !asksQuestions {
 		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
-			"message": "LangWatch models are called with a LangWatch API key, not a virtual key",
-			"fault":   "customer",
+			"message": "a virtual key calls LangWatch models on System One and Decisions only; " +
+				"this route takes a LangWatch API key",
+			"fault": "customer",
 		})
 	}
-	routeName, asksQuestions := questionRouteNames[call.Operation]
+	if call.IdempotencyKey != "" {
+		return herr.New(ctx, domain.ErrOperationUnsupported, herr.M{
+			"message": "Idempotency-Key is not supported on LangWatch models yet: every call runs and is " +
+				"charged on its own; send the call without it",
+			"fault": "customer",
+		})
+	}
 	if !asksQuestions {
 		return nil
 	}
@@ -96,10 +105,11 @@ func refuseHostedModelsCall(ctx context.Context, bundle *domain.Bundle, call Hos
 		})
 	}
 	if _, ok := bundle.Config.HostedModel(head.Model); !ok {
-		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
-			"message": "model " + head.Model + " is not a LangWatch model this key can call",
-			"fault":   "customer",
-		})
+		message := "model " + head.Model + " is not a LangWatch model this key can call"
+		if !bundle.LangWatchModelsOnly {
+			message += ": switch LangWatch models on for the key, and give it a trace project it reaches"
+		}
+		return herr.New(ctx, domain.ErrModelNotAllowed, herr.M{"message": message, "fault": "customer"})
 	}
 	return nil
 }

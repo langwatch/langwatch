@@ -146,8 +146,8 @@ describe("AgentConnectorEditorDrawer", () => {
   });
 
   describe("given a saved connector stored with a fixtures dataset and fixture types", () => {
-    /** @scenario "The connector editor offers no fixtures dataset or fixture types, and saved ones are kept on save" */
-    it("offers neither and writes both back on save", async () => {
+    /** @scenario "The connector editor offers no fixtures dataset or fixture types, and a save drops stored ones" */
+    it("offers neither and saves the config without them", async () => {
       const user = userEvent.setup();
       const config = {
         ...SAVED_CONNECTOR.config,
@@ -172,7 +172,7 @@ describe("AgentConnectorEditorDrawer", () => {
         projectId: "test-project",
         id: SAVED_CONNECTOR.id,
         name: "Shop connector",
-        config,
+        config: SAVED_CONNECTOR.config,
       });
     });
   });

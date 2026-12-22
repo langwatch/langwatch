@@ -188,34 +188,38 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     And repeated's count is above 0, as every seeded trace loops
 
   @unit
-  Scenario: The spend comparison and rollout checks keep exact counts in a shape that bounds their memory
+  Scenario: The spend comparison keeps exact counts in a shape that bounds its memory
     Given ck-kpis/spend and cost-verdict/spend, which count conversations in both periods
-    And ship-rollout/checks, which counts checks on the traces before and after the newest change
     Then neither counts with uniq, uniqExact or any other distinct-count state
-    And the spend comparison groups by the conversation key, each trace by its first row, then counts the groups of each period
-    And the checks' evaluation read is bounded below by the period's start less 7 days, beside before_start
+    And each groups by the conversation key, each trace by its first row, then counts the groups of each period
 
   @integration
-  Scenario: The spend comparison and rollout checks return main's rows
+  Scenario: The spend comparison returns main's rows
     Given a conversation with a trace in each period, one with two traces and a Langy trace, a trace whose anchor moved and one before both periods
-    And a release with checks in both windows, a trace with a row in each, a check with no trace row and one before before_start
-    And a release an hour into its week, with a check just after before_start and one just before it
-    When the spend comparison and the rollout checks run in main's form, frozen before the rewrite, and in the shipped form under each source list
+    When the spend comparison runs in main's form, frozen before the rewrite, and in the shipped form under each source list
     Then both return the same row over each week, an empty one included
-    And a conversation counts once in each period it has a trace in, and a trace with two rows counts its check on each, as main's join did
+    And a conversation counts once in each period it has a trace in
 
   @integration
-  Scenario: The spend comparison and rollout checks peak well below their earlier form at production's cap
-    Given 2.5M conversations in each period and a release with 3M evaluations months before it, under production's 1 GB cap
-    When ck-kpis/spend and ship-rollout/checks run 5 times in main's form and 5 times in the shipped form
+  Scenario: The rollout checks keep to the windows around the newest change
+    Given a release with checks in both windows, a trace with a row in each, a check with no trace row and one before before_start
+    And a release an hour into its week, with a check just after before_start and one just before it
+    When ship-rollout/checks runs
+    Then it counts the check just after before_start and not the one just before it
+    And a trace with a row in each window counts its check in both, and a check with no trace row counts in neither
+    And a Langy trace's check counts only when the source list names Langy
+    And an empty week returns no checks and no rate
+
+  @integration
+  Scenario: The spend comparison peaks well below its earlier form at production's cap
+    Given 2.5M conversations in each period, under production's 1 GB cap
+    When ck-kpis/spend runs 5 times in main's form and 5 times in the shipped form
     Then the shipped form answers every run below the cap
-    And the checks' evaluation read goes to its floored twin, which main's never reached
     And each of main's runs answers or stops at the memory limit
-    And each query's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
+    And its median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
 
   @integration
-  Scenario: The spend comparison and rollout checks in the shipped form return the seed's exact counts
+  Scenario: The spend comparison in the shipped form returns the seed's exact counts
     Given the same seed
-    When ck-kpis/spend and ship-rollout/checks run in the shipped form
-    Then the spend comparison counts each period's 2.5M conversations and its priced cost exactly
-    And the rollout checks count each week's scored checks around the release, three in four passed
+    When ck-kpis/spend runs in the shipped form
+    Then it counts each period's 2.5M conversations and its priced cost exactly

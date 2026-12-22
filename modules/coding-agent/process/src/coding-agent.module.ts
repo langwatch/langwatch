@@ -6,6 +6,7 @@ import {
 import type { CodingAgentApi, CodingAgentServerConfig } from "@langwatch/coding-agent-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import {
+  defineMigrationStep,
   defineProjectionReplayStep,
   type LaneReplayer,
   type MigrationStep,
@@ -19,6 +20,8 @@ import { CODING_AGENT_SESSION_PROJECTION_NAME } from "./eventing/coding-agent-se
 import { codingAgentTraceErasureEventing } from "./eventing/coding-agent-trace-erasure.pipeline.ts";
 import { CODING_AGENT_ID_INDEXES } from "./repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { codingAgentRepositories } from "./repositories/coding-agent-repositories.registry.ts";
+import type { CodingAgentSessionDeclarationsRepository } from "./repositories/coding-agent-session-declarations.repository.ts";
+import { CodingAgentSessionDeclarationsFillService } from "./services/coding-agent-session-declarations-fill.service.ts";
 import { codingAgentV1Rest } from "./transport/coding-agent-v1.rest.ts";
 import { codingAgentRest, codingAgentRollupRest } from "./transport/coding-agent.rest.ts";
 import { codingAgentTrpcTransport } from "./transport/coding-agent.trpc.ts";
@@ -53,6 +56,31 @@ export function longContextCostReplaySteps({
       replayer,
     }),
   ];
+}
+
+/**
+ * Copies the session events older than 00143's view into the declarations LangWatchQL joins,
+ * then marks each ClickHouse target filled; LangWatchQL reads the copy only once it is marked.
+ */
+export function sessionDeclarationsFillStep({
+  declarations,
+}: {
+  declarations: CodingAgentSessionDeclarationsRepository;
+}): MigrationStep {
+  return defineMigrationStep({
+    id: "coding-agent:fill-session-declarations",
+    kind: "data",
+    mode: "background",
+    description:
+      "Copies the prompts and attribute declarations of older coding agent sessions into the table LangWatchQL joins, then marks it filled on each ClickHouse target.",
+    run: ({ checkpoint, dryRun, signal }) =>
+      CodingAgentSessionDeclarationsFillService.create({ declarations }).fill({
+        dryRun,
+        signal,
+        resumeFrom: checkpoint.resumeFrom,
+        onProgress: (progress) => checkpoint.save({ report: progress }),
+      }),
+  });
 }
 
 export const codingAgentProcessModule: PublishedProcessModule<
@@ -96,7 +124,10 @@ export const codingAgentProcessModule: PublishedProcessModule<
       };
     },
   })
-  .withMigrations(({ replayer }) => longContextCostReplaySteps({ replayer }))
+  .withMigrations(({ replayer, repositories }) => [
+    ...longContextCostReplaySteps({ replayer }),
+    sessionDeclarationsFillStep({ declarations: repositories.sessionDeclarations }),
+  ])
   .withIdIndexes(CODING_AGENT_ID_INDEXES, {
     after: ["suite:fill-id-indexes"],
     description:

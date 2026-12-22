@@ -4,6 +4,8 @@
 
 **Status:** Proposed. Superseded in part by [ADR-230](./230-scenario-fixtures-are-dropped.md): fixture entities, `$ref` links and schema-default filling are dropped.
 
+**Historical note (2026-12-14):** the connector config's fixture fields, `fixturesDatasetId` and `fixtureTypes`, were removed per the [ADR-230 amendment](./230-scenario-fixtures-are-dropped.md). Lines below that describe them as current are marked superseded; the rest of this record is kept as written.
+
 **User flow:**
 
 1. A developer declares setup inputs in SDK code, or points the Connector at that code.
@@ -15,7 +17,7 @@
 Test data reaches an agent two ways today:
 
 - **Connected agents (ADR-128, ADR-180):** the SDK registers hooks and flat scalar parameters (`modules/agent/contract/src/connected-agent.protocol.ts:74-84`).
-- **The Scenario Connector (ADR-194, PR 10248):** pasted setup, call and teardown code, plus a hand-typed `fixtureTypes` schema (`config/connector.ts:177-262`) with its own editor.
+- **The Scenario Connector (ADR-194, PR 10248):** pasted setup, call and teardown code, plus a hand-typed `fixtureTypes` schema (`config/connector.ts:177-262`) with its own editor. (Superseded: the `fixtureTypes` field was removed on 2026-12-14.)
 
 That makes two schemas, two editors and three fillers: the SDK, the run (`fillDeclaredFixtures`, `modules/scenario/contract/src/features/run/run-parameters.ts`) and the browser preview (`modules/scenario/browser/src/model/agent-testing/cases/scenario-parameter-draft.ts:11,50`). The product owner's direction: inputs "can/should be defined in code ... and then interpreted by the platform for the UI"; a separate fixtures area and pasted blobs of code are both "probably a mistake"; "connector == sdk".
 
@@ -32,7 +34,7 @@ We will have one contract.
 7. **Refusal.** Saved values that fail the live schema refuse the run before setup; the run page names the fields and offers "Re-save inputs". The hash is only a per-(scenario, agent) "schema changed" hint.
 8. **Show everything.** The run page shows the filled input, state and teardown result, and a hosted run links to its code version. Offline, the form reads "schema from <time>".
 9. **The Connector is the same SDK code, hosted by LangWatch**, for teams without a server: no pasted code, no second schema.
-10. **Migration.** Existing connectors' `fixtureTypes` stay readable as a derived schema. Once hosting ships, the fixture-types editor goes, and pasted setup/teardown is frozen: it still runs and carries a "legacy, read-only" badge.
+10. **Migration.** Existing connectors' `fixtureTypes` stay readable as a derived schema. (Superseded: the field was removed on 2026-12-14; a stored config that carries it still loads and drops the key on its next save.) Once hosting ships, the fixture-types editor goes, and pasted setup/teardown is frozen: it still runs and carries a "legacy, read-only" badge.
 
 The schema also drives the run dialog, run drawer, public API (values in, filled input out) and generated docs.
 
@@ -78,7 +80,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 
 - `connector-fixture-types-editor.tsx`, `model/fixture-type-rows.ts`, `fixtureTypes` editing in `connector-form.ts`;
 - `fillFixture`, `fillDeclaredFixtures`, `assertFixtureReferencesResolve`, `assertScenarioFixturesFitDeclaredTypes`;
-- the preview fill in `scenario-parameter-draft.ts`. (`readConnectorFixtureTypes` stays for migration.)
+- the preview fill in `scenario-parameter-draft.ts`. (`readConnectorFixtureTypes` stays for migration. Superseded: the fixture fields were removed on 2026-12-14.)
 
 ## Slices (one PR each, nothing frozen before its replacement ships)
 
@@ -106,7 +108,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 2. How is a secret field marked?
 3. Is the pasted call block frozen too?
 4. Does the Go SDK join?
-5. When are legacy `fixtureTypes` deleted?
+5. When are legacy `fixtureTypes` deleted? (Answered: removed on 2026-12-14, per the ADR-230 amendment.)
 
 ## References
 

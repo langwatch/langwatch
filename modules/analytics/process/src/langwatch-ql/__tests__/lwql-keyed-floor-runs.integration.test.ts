@@ -13,10 +13,7 @@ import { LangWatchQLViewProvisioningService } from "../../features/provisioning/
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
-import {
-  LWQL_KEYED_FLOOR_FLAG,
-  LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
-} from "../../rules/lwql-view-dedup-shape.rules.ts";
+import { LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG } from "../../rules/lwql-view-dedup-shape.rules.ts";
 import {
   type LangWatchQLClickHouseHarness,
   measureQuery,
@@ -159,13 +156,12 @@ describe("given runs and sessions whose time column moves between versions", () 
   let asTenantA: ClickHouseClient;
   let asTenantB: ClickHouseClient;
 
-  /** Off, only release_lwql_keyed_floor is on: that flag opens traces alone, never these views. */
   const send = ({ sql, moreViews }: { sql: string; moreViews: boolean }) =>
     floorLangWatchQLDedup({
       sql,
       database,
       views: VIEWS,
-      keyedFloor: new Set([moreViews ? LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG : LWQL_KEYED_FLOOR_FLAG]),
+      keyedFloor: new Set(moreViews ? [LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG] : []),
     });
 
   async function count(sql: string): Promise<number> {

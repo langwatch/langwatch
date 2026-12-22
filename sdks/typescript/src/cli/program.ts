@@ -4609,13 +4609,24 @@ function registerTriggerCommands(program: Command): void {
       .description("Create a new trigger (automation)")
       .requiredOption(
         "--action <action>",
-        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK",
+        "Trigger action: SEND_EMAIL, ADD_TO_DATASET, ADD_TO_ANNOTATION_QUEUE, SEND_SLACK_MESSAGE, SEND_WEBHOOK, ADD_LABEL",
       )
-      .option("--action-params <json>", "Delivery configuration for the chosen action, as JSON")
+      .option(
+        "--action-params <json>",
+        'Delivery configuration for the chosen action, as JSON. ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
+      )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(
         "--filter-query <query>",
         "Trace query in the syntax the traces view uses, e.g. status:error. Supersedes --filters",
+      )
+      .option(
+        "--query <sql>",
+        "One LangWatchQL statement the trigger matches by, e.g. \"SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0\". The whole condition: send no --filters or --filter-query with it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation this trigger follows up on; its --query must read that evaluation's results",
       )
       .option(
         "--custom-graph-id <id>",
@@ -4624,6 +4635,10 @@ function registerTriggerCommands(program: Command): void {
       .option(
         "--graph-alert <json>",
         'The rule an alert fires by, as JSON: {"seriesName":"...","operator":"gt|gte|lt|lte|eq","threshold":0.5,"timePeriod":5} (minutes: 1, 5, 15, 30, 60, 1440)',
+      )
+      .option(
+        "--value-alert <json>",
+        'The rule an alert on the --query value fires by, as JSON: {"operator":"gt|gte|lt|lte|eq","threshold":0.2,"timePeriod":60,"minResults":20,"cooldownMinutes":60}. The query selects a number AS value and reads the dashboard period parameters',
       )
       .option(
         "--report <json>",
@@ -4651,6 +4666,8 @@ function registerTriggerCommands(program: Command): void {
         actionParams?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         message?: string;
         alertType?: string;
         slackWebhook?: string;
@@ -4658,6 +4675,7 @@ function registerTriggerCommands(program: Command): void {
         slackChannel?: string;
         customGraphId?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -4680,8 +4698,20 @@ function registerTriggerCommands(program: Command): void {
         "Trace query in the syntax the traces view uses. An empty value clears it",
       )
       .option(
+        "--query <sql>",
+        "A new LangWatchQL statement the trigger matches by. An empty value clears it",
+      )
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation it follows up on. An empty value clears it",
+      )
+      .option(
         "--graph-alert <json>",
         "The rule an alert fires by, as JSON (only for an automation that is already an alert)",
+      )
+      .option(
+        "--value-alert <json>",
+        "The rule an alert on the query's value fires by, as JSON (only with a query that selects AS value)",
       )
       .option(
         "--report <json>",
@@ -4709,10 +4739,13 @@ function registerTriggerCommands(program: Command): void {
         alertType?: string;
         filters?: string;
         filterQuery?: string;
+        query?: string;
+        monitorId?: string;
         actionParams?: string;
         slackConnection?: string;
         slackChannel?: string;
         graphAlert?: string;
+        valueAlert?: string;
         report?: string;
       },
     ) => {
@@ -6791,6 +6824,32 @@ async function runIngestAttributes(
   }
 }
 
+async function runIngestContext(options: {
+  sessionId?: string;
+  agent?: string;
+  settle?: string;
+  callPid?: string;
+}): Promise<void> {
+  try {
+    const { runContextProcess, settleContextDeclaration } =
+      await import("./commands/ingestion/context.js");
+    const { settle, sessionId, callPid } = options;
+    if (settle && sessionId) {
+      const pid = Number(callPid);
+      await settleContextDeclaration({
+        ref: settle,
+        sessionId,
+        callPid: Number.isInteger(pid) && pid > 1 ? pid : undefined,
+      });
+      return;
+    }
+    await runContextProcess(options);
+  } catch {
+    // Never break the session the agent runs this from.
+    void 0;
+  }
+}
+
 function registerIngestCaptureCommands(ingestCmd: Command): void {
   // `langwatch ingest codex` — recover codex conversation content. Codex
   // itself runs this after every completed turn (via its `notify` setting,
@@ -6895,16 +6954,10 @@ function registerIngestCaptureCommands(ingestCmd: Command): void {
       .option(
         "--agent <tool>",
         `the agent the session belongs to: ${sessionContextHookArguments().join(", ")}`,
-      ),
-  ).action(async (options: { sessionId?: string; agent?: string }) => {
-    try {
-      const { runContextProcess } = await import("./commands/ingestion/context.js");
-      await runContextProcess(options);
-    } catch {
-      // Never break the session the agent runs this from.
-      void 0;
-    }
-  });
+      )
+      .addOption(new Option("--settle <ref>").hideHelp())
+      .addOption(new Option("--call-pid <pid>").hideHelp()),
+  ).action(runIngestContext);
 
   // `langwatch ingest attributes`: a tool declares the custom attributes of the
   // turns that follow (the conversation or channel a message came from), for a

@@ -1,3 +1,7 @@
+import {
+  EVALUATION_REPORTED_EVENT_TYPE,
+  evaluationReportedEventDataSchema,
+} from "@langwatch/evaluation-contract";
 /**
  * Topic clustering's pipeline, ported from main's deleted `PrismaTopicServerInstallerRepository`:
  * the app builds the definition, and the senders are bound back to it once registered.
@@ -21,6 +25,7 @@ import type { TopicModule } from "../app/topic.app.ts";
 import type { TopicRepositories } from "../repositories/topic.repositories.ts";
 import { TOPIC_CLUSTERING_PROCESS_NAME } from "../rules/topic-clustering-process.rules.ts";
 import type { TopicClusteringBootstrapService } from "../services/topic-clustering-bootstrap.service.ts";
+import type { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import {
   type TopicClusteringRunHistoryData,
   TopicClusteringRunHistoryFoldProjection,
@@ -80,6 +85,8 @@ interface TopicClusteringProcessingPipelineDeps {
   seeds: TopicClusteringSeeds;
   /** Asserts a project's clustering schedule when trace records one of its milestones. */
   bootstrap: Pick<TopicClusteringBootstrapService, "bootstrap">;
+  /** Lands the default topic evaluation's results on the topic model and TopicId (ADR-266). */
+  evaluationTopics: Pick<TopicEvaluationAssignmentService, "assign">;
 }
 
 /** The topic_clustering_processing pipeline definition itself, built once per deps. */
@@ -141,6 +148,25 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
       eventType: TRACE_RECEIVED_EVENT_TYPE,
       data: traceReceivedEventDataSchema.pick({ projectId: true }),
       handle: ({ projectId }) => deps.bootstrap.bootstrap({ projectId }),
+    })
+    // The readers read the default topic evaluation's topics through the topic model and TopicId.
+    .withPeerSubscriber("topicDefaultEvaluationAssignment", {
+      eventType: EVALUATION_REPORTED_EVENT_TYPE,
+      data: evaluationReportedEventDataSchema.pick({
+        evaluatorId: true,
+        evaluatorType: true,
+        traceId: true,
+        status: true,
+        label: true,
+        origin: true,
+      }),
+      handle: (result, context) =>
+        deps.evaluationTopics.assign({
+          projectId: context.tenantId,
+          eventId: context.eventId,
+          occurredAt: context.occurredAt,
+          result,
+        }),
     });
   return (deps.retention ? pipeline.withRetention(deps.retention) : pipeline).build();
 };

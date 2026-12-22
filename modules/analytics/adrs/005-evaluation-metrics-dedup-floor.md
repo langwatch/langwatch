@@ -112,6 +112,22 @@ memory (code 241) on a tenant with long history. The view's `FINAL` dedup needs 
    window's end: a lower bound is all the twin is given, and the extra sessions only cost their own
    declarations.
 
+## Amendment 2026-12-14: one row per declaration
+
+The relation above held each session's declarations as arrays, copied onto every row it joined, so
+memory grew with the square of a session (code 241 at 2,000 turns). It now has one row per
+declaration: its set, `TimeUnixMs` when it takes effect and `Until` when the next one does (NULL for
+the last). The `ON` adds `declared.TimeUnixMs <= src.TimeUnixMs AND src.TimeUnixMs < Until`, a NULL
+`Until` matching every later row; a row no declaration governs keeps the set stored on it. A start
+moves back only to a prompt later than the previous declaration, and a missing prompt never moves
+one, so starts never decrease, the intervals never overlap and no row joins two. The twin keeps only
+declarations whose `Until` is after the bound or NULL: any other one ends before every row the
+caller's bound keeps.
+
+Both relations the view joins take this form: the session events, and coding-agent's declarations
+copy, read `FINAL` once it is filled (decision 9 of the amendment "a FINAL view floors before the
+merge").
+
 ## Amendment 2026-12-11: a keyed floor reuses the hashed set
 
 A view whose floor column can fall between versions (`traces`, `evaluations`, `simulations`,
@@ -121,3 +137,56 @@ grain) rather than on the grain and version. Decision 2's monotonicity is not ne
 `traces` is behind `release_lwql_keyed_floor`; the other three are behind
 `release_lwql_keyed_floor_more_views`, off until a memory measurement. Reasoning and
 measurements: ADR-006, amendment 2026-12-11.
+2026-12-14: the owner asked for no switch; `release_lwql_keyed_floor` is deleted and traces' keyed
+floor is always on; `release_lwql_keyed_floor_more_views` still gates the other keyed views.
+
+## Amendment 2026-12-14: a FINAL view floors before the merge
+
+`spans` reads `stored_spans` (`ReplacingMergeTree(StartTime)`, partitioned by
+`toYearWeek(StartTime)`, ordered by `(TenantId, TraceId, SpanId)`) with `FINAL`. The caller's
+bound on `StartTime` prunes whole weeks, but `FINAL` still merges every version in the weeks it
+keeps before the bound filters them, since `StartTime` is not in the sort key. A one-hour read of a
+`SpanAttributes` key on a large tenant ran past the 1 GB per-query cap (code 241).
+
+1. A view read with `FINAL` and no join gets a floored twin when it declares `dedup.floorColumn`.
+   The twin reads its table as `FROM <table> AS src FINAL PREWHERE src.<floor> >= {lwql_floor}`.
+   ClickHouse evaluates `PREWHERE` before `FINAL` by default, so only the versions from the bound
+   take part in the merge, and the map columns are read only for the granules that hold them.
+2. `spans` declares `StartTime`, its version column. The engine keeps, per key, the version with
+   the highest `StartTime` (the last insert on a tie). The filter drops only versions below the
+   bound. A key whose survivor is at or after the bound keeps it and every tied copy, so the merge
+   picks the same row. A key whose survivor is below the bound has every version below it, so it
+   has no row, and the view under the caller's bound has none either. The twin therefore returns
+   exactly the view's rows with `StartTime >= lwql_floor`, with no monotonicity assumption beyond
+   the engine's own: decision 6 holds by construction.
+3. The same holds whether `FINAL` merges within each partition or across them: the argument is per
+   key over whichever versions are merged together.
+4. A view with a join keeps `FINAL` unfloored: `PREWHERE` beside a join is not the same filter on
+   every join kind. `coding_session_events` keeps its derived-relation floor (amendment above).
+5. If a server applies `PREWHERE` after `FINAL` (`apply_prewhere_after_final`), the twin still
+   returns the same rows, as the caller's bound would; it only loses the memory saving.
+6. `spans__floor` is granted beside the view like every other twin: the rendered access model
+   derives its twins from the catalog. Until a deployment grants it, the executor sends the
+   statement as written (decision 7), so the read behaves as before rather than failing.
+
+Not measured on production-sized data: CI proves the rows, not the memory.
+
+2026-12-15, extended for rollups and the declarations copy. Reason: the code floors both, and
+this amendment did not say why that is exact.
+
+7. **A rollup floors before its `GROUP BY`.** `simulation_metric_rollups` reads an
+   `AggregatingMergeTree` partitioned by `PartitionMonth`, a plain YYYYMM column holding
+   `toYYYYMM(max(OccurredAt))`. Its twin reads `PREWHERE PartitionMonth >= toYYYYMM(lwql_floor)`
+   before the `GROUP BY` that merges the states. A caller writes the month bound as
+   `toYear(X) * 100 + toMonth(X)`; the rewrite passes its first day as `lwql_floor`.
+8. **Cutting older partitions is exact.** The states merge with `argMax` by `OccurredAt`, and a
+   key's newest state carries its highest `OccurredAt`, so it sits in the key's highest
+   `PartitionMonth`. A key whose newest state is in a kept month keeps it; one whose newest state
+   is in a cut month has no state in a kept month, and the caller's own month bound drops it from
+   the view too.
+9. **The declarations copy is read only once filled.** `coding_session_events` joins
+   `coding_agent_session_declarations`, a copy a materialised view fills from the events table.
+   Until the copy holds its fill mark, written after the backfill, the floor subquery reads the
+   events table, so a half-filled copy never drops a session's attributes. Provisioning renders
+   the copy's body only on a server holding the mark. A private or SQL-mode server switches at
+   its next deploy; the shared cloud server's reconvergence check switches it within 5 minutes.

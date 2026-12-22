@@ -62,4 +62,22 @@ export const seatRequestTrpcTransport: TrpcRouterDeclaration<
   .withMiddlewareContext(organizationSessionPersonContext)
   .noPermission(BEFORE_MEMBERSHIP)
   .handle(({ app, actor }, person) => app.getHeldMemberships(callerOf(actor, person)))
+
+  /** Every member may read whom to ask; the waiting page is for members on no team. */
+  .procedure("teamAccessContacts")
+  .withPermission("members:view")
+  .handle(({ app, input }) => app.getTeamAccessContacts({ organizationId: input.organizationId }))
+
+  .procedure("requestTeamAccess")
+  .withMiddlewareContext(organizationSessionPersonContext)
+  .withPermission("members:view")
+  .handle(({ app, input, actor }, person) =>
+    app.requestTeamAccess(
+      {
+        organizationId: input.organizationId,
+        ...(input.projectSlug ? { projectSlug: input.projectSlug } : {}),
+      },
+      callerOf(actor, person),
+    ),
+  )
   .build();

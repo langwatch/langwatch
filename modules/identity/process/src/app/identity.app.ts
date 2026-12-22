@@ -607,7 +607,8 @@ export class IdentityModule
       offersPasskeys: () => setup.config.passkeysEnabled,
       issuesOwnPasswords: () => setup.config.localPasswords,
       selfHosted: () => !setup.config.isSaas,
-      mountedSocialMethodIds: () => setup.channels.authReads.findMountedSocialMethodIds(),
+      offeredSocialMethodIds: () => setup.channels.authReads.findOfferedSocialMethodIds(),
+      heldBackSocialMethodIds: () => setup.channels.authReads.findHeldBackSocialMethodIds(),
     });
     const passwordDoor = passwordDoorMounted(signInMethodPolicy);
     const holderCanWalkIn = breakGlassEligibility(
@@ -826,9 +827,8 @@ export class IdentityModule
           (await setup.dependencies.entitlements.getActivePlan({ organizationId })).type,
         ),
     });
-    const resolveAuthProvider = () => setup.channels.authReads.resolveAuthProvider();
-    const mountedMethods = () =>
-      SignInMethodPolicyService.findFederatedMethods(resolveAuthProvider);
+    // Never the raw named provider: one a release flag holds back must not be dialled.
+    const mountedMethods = () => signInMethodPolicy.findDialableMethods();
     // Main's router (identity/runtime.ts): projected connections first, the legacy columns
     // when none decides, the method policy, one break-glass budget, the account lookup.
     const legacyDomainRouting = LegacySsoDomainRoutingService.create({

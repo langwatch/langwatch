@@ -20,12 +20,6 @@ const flooredRead = LangWatchQLFlooredReadService.create();
 /** ClickHouse's MEMORY_LIMIT_EXCEEDED: the run hit the cap, so it is not a measurement. */
 export const MEMORY_LIMIT_EXCEEDED = 241;
 
-/**
- * Made once per file run: system.query_log persists in a reused container and runCount restarts,
- * so a comment without it could match an earlier invocation's entry.
- */
-const INVOCATION = randomUUID().replaceAll("-", "");
-
 type StockQuery = { label: string; sql: string };
 
 function fixture(name: string): readonly StockQuery[] {
@@ -94,6 +88,9 @@ export type Run = {
   rowsRead: number;
   /** Uncompressed bytes the read took from storage, from `system.query_log.read_bytes`. */
   bytesRead: number;
+  /** Parts and marks the read selected: a merge in order opens a stream per part. */
+  selectedParts: number;
+  selectedMarks: number;
   refusal?: string;
 };
 
@@ -107,6 +104,9 @@ export const cappedMedian = ({ runs, cap }: { runs: readonly Run[]; cap: number 
       run.exceptionCode === MEMORY_LIMIT_EXCEEDED ? Math.max(run.peakBytes, cap) : run.peakBytes,
     ),
   );
+/** The lowest peak: allocator noise only adds to a run, so growth reads cleanest off the floor. */
+export const lowest = (runs: readonly Run[]): number =>
+  runs.length === 0 ? 0 : Math.min(...runs.map((run) => run.peakBytes));
 export const mib = (bytes: number) => Number((bytes / 2 ** 20).toFixed(1));
 export const described = (runs: readonly Run[]) =>
   runs
@@ -153,9 +153,13 @@ export async function readQueryLogRun({
         query_duration_ms: string;
         read_rows: string;
         read_bytes: string;
+        selected_parts: string;
+        selected_marks: string;
       }>(
         harness.admin,
-        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes ` +
+        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes, ` +
+          `ProfileEvents['SelectedParts'] AS selected_parts, ` +
+          `ProfileEvents['SelectedMarks'] AS selected_marks ` +
           `FROM system.query_log ` +
           `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
           `ORDER BY event_time_microseconds DESC LIMIT 1`,
@@ -170,6 +174,8 @@ export async function readQueryLogRun({
         durationMs: Number(entry.query_duration_ms),
         rowsRead: Number(entry.read_rows),
         bytesRead: Number(entry.read_bytes),
+        selectedParts: Number(entry.selected_parts),
+        selectedMarks: Number(entry.selected_marks),
       };
     },
     { timeout: 15_000, interval: 250 },
@@ -178,7 +184,7 @@ export async function readQueryLogRun({
 
 /**
  * Runs queries as the service sends them, over `views` with the board's `parameters`, and reads
- * each one's cost from the query log.
+ * each one's cost from the query log. Main's form reads `mainViews` where its views differed.
  */
 export function createMeasurer<Label extends string>({
   harness,
@@ -186,30 +192,45 @@ export function createMeasurer<Label extends string>({
   sqlOf,
   parameters,
   views,
+  mainViews = views,
 }: {
   harness: () => LangWatchQLClickHouseHarness;
   executor: () => ClickHouseLangWatchQLExecutorRepository;
   sqlOf: (query: { form: Form; label: Label }) => string;
   parameters: LangWatchQLExecutionRequest["parameters"];
   views: readonly LangWatchQLViewDefinition[];
+  mainViews?: readonly LangWatchQLViewDefinition[];
 }) {
+  /**
+   * One per measurer: each counts its runs from 1, and system.query_log outlives a file run in a
+   * reused container, so a shared token would let a lookup find another measurer's or run's entry.
+   */
+  const measurerToken = randomUUID().replaceAll("-", "");
   let runCount = 0;
   const measurements = new Map<string, Promise<Run[]>>();
 
   /**
    * One run through the floored read and the shipped executor, as the service sends it. Each run
-   * names its own project, carrying this invocation's token, so its entry is found exactly.
+   * names its own project, carrying this measurer's token, so its entry is found exactly.
    */
-  async function runOnce({ tenant, sql }: { tenant: MeasuredTenant; sql: string }): Promise<Run> {
+  async function runOnce({
+    form,
+    tenant,
+    sql,
+  }: {
+    form: Form;
+    tenant: MeasuredTenant;
+    sql: string;
+  }): Promise<Run> {
     runCount += 1;
-    const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
+    const projectIds = [`${tenant.tenantId}-${measurerToken}-run-${runCount}`];
     let refusal: string | undefined;
     try {
       await flooredRead.execute({
         executor: executor(),
         request: { sql, parameters, tenantCapability: tenant.keyHash, projectIds },
         database: harness().names.database,
-        views,
+        views: form === "main" ? mainViews : views,
       });
     } catch (error) {
       // The query log carries the server's code; the executor's handled code is printed beside it.
@@ -240,7 +261,7 @@ export function createMeasurer<Label extends string>({
     const pending = (async () => {
       const runs: Run[] = [];
       for (let n = 0; n < count; n++) {
-        runs.push(await runOnce({ tenant, sql: sqlOf({ form, label }) }));
+        runs.push(await runOnce({ form, tenant, sql: sqlOf({ form, label }) }));
       }
       return runs;
     })();

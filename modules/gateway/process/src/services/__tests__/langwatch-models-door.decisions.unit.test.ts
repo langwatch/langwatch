@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PREDICATE = {
   type: "predicate",
@@ -67,6 +68,9 @@ function doorOver({ judge = judgeDouble() }: { judge?: ReturnType<typeof judgeDo
   const door = LangwatchModelsDoorService.create({
     judge: judge.api,
     pii: createApiFixture<DataPrivacyApi>({}),
+    payer: modelCreditsNotReleased(),
+    isInstantRouted: async () => false,
+    isModelsApiReleased: async () => true,
   });
   const call = (payload: unknown) =>
     door.answer({ operation: "decisions", raw: envelope(payload) });
@@ -407,6 +411,21 @@ describe("the LangWatch models door's decisions operation", () => {
       expect(sent[0]?.requestKey).toMatch(/^langwatch-models:decisions:project-1:/);
       expect(instant.body).toMatchObject({ usage: { cost_usd: 0.0000429 } });
       expect(evals.body).toMatchObject({ usage: { cost_usd: 0.0012 } });
+    });
+  });
+
+  describe.each([
+    ["langwatch/instant-preview", "langwatch/instant-preview"],
+    ["langwatch/instant-evals", "langwatch/instant-preview"],
+    ["langwatch/evals-preview", "langwatch/evals-preview"],
+  ])("when a decisions call names %s", (requested, publicId) => {
+    /** @scenario "A decisions call's spend row names the public model the client called" */
+    it(`asks the judge to record its spend under ${publicId}`, async () => {
+      const { judge, call } = doorOver();
+
+      await call(decisions({ model: requested }));
+
+      expect(judge.judge).toHaveBeenCalledWith(expect.objectContaining({ spendModel: publicId }));
     });
   });
 

@@ -57,7 +57,7 @@ The platform sends the same fields on every call. The SDK reads the signature on
 | `thread_id` | `str` | The platform's conversation id, the same on every turn of one run |
 | `session` | `Any \| None` | What the function returned as `session` on the previous turn |
 | `state` | `dict \| None` | The scenario's state: what the setup hook returned, as the latest turn updated it |
-| `trace_id` | `str` | The id of the turn's trace |
+| `trace_id` | `str` | The id of the run's trace, the same on every turn |
 
 These names are never run parameters.
 

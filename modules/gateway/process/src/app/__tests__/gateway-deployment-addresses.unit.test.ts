@@ -41,6 +41,7 @@ function gatewayApp({
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

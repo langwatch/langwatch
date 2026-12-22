@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * The spend comparison and the rollout checks return main's rows (analytics ADR-009 6 and 7).
+ * The spend comparison returns main's rows (analytics ADR-009); the checks keep to their windows.
  * @see specs/lwql/stock-widgets-read-no-map.feature
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
@@ -22,13 +22,14 @@ const SPEND = "ck-kpis/spend";
 const CHECKS = "ship-rollout/checks";
 /** The same SQL as ck-kpis/spend, on the Running costs board. */
 const COST_VERDICT_SPEND = "cost-verdict/spend";
-const LABELS = [SPEND, COST_VERDICT_SPEND, CHECKS] as const;
-type Label = (typeof LABELS)[number];
+const SPEND_LABELS = [SPEND, COST_VERDICT_SPEND] as const;
+type SpendLabel = (typeof SPEND_LABELS)[number];
 
 /** Main's SQL, frozen before the rewrite; never the fixture the catalogue regenerates. */
 const sqlOf = stockQueryForms({
   baseline: "stock-widget-queries.spend-checks-baseline.json",
-  labels: LABELS,
+  labels: SPEND_LABELS,
+  catalogueOnly: [CHECKS],
 });
 
 const TENANT = TENANT_A.tenantId;
@@ -242,7 +243,7 @@ describe("given conversations across two periods and releases with checks around
     list,
     weeksBack,
   }: {
-    label: Label;
+    label: SpendLabel;
     list: readonly string[];
     weeksBack: number;
   }): Promise<Record<string, unknown>> {
@@ -255,6 +256,22 @@ describe("given conversations across two periods and releases with checks around
     const rows = JSON.parse(now.rows ?? "[]") as Record<string, unknown>[];
     expect(rows, context).toHaveLength(1);
     return rows[0] ?? {};
+  }
+
+  /** The rollout checks' one row over a week. */
+  async function checksRow({
+    list,
+    weeksBack,
+  }: {
+    list: readonly string[];
+    weeksBack: number;
+  }): Promise<Record<string, unknown>> {
+    const sql = sqlOf({ label: CHECKS, form: "catalogue" });
+    const { rows, error } = await run({ sql, list, weeksBack });
+    expect(error).toBeUndefined();
+    const parsed = JSON.parse(rows ?? "[]") as Record<string, unknown>[];
+    expect(parsed).toHaveLength(1);
+    return parsed[0] ?? {};
   }
 
   beforeAll(async () => {
@@ -284,15 +301,15 @@ describe("given conversations across two periods and releases with checks around
     await harness?.stop();
   });
 
-  /** @scenario "The spend comparison and rollout checks return main's rows" */
+  /** @scenario "The spend comparison returns main's rows" */
   it.each(LISTS.flatMap(({ list }) => WEEKS.map((weeksBack) => ({ list, weeksBack }))))(
-    "returns main's row for each query under $list, $weeksBack weeks back",
+    "returns main's row for each spend query under $list, $weeksBack weeks back",
     async ({ list, weeksBack }) => {
-      for (const label of LABELS) await expectMainRow({ label, list, weeksBack });
+      for (const label of SPEND_LABELS) await expectMainRow({ label, list, weeksBack });
     },
   );
 
-  /** @scenario "The spend comparison and rollout checks return main's rows" */
+  /** @scenario "The spend comparison returns main's rows" */
   it("counts a conversation in each period it has a trace in, a moved trace by its first row", async () => {
     const application = await expectMainRow({
       label: SPEND,
@@ -314,38 +331,45 @@ describe("given conversations across two periods and releases with checks around
     expect(Number(both.conversations_prev)).toBe(4);
   });
 
-  /** @scenario "The spend comparison and rollout checks return main's rows" */
-  it("counts dup's one check on each of its trace rows, as main's join did", async () => {
-    const row = await expectMainRow({
-      label: CHECKS,
-      list: ["application"],
-      weeksBack: RELEASE_WEEK,
-    });
-    // Before: r-b1's two scored checks, r-b2's and dup's; after: r-a1's two, r-a2's and dup's.
-    expect(Number(row.before_checks)).toBe(4);
-    expect(Number(row.after_checks)).toBe(4);
-    expect(row).toMatchObject({ before_rate: 0.75, after_rate: 0.75, after_even_rate: 0.5 });
+  /** @scenario "The spend comparison returns main's rows" */
+  it.each(LISTS)("returns no conversations over an empty week under $list", async ({ list }) => {
+    const spend = await expectMainRow({ label: SPEND, list, weeksBack: EMPTY_WEEK });
+    expect(Number(spend.conversations)).toBe(0);
+    expect(Number(spend.conversations_prev)).toBe(0);
+    expect(spend.cost).toBeNull();
   });
 
-  /** @scenario "The spend comparison and rollout checks return main's rows" */
+  /** @scenario "The rollout checks keep to the windows around the newest change" */
+  it("counts dup's one check on each of its trace rows, and Langy's only when listed", async () => {
+    const application = await checksRow({ list: ["application"], weeksBack: RELEASE_WEEK });
+    // Before: r-b1's two scored checks, r-b2's and dup's; after: r-a1's two, r-a2's and dup's.
+    expect(Number(application.before_checks)).toBe(4);
+    expect(Number(application.after_checks)).toBe(4);
+    expect(application).toMatchObject({
+      before_rate: 0.75,
+      after_rate: 0.75,
+      after_even_rate: 0.5,
+    });
+
+    // Langy adds r-b4's failed check before and r-a3's passed one after.
+    const both = await checksRow({ list: ["application", "langy"], weeksBack: RELEASE_WEEK });
+    expect(Number(both.before_checks)).toBe(5);
+    expect(Number(both.after_checks)).toBe(5);
+    expect(both).toMatchObject({ before_rate: 0.6, after_rate: 0.8 });
+  });
+
+  /** @scenario "The rollout checks keep to the windows around the newest change" */
   it("keeps the check just after before_start and drops the one just before it", async () => {
-    const row = await expectMainRow({ label: CHECKS, list: ["application"], weeksBack: EDGE_WEEK });
+    const row = await checksRow({ list: ["application"], weeksBack: EDGE_WEEK });
     expect(Number(row.before_checks)).toBe(1);
     expect(Number(row.after_checks)).toBe(1);
     expect(row).toMatchObject({ before_rate: 1, after_rate: 0 });
   });
 
-  /** @scenario "The spend comparison and rollout checks return main's rows" */
-  it.each(LISTS)(
-    "returns no conversations and no checks over an empty week under $list",
-    async ({ list }) => {
-      const spend = await expectMainRow({ label: SPEND, list, weeksBack: EMPTY_WEEK });
-      const checks = await expectMainRow({ label: CHECKS, list, weeksBack: EMPTY_WEEK });
-      expect(Number(spend.conversations)).toBe(0);
-      expect(Number(spend.conversations_prev)).toBe(0);
-      expect(spend.cost).toBeNull();
-      expect(Number(checks.before_checks)).toBe(0);
-      expect(checks.before_rate).toBeNull();
-    },
-  );
+  /** @scenario "The rollout checks keep to the windows around the newest change" */
+  it.each(LISTS)("returns no checks over an empty week under $list", async ({ list }) => {
+    const row = await checksRow({ list, weeksBack: EMPTY_WEEK });
+    expect(Number(row.before_checks)).toBe(0);
+    expect(row.before_rate).toBeNull();
+  });
 });

@@ -3,6 +3,7 @@
  * The micro-batch queue's contract, run against the memory twin always and the Redis one when
  * `LANGWATCH_TEST_REDIS_URL` names a test Redis. ADR-246.
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import { generate } from "@langwatch/ksuid";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
@@ -45,7 +46,7 @@ function contractCases(backend: Backend): void {
   const enqueue = (traceId: string, now: number, maxQueued = 10) =>
     backend.repository().enqueue({
       ...key(),
-      traceId,
+      slot: traceId,
       entry: entryOf({ projectId: backend.projectId(), traceId }),
       now,
       maxQueued,
@@ -62,7 +63,7 @@ function contractCases(backend: Backend): void {
     await expect(
       repository.enqueue({
         ...key(),
-        traceId: "t1",
+        slot: "t1",
         entry: entryOf({ projectId: backend.projectId(), traceId: "t1", evaluationId: "second" }),
         now: 2,
         maxQueued: 10,
@@ -85,8 +86,8 @@ function contractCases(backend: Backend): void {
     await enqueue("t-a", 10);
     await enqueue("t-early", 5);
 
-    expect((await due(20, 2)).map((one) => one.traceId)).toEqual(["t-early", "t-a"]);
-    expect((await due(20)).map((one) => one.traceId)).toEqual(["t-early", "t-a", "t-b"]);
+    expect((await due(20, 2)).map((one) => one.slot)).toEqual(["t-early", "t-a"]);
+    expect((await due(20)).map((one) => one.slot)).toEqual(["t-early", "t-a", "t-b"]);
   });
 
   /** @scenario "The memory and Redis micro-batch queues answer alike" */
@@ -95,19 +96,40 @@ function contractCases(backend: Backend): void {
     await enqueue("t1", 1);
     await enqueue("t2", 1);
     const [first, second] = await due(10);
-    await repository.remove({ ...key(), traceIds: ["t2"] });
+    await repository.remove({ ...key(), slots: ["t2"] });
 
     await repository.retry({
       ...key(),
       traces: [
-        { traceId: "t1", entry: { ...first!.entry!, ticks: 1 } },
-        { traceId: "t2", entry: { ...second!.entry!, ticks: 1 } },
+        { slot: "t1", entry: { ...first!.entry!, ticks: 1 } },
+        { slot: "t2", entry: { ...second!.entry!, ticks: 1 } },
       ],
       dueAt: 50,
     });
 
     expect(await due(10)).toEqual([]);
-    expect((await due(50)).map((one) => [one.traceId, one.entry?.ticks])).toEqual([["t1", 1]]);
+    expect((await due(50)).map((one) => [one.slot, one.entry?.ticks])).toEqual([["t1", 1]]);
+  });
+
+  /** @scenario "A dependent run that already drained is not queued again" */
+  it("keeps a remembered slot present after it drains, and forgets a plain one", async () => {
+    const repository = backend.repository();
+    const queueSlot = (slot: string, rememberMs?: number) =>
+      repository.enqueue({
+        ...key(),
+        slot,
+        entry: entryOf({ projectId: backend.projectId(), traceId: "t1" }),
+        now: 1,
+        maxQueued: 10,
+        ...(rememberMs === undefined ? {} : { rememberMs }),
+      });
+
+    expect(await queueSlot("t1/run", 60_000)).toBe("queued");
+    expect(await queueSlot("t1")).toBe("queued");
+    await repository.remove({ ...key(), slots: ["t1/run", "t1"] });
+
+    expect(await queueSlot("t1/run", 60_000)).toBe("present");
+    expect(await queueSlot("t1")).toBe("queued");
   });
 
   /** @scenario "The memory and Redis micro-batch queues answer alike" */
@@ -120,7 +142,7 @@ function contractCases(backend: Backend): void {
       "monitor-1",
     ]);
 
-    await repository.remove({ ...key(), traceIds: ["t1"] });
+    await repository.remove({ ...key(), slots: ["t1"] });
     await repository.settleMonitor(key());
     expect(await repository.findMonitors({ projectId: backend.projectId() })).toEqual([]);
   });
@@ -187,7 +209,7 @@ describe.skipIf(!redisUrl)("given the Redis micro-batch queue", () => {
     await repository.enqueue({
       projectId,
       monitorId: "monitor-1",
-      traceId: "t1",
+      slot: "t1",
       entry: entryOf({ projectId, traceId: "t1" }),
       now: 1,
       maxQueued: 10,

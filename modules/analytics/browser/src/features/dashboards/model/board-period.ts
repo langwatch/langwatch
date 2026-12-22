@@ -83,6 +83,23 @@ export function boardWindowEnd({
   return Math.ceil(end / MINUTE_MS) * MINUTE_MS;
 }
 
+/**
+ * What a board's widgets start over on: the reader's range and step, and a custom range's own
+ * bounds. A refresh re-ends a preset range without changing it.
+ */
+export function boardPeriodKey({
+  range,
+  grain,
+  period,
+}: {
+  range: BoardPeriodRange;
+  grain: BoardPeriodGrain;
+  period: BoardPeriod;
+}): string {
+  const bounds = range === "custom" ? `:${period.periodStart}:${period.periodEnd}` : "";
+  return `${range}:${grain}${bounds}`;
+}
+
 /** `[periodStart, periodEnd]` in epoch milliseconds for a range ending at `now`. */
 export function boardPeriodBounds({ range, now }: { range: BoardPeriodPreset; now: number }): {
   periodStart: number;

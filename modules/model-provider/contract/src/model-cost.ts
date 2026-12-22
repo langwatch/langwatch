@@ -237,16 +237,31 @@ const findModelCost = (
   return undefined;
 };
 
-export const normalizeBedrockModelId = (model: string): string => {
+export const normalizeBedrockModelId = (model: string): string =>
+  unwrapBedrockModelId({ model, keepVersion: false });
+
+function unwrapBedrockModelId({ model, keepVersion }: { model: string; keepVersion: boolean }) {
   let normalized = model.replace(/^bedrock\//i, "");
   normalized = normalized.replace(/:[0-9a-z.]+$/i, "");
-  normalized = normalized.replace(/-v\d+$/i, "");
+  if (!keepVersion) normalized = normalized.replace(/-v\d+$/i, "");
   normalized = normalized.replace(/^[a-z]{2,}(?:-[a-z0-9]+)*\.(?=[a-z]+\.)/i, "");
   const firstDot = normalized.indexOf(".");
   if (firstDot > 0 && !normalized.slice(0, firstDot).includes("/")) {
     normalized = normalized.slice(0, firstDot) + "/" + normalized.slice(firstDot + 1);
   }
   return normalized;
+}
+
+/**
+ * The catalogue ids a Bedrock served id may stand for, best first: the normalized id, then without
+ * its release date, then keeping the model's own version suffix (Nova's `-v1`). Empty for others.
+ */
+export const bedrockCatalogueIdsOf = (model: string): string[] => {
+  if (!/^bedrock\//i.test(model)) return [];
+  const normalized = normalizeBedrockModelId(model);
+  const versioned = unwrapBedrockModelId({ model, keepVersion: true });
+  const candidates = [normalized, normalized.replace(/-\d{8}$/, ""), versioned];
+  return [...new Set(candidates)];
 };
 
 /**
@@ -315,6 +330,10 @@ function findBedrockModelCost({
   model: string;
   costs: readonly ModelCostRate[];
 }): ModelCostRate | undefined {
+  for (const candidate of bedrockCatalogueIdsOf(model)) {
+    const found = findCandidateModelCost({ candidate, costs });
+    if (found) return found;
+  }
   const bedrock = normalizeBedrockModelId(model);
   return bedrock === model ? undefined : findCandidateModelCost({ candidate: bedrock, costs });
 }
@@ -551,12 +570,16 @@ export function customRateAttributesOf({
 export function cacheUsageAttributesOf({
   cacheReadTokens,
   cacheWriteTokens,
+  cacheWrite1hTokens = 0,
 }: {
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** The part of the writes kept for an hour, priced at the hour-long write rate. */
+  cacheWrite1hTokens?: number;
 }): Record<string, number> {
   return {
     ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
     ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+    ...(cacheWrite1hTokens > 0 ? { [ATTR.cacheCreation1hTokens]: cacheWrite1hTokens } : {}),
   };
 }

@@ -14,6 +14,10 @@ import { Temporal } from "@langwatch/time";
 
 import type { CheckupFacts } from "../../../rules/checkup-facts.rules.ts";
 import {
+  langWatchJudgeVerdict,
+  langWatchManagedModelsVerdict,
+} from "../../../rules/checkup-langwatch-models.rules.ts";
+import {
   NOT_ASKED_FOR,
   hostOf,
   isNetworkSyncRefusal,
@@ -108,6 +112,10 @@ export class CheckupService {
         return this.license();
       case "connect":
         return this.connect();
+      case "langwatch_judge":
+        return langWatchJudgeVerdict(await this.facts.langWatchJudge());
+      case "langwatch_managed_models":
+        return langWatchManagedModelsVerdict(await this.facts.langWatchManagedModels());
       case "usage_report":
         return this.usageReport();
       case "storage":

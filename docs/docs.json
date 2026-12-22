@@ -380,6 +380,7 @@
             "pages": [
               "pricing",
               "pricing/billable-events",
+              "pricing/prepaid-credits",
               "support",
               "status"
             ]
@@ -681,6 +682,7 @@
             "pages": [
               "ai-gateway/overview",
               "ai-gateway/quickstart",
+              "ai-gateway/langwatch-models",
               "ai-gateway/cap-spend-per-team",
               "ai-gateway/concepts",
               "ai-gateway/a2a-proxy"
@@ -811,6 +813,8 @@
               "ai-gateway/api/responses",
               "ai-gateway/api/embeddings",
               "ai-gateway/api/decisions",
+              "ai-gateway/api/systemone",
+              "ai-gateway/api/pii",
               "ai-gateway/api/audio",
               "ai-gateway/api/images",
               "ai-gateway/api/elevenlabs",
@@ -1237,6 +1241,7 @@
             "pages": [
               "api-reference/evaluators-config/overview",
               "api-reference/evaluators-config/list-evaluators",
+              "api-reference/evaluators-config/list-evaluator-templates",
               "api-reference/evaluators-config/create-evaluators",
               "api-reference/evaluators-config/get-versions",
               "api-reference/evaluators-config/get-evaluators",
@@ -1332,6 +1337,7 @@
               "api-reference/experiments/read-run-results",
               "api-reference/experiments/report-dspy-optimizer-steps",
               "api-reference/experiments/post-create-an-experiment",
+              "api-reference/experiments/read-the-feedback-on-a-run",
               "api-reference/experiments/read-one-experiment",
               "api-reference/experiments/list-an-experiment-s-versions",
               "api-reference/experiments/read-an-experiment-s-setup",
@@ -1344,7 +1350,9 @@
             "pages": [
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
+              "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
+              "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
               "api-reference/monitors/update-monitors",
               "api-reference/monitors/action-toggle",
@@ -1713,6 +1721,16 @@
               "api-reference/organization/overview",
               "api-reference/organization/get-organization",
               "api-reference/organization/update-organization"
+            ]
+          },
+          {
+            "group": "Data Privacy",
+            "pages": [
+              "api-reference/data-privacy/overview",
+              "api-reference/data-privacy/list-rules",
+              "api-reference/data-privacy/get-effective",
+              "api-reference/data-privacy/update-rules",
+              "api-reference/data-privacy/delete-rules"
             ]
           },
           {

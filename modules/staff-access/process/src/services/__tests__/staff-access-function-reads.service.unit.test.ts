@@ -12,6 +12,7 @@ import { StaffAccessActivityFunctionReadsService } from "../staff-access-activit
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessDigestFunctionService } from "../staff-access-digest-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
+import { StaffAccessExperimentReplayFunctionService } from "../staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
@@ -111,6 +112,7 @@ function evaluatorErrorsOver({
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       gateway: createApiFixture({}),
+      billing: createApiFixture({}),
       automations: createApiFixture({}),
       lease: createApiFixture({}),
     }),
@@ -118,6 +120,10 @@ function evaluatorErrorsOver({
     experiments: StaffAccessExperimentFunctionReadsService.create({
       projects: createApiFixture({}),
       experiments: createApiFixture({}),
+    }),
+    experimentReplay: StaffAccessExperimentReplayFunctionService.create({
+      projects: createApiFixture({}),
+      ops: createApiFixture({}),
     }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),

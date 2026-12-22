@@ -46,9 +46,13 @@ export function instantEvalGuardrailCheckOver({
     langevalsClient: { evaluate: unreachable("the evaluator service") },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: { run: unreachable("a workflow") },
-    judges,
+    judges: { ...judges, routedSearchCall: async () => ({ outcome: "unrouted" }) },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),

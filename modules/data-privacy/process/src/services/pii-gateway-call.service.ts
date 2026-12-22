@@ -1,12 +1,13 @@
 /**
- * A public PII call from the gateway on PII Redaction 1: refused until an organization admin
- * accepted the price, then answered by the model and priced per character, once per caller key.
- * Spec: specs/ai-gateway/pii-endpoints.feature
+ * A public PII call on PII Redaction 1: refused until an admin accepted the price and, with credits
+ * released, until someone pays (ADR-250); then answered and priced per character, once per key.
+ * Specs: specs/ai-gateway/pii-endpoints.feature, specs/strict-from-credits.feature
  */
 import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
+  PiiCreditsRequiredError,
   PiiModelUnansweredError,
   piiEntitySchema,
   PiiPriceNotAcceptedError,
@@ -23,6 +24,7 @@ import {
 } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
@@ -37,6 +39,8 @@ type PiiGatewayCallDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
   selfHosted: boolean;
+  /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
+  payers: Pick<PiiRedactionPayerService, "paymentOf">;
   spend: Pick<PiiRedactionSpendService, "record">;
   now: () => number;
 };
@@ -115,6 +119,21 @@ export class PiiGatewayCallService {
     }
   }
 
+  /**
+   * With credits released, a priced call nobody pays for is refused before the model runs with
+   * pii_credits_required (402): the door never falls back to the basic check. A failed read, or
+   * a bill named only because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
+   */
+  async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
+    const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+    if (payment?.kind === "not_released") return;
+    if (payment?.kind === "paid" && !payment.balanceUnread) return;
+    if (payment?.payer === "none") throw new PiiCreditsRequiredError();
+    throw new PiiModelUnansweredError(
+      "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
+    );
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -141,6 +160,7 @@ export class PiiGatewayCallService {
         kind: "organization",
         organizationId,
       }));
+    if (!free) await this.#refuseUnpaid({ organizationId });
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });
@@ -148,7 +168,7 @@ export class PiiGatewayCallService {
     const text = readText(answer);
     const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
 
-    await this.deps.spend.record({
+    const { billed, mayLand } = await this.deps.spend.record({
       organizationId,
       projectId,
       texts: [input.text],
@@ -157,13 +177,13 @@ export class PiiGatewayCallService {
       priced: !free,
     });
     const characters = input.text.length;
+    // A fact refused for good is not charged, so the call answers zero; one that may still land,
+    // or did, answers its price.
+    const priceNanoUsd = billed || mayLand ? piiRedactionPriceNanoUsd({ characters, free }) : 0;
     return {
       entities,
       text,
-      usage: {
-        characters,
-        costUsd: piiRedactionPriceNanoUsd({ characters, free }) / NANO_USD_PER_USD,
-      },
+      usage: { characters, costUsd: priceNanoUsd / NANO_USD_PER_USD },
     };
   }
 }

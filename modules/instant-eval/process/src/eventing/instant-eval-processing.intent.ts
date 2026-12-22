@@ -57,11 +57,15 @@ export interface InstantEvalPageOutcome {
   /** What the page's routed calls cost us, and the input tokens that cost covers. */
   readonly costNanoUsd: number;
   readonly routedInputTokens: number;
+  /** What sends with no usage back used up on a routed run's ceiling; absent when none did. */
+  readonly unbilledNanoUsd?: number;
   /** The last trace id of the page, or null when it judged nothing. */
   readonly cursor: string | null;
   /** The last span id of the page, for a statement keyed by the pair. */
   readonly cursorSpanId: string | null;
   readonly hasNextPage: boolean;
+  /** The run already reads as stalled, so the page judged nothing and the run fails as stalled. */
+  readonly stalled?: true;
 }
 
 /** What finishing a run cost. */
@@ -82,6 +86,10 @@ export interface InstantEvalRunExecutor {
     pageSize: number;
     remaining: number;
     keyColumns: readonly string[];
+    /** A routed run's frozen ceiling and spend so far; absent judges unrouted. */
+    routed?:
+      | { ceilingNanoUsd: number; spentNanoUsd: number; unbilledNanoUsd?: number | undefined }
+      | undefined;
     /**
      * The instant the delivery's outbox lease lapses, or null where nothing
      * leased it. A page still judging past it would be judged a second time by
@@ -391,6 +399,10 @@ export function createInstantEvalJudgePageHandler(
 
       return;
     }
+    if (outcome.stalled) {
+      await recordInstantEvalPageFailure({ deps, payload, code: "instant_eval_stalled", context });
+      return;
+    }
 
     try {
       await deps.commands().recordPageJudged({
@@ -407,6 +419,7 @@ export function createInstantEvalJudgePageHandler(
         requests: outcome.requests,
         costNanoUsd: outcome.costNanoUsd,
         routedInputTokens: outcome.routedInputTokens,
+        ...(outcome.unbilledNanoUsd ? { unbilledNanoUsd: outcome.unbilledNanoUsd } : {}),
         cursor: outcome.cursor,
         cursorSpanId: outcome.cursorSpanId,
         hasNextPage: outcome.hasNextPage,

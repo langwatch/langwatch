@@ -7,7 +7,7 @@ import { Card } from "@langwatch/design-system/card";
 import { DailyBarChart, type DailyBar } from "@langwatch/design-system/daily-bar-chart";
 import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
-import { HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import { HStack, Link, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { Activity } from "lucide-react";
 
 import { allowanceText, type MonthEvents } from "../../model/usage-page-state.ts";
@@ -19,6 +19,7 @@ const METER_FILL: Record<MonthEvents["status"], string> = {
 };
 
 export const SET_UP_TRACING_HREF = "https://langwatch.ai/docs/integration/quick-start";
+export const BILLABLE_EVENTS_HREF = "https://langwatch.ai/docs/pricing/billable-events";
 
 export type UsageEventsCardState =
   | { kind: "loading" }
@@ -93,6 +94,18 @@ function EventsBody({ state, unit }: { state: UsageEventsCardState; unit: Metere
   );
 }
 
+/** What an event is, so nobody has to guess what the plan counts. */
+function EventsDefinition() {
+  return (
+    <Text textStyle="bodySm" color="fg.muted" data-testid="usage-events-definition">
+      Spans, logs, metrics, evaluation results, experiment results and simulations count as events.{" "}
+      <Link href={BILLABLE_EVENTS_HREF} target="_blank" rel="noreferrer">
+        What counts as an event
+      </Link>
+    </Text>
+  );
+}
+
 export function UsageEventsCard({
   state,
   unit,
@@ -110,7 +123,10 @@ export function UsageEventsCard({
       title={unit === "traces" ? "Traces this month" : "Events this month"}
       actions={aside ? <Muted>{aside}</Muted> : undefined}
     >
-      <EventsBody state={state} unit={unit} />
+      <VStack align="stretch" gap={4}>
+        <EventsBody state={state} unit={unit} />
+        {unit === "events" && <EventsDefinition />}
+      </VStack>
     </Card>
   );
 }

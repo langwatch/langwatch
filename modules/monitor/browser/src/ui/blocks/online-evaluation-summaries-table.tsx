@@ -1,6 +1,6 @@
 /**
- * The online evaluations list while the editor is on: each evaluation's engine, level, last seven
- * days, runs, cost a day and status, and a click through to its Results tab.
+ * The online evaluations list while the editor is on: each evaluation's creator, engine, level,
+ * last seven days, runs and last run, cost a day and status, and a link to its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -19,9 +19,11 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
+import { createdWordsOf, lastRunWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
   engineBadgeOf,
+  evaluationModelsOf,
   matchReadingOf,
   formatCount,
   levelNameOf,
@@ -30,6 +32,24 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { CostWords, EngineChip, ResultBar } from "../elements/result-words.tsx";
+
+/** The model an evaluation calls, under its engine, so its cost has a name beside it. */
+function ModelWords({ models, rowId }: { models: readonly string[]; rowId: string }) {
+  const model = models.join(", ");
+  if (!model) return null;
+  return (
+    <Text
+      textStyle="xs"
+      color="fg.muted"
+      truncate
+      maxWidth="100%"
+      title={model}
+      data-testid={`monitor-model-${rowId}`}
+    >
+      {model}
+    </Text>
+  );
+}
 
 /** Where the seven-day read is: no answer yet, failed with nothing held, or answered. */
 export type SummariesState = "loading" | "failed" | "ready";
@@ -85,6 +105,7 @@ function WeekCell({
         metric: summary.metric,
         totals: summary.totals,
         matches: matchReadingOf(row.evaluator),
+        level: row.level,
       })
     : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
@@ -98,12 +119,37 @@ function WeekCell({
   return (
     <VStack align="start" gap={1} minWidth={0}>
       <ResultBar result={result} testId={`monitor-result-${row.id}`} />
+      <LastRunWords row={row} now={now} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
         </Badge>
       )}
     </VStack>
+  );
+}
+
+function CreatedWords({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZone: string }) {
+  const words = createdWordsOf({
+    createdByName: row.createdByName,
+    createdAt: row.createdAt,
+    timeZone,
+  });
+  if (!words) return null;
+  return (
+    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-created-${row.id}`}>
+      {words}
+    </Text>
+  );
+}
+
+function LastRunWords({ row, now }: { row: OnlineEvaluationSummaryRow; now: number }) {
+  const words = lastRunWordsOf({ lastRunAt: row.summary?.lastRunAt, now });
+  if (!words) return null;
+  return (
+    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-last-run-${row.id}`}>
+      {words}
+    </Text>
   );
 }
 
@@ -158,7 +204,7 @@ export const OnlineEvaluationSummariesTable = ({
         <ListTable.ColumnHeader width="13%">Engine</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="26%">Last 7 days</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="7%">Runs</ListTable.ColumnHeader>
+        <ListTable.ColumnHeader width="7%">Judged</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="9%">Cost a day</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="7%">Status</ListTable.ColumnHeader>
         <ListTable.ColumnHeader width="4%" label="Actions" />
@@ -174,24 +220,23 @@ export const OnlineEvaluationSummariesTable = ({
                   {row.name}
                 </MonitorLink>
               </Text>
-              <HStack gap={1.5}>
+              <HStack gap={1.5} flexWrap="wrap">
                 {row.executionMode === "AS_GUARDRAIL" && (
-                  <Badge colorPalette="gray" variant="subtle" size="sm">
+                  <Badge colorPalette="gray" variant="subtle" size="sm" flexShrink={0}>
                     Guardrail
                   </Badge>
                 )}
-                {row.createdByName && (
-                  <Text textStyle="xs" color="fg.muted">
-                    {`Created by ${row.createdByName}`}
-                  </Text>
-                )}
+                <CreatedWords row={row} timeZone={timeZone} />
               </HStack>
             </VStack>
           </ListTable.Cell>
           <ListTable.Cell>
-            <EngineChip
-              engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
-            />
+            <VStack align="start" gap={0.5} minWidth={0}>
+              <EngineChip
+                engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
+              />
+              <ModelWords models={evaluationModelsOf(row.evaluator)} rowId={row.id} />
+            </VStack>
           </ListTable.Cell>
           <ListTable.Cell>
             <Text textStyle="sm" color="fg.muted">

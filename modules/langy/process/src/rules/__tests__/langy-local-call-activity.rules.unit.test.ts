@@ -5,7 +5,7 @@
 import type { LocalToolCall } from "@langwatch/langy-contract";
 import { describe, expect, it } from "vitest";
 
-import { callActivityLine } from "../langy-local-call-activity.rules.ts";
+import { AWAITING_APPROVAL_LINE, callActivityLine } from "../langy-local-call-activity.rules.ts";
 
 const command: LocalToolCall = {
   tool: "local_bash",
@@ -64,5 +64,19 @@ describe("callActivityLine", () => {
         "Running on your machine",
       );
     });
+  });
+});
+
+describe("callActivityLine for a command waiting on the developer's approval", () => {
+  /** @scenario "The panel says Langy waits for an approval while a command waits on one" */
+  it("says Langy is waiting for an approval, not that the command runs", () => {
+    const line = callActivityLine({
+      call: { ...command, state: "awaiting_permission" },
+      personName: "Ada Lovelace",
+      hostname: "ada-mbp",
+    });
+
+    expect(line).toBe(AWAITING_APPROVAL_LINE);
+    expect(line).toBe("Langy is waiting for you to approve a command");
   });
 });

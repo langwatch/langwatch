@@ -25,7 +25,6 @@ import {
   type ModelCostPreviewRequest,
   type ModelLimits,
   type ModelProviderCaller,
-  type ModelProviderCodexDeviceApproval,
   type ModelProviderCodexSignInCompletion,
   type ModelProviderCodexSignInCompletionInput,
   type LangevalsModelCall,
@@ -64,6 +63,8 @@ import {
   type ModelProviderJudgeStructuredResult,
   type ModelProviderStructuredGenerationInput,
   type ModelProviderTextGenerationInput,
+  type ModelProviderEmbeddingInput,
+  type ModelProviderEmbeddingResult,
   type ModelProviderPlaygroundCompletion,
   type ModelProviderPlaygroundRequest,
   type ModelProviderListOrganizationInput,
@@ -93,19 +94,24 @@ import {
   type PrivateModelEndpointUpdateInput,
   type StaffPrivateModelEndpoint,
 } from "@langwatch/model-provider-contract";
+import { NotificationService } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { SecretApi } from "@langwatch/secret-contract";
 import {
+  anthropicApiKey,
   apiKeyPepper,
   credentialsSecret,
+  geminiApiKey,
   intoKeyPepper,
   nlpInternalSecret,
   openAiApiKey,
   Secret,
   sessionSecret,
 } from "@langwatch/secrets";
+import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
@@ -122,6 +128,10 @@ import {
   type ModelProviderPlatformSpendPipeline,
 } from "../eventing/model-provider-platform-spend.pipeline.ts";
 import { CodexAccountService } from "../features/codex/services/codex-account.service.ts";
+import {
+  CodexDeviceSignInService,
+  type CodexDeviceIssuer,
+} from "../features/codex/services/codex-device-sign-in.service.ts";
 import {
   CodexOAuthModelProviderTokenRefresherService,
   type CodexTokenRefresher,
@@ -154,6 +164,7 @@ import { opsFingerprintKeyOf } from "../rules/model-provider-ops.rules.ts";
 import { AiCallFailureService } from "../services/ai-call-failure.service.ts";
 import { ManagedModelProviderGatewayService } from "../services/managed-model-provider-gateway.service.ts";
 import { ModelProviderAuthorizationService } from "../services/model-provider-authorization.service.ts";
+import { ModelProviderEmbeddingService } from "../services/model-provider-embedding.service.ts";
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
@@ -214,7 +225,7 @@ export interface ModelProviderInfrastructure {
    * class that gives them — the outbound `fetch` and the issuer are the deployment's, and
    * outside production the issuer is overridable.
    */
-  codexAccounts: ModelProviderCodexDeviceFlow;
+  codexAccounts: CodexDeviceIssuer;
   /** Trace's span reads, for the cost-rule preview. */
   spans: ModelCostPreviewSpanReader;
   /** The spend ledger platform calls write their usage to; absent writes nothing (ADR-193). */
@@ -226,14 +237,6 @@ export interface ModelProviderInfrastructure {
 /** The identifier format this deployment mints a provider, default or cost in. */
 interface ModelProviderIdFactory {
   generate(input: Readonly<{ type: ModelProviderIdType }>): string;
-}
-
-/** The two answers the Codex device ceremony asks of this deployment. */
-export interface ModelProviderCodexDeviceFlow {
-  startDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn>;
-  pollDeviceSignIn(
-    input: Readonly<{ deviceAuthId: string; userCode: string }>,
-  ): Promise<ModelProviderCodexDeviceApproval>;
 }
 
 type ModelProviderSetup = FeatureSetup<
@@ -270,6 +273,8 @@ type ModelProviderBuildConfig = Readonly<{
  */
 const CODEX_CODING_ROLES = ["LANGY", "FAST"] as const;
 
+const platformChainLogger = createLogger("langwatch:model-provider:platform-chain");
+
 export class ModelProviderModule implements ModelProviderApi {
   static readonly contract = ModelProviderApi;
   static readonly dependencies = {
@@ -282,6 +287,10 @@ export class ModelProviderModule implements ModelProviderApi {
     featureFlags: FeatureFlagApi,
     /** The requesting key a new provider's person is read from (ADR-210). */
     apiKeys: ApiKeyApi,
+    /** The starter's confirmed email a Codex approval must match (ADR-002). */
+    users: UserApi,
+    /** Whether the install has email at all, which decides that confirmation (ADR-220). */
+    notifications: NotificationService,
   };
   static readonly config = modelProviderConfig;
   /**
@@ -292,8 +301,8 @@ export class ModelProviderModule implements ModelProviderApi {
   static readonly platformCredentials = {
     openai: openAiApiKey,
     openai_codex: Secret.load("CODEX_ACCESS_TOKEN", { optional: true }),
-    anthropic: Secret.load("ANTHROPIC_API_KEY", { optional: true }),
-    gemini: Secret.load("GEMINI_API_KEY", { optional: true }),
+    anthropic: anthropicApiKey,
+    gemini: geminiApiKey,
     google_agent_platform: Secret.load("GOOGLE_AGENT_PLATFORM_API_KEY", { optional: true }),
     azure: Secret.load("AZURE_OPENAI_API_KEY", { optional: true }),
     bedrock: Secret.load("AWS_ACCESS_KEY_ID", { optional: true }),
@@ -327,7 +336,7 @@ export class ModelProviderModule implements ModelProviderApi {
   } as const;
 
   static async create(setup: ModelProviderSetup): Promise<ModelProviderModule> {
-    const platformChain = await ModelProviderModule.resolvePlatformChain(setup.secrets);
+    const platformChain = await ModelProviderModule.resolvePlatformChain(setup);
     const opsFingerprintKey = await intoKeyPepper(setup.secrets, (pepper) =>
       pepper === void 0 ? void 0 : opsFingerprintKeyOf(pepper),
     );
@@ -350,12 +359,27 @@ export class ModelProviderModule implements ModelProviderApi {
    * One credential at a time, each closed over by the chain that carries it:
    * the collaborator escapes the resolver, the value never does (ADR-132 §6).
    */
-  private static async resolvePlatformChain(
-    secrets: ModelProviderSetup["secrets"],
-  ): Promise<PlatformProviderChainService> {
-    let chain = PlatformProviderChainService.create();
+  private static async resolvePlatformChain({
+    secrets,
+    config,
+  }: Pick<ModelProviderSetup, "secrets" | "config">): Promise<PlatformProviderChainService> {
+    let chain = PlatformProviderChainService.create({
+      residency: config.modelDataResidency,
+      bedrockRegion: config.providerFallbacks.AWS_REGION_NAME,
+      vertexLocation: config.providerFallbacks.VERTEXAI_LOCATION,
+      vertexProject: config.providerFallbacks.VERTEXAI_PROJECT,
+      openAiBaseUrl: config.providerFallbacks.OPENAI_BASE_URL,
+      azureOpenAiEndpoint: config.providerFallbacks.AZURE_OPENAI_ENDPOINT,
+    });
     for (const [provider, handle] of Object.entries(ModelProviderModule.platformCredentials)) {
       chain = await secrets.into(handle, (credential) => chain.with(provider, credential));
+    }
+    const dropped = chain.dropped();
+    if (dropped.length > 0) {
+      platformChainLogger.warn(
+        { residency: config.modelDataResidency, dropped },
+        "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+      );
     }
 
     return chain;
@@ -512,7 +536,7 @@ export class ModelProviderModule implements ModelProviderApi {
   readonly #credentialProbe: ModelProviderCredentialProbe;
   readonly #servedModels: ModelProviderServedModelsService | undefined;
   readonly #providerRows: ModelProviderRepositories["providers"];
-  readonly #codexAccounts: ModelProviderCodexDeviceFlow;
+  readonly #codexSignIn: CodexDeviceSignInService;
   readonly #spans: ModelCostPreviewSpanReader;
   /**
    * The per-scope write check the provider commands already run, held here so
@@ -521,12 +545,15 @@ export class ModelProviderModule implements ModelProviderApi {
    */
   readonly #providerAuthorization: ModelProviderWriteAuthorizationService;
   readonly #dataPrivacy: DataPrivacyApi;
+  /** The Vertex row joins on each chain read, so its residency drop is warned on the first. */
+  #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
   readonly #textGeneration: ModelProviderTextGenerationService;
+  readonly #embedding: ModelProviderEmbeddingService;
   /** Staff investigation reads of the organization's provider rows (ADR-202). */
   readonly #opsFacts: ModelProviderOpsFactsService;
   /** Retries a platform call's usage the ledger did not take on the call's own write (ADR-193). */
@@ -621,7 +648,13 @@ export class ModelProviderModule implements ModelProviderApi {
           listings: repositories.servedModels,
         })
       : undefined;
-    this.#codexAccounts = infrastructure.codexAccounts;
+    this.#codexSignIn = CodexDeviceSignInService.create({
+      issuer: infrastructure.codexAccounts,
+      signIns: repositories.codexSignIns,
+      limiter: repositories.rateLimits,
+      users: dependencies.users,
+      notifications: dependencies.notifications,
+    });
     this.#spans = infrastructure.spans;
     this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({
       modelProviders: this,
@@ -661,6 +694,12 @@ export class ModelProviderModule implements ModelProviderApi {
     this.#textGeneration = ModelProviderTextGenerationService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
+    });
+    this.#embedding = ModelProviderEmbeddingService.create({
+      execution,
+      aiCallFailures: this.#aiCallFailures,
+      costRules: this.#modelProviders,
+      metering,
     });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,
@@ -735,6 +774,10 @@ export class ModelProviderModule implements ModelProviderApi {
 
   generateText(input: ModelProviderTextGenerationInput): Promise<{ text: string }> {
     return this.#textGeneration.generate(input);
+  }
+
+  embedTexts(input: ModelProviderEmbeddingInput): Promise<ModelProviderEmbeddingResult> {
+    return this.#embedding.embed(input);
   }
 
   judgeStructured<Schema extends z.ZodType>(
@@ -893,41 +936,39 @@ export class ModelProviderModule implements ModelProviderApi {
     });
   }
 
-  /** Codex step 1: ask the issuer for a device code. Nothing is stored yet. */
-  startCodexDeviceSignIn(): Promise<ModelProviderCodexDeviceSignIn> {
-    return this.#codexAccounts.startDeviceSignIn();
-  }
-
-  /** Codex step 2..n: one poll of the pending device authorization. */
-  pollCodexDeviceSignIn(input: {
-    deviceAuthId: string;
-    userCode: string;
-  }): Promise<ModelProviderCodexDeviceApproval> {
-    return this.#codexAccounts.pollDeviceSignIn(input);
+  /** Codex step 1: the project's one live device code, bound to its starter (ADR-002). */
+  startCodexDeviceSignIn(
+    input: Readonly<{ projectId: string }>,
+    by: ModelProviderCaller,
+  ): Promise<ModelProviderCodexDeviceSignIn> {
+    return this.#codexSignIn.start({ projectId: input.projectId, userId: by.id });
   }
 
   async completeCodexDeviceSignIn(
     input: ModelProviderCodexSignInCompletionInput,
     by: ModelProviderCaller,
   ): Promise<ModelProviderCodexSignInCompletion> {
-    const poll = await this.pollCodexDeviceSignIn({
+    const poll = await this.#codexSignIn.poll({
+      projectId: input.projectId,
+      userId: by.id,
       deviceAuthId: input.deviceAuthId,
       userCode: input.userCode,
+      store: (keys) =>
+        this.upsert(
+          {
+            id: input.modelProviderId,
+            projectId: input.projectId,
+            provider: "openai_codex",
+            enabled: true,
+            customKeys: keys,
+            scopes: input.scopes,
+          },
+          by,
+        ),
     });
 
     if (poll.status === "pending") return { status: "pending" };
-
-    const saved = await this.upsert(
-      {
-        id: input.modelProviderId,
-        projectId: input.projectId,
-        provider: "openai_codex",
-        enabled: true,
-        customKeys: poll.keys,
-        scopes: input.scopes,
-      },
-      by,
-    );
+    const saved = poll.stored;
 
     if (input.setAsCodingDefaults) {
       await this.applyCodexCodingDefaults({ scopes: input.scopes }, by);
@@ -1020,11 +1061,20 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {
-    return this.#dataPrivacy
-      .intoGoogleApplicationCredentials((credential) =>
-        this.platformChain.with("vertex_ai", credential),
-      )
-      .chain();
+    const withVertex = this.#dataPrivacy.intoGoogleApplicationCredentials((credential) =>
+      this.platformChain.with("vertex_ai", credential),
+    );
+    if (!this.#vertexDropWarned) {
+      this.#vertexDropWarned = true;
+      const vertex = withVertex.dropped().filter((drop) => drop.provider === "vertex_ai");
+      if (vertex.length > 0) {
+        platformChainLogger.warn(
+          { dropped: vertex },
+          "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
+        );
+      }
+    }
+    return withVertex.chain();
   }
 
   // ── private model endpoints (ADR-203) ──────────────────────────────────────

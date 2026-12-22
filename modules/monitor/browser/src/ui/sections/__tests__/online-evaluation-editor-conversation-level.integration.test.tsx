@@ -1,0 +1,478 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The conversation level in the editor: the level settings, the statement over conversations,
+ * the end rule controls, Save and the edit screen, over a describe that answers as the server.
+ * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
+ */
+import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
+import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+
+type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
+type DescribeInput = {
+  level: "trace" | "thread" | "conversation" | "batch";
+  query: string;
+  endRule?: { alsoEndsWhen: string | null } | null;
+};
+
+const store = vi.hoisted(() => ({
+  writes: [] as { procedure: string; input: Record<string, unknown> }[],
+  saved: undefined as unknown,
+  preview: undefined as unknown,
+}));
+
+/** The selections between SELECT and FROM, split on the commas outside parentheses. */
+function selectionsOf(select: string): PlanInput["selections"] {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of select.replace(/^\s*SELECT\s+/i, "")) {
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    if (char === "," && depth === 0) {
+      items.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  items.push(current.trim());
+  return items.map((text) => ({
+    text,
+    alias: /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null,
+    appFunction: null,
+  }));
+}
+
+/** Describe as the server answers: the view each level reads, the end condition, the plan. */
+function describeStatement({ level, query, endRule }: DescribeInput) {
+  const isConversation = level === "conversation" || level === "thread";
+  const [select = "", rest = ""] = query.split(/\sFROM\s+/i);
+  const view = /^(\w+)/.exec(rest)?.[1];
+  if (isConversation && view !== "conversations") {
+    return {
+      valid: false as const,
+      issues: [
+        {
+          field: "query" as const,
+          code: "query_view_unsupported",
+          message: "A conversation-level online evaluation reads FROM conversations.",
+        },
+      ],
+    };
+  }
+  if (endRule?.alsoEndsWhen?.includes("Bogus")) {
+    return {
+      valid: false as const,
+      issues: [
+        {
+          field: "endRule" as const,
+          code: "query_unknown_column",
+          message: "Unknown column Bogus.",
+        },
+      ],
+    };
+  }
+  const where = /\sWHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
+  const conditions = (where ? where.split(/\s+AND\s+/i) : []).map((text) => ({
+    text,
+    expression: { kind: "column" as const, name: text },
+  }));
+  return {
+    valid: true as const,
+    matchPlan: deriveMonitorMatchPlan({
+      level: isConversation ? "conversation" : "trace",
+      conditions,
+      selections: selectionsOf(select),
+      endRule: null,
+      endConditions: [],
+    }),
+    deterministicIssues: [],
+  };
+}
+
+vi.mock("../../../behavior/monitor-api.ts", () => {
+  const invalidate = { invalidate: () => Promise.resolve() };
+  const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
+    useMutation: () => ({
+      mutateAsync: async (input: Record<string, unknown>) => {
+        store.writes.push({ procedure, input });
+        return answer(input);
+      },
+    }),
+  });
+  const answered = (data: unknown) => ({
+    data,
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    error: null,
+    refetch: () => Promise.resolve(),
+  });
+  return {
+    monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
+      {
+        useUtils: (() => ({
+          monitors: { getAllForProject: invalidate, getById: invalidate },
+          evaluators: { listVersions: invalidate },
+        })) as never,
+        monitors: createApiFixture(
+          {
+            getAllForProject: { useQuery: () => answered([]) },
+            describeQuery: {
+              useQuery: (input: DescribeInput, options: { enabled: boolean }) =>
+                answered(options.enabled ? describeStatement(input) : undefined),
+            },
+            getById: { useQuery: () => answered(store.saved) },
+            create: mutation("monitors.create", () => ({ id: "monitor_new" })),
+            update: mutation("monitors.update", (input) => ({ id: input.id })),
+          } as never,
+          "monitorApi.monitors",
+        ),
+        evaluators: createApiFixture(
+          {
+            create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+            update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
+            assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            listVersions: {
+              useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
+            },
+          } as never,
+          "monitorApi.evaluators",
+        ),
+        evaluations: createApiFixture(
+          {
+            availableEvaluators: { useQuery: () => answered(undefined) },
+            listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
+            estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
+            previewOnlineEvaluationTest: {
+              useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
+                if (options.enabled) store.writes.push({ procedure: "preview", input });
+                return answered(options.enabled ? store.preview : undefined);
+              },
+            },
+          } as never,
+          "monitorApi.evaluations",
+        ),
+        modelProvider: {
+          listDecisionModelsForProject: { useQuery: () => answered([]) },
+        } as never,
+        instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+      },
+      "monitorApi",
+    ),
+  };
+});
+
+const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
+
+const CONVERSATION_STATEMENT =
+  "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations";
+
+const SAVED_END_RULE = {
+  onEndedAttribute: false,
+  alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",
+  quietMinutes: 45,
+};
+
+const SAVED_JUDGE = {
+  id: "evaluator_saved",
+  projectId: "proj-1",
+  name: "Resolved",
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5", prompt: "Was {{conversation}} resolved?" },
+  },
+  engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
+  workflowId: null,
+};
+
+function savedMonitor(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "monitor_1",
+    name: "Resolved",
+    checkType: "langevals/llm_boolean",
+    query: CONVERSATION_STATEMENT,
+    endRule: SAVED_END_RULE,
+    level: "thread",
+    executionMode: "ON_MESSAGE",
+    evaluatorId: "evaluator_saved",
+    evaluator: SAVED_JUDGE,
+    preconditions: [],
+    mappings: { mapping: {}, expansions: [] },
+    sample: 1,
+    dailyCapUsd: null,
+    evaluatorLabel: null,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  store.writes = [];
+  store.saved = undefined;
+});
+
+const user = () => userEvent.setup({ pointerEventsCheck: 0 });
+
+function renderNew() {
+  return renderWithMonitorHost(
+    <NewOnlineEvaluationScreen />,
+    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+  );
+}
+
+function renderEdit() {
+  return renderWithMonitorHost(
+    <EditOnlineEvaluationScreen />,
+    new FakeMonitorHost({
+      params: { monitorId: "monitor_1" },
+      grants: GRANTS,
+      editorEnabled: true,
+    }),
+  );
+}
+
+async function pause() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  });
+}
+
+async function openTab(name: string) {
+  await user().click(screen.getByText(name, { selector: "span" }));
+}
+
+/** Picks a level on the Variables tab's Level row. */
+async function pickLevel(label: string) {
+  await openTab("Variables");
+  await user().click(within(screen.getByTestId("level-picker")).getByText(label));
+}
+
+function wrote(procedure: string) {
+  return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
+}
+
+async function nameAndSave() {
+  fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Resolved" } });
+  await user().click(screen.getByTestId("engine-llm_judge"));
+  await user().click(screen.getByTestId("save-evaluation"));
+  await pause();
+}
+
+describe("given a new online evaluation", () => {
+  /** @scenario "The level settings offer Conversation" */
+  it("offers Trace and Conversation in the level token, and Conversation shows when it ends", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    const item = (label: string) => within(settings).getByText(label).closest("label");
+    expect(item("Trace")).not.toHaveAttribute("data-disabled");
+    expect(item("Conversation")).not.toHaveAttribute("data-disabled");
+
+    await user().click(within(settings).getByText("Conversation"));
+    expect(within(settings).getByTestId("end-rule")).toBeInTheDocument();
+  });
+
+  /** @scenario "Picking Conversation rewrites the statement over conversations" */
+  it("reads the conversation from conversations, and Trace brings its statement back", async () => {
+    renderNew();
+    await openTab("Query");
+    const traceStatement = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+    await pickLevel("Conversation");
+    await openTab("Plain words");
+    expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
+      "Every ended conversation, the judge reads the conversation.",
+    );
+    await openTab("Query");
+    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(
+      CONVERSATION_STATEMENT,
+    );
+
+    await pickLevel("Trace");
+    await openTab("Query");
+    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(
+      traceStatement,
+    );
+  });
+
+  /** @scenario "A new conversation-level evaluation ends on the attribute or after 30 quiet minutes" */
+  it("shows Ends when with the attribute and 30 quiet minutes on", async () => {
+    renderNew();
+    await pickLevel("Conversation");
+    const endRule = screen.getByTestId("end-rule");
+    expect(screen.getByTestId("end-rule-attribute")).toHaveAttribute("data-state", "checked");
+    expect(screen.getByTestId("end-rule-quiet")).toHaveAttribute("data-state", "checked");
+    expect(screen.getByTestId("end-rule-quiet-minutes")).toHaveValue("30");
+    expect(within(endRule).getByTestId("end-rule-add-condition")).toBeInTheDocument();
+    expect(screen.getByText("Ends when")).toBeInTheDocument();
+  });
+
+  /** @scenario "Unticking every way to end shows an issue and Save writes nothing" */
+  it("asks for a way to end and writes nothing", async () => {
+    renderNew();
+    await pickLevel("Conversation");
+    await user().click(screen.getByTestId("end-rule-attribute"));
+    await user().click(screen.getByTestId("end-rule-quiet"));
+    expect(screen.getByTestId("end-rule-issue")).toHaveTextContent(
+      "Pick at least one way for a conversation to end.",
+    );
+    await pause();
+    await nameAndSave();
+    expect(wrote("monitors.create")).toEqual([]);
+    expect(wrote("evaluators.create")).toEqual([]);
+  });
+
+  /** @scenario "An end rule issue shows beside the closed level token" */
+  it("marks the closed level token and shows the quiet minutes issue beside it", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    const settings = await screen.findByTestId("level-settings");
+    await user().click(within(settings).getByText("Conversation"));
+    fireEvent.change(within(settings).getByTestId("end-rule-quiet-minutes"), {
+      target: { value: "0" },
+    });
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+    await pause();
+    await nameAndSave();
+
+    expect(wrote("monitors.create")).toEqual([]);
+    expect(screen.getByTestId("plain-level")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("plain-level-issue")).toHaveTextContent(
+      "Write whole minutes, from 1 to 10,080 (one week).",
+    );
+
+    await user().click(screen.getByTestId("plain-level"));
+    expect(await screen.findByTestId("end-rule-quiet-issue")).toHaveTextContent(
+      "Write whole minutes, from 1 to 10,080 (one week).",
+    );
+    expect(screen.queryByTestId("plain-level-issue")).toBeNull();
+  });
+
+  /** @scenario "An Also ends when condition the server refuses shows on that control" */
+  it("shows the server's message under Also ends when", async () => {
+    renderNew();
+    await pickLevel("Conversation");
+    await user().click(screen.getByTestId("end-rule-add-condition"));
+    const form = await screen.findByTestId("condition-form");
+    await user().selectOptions(within(form).getByLabelText("Field"), "custom");
+    fireEvent.change(within(form).getByLabelText("SQL condition"), {
+      target: { value: "Bogus = 1" },
+    });
+    await user().click(within(form).getByRole("button", { name: "Done" }));
+    await pause();
+    await waitFor(() =>
+      expect(screen.getByTestId("end-rule-condition-issue")).toHaveTextContent(
+        "Unknown column Bogus.",
+      ),
+    );
+  });
+
+  /** @scenario "Saving a conversation-level evaluation sends the level, the statement and the end rule" */
+  it("writes level conversation, the statement over conversations and the end rule", async () => {
+    renderNew();
+    await pickLevel("Conversation");
+    await user().click(screen.getByTestId("end-rule-add-condition"));
+    const form = await screen.findByTestId("condition-form");
+    fireEvent.change(within(form).getByLabelText("Metadata key"), { target: { value: "status" } });
+    fireEvent.change(within(form).getByLabelText("Value"), { target: { value: "closed" } });
+    await user().click(within(form).getByRole("button", { name: "Done" }));
+    expect(screen.getByTestId("end-rule-condition")).toHaveTextContent("Metadata status = closed");
+    await pause();
+    await nameAndSave();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      level: "conversation",
+      query: CONVERSATION_STATEMENT,
+      endRule: {
+        onEndedAttribute: true,
+        alsoEndsWhen: "Attributes['metadata.status'] = 'closed'",
+        quietMinutes: 30,
+      },
+    });
+  });
+
+  /** @scenario "Test it previews recent conversations at conversation level" */
+  it("previews the conversations statement at conversation level, unblocked", async () => {
+    renderNew();
+    await pause();
+    store.writes = [];
+    await pickLevel("Conversation");
+    await pause();
+    expect(wrote("preview").at(-1)).toMatchObject({
+      level: "conversation",
+      query: expect.stringContaining("FROM conversations"),
+    });
+    expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
+  });
+
+  /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+  it("names a listed conversation by its id and turns, not its transcript", async () => {
+    const transcript = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
+    store.preview = {
+      window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+      hasMore: false,
+      traces: [
+        {
+          traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
+          conversationId: "qa-run4",
+          variables: { conversation: transcript },
+        },
+      ],
+    };
+    try {
+      renderNew();
+      await pause();
+      await pickLevel("Conversation");
+      await pause();
+      const row = await screen.findByTestId("test-row-d4e5f60718293a4b5c6d7e8f7f3a91c2");
+      expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
+      expect(row).toHaveTextContent("trace 7f3a91c2");
+      expect(row).not.toHaveTextContent("**Turns:**");
+    } finally {
+      store.preview = undefined;
+    }
+  });
+});
+
+describe("given a saved conversation-level evaluation", () => {
+  /** @scenario "A saved conversation-level evaluation opens with its level and end rule" */
+  it("shows Conversation and its end rule, and saves the same end rule back", async () => {
+    store.saved = savedMonitor();
+    renderEdit();
+    await pause();
+    await openTab("Variables");
+    expect(screen.getByTestId("end-rule-attribute")).toHaveAttribute("data-state", "unchecked");
+    expect(screen.getByTestId("end-rule-quiet-minutes")).toHaveValue("45");
+    expect(screen.getByTestId("end-rule-condition")).toHaveTextContent("Metadata status = closed");
+
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      level: "conversation",
+      query: CONVERSATION_STATEMENT,
+      endRule: SAVED_END_RULE,
+    });
+  });
+
+  /** @scenario "A statement over traces at conversation level shows the server's refusal" */
+  it("shows that a conversation-level evaluation reads FROM conversations", async () => {
+    store.saved = savedMonitor({ query: "SELECT TraceId, ConversationId FROM traces" });
+    renderEdit();
+    await pause();
+    await openTab("Query");
+    expect(
+      await screen.findByText("A conversation-level online evaluation reads FROM conversations."),
+    ).toBeInTheDocument();
+  });
+});

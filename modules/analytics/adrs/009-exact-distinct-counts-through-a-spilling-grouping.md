@@ -3,7 +3,7 @@
 **Date:** 2026-12-07
 
 **Status:** Accepted. Partly supersedes ADR-004 decision 8: its gathers of loops and of retries.
-Amended 2026-12-14: decisions 6 and 7, the spend comparison and the rollout checks.
+Amended 2026-12-14: decision 6, the spend comparison.
 
 ## Context
 
@@ -54,28 +54,21 @@ not apply.
 3. **The candidate loop calls stay gathered, on purpose** (ADR-004 decision 8): the grouping that finds
    loops then never runs while `spans` is read. Measured below, it fits; streaming it, or gathering
    128-bit keys in place of strings, is the next step only if production shows it dominates.
-4. **The spans read is unchanged.** Its cost is the same in both forms (below).
+4. **The spans read is unchanged.** Its cost is the same in both forms (below). Since ADR-005's
+   spans floor, the shipped form's read goes to `spans__floor`; the frozen gathered form names the
+   call's time `StartTime`, which keeps its read off the twin. The numbers below predate that floor.
 5. **`up-loops/totals` still counts with `uniqExact`**; this pattern is how to move it once a
    production read shows it needs it.
 6. **The spend comparison counts conversations through the grouping too** (amendment 2026-12-14).
    tasks#1187's second query at 912 MB is, by timing, `ck-kpis/spend` (the same SQL as
-   `cost-verdict/spend`) or `ship-rollout/checks`; production cannot be read to tell which, so both
-   change. Spend held two `uniqExactIf` states over the conversation key, one a period, neither
-   splittable. It now groups each trace's first row (`firstRowOfEachTrace`, unchanged) by
-   `trace_conversation`, taking `max(at >= start)` and `max(at < start)` and each period's
-   `sumIf` of cost, then counts the groups of each period and sums their costs. A conversation
-   counts in a period exactly when one of its traces' first rows is in it, as before; a cost sum is
-   NULL exactly when no trace of the period is priced, as before.
-7. **The rollout checks bound their evaluation read by a constant** (amendment 2026-12-14). Their
-   only bound on `evaluation_metrics` was `e.OccurredAt >= before_start`, a `WITH` alias the floor
-   rewrite cannot carry (ADR-005 decision 4), so the in-tuple dedup held every evaluation the project
-   ever ran, a set that cannot spill. Past the guard `changed_at` is in the period, so
-   `before_start >= start - 7 days`; the added `e.OccurredAt >= subtractDays(start, 7)` drops no row
-   and sends the read to its floored twin, as ADR-010 did for the traces. The join stays: the
-   profile runs it as `grace_hash`, which already spills its right side at `maxBytesInJoin`.
-   `trace_evaluation_metrics` was not taken: it keeps one row per evaluation where main's join
-   counts a check once per `trace_metrics` row of its trace in a window, and it carries the
-   evaluation's copy of the trace's topic, so its rows are not exactly main's.
+   `cost-verdict/spend`) or `ship-rollout/checks`; production cannot be read to tell which. The
+   checks' evaluation read got its constant bound separately, in #10580. Spend held two
+   `uniqExactIf` states over the conversation key, one a period, neither splittable. It now groups
+   each trace's first row (`firstRowOfEachTrace`, unchanged) by `trace_conversation`, taking
+   `max(at >= start)` and `max(at < start)` and each period's `sumIf` of cost, then counts the
+   groups of each period and sums their costs. A conversation counts in a period exactly when one
+   of its traces' first rows is in it, as before; a cost sum is NULL exactly when no trace of the
+   period is priced, as before.
 
 ## Evidence (local)
 
@@ -108,18 +101,17 @@ The read's cost is per-thread buffering, the same for both forms, so the gathers
 are what separate them. `lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts` proves both forms return the
 same rows, against the gathered form's SQL frozen in `stock-widget-queries.memory-headroom-baseline.json`.
 
-### Decisions 6 and 7
+### Decision 6
 
 `lwql-stock-widgets-spend-checks-memory-headroom.integration.test.ts`, the same identity at
 production's 1 GB cap. At 256 MiB both spend forms stopped at the limit after 1.8M of the seed's
 5M rows: under compatibility 25.10 the `trace_metrics` view's `LIMIT 1 BY` keeps a key per row
 read, and the first-row grouping spills only at half the cap, so the part both forms share filled
 the cap before main's distinct states were built. Seed: 2.5M traces in each 30-day period, each
-sharing a conversation with its counterpart in the other but every tenth; and a release with
-100,000 traces in each week around it and 3M evaluations 65 to 150 days old. Main's form, frozen
-in `stock-widget-queries.spend-checks-baseline.json`, and this form run 5 times each: see the test's
+sharing a conversation with its counterpart in the other but every tenth. Main's form, frozen in
+`stock-widget-queries.spend-checks-baseline.json`, and this form run 5 times each: see the test's
 printed table in CI for each run's peak and ending. It asserts this form answers every run and
-each median is at most 0.85 of main's, a run main stopped at the memory limit counted at the cap.
+its median is at most 0.85 of main's, a run main stopped at the memory limit counted at the cap.
 `lwql-stock-widgets-spend-checks-row-equality.integration.test.ts` proves both forms return the
 same row under each source list, over an empty week too.
 
@@ -134,5 +126,6 @@ same row under each source list, over an empty week too.
 - The production numbers (before and after, on the reference projects) are tasks#1187's evidence, not
   this ADR's; if `LOOP_CALLS` still dominates there, decision 3 is revisited.
 - The memory alert reads `lwql_queries_total{outcome="query_memory_exceeded"}`. The app writes each
-  caller's series at 0 when its telemetry starts, rather than relying on the metrics backend to ingest
-  a zero at a counter's created timestamp, which is not confirmed on the production datasource.
+  caller's series at 0, on each `target`, when its telemetry starts, rather than relying on the
+  metrics backend to ingest a zero at a counter's created timestamp, which is not confirmed on the
+  production datasource.

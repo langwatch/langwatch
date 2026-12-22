@@ -1,8 +1,10 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -17,7 +19,10 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
+import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
+import { MonitorErrorRateService } from "../../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
@@ -62,6 +67,7 @@ function judgeStructuredAnswering(answer: () => Promise<unknown>) {
         role: "DEFAULT",
         featureDisplayName: "New evaluator model",
         originalErrorMessage: "the verdict did not satisfy the schema",
+        retryable: false,
       });
     }
     return { object: parsed.data, model: MODEL, usage: USAGE, costUsd: 0.0004 };
@@ -71,16 +77,26 @@ function judgeStructuredAnswering(answer: () => Promise<unknown>) {
 
 const TRUE_VERDICT = async () => ({ reasoning: "The output answers the question.", result: true });
 
+/** The real stable-block memory, over the in-process twin of the Redis store. */
+function stableBlockMemory() {
+  return MonitorErrorRateService.create({
+    counts: MemoryMonitorErrorRateRepository.create(),
+    lifecycle: EvaluationLifecycleService.create(),
+  });
+}
+
 function buildService({
   flag = async () => true,
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
+  stableBlocks = stableBlockMemory(),
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
+  stableBlocks?: MonitorErrorRateService;
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
@@ -116,9 +132,14 @@ function buildService({
       judge: () => {
         throw new Error("no judge here is on Instant Evals");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
     installEnvironment: {},
@@ -128,6 +149,7 @@ function buildService({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
       evaluators,
+      stableBlocks,
     }),
   });
   return { service, evaluate, calls, isEnabled, augment };
@@ -173,6 +195,40 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           details: "The output answers the question.",
           cost: { amount: 0.0004, currency: "USD" },
         });
+      });
+    });
+
+    describe("when a dependent run's prompt reads the upstream result", () => {
+      const upstreamPrompt = { model: MODEL, prompt: "The first check said {{upstream_result}}" };
+
+      /** @scenario "A built-in LLM judge's prompt reads the upstream result" */
+      it("fills it beside the mapped trace fields when the query selected nothing", async () => {
+        const { service, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: upstreamPrompt,
+          upstream: { upstream_result: "unresolved", upstream_details: "" },
+        });
+
+        expect(JSON.stringify(calls[0]?.messages)).toContain("The first check said unresolved");
+      });
+
+      /** @scenario "A built-in LLM judge's prompt reads the upstream result" */
+      it("fills it from the statement's variables when the query selected some", async () => {
+        const { service, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: upstreamPrompt,
+          variables: {
+            input: "Where is my order?",
+            output: "It ships tomorrow.",
+            upstream_result: "unresolved",
+          },
+        });
+
+        expect(JSON.stringify(calls[0]?.messages)).toContain("The first check said unresolved");
       });
     });
 
@@ -244,6 +300,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
     describe("when the judge call fails at the provider after its retries", () => {
       /** @scenario A provider failure records an error result, not an unknown failure */
+      /** @scenario "The native judge's failed call names its cause, not only a reference" */
       it("records an error with a reference and keeps the provider's text out of it", async () => {
         const answer = async () => {
           throw new AiCallFailedError({
@@ -259,9 +316,95 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(result).toMatchObject({ status: "error" });
         expect(result.error).toMatch(
-          /^The judge model call failed \(reference evaluation_\w+\)\.$/,
+          /^The evaluator's model provider rejected its credentials\. .+ \(reference evaluation_\w+\)$/,
         );
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
         expect(JSON.stringify(result)).not.toContain("sk-live-1234");
+      });
+
+      it("keeps a generic line with its reference when the cause has no name", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: "something odd happened",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result.error).toMatch(
+          /^The judge model call failed\. \(reference evaluation_\w+\)$/,
+        );
+      });
+    });
+
+    describe("when a queued run's judge account is out of credit", () => {
+      /** @scenario "An out of credit judge is not retried" */
+      it("records an out of credit error at once instead of handing it back to the queue", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage:
+              "You exceeded your current quota, please check your plan and billing details.",
+            retryable: true,
+          });
+        };
+        const { service } = buildService({ answer });
+        const queuedRun = { ...judgeRun, monitor: { ...monitorWith(PASS_FAIL), queued: true } };
+
+        const result = await service.execute(queuedRun);
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_out_of_credit");
+      });
+    });
+
+    describe("when a queued run's judge provider cannot be reached", () => {
+      const unreachable = (retryable: boolean) => async () => {
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage: "Cannot connect to API",
+          retryable,
+        });
+      };
+      const queuedRun = { ...judgeRun, monitor: { ...monitorWith(PASS_FAIL), queued: true } };
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("makes one call with no provider retries and throws a retryable evaluator error", async () => {
+        const { service, calls } = buildService({ answer: unreachable(true) });
+
+        await expect(service.execute(queuedRun)).rejects.toMatchObject({
+          code: "evaluator_execution_error",
+          retryable: true,
+        });
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.maxRetries).toBe(0);
+      });
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("still records an error for a refusal that answers the same every time", async () => {
+        const { service } = buildService({ answer: unreachable(false) });
+
+        const result = await service.execute(queuedRun);
+
+        expect(result).toMatchObject({ status: "error" });
+      });
+
+      /** @scenario A queued run hands a passing provider failure back to its queue */
+      it("leaves an unqueued run to the provider's own retries", async () => {
+        const { service, calls } = buildService({ answer: unreachable(true) });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(calls[0]?.maxRetries).toBeUndefined();
       });
     });
 
@@ -346,6 +489,27 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(calls[0]?.timeoutMs).toBeGreaterThan(0);
     });
 
+    /** @scenario "The judge asks for a deterministic verdict" */
+    it("asks every judge type for a deterministic verdict", async () => {
+      const passFail = buildService();
+      const score = buildService({ answer: async () => ({ reasoning: "Fine.", score: 0.5 }) });
+      const category = buildService({
+        answer: async () => ({ reasoning: "Done.", label: "solved" }),
+      });
+
+      await passFail.service.execute(judgeRun);
+      await score.service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+      await category.service.execute(categoryRun);
+
+      for (const { calls } of [passFail, score, category]) {
+        expect(calls[0]?.deterministic).toBe(true);
+      }
+    });
+
     it("names a number for a score judge", async () => {
       const { service, calls } = buildService({
         answer: async () => ({ reasoning: "Mostly right.", score: 0.8 }),
@@ -359,6 +523,22 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
       expect(result).toMatchObject({ status: "processed", score: 0.8 });
+    });
+
+    /** @scenario "A score judge that answers its number as text still records the score" */
+    it("records a score the model sent as numeric text", async () => {
+      const { service, calls } = buildService({
+        answer: async () => ({ reasoning: "Correct and direct.", score: "7" }),
+      });
+
+      const result = await service.execute({
+        ...judgeRun,
+        evaluatorType: "langevals/llm_score",
+        monitor: monitorWith({ kind: "llm_judge", resultType: "score" }),
+      });
+
+      expect(sentSchemaOf(calls[0])).toMatch(/"score":\{[^}]*"type":"number"/);
+      expect(result).toMatchObject({ status: "processed", score: 7 });
     });
 
     it("names the category labels as an enum, and records an error for a label outside it", async () => {
@@ -375,6 +555,190 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(sentSchemaOf(solved.calls[0])).toContain('"enum":["solved","unsolved"]');
       expect(answered).toMatchObject({ status: "processed", label: "solved" });
       expect(refused).toMatchObject({ status: "error" });
+    });
+  });
+});
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  describe("given a monitor whose output is stable and whose last hour earns an hour-long cache", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("asks under the project and monitor key for an hour, the stable block first and marked", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      const call = calls[1];
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1" });
+      expect(call?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+      const [turn] = call?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain("It ships tomorrow.");
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain("It ships tomorrow.");
+    });
+  });
+
+  describe("given a built-in judge whose statement selects the agent's system prompt", () => {
+    /** @scenario A stable variable a built-in judge does not declare still reaches the stable block */
+    it("sends the selected system prompt as the marked stable block", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["system_prompt"], ttl: "5m" as const },
+      };
+      const variables = {
+        input: "Where is my order?",
+        output: "It ships tomorrow.",
+        system_prompt: "You are the support agent of ACME.",
+      };
+
+      await service.execute({ ...judgeRun, monitor, variables });
+
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        "You are the support agent of ACME.",
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).toContain("It ships tomorrow.");
+    });
+  });
+
+  describe("given a trace whose agent span carries its system instructions", () => {
+    const INSTRUCTIONS = "You are the support agent of ACME. Never promise refunds.";
+    const agentSpan = {
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": INSTRUCTIONS },
+    };
+
+    /** @scenario The trace's own system instructions join the stable context with no query change */
+    it("sends them as the marked stable block though the query selects only input and output", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
+      });
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      const [turn] = calls[1]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        `## system_instructions\n${INSTRUCTIONS}`,
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain(INSTRUCTIONS);
+      expect(calls[1]?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+    });
+
+    /** @scenario A trace with only system instructions has nothing to evaluate */
+    it("skips a trace with no input or output and calls no model", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({
+          input: undefined,
+          output: undefined,
+          spans: [agentSpan] as Trace["spans"],
+        }),
+      });
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "1h" as const },
+      };
+
+      const result = await service.execute({ ...judgeRun, monitor });
+
+      expect(calls).toHaveLength(0);
+      expect(result).toMatchObject({ status: "skipped", details: "No content to evaluate" });
+    });
+  });
+
+  describe("given a first call the provider refuses", () => {
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("records nothing, so the next call with the same block still sends no marker", async () => {
+      const stableBlocks = stableBlockMemory();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+      const failing = buildService({
+        stableBlocks,
+        answer: async () => {
+          throw new Error("unreachable");
+        },
+      });
+      const { service, calls } = buildService({ stableBlocks });
+
+      await failing.service.execute({ ...judgeRun, monitor }).catch(() => undefined);
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      expect(calls.map((call) => call.promptCache)).toEqual([
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1", ttl: "1h" },
+      ]);
+    });
+  });
+
+  describe("given traces whose system instructions change on every trace", () => {
+    const spanWith = (instructions: string) => ({
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": instructions },
+    });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("sends them first but never asks for a cache lifetime", async () => {
+      const stableBlocks = stableBlockMemory();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "5m" as const },
+      };
+      const runFor = async (instructions: string) => {
+        const trace = buildTrace({ spans: [spanWith(instructions)] as Trace["spans"] });
+        const { service, calls } = buildService({ trace, stableBlocks });
+        await service.execute({ ...judgeRun, monitor });
+        return calls[0]?.promptCache;
+      };
+
+      const caches = [
+        await runFor("You help Ana. Today is Monday."),
+        await runFor("You help Bo. Today is Tuesday."),
+        await runFor("You help Cy. Today is Friday."),
+      ];
+
+      expect(caches).toEqual([
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1" },
+      ]);
+    });
+  });
+
+  describe("given a monitor with nothing stable and too few runs for a cache marker", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("still sends its key, with no lifetime and one unmarked user part", async () => {
+      const { service, calls } = buildService();
+
+      await service.execute(judgeRun);
+
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1" });
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts).toHaveLength(1);
+      expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
     });
   });
 });

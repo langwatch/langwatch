@@ -28,7 +28,7 @@ export const projectNavItems = {
   experiments: { path: "/[project]/experiments", title: "Experiments" },
   annotations: { path: "/[project]/annotations", title: "Annotations" },
   prompts: { path: "/[project]/prompts", title: "Prompts" },
-  agents: { path: "/[project]/agents", title: "Agents" },
+  agents: { path: "/[project]/agents", title: "Connected agents" },
   workflows: { path: "/[project]/workflows", title: "Workflows" },
   evaluators: { path: "/[project]/evaluators", title: "Evaluators" },
   datasets: { path: "/[project]/datasets", title: "Datasets" },
