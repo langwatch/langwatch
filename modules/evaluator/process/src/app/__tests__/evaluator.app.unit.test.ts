@@ -450,14 +450,12 @@ describe("EvaluatorModule", () => {
       // Only workflow-1 of project-1 exists, as the project-scoped workflow lookup answers.
       const workflowsOfProjectOne = () => {
         const setWorkflowFlags = vi.fn(async () => void 0);
-        const getById = vi.fn(async (input: { id: string; projectId: string }) => {
-          if (input.id === "workflow-1" && input.projectId === "project-1") {
-            return { id: input.id, publishedId: null } as never;
-          }
-          throw new WorkflowNotFoundError(input.id, input.projectId);
+        const assertInProject = vi.fn(async (input: { workflowId: string; projectId: string }) => {
+          if (input.workflowId === "workflow-1" && input.projectId === "project-1") return;
+          throw new WorkflowNotFoundError(input.workflowId, input.projectId);
         });
         const { app, repository } = createEvaluatorTestApp({
-          workflows: { setWorkflowFlags, getById },
+          workflows: { setWorkflowFlags, assertInProject },
         });
         return { app, repository, setWorkflowFlags };
       };

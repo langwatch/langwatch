@@ -26,6 +26,7 @@ import pandas as pd
 from langwatch.http_client import create_async_client, create_client
 from langwatch.types import Money
 from langwatch.utils.auth import build_request_headers
+from langwatch.utils.evaluate_stream import EVALUATE_ACCEPT, settled_evaluate_response
 from langwatch.utils.exceptions import better_raise_for_status
 from langwatch.utils.initialization import ensure_setup
 from langwatch.utils.log_results_batching import (
@@ -400,6 +401,9 @@ class BatchEvaluation:
         asyncio.run(wait_for_completion(self))
 
 
+_CUT_CALL_RETRIES = 2
+
+
 async def run_evaluation(
     data: DatasetEntry,
     evaluation: str,
@@ -424,14 +428,22 @@ async def run_evaluation(
 
         request_params = {
             "url": langwatch.get_endpoint() + f"/api/v1/evaluations/{evaluation}/evaluate",
-            "headers": build_request_headers(langwatch.get_api_key() or ""),
+            "headers": {
+                **build_request_headers(langwatch.get_api_key() or ""),
+                "Accept": EVALUATE_ACCEPT,
+            },
             "json": json_data,
         }
 
         start_time = time.time()
 
         async with create_async_client(timeout=900) as client:
-            response = await client.post(**request_params)
+            response = settled_evaluate_response(await client.post(**request_params))
+            # A deploy cut the call before it finished and nothing was recorded: send it again.
+            for _ in range(_CUT_CALL_RETRIES):
+                if response.status_code != 499:
+                    break
+                response = settled_evaluate_response(await client.post(**request_params))
             better_raise_for_status(response)
 
         result = response.json()

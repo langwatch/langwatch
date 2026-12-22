@@ -49,7 +49,7 @@ describe("the public evaluation REST family", () => {
       expect(catalogue?.permission).toBeUndefined();
     });
 
-    it("asks evaluations:manage of every other route", () => {
+    it("asks evaluations:create of every other route, since a run records a result", () => {
       const guarded = declaration.routes.filter((route) => CREDENTIALED.includes(route.operation));
 
       expect(guarded).toHaveLength(CREDENTIALED.length);
@@ -57,7 +57,7 @@ describe("the public evaluation REST family", () => {
       for (const route of guarded) {
         expect([route.operation, route.permission]).toEqual([
           route.operation,
-          "evaluations:manage",
+          "evaluations:create",
         ]);
       }
     });

@@ -75,10 +75,14 @@ function buildLangyConversationProducerPipeline(input: {
     confirmAccepted: refuse("confirm a turn admission"),
     release: refuse("release a turn admission"),
   };
-  const buffer: Pick<LangyTokenBufferRedisRepository, "liveness" | "appendStatus" | "markError"> = {
+  const buffer: Pick<
+    LangyTokenBufferRedisRepository,
+    "liveness" | "appendStatus" | "markError" | "markEnd"
+  > = {
     liveness: refuse("read a turn's live buffer"),
     appendStatus: refuse("append a turn status frame"),
     markError: refuse("mark a turn errored"),
+    markEnd: refuse("end a turn's live buffer"),
   };
   const handoffStore: Pick<LangyTurnHandoffRedisRepository, "read" | "stash" | "isStopped"> = {
     read: refuse("read a turn handoff"),
@@ -139,6 +143,7 @@ function buildLangyConversationProducerPipeline(input: {
     // unavailable adapter is the honest seat: it answers "not reachable"
     // rather than inventing a dispatch outcome.
     worker: UnavailableLangyWorkerChannel.create(LangyWorkerMetricsNullService.create()),
+    turnHolder: UnavailableLangyWorkerChannel.create(LangyWorkerMetricsNullService.create()),
     titleGenerator,
     sessionKeys,
     localConnectTurn,

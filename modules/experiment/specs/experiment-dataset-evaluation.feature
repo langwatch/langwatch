@@ -25,3 +25,18 @@ Feature: Experiment runs the SDK's dataset evaluation
     When the body is not JSON, names no evaluator, lacks a required field, carries invalid data or names no dataset
     Then each answers the status and body it answered while evaluation served it
     And a run that throws is answered as an errored result, not a refusal
+
+  @unit
+  Scenario: A dataset evaluation with no score or verdict stores both as empty
+    Given an evaluator that answers a category with no score and no verdict
+    When a dataset evaluation records its row
+    Then the row stores no score and no verdict, never 0 or failed
+    And an errored evaluation stores no score and no verdict either
+
+  @unit
+  Scenario: The legacy dataset evaluation page shows an absent score or verdict as empty
+    Given rows of one evaluator where some carry no score or no verdict
+    When the page averages and renders them
+    Then the average counts only the rows that have a value
+    And a row with no value reads "-" in a muted colour, and an empty cell in the CSV
+    And a genuine score of 0 still counts as a score

@@ -142,7 +142,7 @@ export type JudgeDraft = Readonly<{
 }>;
 
 /** The LLM judge's model until the member picks one: the catalogue default. */
-export const DEFAULT_LLM_MODEL = "openai/gpt-5-mini";
+export const DEFAULT_LLM_MODEL = "openai/gpt-6-luna";
 
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
