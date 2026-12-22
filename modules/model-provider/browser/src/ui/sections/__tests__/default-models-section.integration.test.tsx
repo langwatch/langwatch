@@ -160,6 +160,15 @@ describe("given the Default Models table", () => {
       expect(screen.getByTestId("default-models-section")).not.toHaveStyle({ display: "none" });
     });
 
+    /** @scenario A project with no model provider does not see the empty Default models table flash while the offer loads */
+    it("keeps the empty table hidden while the access answer is still loading", () => {
+      mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });
+      mockInstantEvalAccess.mockReturnValue({ data: undefined, isLoading: true });
+      renderSection({ noProvidersConfigured: true });
+
+      expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+
     /** @scenario A project with no model provider still sees Default models where LangWatch Instant (preview) is offered */
     it("keeps the empty table hidden where it is not offered", () => {
       mockGetDefaultModels.mockReturnValue({ data: EMPTY_PAYLOAD, isLoading: false });

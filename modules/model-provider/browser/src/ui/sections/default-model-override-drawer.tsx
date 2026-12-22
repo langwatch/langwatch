@@ -562,7 +562,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     <Drawer
       open={open}
       onClose={onClose}
-      size="sm"
+      size="lg"
       title={editing ? "Edit default models" : "Add default models"}
       data-testid="default-model-override-drawer"
       footer={{
@@ -704,11 +704,12 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        {/* Wide enough for "LangWatch Instant (preview)" whole. It keeps its width, so the row's
-            spacer gives way, not the picker. */}
+        {/* Wide enough for "LangWatch Instant (preview)" whole (about 190px of text in Inter,
+            more in a fallback font, plus icon, padding and chevron). The lg drawer leaves the row
+            room; the box keeps its width, so the spacer gives way, not the picker. */}
         <Box
-          width="280px"
-          minWidth="280px"
+          width="340px"
+          minWidth="340px"
           flexShrink={0}
           data-testid={`role-row-${role.toLowerCase()}-picker`}
         >

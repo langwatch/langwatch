@@ -472,6 +472,14 @@ Feature: Instant Evals decision model column in Default models
     Given the Instant Evals column is set to LangWatch Instant (preview)
     When I open the Default models drawer
     Then the picker's trigger shows the whole name, not "LangWatch Instant (..."
+    # jsdom has no layout: the integration test guards the 340px container width only; the whole
+    # name is proven by the browser screenshot in the PR.
+
+  @integration
+  Scenario: A project with no model provider does not see the empty Default models table flash while the offer loads
+    Given my project has no model provider and no default model rule
+    When I open Settings, Model providers and the offer is still loading
+    Then the Default models table stays hidden until the answer arrives
 
   @integration
   Scenario: A project with no model provider still sees Default models where LangWatch Instant (preview) is offered

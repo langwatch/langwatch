@@ -171,9 +171,11 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       const picker = screen.getByTestId("role-row-instant_evals-picker");
       expect(picker).toHaveTextContent("LangWatch Instant (preview)");
       const style = getComputedStyle(picker);
-      expect(style.width).toBe("280px");
-      // jsdom has no layout: this guards that the row cannot squeeze the box below its width.
-      expect(style.minWidth).toBe("280px");
+      // jsdom has no layout, so it cannot measure whether the text is cut off. This test guards the
+      // container width only (and that the row cannot squeeze it); the full name is proven by the
+      // PR's browser screenshot of the drawer.
+      expect(style.width).toBe("340px");
+      expect(style.minWidth).toBe("340px");
       expect(style.flexShrink).toBe("0");
     });
 
