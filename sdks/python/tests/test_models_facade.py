@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 import pytest
 
+import langwatch.state as langwatch_state
 from langwatch.api_errors import LangWatchApiError
 from langwatch.models_facade import GatewayUrlRequiredError, ModelsFacade
 
@@ -212,7 +213,12 @@ def test_a_helper_built_without_a_key_reads_the_key_configured_later(
     helper = ModelsFacade(
         endpoint=CLOUD, http_client=httpx.Client(transport=httpx.MockTransport(handler))
     )
-    monkeypatch.setenv("LANGWATCH_API_KEY", "sk-lw-configured-later")
+    # Configure the key the way the process holds it now: on the client setup() made, else the env.
+    instance = langwatch_state.get_instance()
+    if instance is None:
+        monkeypatch.setenv("LANGWATCH_API_KEY", "sk-lw-configured-later")
+    else:
+        monkeypatch.setattr(instance, "api_key", "sk-lw-configured-later")
 
     helper.list()
 
