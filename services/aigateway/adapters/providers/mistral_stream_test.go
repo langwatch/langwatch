@@ -159,3 +159,31 @@ func TestDispatchStream_MistralBaseURLStaysOffTheLane(t *testing.T) {
 	require.NotEmpty(t, deltas)
 	assert.Equal(t, "bonjour", deltas[0]["content"])
 }
+
+// The lane dials Mistral's EU host, through the debug outbound proxy when one
+// is set, like every Bifrost provider does.
+func TestDispatchStream_MistralLaneDialsEUThroughOutboundProxy(t *testing.T) {
+	dialed := make(chan string, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case dialed <- r.Host:
+		default:
+		}
+		http.Error(w, "tunnel refused by test proxy", http.StatusBadGateway)
+	}))
+	t.Cleanup(proxy.Close)
+	t.Setenv("LW_GATEWAY_OUTBOUND_PROXY", proxy.URL)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.NewNop()})
+	require.NoError(t, err)
+	t.Cleanup(router.Close)
+
+	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k"}
+	_, err = router.DispatchStream(context.Background(), mistralStreamRequest(), cred)
+	require.Error(t, err, "the test proxy refuses the tunnel")
+	select {
+	case host := <-dialed:
+		assert.Equal(t, "api.eu.mistral.ai:443", host)
+	default:
+		t.Fatal("the stream never reached the outbound proxy")
+	}
+}

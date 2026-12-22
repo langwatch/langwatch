@@ -1579,7 +1579,7 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 			ca := envVar(a.privateEndpointCACertPEM)
 			cfg.NetworkConfig.CACertPEM = &ca
 		}
-	} else if proxyURL := os.Getenv("LW_GATEWAY_OUTBOUND_PROXY"); proxyURL != "" {
+	} else if proxyURL := outboundDebugProxy(); proxyURL != "" {
 		// Debug-only: route outbound provider traffic through an HTTP proxy
 		// (e.g. `http://localhost:8888` for mitmproxy). Lets operators
 		// capture the exact request Bifrost sends to provider APIs —
@@ -1595,6 +1595,13 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 	}
 	cfg.CheckAndSetDefaults()
 	return cfg, nil
+}
+
+// outboundDebugProxy is LW_GATEWAY_OUTBOUND_PROXY, the debug-only proxy every
+// provider call goes through when set (see GetConfigForProvider). Never set
+// in production.
+func outboundDebugProxy() string {
+	return os.Getenv("LW_GATEWAY_OUTBOUND_PROXY")
 }
 
 // egressProxyConfig points Bifrost at the in-process egress proxy; nil (bare

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -107,12 +108,16 @@ func mistralErrorField(raw []byte, paths ...string) string {
 
 // newMistralStreamClient is the hosted client without an overall deadline:
 // a reasoning stream may run longer than one. Only the response head is
-// bounded; the request context cancels the rest.
+// bounded; the request context cancels the rest. The debug outbound proxy
+// applies here as it does to Bifrost's providers.
 func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	client := newHostedProviderClient(policy)
 	client.Timeout = 0
 	if transport, ok := client.Transport.(*http.Transport); ok {
 		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+		if proxy, err := url.Parse(outboundDebugProxy()); err == nil && proxy.Host != "" {
+			transport.Proxy = http.ProxyURL(proxy)
+		}
 	}
 	return client
 }
