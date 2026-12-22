@@ -1,4 +1,8 @@
-import type { RoutableConnection, SignInMethod } from "@langwatch/identity-contract";
+import {
+  type RoutableConnection,
+  type SignInMethod,
+  SignInMethodPolicyService,
+} from "@langwatch/identity-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryLegacySsoOrganizationRepository } from "../../../../repositories/memory/memory.legacy-sso-organization.repository.ts";
@@ -43,7 +47,64 @@ function build({ projected }: { projected: RoutableConnection | null }) {
   });
 }
 
+/** A licensed self-hosted deployment naming Claude, with Google mounted beside it. */
+function buildNamingClaude({ heldBack }: { heldBack: boolean }) {
+  const policy = SignInMethodPolicyService.create({
+    resolveAuthProvider: async () => "claude",
+    federationLicensed: async () => true,
+    offersPasskeys: () => false,
+    issuesOwnPasswords: () => true,
+    selfHosted: () => true,
+    offeredSocialMethodIds: async () => (heldBack ? ["google"] : ["google", "claude"]),
+    heldBackSocialMethodIds: async () => (heldBack ? ["claude"] : []),
+  });
+  return SignInRouterService.create({
+    domains: {
+      findConnectionsForDomain: async () => [],
+      findActiveConnections: async () => [],
+    },
+    legacy: LegacySsoDomainRoutingService.create({
+      organizations: MemoryLegacySsoOrganizationRepository.create([
+        { id: "org_acme", name: "Acme", ssoDomain: "acme.com", ssoProvider: "claude" },
+      ]),
+      mountedMethods: () => policy.findDialableMethods(),
+    }),
+    policy,
+    breakGlass: { allow: async () => true },
+    accounts: { findAccountMethods: async () => null },
+    recorder: { decided: () => undefined },
+  });
+}
+
 describe("LegacySsoDomainRoutingService behind the sign-in router", () => {
+  describe("when the deployment names a Claude its release flag holds back", () => {
+    /** @scenario "With the flag off, neither the sign-in nor the sign-up rail offers Claude" */
+    it("shows the picker with the other providers, and never dials Claude", async () => {
+      const router = buildNamingClaude({ heldBack: true });
+
+      expect(await router.route({ identifier: null })).toMatchObject({
+        outcome: "method_picker",
+        methodSet: [{ id: "google" }, { id: "password" }],
+      });
+      expect(await router.route({ identifier: "sam@acme.com" })).toMatchObject({
+        outcome: "method_picker",
+        reasonCode: "method_not_configured",
+        methodSet: [{ id: "password" }],
+      });
+    });
+
+    /** @scenario "With the flag off, neither the sign-in nor the sign-up rail offers Claude" */
+    it("dials Claude as the sole connection again once the flag is on", async () => {
+      const router = buildNamingClaude({ heldBack: false });
+
+      expect(await router.route({ identifier: null })).toMatchObject({
+        outcome: "redirect_to_connection",
+        connectionId: "env:claude",
+        reasonCode: "sole_active_connection",
+      });
+    });
+  });
+
   describe("when no projected connection holds the domain", () => {
     /** @scenario A connection carried over from an earlier configuration keeps routing */
     it("routes through the organization's legacy columns", async () => {

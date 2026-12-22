@@ -743,6 +743,22 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a gateway virtual key's call is priced", () => {
+    // supports: "The spend row of a virtual key's call names the key"
+    it.each([
+      { kind: "paid model call", billing: { billedAs: "model_call" as const } },
+      { kind: "call held under the free allowance", billing: {} },
+    ])("names the key on the $kind's fact, so its budgets are charged", async ({ billing }) => {
+      const { service, recorded, seed } = harness({ spentNanoUsd: 0n });
+      await seed();
+
+      await service.judge({ ...call, ...billing, virtualKeyId: "vk-customer" });
+
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.virtualKeyId).toBe("vk-customer");
+    });
+  });
+
   describe("when an in-platform judge call is priced", () => {
     it("leaves its fact unmarked", async () => {
       const { service, recorded, seed } = harness();
@@ -1221,7 +1237,8 @@ describe("given a judge call that carries a route", () => {
   });
 
   /** @scenario "A call with no route keeps today's single classifier call" */
-  it("prices a call with no route from its input tokens alone, as main does, when the classifier reports output", async () => {
+  /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+  it("prices a call with no route from its input tokens alone and keeps the output tokens the classifier reports", async () => {
     const { service, recorded, seed } = harness({
       classify: async () => ({ ...answered(500), outputTokens: 200 }),
     });
@@ -1241,11 +1258,33 @@ describe("given a judge call that carries a route", () => {
         model: "langwatch/instant-preview",
         rateVersion: "instant_eval@0.042x1.3",
         inputTokens: 500,
+        outputTokens: 200,
         priceNanoUsd: 27_300,
         costNanoUsd: 21_000,
         holdId: "single:hold-1",
       },
     ]);
+  });
+
+  /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+  it("records a routed judgement's output tokens on its fact, priced from its cost alone", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    vi.spyOn(router, "classify").mockResolvedValue({
+      ...answered(1000),
+      outputTokens: 350,
+      costNanoUsd: 5000,
+    });
+
+    await service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 350,
+      costNanoUsd: 5000,
+      priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
+    });
   });
 
   /** @scenario "A routed judgement is priced from the summed cost of every call" */
@@ -1294,6 +1333,30 @@ describe("given a judge call that carries a route", () => {
     expect(recorded[0]).toMatchObject({
       model: "langwatch-judge",
       inputTokens: 1000,
+      costNanoUsd: 5000,
+      priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
+    });
+  });
+
+  /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
+  it("records a stopped routed call's paid output tokens beside its input tokens, at the same price", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 1000,
+      outputTokens: 40,
+      costNanoUsd: 5000,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ name: "AbortError", outputTokens: 40 });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 40,
       costNanoUsd: 5000,
       priceNanoUsd: 5000 * INSTANT_EVAL_PRICING.markup,
     });

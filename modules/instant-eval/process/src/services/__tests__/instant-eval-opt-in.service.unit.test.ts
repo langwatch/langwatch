@@ -237,3 +237,41 @@ describe("given a self-hosted install whose organization is named by the hosted 
     });
   });
 });
+
+describe("given a self-hosted install the checkup asks about", () => {
+  describe("when it asks an organization's judge access", () => {
+    /** @scenario "A self-hosted organization's judge access is available, or the one reason the popover names" */
+    it("answers available only where the judge runs through Connect for it, else the popover's reason", async () => {
+      const accessOf = async (peers: Partial<InstantEvalOptInPeers>) => {
+        const { optIns } = service({
+          isSaas: () => false,
+          judgeRoute: async () => "connect",
+          findOrganizationId: () => {
+            throw new Error("a project was read");
+          },
+          mayManageOrganization: () => {
+            throw new Error("a member was read");
+          },
+          isHostedReleased: () => {
+            throw new Error("a project was read");
+          },
+          ...peers,
+        });
+        return optIns.getSelfHostedJudgeAccess({ organizationId: "organization-1" });
+      };
+      const license = (isEntitled: boolean, isSwitchedOn: boolean) => ({
+        licenseStateOf: async () => ({ isEntitled, isSwitchedOn }),
+      });
+      const on = license(true, true);
+
+      expect(await accessOf(on)).toBe("available");
+      expect(await accessOf(license(false, false))).toBe("not_in_license");
+      expect(await accessOf(license(true, false))).toBe("switched_off");
+      expect(await accessOf({ ...on, judgeRoute: async () => "disconnected" })).toBe(
+        "not_connected",
+      );
+      expect(await accessOf({ ...on, judgeRoute: async () => "own_key" })).toBe("ask_operator");
+      expect(await accessOf({ ...on, judgeRoute: async () => "off" })).toBe("ask_operator");
+    });
+  });
+});

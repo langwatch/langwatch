@@ -216,11 +216,126 @@ Feature: Prepaid credits are bought once and spent first
       And spend between the 5th and the 9th is not paid from it
 
     @unit
+    Scenario: A chargeback after a refund is still recorded and told to ops
+      Given a purchase Stripe refunded
+      When a chargeback opens on its payment
+      Then the dispute is recorded and ops hear of it in Slack
+      And the purchase stays refunded and pays for nothing
+      And a later win of that dispute changes nothing
+
+    @unit
     Scenario: A dispute won before its opening event is seen keeps the credit paying
       Given a recorded purchase
       When Stripe delivers charge.dispute.closed as won before charge.dispute.created
       Then the purchase is stamped disputed and kept at the same moment
       And the later charge.dispute.created stops nothing
+
+    @unit
+    Scenario: A second chargeback after a won dispute stops the purchase again
+      Given a purchase disputed on the 5th and won on the 9th
+      When Stripe charges the same payment back again on the 20th with a new dispute
+      Then the purchase pays for nothing from the 20th
+      And spend between the 9th and the 20th stays paid from it
+      And spend before the 5th stays paid from it
+
+    @unit
+    Scenario: A second dispute we win restores the credit from its win
+      Given a purchase whose first dispute was won and whose second opened on the 20th
+      When the second dispute is closed as won on the 25th
+      Then spend from the 25th may be paid from it again
+      And spend between the 20th and the 25th is not paid from it
+
+    @unit
+    Scenario: Each dispute is stamped once, whatever Stripe sends again
+      Given a purchase whose first dispute was won and whose second is open
+      When either dispute's opening, escalation, win or loss is delivered again
+      Then no time on the purchase moves
+      And ops hear of nothing new, except a loss, which posts on each delivery as before
+
+    @unit
+    Scenario: A second dispute won before its opening is seen stops nothing
+      Given a purchase whose first dispute was won
+      When Stripe delivers a second dispute's win before its opening
+      Then that dispute is stamped opened and won at the same moment
+      And its later opening stops nothing
+
+    @unit
+    Scenario: A purchase disputed before each dispute was kept apart reads Stripe on each dispute event and stops only from then
+      Given a purchase stamped disputed and won before disputes were kept one by one
+      And Stripe holds a later chargeback on its payment that was never stamped and is still open
+      When any dispute event for that payment arrives, an inquiry included
+      Then billing reads the payment's disputes at Stripe and stamps each at our clock now
+      And the purchase pays for nothing from now, while spend before now is paid as it was
+      And the old dispute delivered again stops nothing
+      But had Stripe already closed that later chargeback as won, it is stamped of no length and stops nothing
+
+    @unit
+    Scenario: A win the previous release recorded during the rollout is read again from Stripe
+      Given this release stamped a chargeback on a purchase
+      And the previous release, still serving, recorded its win on the purchase alone
+      When any dispute event for that payment arrives
+      Then billing reads the payment's disputes at Stripe and keeps the win the previous release recorded
+      And spend the previous release paid from that win stays paid
+
+    @unit
+    Scenario: A chargeback the previous release dropped after our win is read from Stripe
+      Given this release stamped a chargeback on a purchase and its win
+      And the previous release, still serving, dropped a later chargeback on the same payment
+      When any dispute event for that payment arrives, an inquiry included
+      Then billing reads the payment's disputes at Stripe and stamps the later chargeback at our clock now
+      And the purchase pays for nothing from then
+
+    @unit
+    Scenario: A purchase whose disputes only Stripe can say waits for Stripe
+      Given a purchase stamped disputed and won before disputes were kept one by one
+      When a dispute event for its payment arrives and Stripe cannot be read
+      Then the webhook answers an error so Stripe delivers the event again
+      And nothing on the purchase changes
+
+    @integration
+    Scenario: Disputes read from Stripe are written all or none
+      Given a Postgres database and a purchase disputed before disputes were kept one by one
+      When writing the disputes Stripe reports fails part way
+      Then no dispute is kept, so the next event reads Stripe again
+
+    @unit
+    Scenario: A replayed win that finds another chargeback at Stripe still ends auto top-up
+      Given a purchase disputed and won before disputes were kept one by one
+      And Stripe holds a later chargeback on its payment
+      When the old dispute's win is delivered again
+      Then the later chargeback stops the purchase and its auto top-up ends
+
+    @unit
+    Scenario: A checkout recorded after a won dispute and a second chargeback stamps both
+      Given Stripe won one dispute on a credits payment and a second chargeback is open
+      When the paid checkout is recorded
+      Then the purchase is recorded with both disputes, the second still open
+      And it pays for nothing
+      And ops hear of the win and of the open chargeback
+
+    @unit
+    Scenario: A second dispute that opens as an inquiry stops nothing
+      Given a purchase whose first dispute was won
+      When Stripe opens an inquiry on the same payment (warning_needs_response)
+      Then the purchase keeps paying, with no new dispute stamped
+
+    @integration
+    Scenario: Two disputes won at the same time leave the purchase paying
+      Given a Postgres database and a purchase whose second dispute opened here before the first one's win arrived
+      When both wins are stamped at the same time
+      Then both disputes end won and the purchase pays again
+
+    @integration
+    Scenario: A replayed win written while a second dispute opens leaves the second open
+      Given a Postgres database and a purchase whose first dispute was won
+      When the first win is delivered again at the same time as the second dispute opens
+      Then the second dispute stays open and the first stays won
+
+    @integration
+    Scenario: A second chargeback after a won dispute stops the purchase again on paymentsim
+      Given a paid credits checkout on paymentsim whose first dispute was won
+      When paymentsim opens a second dispute on the same payment and every event is delivered again
+      Then the purchase is disputed with two disputes, the second open
 
     @unit
     Scenario: A dispute won in a later month never lowers a month already sent

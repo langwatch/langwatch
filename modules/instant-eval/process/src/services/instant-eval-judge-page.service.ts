@@ -5,18 +5,23 @@
  * @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
 
-import { InstantEvalDecisionModelKeyInvalidError } from "@langwatch/instant-eval-contract";
+import {
+  InstantEvalDecisionModelKeyInvalidError,
+  InstantEvalDecisionModelNotFoundError,
+} from "@langwatch/instant-eval-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
+import { INSTANT_EVAL_STALL_THRESHOLD_MS } from "../eventing/instant-eval-processing-data.process.ts";
 import type {
   InstantEvalPageOutcome,
   InstantEvalRunExecutor,
 } from "../eventing/instant-eval-processing.intent.ts";
 import type { InstantEvalCancellationRepository } from "../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentsRepository } from "../repositories/instant-eval-judgments.repository.ts";
+import { instantEvalOwnModelRefusal } from "../rules/instant-eval-judge-page.rules.ts";
 import {
   INSTANT_EVAL_PAGE_FAILURE_CEILING,
   instantEvalPageFailureRate,
@@ -37,6 +42,7 @@ import {
   type InstantEvalKeyPage,
 } from "../rules/instant-eval-row-keys.rules.ts";
 import { instantEvalHydrationPlan } from "../rules/instant-eval-run-sizing.rules.ts";
+import { isInstantEvalRunStalled } from "../rules/instant-eval-run-stall.rules.ts";
 import type { EvalResultsRecallService } from "./eval-results-recall.service.ts";
 import { InstantEvalCancellationWatchService } from "./instant-eval-cancellation-watch.service.ts";
 import type { InstantEvalTextSource } from "./instant-eval-estimate.service.ts";
@@ -46,7 +52,6 @@ import { InstantEvalJudgePageRoutingService } from "./instant-eval-judge-page-ro
 import {
   INSTANT_EVAL_JUDGE_CONCURRENCY,
   InstantEvalJudgeRowsService,
-  type InstantEvalJudgeUsage,
   type InstantEvalRowsJudgement,
 } from "./instant-eval-judge-rows.service.ts";
 import {
@@ -82,6 +87,8 @@ type InstantEvalJudgePageInput = Parameters<InstantEvalRunExecutor["judgePage"]>
 /** Whether a project judges on its own decision model rather than LangWatch's. */
 type InstantEvalOwnDecisionModels = {
   isOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
+  /** Own and resolved, so a "not found" came from its provider, not from a missing setting. */
+  isReachableOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
 };
 
 type InstantEvalJudgePageDeps = {
@@ -208,17 +215,11 @@ export class InstantEvalJudgePageService {
     this.#leaseMsLeft(input);
     const loaded = await this.context.load({ projectId, runId });
 
-    // Checked before the page rather than during it: a page is seconds of
-    // judging, and stopping between pages is what the cancel contract
-    // promises. The watch below is what stops one already under way.
-    if (await this.cancellation.isRequested({ runId })) {
-      this.readAhead.discard({ runId });
-      return EMPTY_INSTANT_EVAL_PAGE;
-    }
+    const stopped = await this.#stoppedBeforeStart({ loaded, runId });
+    if (stopped) return stopped;
 
-    // Thrown rather than answered empty: a run stopped by the budget did not
-    // finish its selection, and recording it as complete would report a
-    // partial answer as the whole one.
+    // Thrown rather than answered empty: a run stopped by the budget did not finish its
+    // selection, and recording it as complete would report a partial answer as the whole one.
     const inFlightUsd = this.pageRouting.inFlightUsd({ row: loaded.row, routed: input.routed });
     await this.budget.assertWithinBudget({ projectId, reservationId: runId, inFlightUsd });
     await this.gatewayBudget.assertWithinGatewayBudget({ projectId, inFlightUsd });
@@ -228,15 +229,16 @@ export class InstantEvalJudgePageService {
     if (keyPage.keys.length === 0) return EMPTY_INSTANT_EVAL_PAGE;
 
     const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
-    // Every row refused for the own model's key is a run that cannot judge anything; skips
-    // would read as "nothing matched". Runs only: a judged query keeps them as skips.
-    // A stopped page is cut instead: its unjudged rows were never refused.
-    if (
-      stop === null &&
-      isEveryRowKeyRefused(judged.usage) &&
-      (await this.ownModels.isOwnDecisionModel({ projectId }))
-    ) {
+    // A run whose own model refused every row cannot judge anything; a stopped page is cut instead.
+    const refusal = stop === null ? instantEvalOwnModelRefusal(judged) : "none";
+    if (refusal === "key_invalid" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
       throw new InstantEvalDecisionModelKeyInvalidError();
+    }
+    if (
+      refusal === "not_found" &&
+      (await this.ownModels.isReachableOwnDecisionModel({ projectId }))
+    ) {
+      throw new InstantEvalDecisionModelNotFoundError();
     }
     const cut = cutPageAtStop({ judged, keys: keyPage.keys });
     const counters = await this.#write({
@@ -272,6 +274,29 @@ export class InstantEvalJudgePageService {
 
     const outcome = pageOutcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
     return unbilledNanoUsd > 0 ? { ...outcome, unbilledNanoUsd } : outcome;
+  }
+
+  /**
+   * Checked before the page rather than during it: a page is seconds of judging, and stopping
+   * between pages is what the cancel contract promises. A run its callers already read as
+   * stalled spends nothing more; the process stalls it.
+   */
+  async #stoppedBeforeStart({
+    loaded,
+    runId,
+  }: {
+    loaded: InstantEvalLoadedRun;
+    runId: string;
+  }): Promise<InstantEvalPageOutcome | undefined> {
+    const isCancelled = await this.cancellation.isRequested({ runId });
+    const isStalled = isInstantEvalRunStalled({
+      row: loaded.row,
+      now: Temporal.Instant.fromEpochMilliseconds(this.now()),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
+    if (!isCancelled && !isStalled) return undefined;
+    this.readAhead.discard({ runId });
+    return isCancelled ? EMPTY_INSTANT_EVAL_PAGE : { ...EMPTY_INSTANT_EVAL_PAGE, stalled: true };
   }
 
   /**
@@ -471,9 +496,4 @@ export class InstantEvalJudgePageService {
 
     return mapping.counters;
   }
-}
-
-/** Whether the page sent rows and every one came back as a refused own-model key. */
-function isEveryRowKeyRefused(usage: InstantEvalJudgeUsage): boolean {
-  return usage.requests > 0 && usage.skipped.classifier_key_invalid === usage.requests;
 }
