@@ -327,7 +327,7 @@ describe("redactStoredErrorTexts", () => {
   });
 
   /** @scenario "The stored-error cleanup keeps the erasure check of a tenant it passes" */
-  it("keeps a pending erasure check of a tenant the router can no longer place, and counts the tenant", async () => {
+  it("keeps a pending erasure check of a tenant the router can no longer place, and fails to stay retryable", async () => {
     const rows = rowsOf(seed);
     rows.eraseRows = async () => {
       throw Object.assign(new Error("gone"), { name: "UnknownTenantError", tenantId: "tenant_a" });
@@ -357,15 +357,24 @@ describe("redactStoredErrorTexts", () => {
       unroutableErasureChecks: [],
     };
 
-    const report = await redactStoredErrorTexts({
-      rows,
-      redact,
-      findErasedTraceIds: erasedOnlyOfTenantA,
-      dryRun: false,
-      signal: new AbortController().signal,
-      resumeFrom,
-      save: async () => undefined,
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (from: unknown) =>
+      redactStoredErrorTexts({
+        rows,
+        redact,
+        findErasedTraceIds: erasedOnlyOfTenantA,
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom: from,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(resumeFrom)).rejects.toMatchObject({
+      code: "stored_error_erasure_checks_owed",
+      tenantIds: ["tenant_a"],
     });
+    const report = saved.at(-1)!;
+    await expect(run(report)).rejects.toMatchObject({ code: "stored_error_erasure_checks_owed" });
 
     expect(report.skippedTenants).toEqual(["tenant_a"]);
     expect(report.tenants).toBe(2);

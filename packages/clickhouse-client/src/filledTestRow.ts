@@ -10,7 +10,9 @@ function sampleOf({ type, name, at }: { type: string; name: string; at: string }
   if (map !== undefined) return { [`${name}-key`]: sampleOf({ type: map, name, at }) };
   if (type === "String") return `${name}-value`;
   if (/^DateTime64\(\d\)$/.test(type)) return at;
-  if (/^U?Int(8|16|32|64)$/.test(type)) return 1;
+  // Past 2^53, so a copy that reads it as a JavaScript number changes it.
+  if (/^U?Int64$/.test(type)) return "9007199254740993";
+  if (/^U?Int(8|16|32)$/.test(type)) return 1;
   if (type === "Float64") return 1.5;
   throw new Error(`filledTestRow has no sample for column ${name} of type ${type}`);
 }

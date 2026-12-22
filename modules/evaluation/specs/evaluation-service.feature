@@ -218,7 +218,8 @@ Feature: Evaluation service boundary
     And no ClickHouse route reaches that tenant any more
     When the background step "evaluation:redact-stored-evaluator-errors" runs
     Then the tenant is counted and named as skipped, and its erasure check is kept
-    And a later run whose route reaches the tenant again runs the check
+    And the step fails with "stored_error_erasure_checks_owed" so it stays retryable
+    And a later run whose route reaches the tenant again runs the check and finishes
 
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text

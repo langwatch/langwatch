@@ -281,6 +281,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
         `,
         query_params: { tenantId: TENANT, key: "eval_full" },
         format: "JSONEachRow",
+        clickhouse_settings: { output_format_json_quote_64bit_integers: 1 },
       });
       return (await result.json()) as Record<string, unknown>[];
     };
@@ -301,8 +302,20 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
 
     const report = await sweep(false, []);
 
+    const copy = await ch.query({
+      query: `
+        SELECT Error AS text, toString(toUnixTimestamp64Milli(UpdatedAt)) AS version
+        FROM evaluation_runs FINAL
+        WHERE TenantId = {tenantId:String} AND EvaluationId = {key:String}
+      `,
+      query_params: { tenantId: TENANT, key: "eval_full" },
+      format: "JSONEachRow",
+    });
     expect(report.rowsRewritten).toBeGreaterThan(0);
     expect(before).toHaveLength(1);
+    expect(await copy.json()).toEqual([
+      { text: "Error code: 401 - Incorrect API key provided: [redacted]", version: String(T0 + 1) },
+    ]);
     expect(await stored()).toEqual(before);
   });
 

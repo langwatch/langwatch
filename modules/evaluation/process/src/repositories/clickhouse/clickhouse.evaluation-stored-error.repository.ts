@@ -196,6 +196,11 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
         )
       `,
       params: { tenantId, key: row.key, version: row.version },
+      // 64-bit integers and decimals as strings: a JavaScript number would round them.
+      settings: {
+        output_format_json_quote_64bit_integers: 1,
+        output_format_json_quote_decimals: 1,
+      },
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });

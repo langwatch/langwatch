@@ -347,6 +347,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
         `,
         query_params: { tenantId: TENANT, key: "target_full" },
         format: "JSONEachRow",
+        clickhouse_settings: { output_format_json_quote_64bit_integers: 1 },
       });
       return (await result.json()) as Record<string, unknown>[];
     };
@@ -372,8 +373,18 @@ describe("given stored experiment results whose errors quote a provider key", ()
 
     const report = await sweep(false, []);
 
+    const copy = await ch.query({
+      query: `
+        SELECT TargetError AS text, toString(toUnixTimestamp64Milli(OccurredAt)) AS version
+        FROM experiment_run_items FINAL
+        WHERE TenantId = {tenantId:String} AND RunId = 'run_1' AND ProjectionId = {key:String}
+      `,
+      query_params: { tenantId: TENANT, key: "target_full" },
+      format: "JSONEachRow",
+    });
     expect(report.rowsRewritten).toBeGreaterThan(0);
     expect(before).toHaveLength(1);
+    expect(await copy.json()).toEqual([{ text: REDACTED, version: String(T0 + 1) }]);
     expect(await stored()).toEqual(before);
   });
 

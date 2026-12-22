@@ -6,7 +6,7 @@ const storedErrorRowSchema = z.object({ key: z.string(), traceIds: z.array(z.str
 /**
  * Where a sweep stopped, and the rows written whose erasure check could not run yet. Counts add
  * up across runs; `keptRows` and `skippedTenants` name the first 100 rows no copy can replace and
- * tenants no route reaches; `unroutableErasureChecks` keeps every check of such a tenant to retry.
+ * tenants no route reaches; `unroutableErasureChecks` keeps every check of such a tenant, owed.
  */
 const pendingErasureCheckSchema = z.object({
   tenantId: z.string(),
@@ -429,6 +429,33 @@ export class StoredErrorRowKeptChangingError extends Error {
 }
 
 /**
+ * Erasure checks of tenants no route reaches are still owed at the end of a sweep. The step fails
+ * so it stays retryable; a run once their route answers again runs them and finishes.
+ */
+export class StoredErrorErasureChecksOwedError extends Error {
+  readonly code = "stored_error_erasure_checks_owed" as const;
+  constructor(readonly tenantIds: string[]) {
+    super(
+      `Erasure checks of stored error copies wait on tenants no route reaches (${tenantIds.join(", ")}); retry the step once they route again.`,
+    );
+    this.name = "StoredErrorErasureChecksOwedError";
+  }
+}
+
+/** The finished sweep's report, refused while erasure checks are still owed. */
+function finished({
+  report,
+  dryRun,
+}: {
+  report: StoredErrorRedactionReport;
+  dryRun: boolean;
+}): StoredErrorRedactionReport {
+  if (dryRun || report.unroutableErasureChecks.length === 0) return report;
+  const tenantIds = [...new Set(report.unroutableErasureChecks.map((check) => check.tenantId))];
+  throw new StoredErrorErasureChecksOwedError(tenantIds);
+}
+
+/**
  * Rewrites every stored row whose error text `redact` changes, tenant by tenant, saving after each
  * page. Counts only rows written; a dry run counts what it would rewrite and saves nothing.
  * Run twice, it rewrites nothing.
@@ -453,7 +480,7 @@ export async function redactStoredErrorTexts<Row extends StoredErrorRow>({
       afterTenantId: report.afterTenantId,
       limit: TENANT_PAGE,
     });
-    if (tenants.length === 0) return report;
+    if (tenants.length === 0) return finished({ report, dryRun: sweep.dryRun });
     for (const tenantId of tenants) {
       report = await sweepTenant({ sweep, tenantId, afterKey: "", report });
       report = { ...report, afterTenantId: tenantId, inTenant: null, tenants: report.tenants + 1 };
