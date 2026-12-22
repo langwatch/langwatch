@@ -11,7 +11,7 @@ T = TypeVar("T", bound="PostApiGuardrailsByEvaluatorEvaluateResponse504Meta")
 
 @_attrs_define
 class PostApiGuardrailsByEvaluatorEvaluateResponse504Meta:
-    """What the code needs to be acted on, such as the missing field"""
+    """ """
 
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 

@@ -3305,7 +3305,7 @@ const presentations = {
   evaluation_response_timeout: {
     title: "The judge took too long to answer",
     describe: () =>
-      "The judge did not finish before a plain JSON request had to close. Its result is still recorded. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
+      "The judge did not finish before a plain JSON request had to close. The judge keeps going, and its result is recorded if it finishes. To wait for the grade, send Accept: text/event-stream, or grade traces with online evaluations.",
   },
   evaluation_trace_not_evaluatable: {
     title: "This trace cannot be evaluated",

@@ -51,7 +51,9 @@ const timedOutResult = {
 } as SingleEvaluationResult;
 
 /** A door whose judge answers only when the test says so. */
-function slowJudgeDoor() {
+function slowJudgeDoor({ refusedReports = 0 }: { refusedReports?: number } = {}) {
+  let refusalsLeft = refusedReports;
+  const reportAttempts: ReportEvaluationCommandData[] = [];
   const reported: ReportEvaluationCommandData[] = [];
   const costs: EvaluationCostRecord[] = [];
   const runs: RunEvaluatorInput[] = [];
@@ -80,6 +82,11 @@ function slowJudgeDoor() {
           return { id: record.id };
         },
         reportEvaluation: async (data) => {
+          reportAttempts.push(data);
+          if (refusalsLeft > 0) {
+            refusalsLeft -= 1;
+            throw new Error("the event pipeline refused the verdict");
+          }
           reported.push(data);
         },
       }),
@@ -109,7 +116,7 @@ function slowJudgeDoor() {
     resolve(result);
   };
 
-  return { call, judgeAnswers, reported, costs, runs };
+  return { call, judgeAnswers, reported, reportAttempts, costs, runs };
 }
 
 beforeEach(() => {
@@ -134,7 +141,11 @@ describe("given a plain JSON evaluate call whose judge is still working", () => 
       const body = (await response.json()) as { code?: string; retryable?: boolean };
 
       expect(response.status).toBe(504);
-      expect(body).toMatchObject({ code: "evaluation_response_timeout", retryable: false });
+      expect(body).toMatchObject({
+        code: "evaluation_response_timeout",
+        retryable: false,
+        message: expect.any(String),
+      });
       expect(door.reported).toHaveLength(0);
     });
   });
@@ -157,8 +168,8 @@ describe("given a plain JSON evaluate call whose judge is still working", () => 
 });
 
 describe("given a plain JSON evaluate call that answered 504 because its judge was slow", () => {
-  async function afterTheWait() {
-    const door = slowJudgeDoor();
+  async function afterTheWait({ refusedReports = 0 }: { refusedReports?: number } = {}) {
+    const door = slowJudgeDoor({ refusedReports });
     const answered = door.call();
     await vi.waitFor(() => expect(door.runs).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
@@ -185,6 +196,24 @@ describe("given a plain JSON evaluate call that answered 504 because its judge w
         costId: door.costs[0]?.id,
       });
       expect(logged.lines.filter((line) => line.level >= ERROR_LEVEL)).toEqual([]);
+    });
+  });
+
+  describe("when the pipeline refuses the late verdict at first", () => {
+    /** @scenario "A judge that finishes after its plain JSON caller stopped waiting is recorded once" */
+    it("publishes the same verdict again without calling the judge again", async () => {
+      const door = await afterTheWait({ refusedReports: 2 });
+
+      door.judgeAnswers(verdict);
+      await vi.waitFor(() => expect(door.reportAttempts).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await vi.waitFor(() => expect(door.reported).toHaveLength(1));
+
+      expect(door.runs).toHaveLength(1);
+      expect(door.costs).toHaveLength(1);
+      expect(door.reportAttempts).toHaveLength(3);
+      expect(new Set(door.reportAttempts.map((attempt) => attempt.evaluationId)).size).toBe(1);
     });
   });
 

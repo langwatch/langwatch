@@ -7306,8 +7306,14 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_499_meta im
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault,
+)
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_meta import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace,
 )
 from .post_api_evaluations_by_evaluator_evaluate_body import PostApiEvaluationsByEvaluatorEvaluateBody
 from .post_api_evaluations_by_evaluator_evaluate_body_data import PostApiEvaluationsByEvaluatorEvaluateBodyData
@@ -7353,8 +7359,14 @@ from .post_api_evaluations_by_evaluator_evaluate_response_499_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse499Meta,
 )
 from .post_api_evaluations_by_evaluator_evaluate_response_504 import PostApiEvaluationsByEvaluatorEvaluateResponse504
+from .post_api_evaluations_by_evaluator_evaluate_response_504_fault import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Fault,
+)
 from .post_api_evaluations_by_evaluator_evaluate_response_504_meta import (
     PostApiEvaluationsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_504_trace import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_evaluators_body import PostApiEvaluatorsBody
 from .post_api_evaluators_body_config import PostApiEvaluatorsBodyConfig
@@ -8794,8 +8806,14 @@ from .post_api_guardrails_by_evaluator_evaluate_response_499_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse499Meta,
 )
 from .post_api_guardrails_by_evaluator_evaluate_response_504 import PostApiGuardrailsByEvaluatorEvaluateResponse504
+from .post_api_guardrails_by_evaluator_evaluate_response_504_fault import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Fault,
+)
 from .post_api_guardrails_by_evaluator_evaluate_response_504_meta import (
     PostApiGuardrailsByEvaluatorEvaluateResponse504Meta,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_504_trace import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504Trace,
 )
 from .post_api_model_defaults_body import PostApiModelDefaultsBody
 from .post_api_model_defaults_body_config import PostApiModelDefaultsBodyConfig
@@ -16109,7 +16127,9 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse499Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Fault",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse504Trace",
     "PostApiEvaluationsByEvaluatorEvaluateBody",
     "PostApiEvaluationsByEvaluatorEvaluateBodyData",
     "PostApiEvaluationsByEvaluatorEvaluateBodySettingsType0",
@@ -16130,7 +16150,9 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse499",
     "PostApiEvaluationsByEvaluatorEvaluateResponse499Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse504",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Fault",
     "PostApiEvaluationsByEvaluatorEvaluateResponse504Meta",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse504Trace",
     "PostApiEvaluatorsBody",
     "PostApiEvaluatorsBodyConfig",
     "PostApiEvaluatorsBodyType",
@@ -16825,7 +16847,9 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse499",
     "PostApiGuardrailsByEvaluatorEvaluateResponse499Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse504",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Fault",
     "PostApiGuardrailsByEvaluatorEvaluateResponse504Meta",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse504Trace",
     "PostApiModelDefaultsBody",
     "PostApiModelDefaultsBodyConfig",
     "PostApiModelDefaultsBodyScopesItem",
