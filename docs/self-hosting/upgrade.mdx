@@ -343,9 +343,9 @@ A rollback never runs migrations and never needs a down migration. Every migrati
 
 The upgrade gives each online evaluation a query. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Before a Helm or Docker Compose rollback, turn `release_online_evaluations_editor` off for all projects in **Ops > Feature flags** (`/ops/feature-flags`). With the flag off, each online evaluation runs on its conditions, on the older version and on this one.
 
-An environment variable overrides the setting in Ops. Remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE` and remove `RELEASE_ONLINE_EVALUATIONS_EDITOR` (or set it to `false`) on the app and the workers, in the deployment you roll back to as well. Then check that **Ops > Feature flags** shows the flag off.
+An environment variable overrides the setting in Ops. Remove `release_online_evaluations_editor` from `FEATURE_FLAG_FORCE_ENABLE` and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the app and the workers, in the deployment you roll back to as well. The variable takes only `1` or `0`. Then check that **Ops > Feature flags** shows the flag off.
 
-If the older version predates the release that can read LangWatch Instant's model id, restore the previous version of each moved language detection evaluator before you roll back. The upgrade keeps that version. An online evaluation with no deploy label runs the evaluator's latest version, so moving a label is not enough: read the previous version's config from `GET /api/evaluators/{id}/versions` and save it with `PUT /api/evaluators/{id}`, which makes it the latest version again.
+The upgrade moves evaluators onto LangWatch engines only in a form that the release you upgraded from can read and run. After a rollback to that release, moved evaluators run as they are, and their deploy labels stay on the moved version. Rolling back further than the release you upgraded from is not supported for moved evaluators.
 
 ### Helm
 

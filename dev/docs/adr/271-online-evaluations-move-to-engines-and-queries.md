@@ -211,19 +211,24 @@ preconditions after a query matches (decision 6), so with the flag on it judges 
 every conversation end, of a moved monitor whose preconditions are not empty. A rollback on Cloud
 turns the editor flag off for moved organizations first. A self-hosted rollback (Helm or Compose)
 turns `release_online_evaluations_editor` off for all projects first, as the self-hosting upgrade
-page says, with any `FEATURE_FLAG_FORCE_ENABLE` entry or `RELEASE_ONLINE_EVALUATIONS_EDITOR`
-override removed, since an environment override wins over Ops; the upgrade framework has no
-per-step rollback note, so the docs carry it.
+page says, with the flag removed from `FEATURE_FLAG_FORCE_ENABLE` and
+`RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, the rolled-back deployment
+included, since an environment override wins over Ops; the upgrade framework has no per-step
+rollback note, so the docs carry it.
 
-Rolling back the move itself is not needed and not offered: the old version stays. A monitor with
-no deploy label runs the latest version, so restoring the old evaluator means saving the old
-version's config again (`PUT /api/evaluators/{id}`), which makes it the latest; a label moved
-back serves only the monitors pinned to it. A monitor's query can be cleared by an edit; the
-preconditions were never touched.
+Rolling back the move itself is not needed and not offered. Every moved evaluator stays readable
+on the release the install can roll back to, and its labels stay on the moved version. A judge or
+PII move keeps the evaluator's type and config and adds only the engine column and a system
+version: releases before 3.23.0 read the row's config, 3.23.0 to 3.35 read versions and labels
+(langwatch/langwatch#9124) and ignore the engine column, and 3.36.0 onwards parse every engine
+kind the move writes (langwatch/langwatch#10538). Only language detection changes its type and
+model, and it moves only when the rollback target reads `langwatch/instant-preview` (decision 2).
+A monitor's query can be cleared by an edit; the preconditions were never touched.
 
 The serving gate admits any image whose own blocking steps are done, so a self-hosted operator
-can roll back to an image older than the ledger's rollback target. If that image cannot read a
-moved language detection model id, save the evaluator's retained previous version again first.
+can roll back to an image older than the ledger's rollback target. Rolling back past that release
+is not supported for moved evaluators, and the self-hosting upgrade page says so; a restore task
+for that case would only serve rollbacks outside the supported window.
 
 ## Consequences
 
