@@ -74,8 +74,50 @@ func refusedOnChatLane(bfReq *bfschemas.BifrostResponsesRequest, model string) *
 		return refusedFunctionally("background", label, "the background response id the caller expects to poll would be silently absent")
 	case p.MaxToolCalls != nil:
 		return refusedFunctionally("max_tool_calls", label, "the tool-call cap would be silently unenforced")
+	case hasNonFunctionTool(p.Tools):
+		return refusedFunctionally("tools", label, "Mistral takes function tools only, so the hosted tool would silently not run")
 	}
-	return nil
+	return refusedToolChoice(p, label)
+}
+
+// refusedToolChoice refuses an object tool_choice the chat lane would lose:
+// bifrost drops a hosted or allowed_tools choice, and a named one matching no
+// tool, so the call would run unforced.
+func refusedToolChoice(p *bfschemas.ResponsesParameters, label string) *paramRefusalError {
+	if p.ToolChoice == nil || p.ToolChoice.ResponsesToolChoiceStruct == nil {
+		return nil
+	}
+	choice := p.ToolChoice.ResponsesToolChoiceStruct
+	switch choice.Type {
+	case bfschemas.ResponsesToolChoiceTypeNone, bfschemas.ResponsesToolChoiceTypeAuto,
+		bfschemas.ResponsesToolChoiceTypeAny, bfschemas.ResponsesToolChoiceTypeRequired:
+		return nil
+	case bfschemas.ResponsesToolChoiceTypeFunction:
+		if choice.Name == nil || !hasFunctionTool(p.Tools, *choice.Name) {
+			return refusedFunctionally("tool_choice", label, "the forced function matches no tool in the request, so the model would answer unforced")
+		}
+		return nil
+	default:
+		return refusedFunctionally("tool_choice", label, fmt.Sprintf("Mistral cannot force a %q tool choice, so the model would answer unforced", choice.Type))
+	}
+}
+
+func hasNonFunctionTool(tools []bfschemas.ResponsesTool) bool {
+	for i := range tools {
+		if tools[i].Type != bfschemas.ResponsesToolTypeFunction {
+			return true
+		}
+	}
+	return false
+}
+
+func hasFunctionTool(tools []bfschemas.ResponsesTool, name string) bool {
+	for i := range tools {
+		if tools[i].Type == bfschemas.ResponsesToolTypeFunction && tools[i].Name != nil && *tools[i].Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // instructionsAsSystem moves the caller's instructions to a system message at
@@ -111,9 +153,7 @@ func keepOnlyForcedTool(bfReq *bfschemas.BifrostResponsesRequest) {
 			forced = append(forced, *tool)
 		}
 	}
-	if len(forced) > 0 {
-		bfReq.Params.Tools = forced
-	}
+	bfReq.Params.Tools = forced
 }
 
 // developerAsSystem renames the Responses "developer" role to "system": a chat

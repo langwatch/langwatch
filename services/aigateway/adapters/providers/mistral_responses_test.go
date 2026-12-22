@@ -278,3 +278,48 @@ func TestMistral_RefusesFieldsAChatCompletionCannotCarry(t *testing.T) {
 		})
 	}
 }
+
+// @scenario "A Responses call to Mistral refuses the fields a chat completion cannot carry"
+func TestMistral_RefusesToolsAndChoicesAChatCompletionCannotCarry(t *testing.T) {
+	lookup := `{"type":"function","name":"lookup","parameters":{"type":"object"}}`
+	cases := map[string]struct {
+		field string
+		extra string
+	}{
+		"hosted tool":                   {"tools", `"tools":[` + lookup + `,{"type":"web_search"}]`},
+		"hosted tool choice":            {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"web_search_preview"}`},
+		"allowed_tools choice":          {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"allowed_tools","mode":"required","tools":[{"type":"function","name":"lookup"}]}`},
+		"named choice matching no tool": {"tool_choice", `"tools":[` + lookup + `],"tool_choice":{"type":"function","name":"answer"}`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
+			router := newTestRouter(t)
+			body := `{"model":"mistral/mistral-5-nano","input":"hi",` + tc.extra + `}`
+
+			_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+			require.Error(t, err)
+			assert.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
+			assert.Contains(t, err.Error(), tc.field)
+
+			_, _, _, hits := upstream.snapshot()
+			assert.Zero(t, hits, "a refused call never reaches Mistral")
+		})
+	}
+}
+
+// @scenario "A Responses call to Mistral is converted to a chat completion"
+func TestMistral_ToolChoiceModesPassThrough(t *testing.T) {
+	for _, choice := range []string{`"auto"`, `"required"`, `"none"`} {
+		t.Run(choice, func(t *testing.T) {
+			upstream := newRecordedUpstream(t, http.StatusOK, mistralToolCallAnswer)
+			router := newTestRouter(t)
+			body := `{"model":"mistral/mistral-5-nano","input":"hi","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}],"tool_choice":` + choice + `}`
+
+			_, err := router.Dispatch(context.Background(), mistralResponsesRequest(body), mistralCredAt(upstream.server.URL))
+			require.NoError(t, err)
+			_, _, _, hits := upstream.snapshot()
+			assert.Equal(t, 1, hits)
+		})
+	}
+}
