@@ -12248,6 +12248,43 @@ A schema that refers to itself, has a `$ref` that is not a plain pointer to a pa
 
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
 
+## From the LangWatch SDK
+
+The OpenAI SDK covers chat. For the rest, the LangWatch SDKs have a small `models` helper that uses the same `LANGWATCH_API_KEY`:
+
+<CodeGroup>
+
+```python Python
+import langwatch
+
+langwatch.models.list()  # each model with its pricing
+langwatch.models.decide(
+    "langwatch/instant-preview",
+    "Where is my order? It was due on Monday.",
+    [{"type": "predicate", "name": "is_urgent", "instructions": "The customer is waiting on a late order."}],
+)
+langwatch.models.pii.detect("Write to ada@example.com")  # entities with type, start and end
+langwatch.models.pii.redact("Write to ada@example.com")  # {"text": "Write to <EMAIL_ADDRESS>", ...}
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+await langwatch.models.list();
+await langwatch.models.decide({
+  model: "langwatch/instant-preview",
+  state: "Where is my order? It was due on Monday.",
+  questions: [{ type: "predicate", name: "is_urgent", instructions: "The customer is waiting on a late order." }],
+});
+await langwatch.models.pii.detect({ text: "Write to ada@example.com" });
+await langwatch.models.pii.redact({ text: "Write to ada@example.com" });
+```
+
+</CodeGroup>
+
+The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper calls `https://gateway.langwatch.ai` when your endpoint is LangWatch Cloud and `http://localhost:5563` for a local endpoint on `localhost` or `127.0.0.1` with no path, such as `http://localhost:5560`; on a self-hosted install it refuses rather than send your key elsewhere, so set `LANGWATCH_GATEWAY_URL` to your gateway's URL. A refused call raises an error with the gateway's `code` (for example `credits_exhausted`) and `status`. A charged call is never retried by the helper.
+
 ## Prices and credits
 
 Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
@@ -44730,6 +44767,8 @@ The estimate counts the rows exactly, measures the text of fifty rows spread acr
 ## The free budget
 
 Without a paid plan, your organization can spend 1 USD on Instant Evals in total, across all of its projects. Run `estimate` to see what is left, as `freeBudgetRemainingUsd`. Once you pass the budget, a new run or a judged `langwatch query` is refused with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd`, until you upgrade the organization. If a run is under way when the budget runs out, it stops there and you keep the verdicts it wrote.
+
+An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
 
 A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 

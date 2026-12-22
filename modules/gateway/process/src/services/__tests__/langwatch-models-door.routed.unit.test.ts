@@ -63,6 +63,7 @@ function doorOver({
     payer: modelCreditsNotReleased(),
     isInstantRouted,
     isModelsApiReleased: async () => true,
+    licenceOf: async () => "none" as const,
   });
   const call = (operation: "decisions" | "systemone", payload: unknown) =>
     door.answer({
