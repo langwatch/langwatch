@@ -11,18 +11,103 @@ import {
   variableMappingOf,
   variableMappingSourcesOf,
   VARIABLE_SOURCE_ID,
+  withMappedVariable,
 } from "../online-evaluation-variable-mapping.ts";
+
+const FIELDS = { spanNames: ["get_order"], metadataKeys: ["customer_tier"] };
 
 describe("the variable mapping", () => {
   /** @scenario "A variable maps to its source, or to the expression it reads" */
   it("maps sources, expressions and renames", () => {
-    const sources = variableMappingSourcesOf("trace");
+    const sources = variableMappingSourcesOf({ level: "trace" });
     expect(sources[0]?.fields.map((field) => field.name)).toEqual([
       "input",
       "output",
       "trace",
       "tools",
+      "trace_name",
     ]);
+    const full = variableMappingSourcesOf({
+      level: "trace",
+      fields: { spanNames: ["get_order"], metadataKeys: ["customer_tier", "bad key"] },
+      offersSpanOutputs: true,
+    });
+    const fieldNames = full[0]?.fields.map((field) => field.name);
+    expect(fieldNames?.slice(-2)).toEqual(["metadata", "spans"]);
+    const metadata = full[0]?.fields.find((field) => field.name === "metadata");
+    expect(metadata?.children?.map((child) => child.name)).toEqual(["customer_tier"]);
+    const noSpans = variableMappingSourcesOf({
+      level: "trace",
+      fields: { spanNames: ["get_order"], metadataKeys: [] },
+    });
+    expect(noSpans[0]?.fields.map((field) => field.name)).not.toContain("spans");
+    expect(
+      variableMappingSourcesOf({ level: "conversation", fields: FIELDS })[0]?.fields.map(
+        (field) => field.name,
+      ),
+    ).toEqual([
+      "conversation",
+      "thread",
+      "first_message",
+      "last_trace",
+      "user_id",
+      "customer_id",
+      "turns",
+    ]);
+
+    const metadataVariable = { name: "tier", expression: "Attributes['metadata.customer_tier']" };
+    expect(variableMappingOf({ variable: metadataVariable, level: "trace" })).toEqual({
+      type: "source",
+      sourceId: VARIABLE_SOURCE_ID,
+      path: ["metadata", "customer_tier"],
+    });
+    expect(
+      expressionOfMapping({
+        mapping: {
+          type: "source",
+          sourceId: VARIABLE_SOURCE_ID,
+          path: ["metadata", "customer_tier"],
+        },
+        level: "trace",
+      }),
+    ).toBe("Attributes['metadata.customer_tier']");
+    const wholeSpan = "span_output(TraceId, 'get_order', '$')";
+    expect(
+      variableMappingOf({ variable: { name: "order", expression: wholeSpan }, level: "trace" }),
+    ).toEqual({
+      type: "source",
+      sourceId: VARIABLE_SOURCE_ID,
+      path: ["spans", "get_order", "output"],
+    });
+    expect(
+      expressionOfMapping({
+        mapping: {
+          type: "source",
+          sourceId: VARIABLE_SOURCE_ID,
+          path: ["spans", "get_order", "output"],
+        },
+        level: "trace",
+      }),
+    ).toBe(wholeSpan);
+    expect(
+      expressionOfMapping({
+        mapping: { type: "source", sourceId: VARIABLE_SOURCE_ID, path: ["metadata"] },
+        level: "trace",
+      }),
+    ).toBeUndefined();
+    const added = withMappedVariable({
+      parts: DEFAULT_QUERY_PARTS,
+      mapping: {
+        type: "source",
+        sourceId: VARIABLE_SOURCE_ID,
+        path: ["spans", "Get Order", "output"],
+      },
+      level: "trace",
+    });
+    expect(added.variables.at(-1)).toEqual({
+      name: "get_order",
+      expression: "span_output(TraceId, 'Get Order', '$')",
+    });
     expect(
       variableMappingOf({
         variable: { name: "input", expression: "CapturedInput" },
@@ -81,6 +166,13 @@ describe("the variable mapping", () => {
       "A condition reads input, so change that condition before renaming it.",
     );
     expect(refused.parts).toBe(parts);
+    const quotedName = {
+      ...parts,
+      conditions: [{ text: `"input" != ''`, kind: "custom" as const }],
+    };
+    expect(partsFromRowNames({ parts: quotedName, names: ["question", "output"] }).problem).toBe(
+      "A condition reads input, so change that condition before renaming it.",
+    );
     const literal = {
       ...parts,
       conditions: [{ text: "Status = 'input'", kind: "custom" as const }],

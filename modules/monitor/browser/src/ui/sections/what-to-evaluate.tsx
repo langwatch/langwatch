@@ -3,14 +3,11 @@
  * The tabs and their notices are the design system's; the statement and its parse come from
  * useWhatToEvaluate.
  */
-import { Alert, VStack } from "@langwatch/design-system/primitives";
-import {
-  StatementEditorTabs,
-  StatementQueryEditor,
-} from "@langwatch/design-system/statement-editor";
-import { useState } from "react";
+import { Alert } from "@langwatch/design-system/primitives";
+import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
+import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -53,6 +50,56 @@ function emptyHintOf({ level, isBatch }: { level: EditorLevel; isBatch: boolean 
   return `Write a statement over ${items}, such as ${select} FROM ${items}.${window}`;
 }
 
+/** The Variables tab; it reads the project's span names and metadata keys only while open. */
+function VariablesPane({
+  what,
+  projectId,
+  upstreamNames,
+  levelSettings,
+}: {
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  upstreamNames: readonly string[];
+  levelSettings: LevelSettingsValue;
+}) {
+  const projectFields = useProjectFields({ projectId });
+  return (
+    <QueryVariablesRows
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      onChange={what.editParts}
+      upstreamNames={upstreamNames}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+    />
+  );
+}
+
+/** The Plain words pane, reading the project's fields only while it shows. */
+function PlainWordsPane({
+  what,
+  projectId,
+  reading,
+  levelSettings,
+}: {
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  reading: SentenceReading | undefined;
+  levelSettings: LevelSettingsValue;
+}) {
+  const projectFields = useProjectFields({ projectId });
+  return (
+    <PlainWordsSentence
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      onChange={what.editParts}
+      reading={reading}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+    />
+  );
+}
+
 export function WhatToEvaluateSection({
   what,
   reading,
@@ -64,15 +111,14 @@ export function WhatToEvaluateSection({
   /** What stops the end rule from being saved, shown on its controls. */
   endRuleIssues?: EndRuleIssues | undefined;
 }) {
-  const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
-  const issues = what.check.status === "invalid" ? what.check.issues : [];
   const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
+  const projectId = useMonitorHost().scope().projectId;
   const renderInput = lentQueryInput({
-    projectId: useMonitorHost().scope().projectId,
+    projectId,
     isBatch: what.isBatch,
   });
   const levelSettings: LevelSettingsValue = {
@@ -105,34 +151,20 @@ export function WhatToEvaluateSection({
       }}
       panes={{
         plain: (
-          <PlainWordsSentence
-            parts={what.parts}
-            isEditable={what.isEditableInWords}
-            onChange={what.editParts}
+          <PlainWordsPane
+            what={what}
+            projectId={projectId}
             reading={reading}
             levelSettings={levelSettings}
           />
         ),
         variables: (
-          <VStack align="stretch" gap={3}>
-            <QueryVariablesRows
-              parts={what.parts}
-              isEditable={what.isEditableInWords}
-              onChange={what.editParts}
-              isQueryShown={isQueryShown}
-              onQueryShownChange={setIsQueryShown}
-              upstreamNames={upstreamNames}
-              levelSettings={levelSettings}
-            />
-            {isQueryShown && (
-              <StatementQueryEditor
-                statement={what.statement}
-                issues={issues}
-                onChange={what.writeStatement}
-                renderInput={renderInput}
-              />
-            )}
-          </VStack>
+          <VariablesPane
+            what={what}
+            projectId={projectId}
+            upstreamNames={upstreamNames}
+            levelSettings={levelSettings}
+          />
         ),
       }}
       renderFrame={({ tabs, body }) => (

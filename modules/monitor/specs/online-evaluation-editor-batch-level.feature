@@ -217,3 +217,10 @@ Feature: Batch level in the online evaluation editor
   Scenario: A trace-level evaluation has no Batches section
     When the member opens the Results tab of a trace-level evaluation
     Then no Batches section is shown
+
+  @integration
+  Scenario: Switching a saved conversation batch to Trace lists traces with the trace statement
+    Given a saved weekly batch that judges conversations
+    When the member switches the level to Trace
+    Then Test it lists traces with the statement over traces at trace level
+    And it sends no schedule and no window bounds

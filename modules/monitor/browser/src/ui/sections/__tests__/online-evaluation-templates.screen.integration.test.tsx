@@ -233,6 +233,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       modelProvider: { listDecisionModelsForProject: { useQuery: () => answered([]) } },
       instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
+      traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
   };
 });

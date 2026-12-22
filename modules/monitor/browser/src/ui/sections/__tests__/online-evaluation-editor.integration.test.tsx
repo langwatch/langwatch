@@ -490,6 +490,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 : answered({ hostedReleased: store.decision.hosted }),
           },
         } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -2726,15 +2727,6 @@ describe("given analytics lends its LangWatchQL editor", () => {
     expect(editor).toHaveValue(START);
     fireEvent.change(editor, { target: { value: FILTERED } });
     expect(await screen.findByTestId("lent-query-editor")).toHaveValue(FILTERED);
-  });
-
-  /** @scenario "The Query editor completes from the project schema" */
-  it("draws the lent editor for Show query under Variables too", async () => {
-    renderWithLentQueryEditor();
-    await user().click(screen.getByText("Variables", { selector: "span" }));
-    await user().click(screen.getByText("Show query"));
-
-    expect(await screen.findByTestId("lent-query-editor")).toHaveValue(START);
   });
 
   /** @scenario "At batch level the Query editor offers the window bounds" */

@@ -4,7 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
-import { Text, VStack } from "@langwatch/design-system/primitives";
+import { Separator, Text, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
 
 import {
@@ -18,6 +18,7 @@ import {
   type EndRuleIssues,
 } from "../../model/online-evaluation-end-rule.ts";
 import type { EditorLevel, LevelChoice } from "../../model/online-evaluation-query-words.ts";
+import { SettingRow } from "../elements/setting-row.tsx";
 import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";
 import { LevelPicker } from "./level-picker.tsx";
@@ -65,8 +66,11 @@ export function isConversationLevel(settings: LevelSettingsValue): boolean {
 /** The level popover's body: the picker, then when a conversation ends or when a batch runs. */
 export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
   return (
-    <VStack align="stretch" gap={3} width="360px" data-testid="level-settings">
-      <LevelPicker level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
+    <VStack align="stretch" gap={2.5} width="400px" data-testid="level-settings">
+      <SettingRow label="Every">
+        <LevelPicker size="xs" level={levelChoiceOf(settings)} onChange={settings.onLevelChange} />
+      </SettingRow>
+      {(isConversationLevel(settings) || settings.isBatch) && <Separator />}
       {isConversationLevel(settings) && (
         <VStack align="stretch" gap={2}>
           <VStack align="stretch" gap={0.5}>

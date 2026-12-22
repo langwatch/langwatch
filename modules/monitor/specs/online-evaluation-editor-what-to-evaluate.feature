@@ -73,10 +73,22 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: Adding a variable in Variables selects it in the query
-    When the member adds "The trace as readable text" as a variable
+    When the member adds "The trace as readable text" as a variable from the field picker
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
     And Plain words reads it among what the judge reads
-    And the menu offers only the input, the output and the trace, which are read on arrival
+    And the picker offers no conversation-level field at trace level
+
+  @integration
+  Scenario: Add variable offers every field the project's traces carry
+    Given the project's recent traces carry the metadata key "customer_tier" and the span "get_order"
+    And the project runs the one-minute micro-batch
+    When the member opens Add variable in the Variables tab
+    Then the field picker offers the trace's fields, Metadata and Spans, as the dataset mapping does
+    When the member picks Metadata, then customer_tier
+    Then the Query tab selects "Attributes['metadata.customer_tier'] AS customer_tier"
+    When the member picks Spans, then get_order, then Output
+    Then the Query tab selects "span_output(TraceId, 'get_order', '$') AS get_order"
+    And typing an expression and picking it as a value selects that expression
 
   @integration
   Scenario: A variable's details say what it reads in words, not the column
@@ -86,9 +98,9 @@ Feature: What to evaluate in the online evaluation editor
     And no column name like CapturedInput shows
 
   @integration
-  Scenario: Show query in Variables opens the statement under the rows
-    When the member turns on Show query in the Variables tab
-    Then the statement shows under the variables, editable as in the Query tab
+  Scenario: Variables has no second copy of the query
+    When the member opens the Variables tab
+    Then no Show query switch shows, since the Query tab already edits the statement
 
   @integration
   Scenario: A condition the field's form cannot write shows its SQL instead of a form
@@ -278,7 +290,7 @@ Feature: What to evaluate in the online evaluation editor
     Given the default statement
     When the member opens the input variable's mapping in the Variables tab and picks "Output"
     Then the Query tab selects "CapturedOutput AS input"
-    And the variable names are plain text, with no orange or blue colouring
+    And the variable names show as blue variable badges with a thin border, as a prompt shows its variables
 
   @integration
   Scenario: A variable is renamed in the Variables tab
@@ -297,6 +309,8 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: A variable maps to its source, or to the expression it reads
     When a variable read from a source the level offers is drawn on the mapping picker
     Then it maps to that source, and picking another source reads that source's expression
+    And a metadata value maps to Metadata and its key, and a whole span output to Spans, the span and Output
+    And at conversation level the picker offers the user, the customer and the turns too
     And a span output or a written expression maps to its expression as a typed value
     And a rename to a name another variable or the upstream result holds is refused with its reason
 
@@ -310,7 +324,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: The Query editor completes from the project schema
     Given analytics lends its LangWatchQL editor
-    When the member opens the Query tab, or Show query under Variables
+    When the member opens the Query tab
     Then the statement is edited in that editor for this project, which completes views, columns and functions from the live schema
     And typing in it changes the statement
 

@@ -78,19 +78,28 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(screen.getByTestId("query-statement")).toHaveAttribute("aria-invalid", "true");
   });
 
-  /** @scenario "A refused statement names its issue on every tab" */
-  it("names the issue in words after a Query edit left the words not editable", () => {
+  /** @scenario "Words left behind by a Query edit stay readable under a small notice" */
+  it("keeps the words and says under them where the issue is", async () => {
     renderTabs({
       isEditableInWords: false,
       check: {
         status: "invalid",
-        issues: [{ code: "unknown_column", message: "No column Nmae." }],
+        issues: [
+          { code: "unknown_column", message: "No column Nmae.", at: { line: 3, column: 7 } },
+        ],
       },
     });
 
-    expect(screen.getByTestId("what-words-stale")).toHaveTextContent(
-      "No column Nmae. Fix the query to edit here.",
+    expect(screen.getByText("Every trace")).toBeInTheDocument();
+    const notice = screen.getByTestId("what-words-stale");
+    expect(notice).toHaveTextContent(
+      "The query has an issue on line 3. Query shows it; until it is fixed, these words show the last version that worked.",
     );
+    expect(screen.getByText("Every trace").compareDocumentPosition(notice)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await userEvent.setup().click(within(notice).getByRole("button", { name: "Open Query" }));
+    expect(screen.getByTestId("query-issue")).toHaveTextContent("Line 3, column 7");
   });
 
   /** @scenario "A check that could not run offers Retry" */

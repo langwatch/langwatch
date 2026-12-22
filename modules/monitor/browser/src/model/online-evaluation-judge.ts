@@ -178,6 +178,47 @@ export function withLevelPrompt({
   return prompt === judge.prompt ? judge : { ...judge, prompt };
 }
 
+/** `{{ name }}` in a prompt, spaces allowed inside the braces. */
+const placeholder = (name: string) => new RegExp(String.raw`\{\{\s*${name}\s*\}\}`, "g");
+
+/** A prompt's trace variables read as {{conversation}}, the variable a conversation starts with. */
+function promptOverConversation(prompt: string): string {
+  return prompt
+    .replace(
+      new RegExp(
+        String.raw`${placeholder("input").source}\s+and\s+${placeholder("output").source}`,
+        "g",
+      ),
+      "{{conversation}}",
+    )
+    .replace(placeholder("input"), "{{conversation}}")
+    .replace(placeholder("output"), "{{conversation}}")
+    .replace(/\{\{conversation\}\}(\s+and\s+\{\{conversation\}\})+/g, "{{conversation}}");
+}
+
+/**
+ * The judge after the level changed: a default prompt becomes the new level's, and any other one
+ * reads the new level's variables, {{conversation}} at conversation level and {{input}} and
+ * {{output}} at trace level, so the question never names a variable the query stopped selecting.
+ */
+export function withPromptOverLevel({
+  judge,
+  from,
+  to,
+}: {
+  judge: JudgeDraft;
+  from: "trace" | "conversation";
+  to: "trace" | "conversation";
+}): JudgeDraft {
+  if (from === to) return judge;
+  if (ALL_DEFAULT_PROMPTS.includes(judge.prompt)) return withLevelPrompt({ judge, level: to });
+  const prompt =
+    to === "conversation"
+      ? promptOverConversation(judge.prompt)
+      : judge.prompt.replace(placeholder("conversation"), "{{input}} and {{output}}");
+  return prompt === judge.prompt ? judge : { ...judge, prompt };
+}
+
 /** A starter's body: it passes when `variable` holds any text. */
 function starterBodyOf(variable: string): string {
   return `

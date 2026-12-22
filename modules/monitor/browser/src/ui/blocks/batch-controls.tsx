@@ -22,6 +22,7 @@ import {
   type BatchSlot,
 } from "../../model/online-evaluation-batch.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+import { SettingRow } from "../elements/setting-row.tsx";
 
 const ITEMS = [
   { value: "trace", label: "Trace" },
@@ -203,27 +204,25 @@ export function BatchControls({
   onWindowDaysChange: (windowDays: number) => void;
   onItemChange: (item: EditorLevel) => void;
 }) {
+  const slot = batchSlotOf(schedule.cron);
+  const hasSlot = slot !== undefined && slot.period !== "hourly";
   return (
-    <VStack align="stretch" gap={2} data-testid="batch-controls">
-      <HStack gap={2} justify="space-between">
-        <Text textStyle="xs" color="fg.muted">
-          Runs
-        </Text>
+    <VStack align="stretch" gap={2.5} data-testid="batch-controls">
+      <SettingRow label="Runs">
         <BatchPeriodPicker schedule={schedule} onChange={onPeriodChange} />
-      </HStack>
-      <HStack justify="flex-end">
-        <BatchSlotPickers
-          schedule={schedule}
-          onSlotChange={onSlotChange}
-          onWindowDaysChange={onWindowDaysChange}
-        />
-      </HStack>
-      <HStack gap={2} justify="space-between">
-        <Text textStyle="xs" color="fg.muted">
-          Judges each
-        </Text>
+      </SettingRow>
+      {hasSlot && (
+        <SettingRow label="When">
+          <BatchSlotPickers
+            schedule={schedule}
+            onSlotChange={onSlotChange}
+            onWindowDaysChange={onWindowDaysChange}
+          />
+        </SettingRow>
+      )}
+      <SettingRow label="Judges each">
         <BatchItemPicker item={item} onChange={onItemChange} />
-      </HStack>
+      </SettingRow>
       <BatchHint schedule={schedule} />
     </VStack>
   );

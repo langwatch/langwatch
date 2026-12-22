@@ -11,7 +11,10 @@ import type {
 } from "@langwatch/design-system/variable-mapping";
 
 import {
-  variableSource,
+  freeVariableName,
+  printSpanOutput,
+  quoteLiteral,
+  readSpanOutput,
   variableSourcesFor,
   type EditorLevel,
   type QueryParts,
@@ -21,18 +24,135 @@ import {
 /** The one source the picker offers: what a trace, or a conversation, can be read as. */
 export const VARIABLE_SOURCE_ID = "trace";
 
-/** The picker's source for a level: its fields are the variable sources the menu offers. */
-export function variableMappingSourcesOf(level: EditorLevel): AvailableSource[] {
-  const fields: NestedField[] = variableSourcesFor(level).map((source) => ({
-    name: source.key,
-    label: source.label,
-    type: "str",
-  }));
-  const name = level === "conversation" ? "Conversation" : "Trace";
-  return [{ id: VARIABLE_SOURCE_ID, name, type: "custom", fields }];
+/** What the project's recent traces hold that a variable can read: span names and metadata keys. */
+export type ProjectFields = Readonly<{
+  spanNames: readonly string[];
+  metadataKeys: readonly string[];
+}>;
+
+export const NO_PROJECT_FIELDS: ProjectFields = { spanNames: [], metadataKeys: [] };
+
+/** A field read by one fixed expression, beyond the sources the variable menu offers. */
+type FixedField = Readonly<{ key: string; label: string; expression: string }>;
+
+const TRACE_EXTRA_FIELDS: readonly FixedField[] = [
+  { key: "trace_name", label: "Trace name", expression: "TraceName" },
+];
+
+const CONVERSATION_EXTRA_FIELDS: readonly FixedField[] = [
+  { key: "user_id", label: "User ID", expression: "UserId" },
+  { key: "customer_id", label: "Customer ID", expression: "CustomerId" },
+  { key: "turns", label: "Turns", expression: "TraceCount" },
+];
+
+/** Every field a level reads by one fixed expression, the menu's sources first. */
+function fixedFieldsOf(level: EditorLevel): readonly FixedField[] {
+  const extras = level === "conversation" ? CONVERSATION_EXTRA_FIELDS : TRACE_EXTRA_FIELDS;
+  return [...variableSourcesFor(level), ...extras];
 }
 
-/** A variable's mapping: the source it reads, or its expression as a typed value. */
+/** A metadata key a statement can read safely as a map key. */
+const METADATA_KEY = /^[\w.-]+$/;
+
+const METADATA_EXPRESSION = /^Attributes\['metadata\.([\w.-]+)'\]$/;
+
+/** `Attributes['metadata.<key>']`, how a trace's custom metadata value is read. */
+function metadataExpressionOf(key: string): string {
+  return `Attributes[${quoteLiteral(`metadata.${key}`)}]`;
+}
+
+/** The Metadata field: one child per key the project's traces carry. */
+function metadataFieldsOf(keys: readonly string[]): NestedField[] {
+  if (keys.length === 0) return [];
+  const children = keys.map((key): NestedField => ({ name: key, type: "str" }));
+  return [{ name: "metadata", label: "Metadata", type: "dict", children }];
+}
+
+/** The Spans field: each span name the project's traces carry, then its output. */
+function spanFieldsOf(spanNames: readonly string[]): NestedField[] {
+  if (spanNames.length === 0) return [];
+  const children = spanNames.map((spanName): NestedField => ({
+    name: spanName,
+    type: "dict",
+    children: [{ name: "output", label: "Output", type: "str" }],
+  }));
+  return [{ name: "spans", label: "Spans", type: "list", children }];
+}
+
+/**
+ * The picker's source for a level, as complete as the dataset mapping: the level's fixed fields,
+ * then at trace level each metadata key and, where the micro-batch runs, each span's output.
+ */
+export function variableMappingSourcesOf({
+  level,
+  fields = NO_PROJECT_FIELDS,
+  offersSpanOutputs = false,
+}: {
+  level: EditorLevel;
+  fields?: ProjectFields;
+  /** A span's output never runs on the arriving trace, so only the micro-batch reads it. */
+  offersSpanOutputs?: boolean;
+}): AvailableSource[] {
+  const fixed = fixedFieldsOf(level).map((field): NestedField => ({
+    name: field.key,
+    label: field.label,
+    type: "str",
+  }));
+  const isTrace = level === "trace";
+  const metadataKeys = isTrace ? fields.metadataKeys.filter((key) => METADATA_KEY.test(key)) : [];
+  const spanNames = isTrace && offersSpanOutputs ? fields.spanNames : [];
+  const name = level === "conversation" ? "Conversation" : "Trace";
+  return [
+    {
+      id: VARIABLE_SOURCE_ID,
+      name,
+      type: "custom",
+      fields: [...fixed, ...metadataFieldsOf(metadataKeys), ...spanFieldsOf(spanNames)],
+    },
+  ];
+}
+
+/** The picker path an expression reads, when one of the level's fields reads it. */
+function pathOfExpression({
+  expression,
+  level,
+}: {
+  expression: string;
+  level: EditorLevel;
+}): string[] | undefined {
+  const normalised = expression.replace(/\s+/g, " ").trim();
+  const fixed = fixedFieldsOf(level).find((field) => field.expression === normalised);
+  if (fixed) return [fixed.key];
+  if (level !== "trace") return undefined;
+  const metadataKey = METADATA_EXPRESSION.exec(normalised)?.[1];
+  if (metadataKey !== undefined) return ["metadata", metadataKey];
+  const span = readSpanOutput(normalised);
+  return span?.path === "$" ? ["spans", span.spanName, "output"] : undefined;
+}
+
+/** The expression a picker path reads at a level; undefined for a path no field names. */
+function expressionOfPath({
+  path,
+  level,
+}: {
+  path: readonly string[];
+  level: EditorLevel;
+}): string | undefined {
+  const [head, key, leaf] = path;
+  if (path.length === 1) {
+    return fixedFieldsOf(level).find((field) => field.key === head)?.expression;
+  }
+  if (level !== "trace" || key === undefined) return undefined;
+  if (head === "metadata" && path.length === 2 && METADATA_KEY.test(key)) {
+    return metadataExpressionOf(key);
+  }
+  if (head === "spans" && leaf === "output" && path.length === 3) {
+    return printSpanOutput({ spanName: key, path: "$" });
+  }
+  return undefined;
+}
+
+/** A variable's mapping: the field it reads, or its expression as a typed value. */
 export function variableMappingOf({
   variable,
   level,
@@ -40,9 +160,9 @@ export function variableMappingOf({
   variable: QueryVariable;
   level: EditorLevel;
 }): FieldMapping {
-  const source = variableSource(variable, level);
-  return source
-    ? { type: "source", sourceId: VARIABLE_SOURCE_ID, path: [source.key] }
+  const path = pathOfExpression({ expression: variable.expression, level });
+  return path
+    ? { type: "source", sourceId: VARIABLE_SOURCE_ID, path }
     : { type: "value", value: variable.expression };
 }
 
@@ -59,8 +179,36 @@ export function expressionOfMapping({
     const expression = mapping.value.trim();
     return expression.length > 0 ? expression : undefined;
   }
-  const key = mapping.path[0];
-  return variableSourcesFor(level).find((source) => source.key === key)?.expression;
+  return expressionOfPath({ path: mapping.path, level });
+}
+
+/** A variable name from a picker path: the field, the metadata key or the span's name. */
+function variableNameOfPath(path: readonly string[]): string {
+  const isNested = path[0] === "metadata" || path[0] === "spans";
+  const raw = (isNested ? path[1] : path[0]) ?? "";
+  const name = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^[^a-z_]+/, "")
+    .replace(/_+$/, "");
+  return name === "" ? "variable" : name;
+}
+
+/** The parts reading one more variable from a picked mapping; the parts as they were otherwise. */
+export function withMappedVariable({
+  parts,
+  mapping,
+  level,
+}: {
+  parts: QueryParts;
+  mapping: FieldMapping;
+  level: EditorLevel;
+}): QueryParts {
+  const expression = expressionOfMapping({ mapping, level });
+  if (expression === undefined) return parts;
+  const base = mapping.type === "source" ? variableNameOfPath(mapping.path) : "variable";
+  const name = freeVariableName(base, parts.variables);
+  return { ...parts, variables: [...parts.variables, { name, expression }] };
 }
 
 /** The parts with the variable called `name` reading another expression. */
@@ -104,7 +252,7 @@ export function variableNameProblem({
   return undefined;
 }
 
-const QUOTED = /'(?:[^'\\]|\\.|'')*'|"(?:[^"]|"")*"/g;
+const STRING_LITERAL = /'(?:[^'\\]|\\.|'')*'/g;
 
 /** Why a variable keeps its name: a condition reads it by that name, so a rename would break it. */
 function readByConditionProblem({
@@ -114,9 +262,9 @@ function readByConditionProblem({
   parts: QueryParts;
   name: string;
 }): string | undefined {
-  const reads = new RegExp(`(?<![\\w.])\`?${name}\`?(?![\\w(])`);
+  const reads = new RegExp(`(?<![\\w.])[\`"]?${name}[\`"]?(?![\\w(])`);
   const isRead = parts.conditions.some((condition) =>
-    reads.test(condition.text.replace(QUOTED, "''")),
+    reads.test(condition.text.replace(STRING_LITERAL, "''")),
   );
   return isRead
     ? `A condition reads ${name}, so change that condition before renaming it.`

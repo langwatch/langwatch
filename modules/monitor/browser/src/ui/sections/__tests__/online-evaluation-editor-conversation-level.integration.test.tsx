@@ -165,6 +165,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -481,6 +482,22 @@ describe("given a saved conversation-level evaluation", () => {
       query: CONVERSATION_STATEMENT,
       endRule: SAVED_END_RULE,
     });
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("rewrites {{conversation}} in the question to {{input}} and {{output}} on Trace, and back", async () => {
+    store.saved = savedMonitor();
+    renderEdit();
+    await pause();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
+
+    await pickLevel("Trace");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Was {{input}} and {{output}} resolved?",
+    );
+
+    await pickLevel("Conversation");
+    expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
   });
 
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */

@@ -28,6 +28,7 @@ import {
   judgeIssuesOf,
   judgeWriteOf,
   withLevelPrompt,
+  withPromptOverLevel,
   type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
@@ -178,7 +179,10 @@ function useJudgeOverQuery({
   level: EditorLevel;
   isNew: boolean;
 }): JudgeDraft {
-  const judge = judgeOverQuery({ judge: heldJudge, variables, level: isNew ? level : undefined });
+  const [judgedLevel, setJudgedLevel] = useState(level);
+  if (judgedLevel !== level) setJudgedLevel(level);
+  const moved = withPromptOverLevel({ judge: heldJudge, from: judgedLevel, to: level });
+  const judge = judgeOverQuery({ judge: moved, variables, level: isNew ? level : undefined });
   if (judge !== heldJudge) setJudge(judge);
   return judge;
 }

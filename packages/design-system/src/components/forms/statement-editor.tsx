@@ -2,7 +2,8 @@
  * One LangWatchQL statement edited in tabs: panes that draw it in words, and the Query pane that
  * edits its text. The caller owns the statement and its parse; this draws where the parse stands.
  */
-import { Alert, HStack, Spinner, Text, VStack } from "@chakra-ui/react";
+import { Alert, Box, HStack, Spinner, Text, VStack } from "@chakra-ui/react";
+import { TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "./button.tsx";
@@ -172,24 +173,55 @@ function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: W
       </HStack>
     );
   }
-  const title =
+  return null;
+}
+
+/** Where the statement's first issue sits, in words: "on line 3", or nothing when it names none. */
+function issuePlaceOf(check: StatementCheck): string {
+  const at = check.status === "invalid" ? check.issues[0]?.at : undefined;
+  return at ? ` on line ${at.line}` : "";
+}
+
+/**
+ * Under words that cannot be edited because the query does not parse: one small line saying where
+ * the issue is, that Query shows it, and that the words above are the last version that worked.
+ */
+function StaleWordsNotice({
+  check,
+  onOpenQuery,
+}: {
+  check: StatementCheck;
+  onOpenQuery: () => void;
+}) {
+  const words =
     check.status === "empty"
-      ? "The query is empty."
-      : "The query has an issue, so this shows the last version that parsed.";
-  // After a Query edit the words show the last version that parsed; the refusal is still named.
-  const refusal = check.status === "invalid" ? check.issues[0]?.message : undefined;
+      ? "The query is empty. Write one in Query to edit these words."
+      : `The query has an issue${issuePlaceOf(check)}. Query shows it; until it is fixed, these words show the last version that worked.`;
   return (
-    <Alert.Root status="warning" size="sm" data-testid="what-words-stale">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>{title}</Alert.Title>
-        <Alert.Description>
-          {refusal ? `${refusal} Fix the query to edit here.` : "Fix the query to edit here."}
-        </Alert.Description>
-      </Alert.Content>
-      <OpenQueryButton onOpenQuery={onOpenQuery} />
-    </Alert.Root>
+    <HStack gap={1.5} align="center" color="fg.muted" data-testid="what-words-stale">
+      <Box color="fg.warning" flexShrink={0} display="inline-flex">
+        <TriangleAlert size={12} aria-hidden />
+      </Box>
+      <Text textStyle="xs">{words}</Text>
+      <Button size="xs" variant="ghost" flexShrink={0} onClick={onOpenQuery}>
+        Open Query
+      </Button>
+    </HStack>
   );
+}
+
+/** Whether the words are a stale copy of the last statement that parsed. */
+function isStale({
+  check,
+  isEditableInWords,
+  isBeyondWords,
+}: {
+  check: StatementCheck;
+  isEditableInWords: boolean;
+  isBeyondWords: boolean;
+}): boolean {
+  if (isEditableInWords || isBeyondWords) return false;
+  return check.status === "empty" || check.status === "invalid" || check.status === "valid";
 }
 
 export type StatementEditorTab = { value: string; label: string };
@@ -299,6 +331,9 @@ export function StatementEditorTabs({
             onOpenQuery={() => selectTab("query")}
           />
           {panes[tab]}
+          {isStale({ check, isEditableInWords, isBeyondWords }) && (
+            <StaleWordsNotice check={check} onOpenQuery={() => selectTab("query")} />
+          )}
         </VStack>
       )}
     </VStack>

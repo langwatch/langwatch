@@ -11,12 +11,13 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { Switch } from "@langwatch/design-system/switch";
 import { VariablesSection } from "@langwatch/design-system/variable-mapping";
+import type { AvailableSource } from "@langwatch/design-system/variable-mapping";
 import { MessagesSquare, Plus, ScrollText, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   conditionLabel,
   conditionWords,
@@ -29,9 +30,12 @@ import {
 } from "../../model/online-evaluation-query-words.ts";
 import {
   expressionOfMapping,
+  NO_PROJECT_FIELDS,
   partsFromRowNames,
+  type ProjectFields,
   variableMappingOf,
   variableMappingSourcesOf,
+  withMappedVariable,
   withVariableExpression,
 } from "../../model/online-evaluation-variable-mapping.ts";
 import { ROW_COLUMNS } from "../elements/editor-row.tsx";
@@ -133,12 +137,14 @@ function VariableMappingRows({
   onChange,
   level,
   upstream,
+  sources,
 }: {
   parts: QueryParts;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
   level: EditorLevel;
   upstream: string;
+  sources: AvailableSource[];
 }) {
   const [problem, setProblem] = useState<string | undefined>();
   const errorId = useId();
@@ -177,9 +183,11 @@ function VariableMappingRows({
                   onChange(withVariableExpression({ parts, name, expression }));
                 }
           }
-          availableSources={variableMappingSourcesOf(level)}
+          availableSources={sources}
           renderSourceIcon={() => <SourceIcon size={12} />}
           showTypes={false}
+          nameBadges
+          hideTitle
           showAddButton={false}
           canAddRemove={!disabled}
           readOnly={disabled}
@@ -290,25 +298,28 @@ export function QueryVariablesRows({
   parts,
   isEditable,
   onChange,
-  isQueryShown,
-  onQueryShownChange,
   upstreamNames = [],
   levelSettings = TRACE_LEVEL,
+  projectFields = NO_PROJECT_FIELDS,
 }: {
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
-  /** Whether the statement shows under the rows; the switch sits next to Add variable. */
-  isQueryShown?: boolean;
-  onQueryShownChange?: (isShown: boolean) => void;
   /** The evaluations this query runs after, whose result the judge reads (ADR-254). */
   upstreamNames?: readonly string[];
   /** The level the statement runs at and, for a conversation, when it ends. */
   levelSettings?: LevelSettingsValue;
+  /** The span names and metadata keys the project's traces carry, offered as fields. */
+  projectFields?: ProjectFields;
 }) {
   const upstream = upstreamNames.join(", ");
   const disabled = !isEditable;
   const { level } = levelSettings;
+  const sources = variableMappingSourcesOf({
+    level,
+    fields: projectFields,
+    offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
+  });
 
   return (
     <Grid templateColumns={ROW_COLUMNS} columnGap={3} rowGap={2.5} alignItems="start">
@@ -354,7 +365,7 @@ export function QueryVariablesRows({
           isBatch={levelSettings.isBatch}
         />
       </Row>
-      <Box gridColumn="1 / -1" minWidth={0} paddingTop={1}>
+      <Row label="Variables">
         <VStack align="stretch" gap={2} data-testid="variables-list">
           <VariableMappingRows
             parts={parts}
@@ -362,6 +373,7 @@ export function QueryVariablesRows({
             onChange={onChange}
             level={level}
             upstream={upstream}
+            sources={sources}
           />
           <HStack justify="space-between" gap={2}>
             <VariableMenu
@@ -369,28 +381,22 @@ export function QueryVariablesRows({
               level={level}
               onPick={(source) => onChange(withVariable({ parts, source }))}
               onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
+              sources={sources}
+              onPickMapping={(mapping) => {
+                const next = withMappedVariable({ parts, mapping, level });
+                if (next === parts) return false;
+                onChange(next);
+                return true;
+              }}
               trigger={addButton({
                 label: "Add variable",
                 disabled,
                 testId: "variables-add-variable",
               })}
             />
-            {onQueryShownChange && (
-              <Switch
-                size="sm"
-                colorPalette="green"
-                checked={isQueryShown === true}
-                onCheckedChange={({ checked }) => onQueryShownChange(checked)}
-                inputProps={{ "data-testid": "variables-show-query" }}
-              >
-                <Text as="span" textStyle="xs" color="fg.muted">
-                  Show query
-                </Text>
-              </Switch>
-            )}
           </HStack>
         </VStack>
-      </Box>
+      </Row>
     </Grid>
   );
 }

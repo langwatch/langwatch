@@ -16,8 +16,11 @@ import {
   withCategories,
   withCodeInputs,
   withFailOnToggled,
+  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
+  CONVERSATION_DEFAULT_PROMPTS,
+  DEFAULT_PROMPTS,
 } from "../online-evaluation-judge.ts";
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
@@ -324,5 +327,42 @@ describe("given a draft to save", () => {
     const write = judgeWriteOf({ judge: withResultType(LLM, "score"), variables: VARIABLES });
     expect(write.failOn).toBeNull();
     expect(write.settings).toMatchObject({ min: 1, max: 5 });
+  });
+});
+
+describe("given the level changes under a judge question", () => {
+  const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("reads the new level's variables and keeps the rest of the question", () => {
+    const toTrace = withPromptOverLevel({
+      judge: asked("Read {{conversation}}.\nSay how it ended."),
+      from: "conversation",
+      to: "trace",
+    });
+    expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
+
+    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
+    expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
+
+    const apart = withPromptOverLevel({
+      judge: asked("Did {{ output }} answer {{input}}?"),
+      from: "trace",
+      to: "conversation",
+    });
+    expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
+
+    const same = asked("Was {{conversation}} resolved?");
+    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
+      same,
+    );
+  });
+
+  /** @scenario "Changing the level rewrites the judge question's variables" */
+  it("turns a default question into the new level's default", () => {
+    const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
+    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
+      DEFAULT_PROMPTS.pass_fail,
+    );
   });
 });

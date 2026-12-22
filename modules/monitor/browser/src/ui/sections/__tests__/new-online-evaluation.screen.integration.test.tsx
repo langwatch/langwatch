@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   described: [] as string[],
   estimated: [] as string[],
   projectMonitors: [] as { id: string; name: string; matchPlan: { runsAfter: string[] } | null }[],
+  fieldNames: undefined as unknown,
 }));
 
 const column = (name: string): Expression => ({ kind: "column", name });
@@ -251,6 +252,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
       },
     },
+    traces: {
+      getFieldNames: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
+          data: options.enabled ? state.fieldNames : undefined,
+          isFetching: false,
+          isError: false,
+        }),
+      },
+    },
     evaluations: {
       availableEvaluators: {
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
@@ -296,6 +306,7 @@ beforeEach(() => {
   state.described = [];
   state.estimated = [];
   state.projectMonitors = [];
+  state.fieldNames = undefined;
 });
 
 function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {}) {
@@ -307,6 +318,14 @@ function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {
 
 const sentence = () => screen.getByTestId("plain-words-sentence");
 const statementBox = () => screen.getByTestId("query-statement") as HTMLTextAreaElement;
+
+/** Opens Add variable in the Variables tab and drills into the field picker, one name per step. */
+async function addVariableField(...names: string[]) {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  await user.click(screen.getByTestId("variables-add-variable"));
+  await user.click(await screen.findByTestId("variable-field-search"));
+  for (const name of names) await user.click(await screen.findByTestId(`field-option-${name}`));
+}
 
 async function openTab(name: string) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -449,9 +468,10 @@ describe("given a project with the editor on", () => {
       await openTab("Variables");
 
       await user.click(screen.getByTestId("variables-add-variable"));
-      const trace = await screen.findByTestId("variable-source-trace");
-      expect(screen.queryByTestId("variable-source-conversation")).toBeNull();
-      await user.click(trace);
+      await user.click(await screen.findByTestId("variable-field-search"));
+      expect(await screen.findByTestId("field-option-trace")).toBeInTheDocument();
+      expect(screen.queryByTestId("field-option-conversation")).toBeNull();
+      await user.click(screen.getByTestId("field-option-trace"));
       await openTab("Query");
       expect(statementBox().value).toContain("llm_readable_trace(TraceId, 8000) AS trace");
 
@@ -459,6 +479,56 @@ describe("given a project with the editor on", () => {
       expect(sentence()).toHaveTextContent(
         "the judge reads the input, the output and the trace as readable text.",
       );
+    });
+  });
+
+  describe("when Add variable is opened and the project's traces carry metadata and spans", () => {
+    /** @scenario "Add variable offers every field the project's traces carry" */
+    it("offers the trace's fields, metadata keys and span outputs, and selects each one", async () => {
+      state.fieldNames = {
+        spanNames: [{ key: "get_order", label: "get_order" }],
+        metadataKeys: [
+          { key: "customer_tier", label: "customer_tier" },
+          { key: "user_id", label: "user_id" },
+        ],
+        evaluationNames: [],
+      };
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor({ editorEnabled: true });
+      await openTab("Variables");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      for (const field of [
+        "input",
+        "output",
+        "trace",
+        "tools",
+        "trace_name",
+        "metadata",
+        "spans",
+      ]) {
+        expect(await screen.findByTestId(`field-option-${field}`)).toBeInTheDocument();
+      }
+      await user.click(screen.getByTestId("field-option-metadata"));
+      expect(await screen.findByTestId("field-option-customer_tier")).toBeInTheDocument();
+      expect(screen.queryByTestId("field-option-user_id")).toBeNull();
+      await user.click(screen.getByTestId("field-option-customer_tier"));
+
+      await addVariableField("spans", "get_order", "output");
+
+      await user.click(screen.getByTestId("variables-add-variable"));
+      const search = await screen.findByTestId("variable-field-search");
+      await user.click(search);
+      await user.type(search, "length(CapturedOutput)");
+      await user.click(await screen.findByTestId("use-as-value-option"));
+
+      await openTab("Query");
+      expect(statementBox().value).toContain(
+        "Attributes['metadata.customer_tier'] AS customer_tier",
+      );
+      expect(statementBox().value).toContain("span_output(TraceId, 'get_order', '$') AS get_order");
+      expect(statementBox().value).toContain("length(CapturedOutput) AS variable");
     });
   });
 
@@ -478,16 +548,15 @@ describe("given a project with the editor on", () => {
     });
   });
 
-  describe("when Show query is turned on in Variables", () => {
-    /** @scenario "Show query in Variables opens the statement under the rows" */
-    it("shows the statement under the variables", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
+  describe("when the Variables tab is open", () => {
+    /** @scenario "Variables has no second copy of the query" */
+    it("offers no Show query switch and no statement under the rows", async () => {
       renderEditor();
       await openTab("Variables");
+      expect(screen.getByTestId("variables-list")).toBeInTheDocument();
+      expect(screen.queryByText("Show query")).toBeNull();
+      expect(screen.queryByTestId("variables-show-query")).toBeNull();
       expect(screen.queryByTestId("query-statement")).toBeNull();
-
-      await user.click(screen.getByTestId("variables-show-query"));
-      expect(statementBox().value).toContain("CapturedInput");
     });
   });
 
@@ -545,11 +614,12 @@ describe("given a project with the editor on", () => {
       renderEditor();
       await openTab("Variables");
       await user.click(screen.getByTestId("variables-add-variable"));
+      await user.click(await screen.findByTestId("variable-field-search"));
     });
 
     /** @scenario "A member adds the tools a trace called as a variable" */
     it("selects tool_names in the query and reads it in Plain words", async () => {
-      await user.click(await screen.findByTestId("variable-source-tools"));
+      await user.click(await screen.findByTestId("field-option-tools"));
 
       expect(await screen.findByTestId("variable-name-tools")).toBeInTheDocument();
       expect(screen.getByTestId("variables-mapping")).toHaveTextContent("tools");
@@ -561,8 +631,8 @@ describe("given a project with the editor on", () => {
 
     /** @scenario "The variable menu offers Tools called wherever the editor is on" */
     it("offers tools called wherever the editor is on", async () => {
-      expect(await screen.findByTestId("variable-source-trace")).toBeInTheDocument();
-      expect(screen.getByTestId("variable-source-tools")).toBeInTheDocument();
+      expect(await screen.findByTestId("field-option-trace")).toBeInTheDocument();
+      expect(screen.getByTestId("field-option-tools")).toBeInTheDocument();
     });
   });
 
@@ -579,7 +649,7 @@ describe("given a project with the editor on", () => {
       expect(issue).toHaveTextContent("Syntax error near SELEC.");
       await openTab("Plain words");
       expect(screen.getByTestId("what-words-stale")).toHaveTextContent(
-        "Fix the query to edit here.",
+        "The query has an issue on line 1. Query shows it; until it is fixed, these words show the last version that worked.",
       );
       expect(sentence()).toHaveTextContent("the judge reads the input and the output.");
       expect(screen.getByTestId("plain-add-condition")).toBeDisabled();
@@ -594,7 +664,8 @@ describe("given a project with the editor on", () => {
       renderEditor();
 
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
 
       const issue = await screen.findByTestId("what-words-issue");
       expect(issue).toHaveTextContent("This query cannot be saved.");
@@ -618,7 +689,8 @@ describe("given a project with the editor on", () => {
       state.refuses = "llm_readable_trace";
       renderEditor();
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
       await screen.findByTestId("what-words-issue");
 
       await openTab("Query");
@@ -643,7 +715,8 @@ describe("given a project with the editor on", () => {
       const parsed = statementBox().value;
       await openTab("Plain words");
       await user.click(screen.getByTestId("plain-add-variable"));
-      await user.click(await screen.findByTestId("variable-source-trace"));
+      await user.click(await screen.findByTestId("variable-field-search"));
+      await user.click(await screen.findByTestId("field-option-trace"));
       await screen.findByTestId("what-words-issue");
 
       await openTab("Query");
@@ -981,9 +1054,9 @@ describe("given a project with the editor on", () => {
     });
 
     /** @scenario "A variable's source is changed on the shared mapping picker" */
-    it("reads the output under the input's name, with the name in plain text", async () => {
+    it("reads the output under the input's name, with the name as a variable badge", async () => {
       const name = await screen.findByTestId("variable-name-input");
-      expect(name.innerHTML).not.toMatch(/orange|blue/);
+      expect(name).toHaveAttribute("data-badge", "true");
 
       await user.click(screen.getByTestId("mapping-input-input"));
       await user.click(await screen.findByText("Output"));

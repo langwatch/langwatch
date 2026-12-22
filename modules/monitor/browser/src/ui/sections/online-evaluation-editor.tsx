@@ -239,6 +239,12 @@ function EditableName({
           size="sm"
           aria-label="Name"
           placeholder="Name this evaluation"
+          borderColor={nameError ? undefined : "transparent"}
+          bg="transparent"
+          paddingX={2}
+          textStyle="sm"
+          _hover={{ borderColor: "border" }}
+          _placeholder={{ color: "fg.subtle" }}
           value={form.name}
           onChange={(event) => form.setName(event.target.value)}
           onFocus={() => setIsEditing(true)}

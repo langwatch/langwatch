@@ -80,6 +80,10 @@ export type VariablesSectionProps = {
   renderSourceIcon?: RenderSourceIcon;
   /** Whether each row shows its type picker (false where a variable has no type to pick) */
   showTypes?: boolean;
+  /** Each name reads as a variable badge at rest, the way a prompt shows its variables */
+  nameBadges?: boolean;
+  /** The title is drawn by the surrounding form, as a row label */
+  hideTitle?: boolean;
 };
 
 // ============================================================================
@@ -108,6 +112,8 @@ export const VariablesSection = ({
   isMappingDisabled = false,
   renderSourceIcon,
   showTypes = true,
+  nameBadges = false,
+  hideTitle = false,
 }: VariablesSectionProps) => {
   // Default showAddButton to canAddRemove if not specified
   const shouldShowAddButton = showAddButton ?? canAddRemove;
@@ -177,6 +183,7 @@ export const VariablesSection = ({
   return (
     <FieldEditor
       label={title}
+      hideHeading={hideTitle}
       empty={variables.length === 0}
       emptyMessage="No variables defined"
       addAction={
@@ -241,6 +248,7 @@ export const VariablesSection = ({
         onRemove={handleRemoveVariable}
         renderSourceIcon={renderSourceIcon}
         showTypes={showTypes}
+        nameBadges={nameBadges}
       />
     </FieldEditor>
   );
@@ -266,7 +274,7 @@ type VariableListProps = Required<
 > &
   Pick<
     VariablesSectionProps,
-    "onMappingChange" | "onValueChange" | "renderSourceIcon" | "showTypes"
+    "onMappingChange" | "onValueChange" | "renderSourceIcon" | "showTypes" | "nameBadges"
   > & {
     editingId: string | null;
     setEditingId: (identifier: string | null) => void;
@@ -296,6 +304,7 @@ function VariableList({
   onRemove,
   renderSourceIcon,
   showTypes,
+  nameBadges,
 }: VariableListProps) {
   return (
     <>
@@ -334,6 +343,7 @@ function VariableList({
             isMappingDisabled={isMappingDisabled_internal}
             renderSourceIcon={renderSourceIcon}
             showTypes={showTypes}
+            nameBadges={nameBadges}
           />
         );
       })}
@@ -383,6 +393,7 @@ type VariableRowProps = {
   /** Draws a source's icon; the consumer owns the icon set. */
   renderSourceIcon?: RenderSourceIcon;
   showTypes?: boolean;
+  nameBadges?: boolean;
 };
 
 const VariableRow = ({
@@ -406,6 +417,7 @@ const VariableRow = ({
   isMappingDisabled = false,
   renderSourceIcon,
   showTypes = true,
+  nameBadges = false,
 }: VariableRowProps) => {
   const [editValue, setEditValue] = useState(variable.identifier);
   const [hasError, setHasError] = useState(false);
@@ -488,6 +500,7 @@ const VariableRow = ({
           onCancel={handleCancel}
           displayTestId={`variable-name-${variable.identifier}`}
           inputTestId={`variable-name-input-${variable.identifier}`}
+          badge={nameBadges}
         />
       }
       info={

@@ -24,19 +24,26 @@ export const SentenceToken = chakra("button", {
   },
 });
 
-/** The quiet "+ condition" and "+ variable" links that end the sentence. */
+/** The small "Add condition" and "Add variable" buttons after the sentence, as in Variables. */
 export const SentenceAddLink = chakra("button", {
   base: {
-    display: "inline",
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 1,
+    height: 6,
     marginLeft: 2,
+    paddingX: 2,
     textStyle: "xs",
-    lineHeight: "inherit",
-    verticalAlign: "baseline",
-    color: "fg.subtle",
+    verticalAlign: "middle",
+    color: "fg.muted",
+    bg: "bg.panel",
+    borderWidth: "1px",
+    borderColor: "border",
+    borderRadius: "md",
     whiteSpace: "nowrap",
     cursor: "pointer",
-    _hover: { color: "fg.muted" },
-    _expanded: { color: "orange.fg" },
+    _hover: { color: "fg", bg: "bg.subtle" },
+    _expanded: { color: "fg", borderColor: "border.emphasized" },
     _disabled: { display: "none" },
   },
 });

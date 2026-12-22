@@ -6,6 +6,7 @@
  */
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type * as Time from "@langwatch/time";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,15 @@ import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+
+/** The schedule's clock reads the faked Date too, whatever Temporal the runtime has. */
+vi.mock("@langwatch/time", async (importOriginal) => {
+  const actual = await importOriginal<typeof Time>();
+  return {
+    ...actual,
+    nowInstant: () => actual.Temporal.Instant.fromEpochMilliseconds(Date.now()),
+  };
+});
 
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 type DescribeInput = { level: "trace" | "thread" | "conversation" | "batch"; query: string };
@@ -162,6 +172,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
@@ -543,12 +554,15 @@ describe("given a new online evaluation", () => {
 });
 
 describe("given a saved batch-level evaluation", () => {
-  /** @scenario "A saved batch-level evaluation opens with its period and item" */
-  it("shows Batch, Weekly and Conversation, and saves the same schedule back", async () => {
+  beforeEach(async () => {
     store.saved = savedMonitor();
     renderEdit();
     await pause();
     await openTab("Variables");
+  });
+
+  /** @scenario "A saved batch-level evaluation opens with its period and item" */
+  it("shows Batch, Weekly and Conversation, and saves the same schedule back", async () => {
     expect(segment("level-picker", "Batch")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toHaveAttribute("data-state", "checked");
@@ -567,5 +581,24 @@ describe("given a saved batch-level evaluation", () => {
       schedule: SAVED_SCHEDULE,
       endRule: null,
     });
+  });
+
+  /** @scenario "Switching a saved conversation batch to Trace lists traces with the trace statement" */
+  it("previews the trace statement at trace level, with no schedule, and lists without failing", async () => {
+    store.writes = [];
+    await pick("level-picker", "Trace");
+    await pause();
+
+    const previews = wrote("preview");
+    expect(previews.length).toBeGreaterThan(0);
+    for (const preview of previews) {
+      expect(preview).toMatchObject({
+        level: "trace",
+        query: expect.stringContaining("FROM traces"),
+      });
+      expect(preview).not.toHaveProperty("schedule");
+      expect(String(preview.query)).not.toContain("dashboard_context_period");
+    }
+    expect(screen.queryByTestId("test-preview-failed")).toBeNull();
   });
 });
