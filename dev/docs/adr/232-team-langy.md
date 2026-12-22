@@ -133,10 +133,14 @@ Each decision carries one label, or none:
      running turn and answer any of its cards, a confirmation card's click included, whoever sent
      the turn. A former member's messages keep their author's name. A private conversation's turn
      is stopped, and its cards answered, by its owner only (decided 2026-12-14 and 2026-12-17).
-   - Stop asks the caller's membership like a send: team Langy off, a member confirmed removed, or
-     a membership check that fails or does not answer within 3 seconds refuses the stop as a
-     conversation that does not exist, the turn's own sender included. A stuck membership service
-     must not hang Stop (decided 2026-12-17).
+   - Stop asks the caller's membership like a send: team Langy off, a non-member, a member
+     confirmed removed, or a membership check that fails with an error refuses the stop as a
+     conversation that does not exist, the turn's own sender included (decided 2026-12-17).
+   - A membership check that does not answer within 3 seconds does not refuse Stop as missing:
+     Stop answers 503 `langy_team_check_timed_out` ("Couldn't confirm your team membership in
+     time. Try Stop again."), nothing is stopped, the turn keeps running and Stop stays
+     pressable. A stuck membership service must not hang Stop. The 3-second cap is kept as the
+     default; it was not separately ruled.
    - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
      posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
    - **Decided:** in a team conversation, a turn's web push goes to the member who sent that turn,

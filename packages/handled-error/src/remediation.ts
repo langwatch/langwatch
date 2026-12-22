@@ -1330,6 +1330,9 @@ const registry = {
   langy_rate_limited: {
     tips: ["Wait a few seconds before sending another message"],
   },
+  langy_team_check_timed_out: {
+    tips: ["Try Stop again."],
+  },
   langy_turn_not_stoppable: {
     tips: [
       "Read the conversation to find the turn it currently has in flight, and stop that one",

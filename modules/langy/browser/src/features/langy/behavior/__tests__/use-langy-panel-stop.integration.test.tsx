@@ -3,12 +3,19 @@
  *
  * A late stop answer settles only the turn it stopped, never one the tab moved on to.
  * @see specs/langy/langy-stop-and-resume.feature
+ * @see specs/langy/team-conversation.feature
  */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const stopAnswer: { resolve: () => void } = { resolve: () => undefined };
+const stopAnswer: { resolve: () => void; reject: (error: unknown) => void } = {
+  resolve: () => undefined,
+  reject: () => undefined,
+};
 const invalidateMessages = vi.fn();
+const showErrorToast = vi.fn();
+
+vi.mock("@langwatch/browser-host/errors", () => ({ showErrorToast }));
 
 vi.mock("../../../../behavior/langy-api.ts", () => ({
   api: {
@@ -17,8 +24,9 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
       stopTurn: {
         useMutation: () => ({
           mutateAsync: () =>
-            new Promise<{ stopped: boolean }>((resolve) => {
+            new Promise<{ stopped: boolean }>((resolve, reject) => {
               stopAnswer.resolve = () => resolve({ stopped: true });
+              stopAnswer.reject = reject;
             }),
         }),
       },
@@ -49,6 +57,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
   beforeEach(() => {
     useLangyStore.getState().resetForScope({});
     invalidateMessages.mockClear();
+    showErrorToast.mockClear();
   });
   afterEach(() => useLangyStore.getState().resetForScope({}));
 
@@ -108,6 +117,33 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       const after = useLangyStore.getState();
       expect(after.turnPhase).not.toBe("idle");
       expect(after.turnStatus).toBe("Sending");
+    });
+  });
+
+  describe("given the server could not confirm team membership in time", () => {
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("shows why, puts the turn back to active and leaves Stop pressable", async () => {
+      startStoppedTurn();
+      const { result } = renderHook(() =>
+        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+      );
+      const refusal = {
+        data: {
+          error: { code: "langy_team_check_timed_out", httpStatus: 503, retryable: true },
+        },
+      };
+
+      act(() => result.current());
+      expect(useLangyStore.getState().turnPhase).toBe("stopping");
+      await act(async () => {
+        stopAnswer.reject(refusal);
+        await Promise.resolve();
+      });
+
+      const after = useLangyStore.getState();
+      expect(after.turnPhase).toBe("active");
+      expect(after.activeTurnId).toBe("turn-1");
+      expect(showErrorToast).toHaveBeenCalledWith({ error: refusal });
     });
   });
 });

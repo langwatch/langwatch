@@ -405,6 +405,8 @@ export const TRANSIENT_REFUSAL_CODES = [
   "connect_credential_pending",
   // A paid judgement whose charge could not be recorded: the caller retries (ADR-174 decision 8).
   "instant_eval_spend_not_recorded",
+  // Stop's membership check stalled: the reader must see "try Stop again", not a mask.
+  "langy_team_check_timed_out",
   // Passing (a pushed key map catching up) or lasting (not set up); `retryable` says which.
   "lwql_unavailable",
   // An MCP client must read "retry", never "sign in again" or "fatal" (Alex 2026-10-14).

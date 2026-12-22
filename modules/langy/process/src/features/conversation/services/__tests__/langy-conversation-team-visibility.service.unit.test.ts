@@ -635,8 +635,8 @@ describe("given a team conversation in the project", () => {
   });
 
   describe("when asking membership never answers while a team member stops a turn", () => {
-    /** @scenario "A membership check that does not answer in time counts as one that failed" */
-    it("refuses the stop as for a missing conversation once the cap passes", async () => {
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("refuses the stop as a timed-out check once the cap passes", async () => {
       const { conversations, teamGate } = await setup({
         membershipStalls: true,
         teamTurnId: "turn_1",
@@ -651,15 +651,15 @@ describe("given a team conversation in the project", () => {
 
       expect(outcome).toMatchObject({
         status: "rejected",
-        reason: { ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } },
+        reason: { code: "langy_team_check_timed_out", httpStatus: 503, retryable: true },
       });
       expectNoStop();
     });
   });
 
   describe("when asking membership never answers while its starter stops the turn they sent", () => {
-    /** @scenario "A membership check that does not answer in time counts as one that failed" */
-    it("refuses the stop as for a missing conversation once the cap passes", async () => {
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("refuses the stop as a timed-out check once the cap passes", async () => {
       const { conversations, teamGate } = await setup({
         membershipStalls: true,
         teamTurnId: "turn_1",
@@ -679,7 +679,7 @@ describe("given a team conversation in the project", () => {
 
       expect(outcome).toMatchObject({
         status: "rejected",
-        reason: { ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } },
+        reason: { code: "langy_team_check_timed_out", httpStatus: 503, retryable: true },
       });
       expectNoStop();
     });

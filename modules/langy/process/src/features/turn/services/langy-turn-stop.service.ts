@@ -2,6 +2,7 @@ import {
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
+  LangyTeamCheckTimedOutError,
   LangyTurnNotStoppableError,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -106,7 +107,7 @@ export class LangyTurnStopService {
   }: StopContext & { userId: string }): Promise<void> {
     const { conversations, accessStore } = this.deps;
     const context = { projectId, conversationId, turnId };
-    const team = this.capTeam({
+    const { team, timedOut } = this.capTeam({
       team: LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId }),
       context,
     });
@@ -114,6 +115,10 @@ export class LangyTurnStopService {
     await conversations
       .ensureConversation({ projectId, userId, conversationId, team })
       .catch((error: unknown) => {
+        // A stalled check is no refusal: the presser is told to try again; nothing is stopped.
+        if (timedOut() && LangyConversationNotFoundError.is(error)) {
+          throw new LangyTeamCheckTimedOutError();
+        }
         // Someone else's private conversation reads as missing too: a stop never tells which exist.
         if (LangyConversationNotOwnedError.is(error)) {
           throw new LangyConversationNotFoundError(conversationId);
@@ -141,17 +146,23 @@ export class LangyTurnStopService {
     }
   }
 
-  /** The team answer, failing as a broken gate would once the cap passes; asked at most once. */
-  private capTeam({ team, context }: { team: AskTeam; context: StopContext }): AskTeam {
+  /** The team answer, failing as a broken gate would once the cap passes; `timedOut` says so. */
+  private capTeam({ team, context }: { team: AskTeam; context: StopContext }): {
+    team: AskTeam;
+    timedOut: () => boolean;
+  } {
     let answer: Promise<LangyTeamReadAnswer> | null = null;
-    return () =>
+    let didTimeOut = false;
+    const capped: AskTeam = () =>
       (answer ??= this.withinCap({ work: team(), timeoutMs: TEAM_GATE_TIMEOUT_MS }).then(
         (settled) => {
           if (settled !== TIMED_OUT) return settled;
+          didTimeOut = true;
           logger.warn({ ...context, timeoutMs: TEAM_GATE_TIMEOUT_MS }, "team gate timed out");
           throw new Error("the team gate did not answer in time");
         },
       ));
+    return { team: capped, timedOut: () => didTimeOut };
   }
 
   /** Lets Stop answer when the local-work cancel stalls; the cancel itself keeps running. */

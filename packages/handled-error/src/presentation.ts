@@ -6259,6 +6259,10 @@ const presentations = {
     describe: () =>
       "There's already a response in progress for this conversation. Wait for it to finish before sending another message.",
   },
+  langy_team_check_timed_out: {
+    title: "Couldn't stop the reply yet",
+    describe: () => "Couldn't confirm your team membership in time. Try Stop again.",
+  },
   langy_turn_not_stoppable: {
     title: "That reply already finished",
     describe: () => "Refresh to see the conversation as it stands.",

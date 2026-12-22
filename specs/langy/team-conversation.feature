@@ -511,12 +511,14 @@ Feature: Team and private Langy conversations
       Then reading and writing in team conversations is refused for them
       And so is stopping any answer in one, their own included, which keeps running
 
-    # ADR-232 decision 9, decided 2026-12-17: the 3-second Stop cap.
+    # ADR-232 decision 9: the 3-second Stop cap is kept as the default.
     @unit
-    Scenario: A membership check that does not answer in time counts as one that failed
+    Scenario: A membership check that does not answer in time asks the person to stop again
       Given Langy is answering in a team conversation
       When asking membership does not answer within a few seconds while someone stops the answer
-      Then the stop is answered as it would be had the check failed
+      Then the person who pressed Stop sees that their membership could not be confirmed in time
+      And they can press Stop again
+      And the answer keeps running
 
     @unit
     Scenario: An authz outage still lists a person's private conversations
