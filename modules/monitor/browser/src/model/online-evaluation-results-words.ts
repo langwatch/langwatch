@@ -264,7 +264,7 @@ const SKIP_REASON_WORDS: Readonly<Record<string, string>> = {
 /** A stored skip text in plain words, when it names a skip we know; null otherwise. */
 export function skipReasonWordsOf(message: string | null | undefined): string | null {
   const code = message?.match(/skipped this evaluation: ([a-z_]+)\s*$/)?.[1];
-  return code ? (SKIP_REASON_WORDS[code] ?? null) : null;
+  return code && Object.hasOwn(SKIP_REASON_WORDS, code) ? (SKIP_REASON_WORDS[code] ?? null) : null;
 }
 
 /** "All 12 conversations skipped: nothing to judge"; "1 trace skipped" without a known reason. */

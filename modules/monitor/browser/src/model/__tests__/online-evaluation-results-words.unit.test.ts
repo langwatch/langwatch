@@ -171,6 +171,17 @@ describe("resultOf", () => {
       expect(result.text).toBe("All 3 traces skipped");
     });
 
+    it("never reads an inherited object key as a reason", () => {
+      for (const code of ["constructor", "__proto__", "tostring"]) {
+        const result = resultOf({
+          metric: null,
+          totals: totals({ skipped: 3 }),
+          skipReason: `Instant Evals skipped this evaluation: ${code}`,
+        });
+        expect(result.text).toBe("All 3 traces skipped");
+      }
+    });
+
     it("reads one skip without 'All'", () => {
       expect(resultOf({ metric: null, totals: totals({ skipped: 1 }) }).text).toBe(
         "1 trace skipped",

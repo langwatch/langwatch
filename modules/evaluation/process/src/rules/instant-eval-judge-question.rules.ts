@@ -162,7 +162,7 @@ function pointedAtSections({
   prompt: string;
   named: readonly InstantEvalNamedInput[];
 }): string {
-  const carried = new Set(named.map(({ name }) => name));
+  const carried = new Set(named.filter(({ text }) => text.trim() !== "").map(({ name }) => name));
   return prompt.replace(INSTANT_EVAL_PROMPT_PLACEHOLDER, (whole, name: string) =>
     carried.has(name) ? `the ${sectionLabelOf(name).toLowerCase()} below` : whole,
   );

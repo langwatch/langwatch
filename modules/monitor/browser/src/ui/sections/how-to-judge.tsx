@@ -120,12 +120,12 @@ function DecisionModelField({
           </Button>
         </Alert.Root>
       )}
-      {models.status === "ready" && models.models.length === 0 && (
+      {models.status === "ready" && models.models.length === 0 && !judge.decisionModel && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
           This project has no decision model yet. Set one up in Model providers.
         </Text>
       )}
-      {models.status === "ready" && models.models.length > 0 && (
+      {models.status === "ready" && (models.models.length > 0 || !!judge.decisionModel) && (
         <HStack gap={2} flexWrap="wrap">
           <NativeSelect.Root size="sm" flex="1" minWidth="160px" maxWidth="220px">
             <NativeSelect.Field

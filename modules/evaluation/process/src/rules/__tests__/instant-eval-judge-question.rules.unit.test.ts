@@ -63,6 +63,20 @@ describe("buildInstantEvalJudgeRequest", () => {
       });
       expect(request.kind).toBe("nothing_to_judge");
     });
+
+    it("keeps the braces when other text is still judged, never pointing at a missing section", () => {
+      const request = askOf(
+        buildInstantEvalJudgeRequest({
+          judge: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { prompt: "Compare {{output}} with {{conversation}}." },
+          },
+          inputs: { output: "an answer", named: [{ name: "conversation", text: "  " }] },
+        }),
+      );
+      expect(request.text).toBe("# Output\nan answer");
+      expect(request.question.instructions).toBe("Compare {{output}} with {{conversation}}.");
+    });
   });
 
   describe("given a judge mapped to an input, an output and two contexts", () => {
