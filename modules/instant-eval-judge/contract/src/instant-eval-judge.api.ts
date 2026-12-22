@@ -264,6 +264,8 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requestId: string;
   /** Input tokens the classifier billed for. Zero records nothing. */
   readonly inputTokens: number;
+  /** Output tokens the classifications reported: stored on the row, never priced. */
+  readonly outputTokens?: number;
   /** The summed cost of routed calls, priced for the routed tokens instead of the rate. */
   readonly costNanoUsd?: number;
   /** The input tokens `costNanoUsd` covers; absent or zero, the spend is unrouted. */
@@ -507,6 +509,8 @@ export interface InstantEvalJudgeCompletionCall {
   readonly schema: Readonly<{ name: string; schema: unknown }>;
   readonly requestKey?: string;
   readonly signal?: AbortSignal;
+  /** The gateway key that made the call, so its spend row names that key (ADR-270, ADR-271). */
+  readonly virtualKeyId?: string;
   readonly billedAs?: InstantEvalBilledAs;
   /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
   readonly isInstantRouted?: boolean;
