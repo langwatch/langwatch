@@ -19,7 +19,7 @@ export type LangwatchModelsManagedKeys = Readonly<{
   }): Promise<GatewayVirtualKeyRecord>;
 }>;
 
-const LANGWATCH_MODELS_RELEASE_FLAG = "release_langwatch_models_api";
+export const LANGWATCH_MODELS_RELEASE_FLAG = "release_langwatch_models_api";
 
 /** The managed model key a presented key runs under, or the wire code it is refused with. */
 type LangwatchModelsKeyResolution =

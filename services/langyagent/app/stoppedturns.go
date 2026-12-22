@@ -30,9 +30,14 @@ type stoppedTurns struct {
 }
 
 func newStoppedTurns() *stoppedTurns {
+	return newTurnSet(stoppedTurnTTL)
+}
+
+// newTurnSet is the same expiring set of turn ids, for another purpose.
+func newTurnSet(ttl time.Duration) *stoppedTurns {
 	return &stoppedTurns{
 		at:  map[string]time.Time{},
-		ttl: stoppedTurnTTL,
+		ttl: ttl,
 		now: time.Now,
 	}
 }
@@ -69,4 +74,11 @@ func (s *stoppedTurns) has(turnID string) bool {
 		return false
 	}
 	return true
+}
+
+// forget drops a turn from the set before its record ages out.
+func (s *stoppedTurns) forget(turnID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.at, turnID)
 }

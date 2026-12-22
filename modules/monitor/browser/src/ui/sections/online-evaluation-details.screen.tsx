@@ -31,6 +31,11 @@ import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
+import {
+  resultTracesHrefOf,
+  traceLeadMsOf,
+  type ResultTracesHrefOf,
+} from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
   engineBadgeOf,
@@ -52,6 +57,7 @@ import { refusalOf } from "../../model/results-refusal.ts";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
+import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip } from "../elements/result-words.tsx";
 
@@ -327,6 +333,33 @@ function MonitorFacts({
   );
 }
 
+/** The trace explorer behind this evaluation's results; none until its level is known. */
+function tracesHrefOfMonitor({
+  projectSlug,
+  monitorId,
+  monitor,
+}: {
+  projectSlug: string;
+  monitorId: string;
+  monitor:
+    | {
+        level: string;
+        schedule?: unknown;
+        endRule?: { quietMinutes: number | null } | null;
+        threadIdleTimeout?: number | null;
+      }
+    | undefined;
+}): ResultTracesHrefOf | undefined {
+  if (!monitor) return undefined;
+  const leadMs = traceLeadMsOf({
+    level: monitor.level,
+    batchSpanMs: batchSourceSpanMsOf(monitor.schedule),
+    quietMinutes: monitor.endRule?.quietMinutes,
+    threadIdleTimeoutSeconds: monitor.threadIdleTimeout,
+  });
+  return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -430,6 +463,13 @@ export default function OnlineEvaluationDetailsScreen() {
               onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
             />
           )}
+          {data && !data.enabled && data.autoPausedReason && (
+            <AutoPausedNotice
+              reason={data.autoPausedReason}
+              canManage={canManage}
+              onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
+            />
+          )}
 
           <HStack gap={3} flexWrap="wrap">
             <Text textStyle="lg" fontWeight="semibold">
@@ -472,6 +512,7 @@ export default function OnlineEvaluationDetailsScreen() {
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
               showsLabelShares={showsLabelSharesOf(data)}
+              tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
             />
           )}
