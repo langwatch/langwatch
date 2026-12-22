@@ -317,6 +317,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then a trace evaluation's links open exactly the window
       And a conversation evaluation's reach back over its quiet period and one more hour
       And a batch evaluation's reach back over the span its batches read
+      And a link that reaches back still counts only the results run inside the window
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons

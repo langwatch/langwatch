@@ -37,7 +37,7 @@ const CATCH_UP_WINDOWS = 7;
 /**
  * How far back from a result a batch may have read traces: its window (window days, else one
  * period plus a clock-change hour) and the periods a late catch-up run follows it by. The link
- * filters by evaluator and label, so the extra reach shows no stray trace.
+ * reaches back only in trace time; the evaluator's runs stay bounded to the window.
  */
 export function batchSourceSpanMsOf(schedule: unknown): number {
   const parsed = monitorScheduleSchema.safeParse(schedule);
@@ -50,8 +50,8 @@ export function batchSourceSpanMsOf(schedule: unknown): number {
 }
 
 /**
- * The trace explorer filtered to this evaluation's results with the topic. The evaluator filter
- * keeps the results run in the window; the trace time reaches back over the traces they read.
+ * The trace explorer filtered to this evaluation's results with the topic, run in the window;
+ * the trace time reaches back over the traces they read.
  */
 export function topicTracesHrefOf({
   projectSlug,

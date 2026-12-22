@@ -317,7 +317,9 @@ export function PlainWordsSentence({
         disabled={disabled}
         level={level}
         onPick={(source) => onChange(withVariable({ parts, source }))}
-        onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
+        onPickSpanOutput={(words) =>
+          onChange(withSpanOutputVariable({ parts, words, reserved: reservedNames }))
+        }
         sources={sources}
         onPickMapping={(mapping) => {
           const next = withMappedVariable({ parts, mapping, level, reserved: reservedNames });

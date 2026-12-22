@@ -381,7 +381,15 @@ export function QueryVariablesRows({
               disabled={disabled}
               level={level}
               onPick={(source) => onChange(withVariable({ parts, source }))}
-              onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
+              onPickSpanOutput={(words) =>
+                onChange(
+                  withSpanOutputVariable({
+                    parts,
+                    words,
+                    reserved: upstream ? UPSTREAM_VARIABLE_NAMES : [],
+                  }),
+                )
+              }
               sources={sources}
               onPickMapping={(mapping) => {
                 const reserved = upstream ? UPSTREAM_VARIABLE_NAMES : [];

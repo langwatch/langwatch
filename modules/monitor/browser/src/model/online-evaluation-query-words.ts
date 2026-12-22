@@ -607,8 +607,12 @@ export function variableSourceWords(
 }
 
 /** The first of `base`, `base_2`, `base_3` no variable holds. */
-export function freeVariableName(base: string, variables: readonly QueryVariable[]): string {
-  const taken = new Set(variables.map((variable) => variable.name));
+export function freeVariableName(
+  base: string,
+  variables: readonly QueryVariable[],
+  reserved: readonly string[] = [],
+): string {
+  const taken = new Set([...variables.map((variable) => variable.name), ...reserved]);
   if (!taken.has(base)) return base;
   let index = 2;
   while (taken.has(`${base}_${index}`)) index += 1;
@@ -886,11 +890,14 @@ export function withVariable({
 export function withSpanOutputVariable({
   parts,
   words,
+  reserved = [],
 }: {
   parts: QueryParts;
   words: SpanOutputWords;
+  /** Names the judge already reads from somewhere else, such as an upstream result. */
+  reserved?: readonly string[];
 }): QueryParts {
-  const name = freeVariableName(spanOutputBaseName(words), parts.variables);
+  const name = freeVariableName(spanOutputBaseName(words), parts.variables, reserved);
   return {
     ...parts,
     variables: [...parts.variables, { name, expression: printSpanOutput(words) }],

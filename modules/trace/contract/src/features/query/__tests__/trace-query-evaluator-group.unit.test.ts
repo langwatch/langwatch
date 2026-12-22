@@ -215,3 +215,25 @@ describe("readEvaluatorGroup", () => {
     });
   });
 });
+
+describe("given a group bounded by when its results ran", () => {
+  const bounded =
+    "(evaluator:X AND evaluatorLabel:Billing AND evaluatorRunAt:>=10 AND evaluatorRunAt:<20)";
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps the run-time bounds in the group when a verdict is toggled", () => {
+    expect(toggleVerdict(bounded, "fail")).toBe(
+      "(evaluator:X AND evaluatorLabel:Billing AND evaluatorVerdict:fail AND evaluatorRunAt:>=10 AND evaluatorRunAt:<20)",
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("keeps the run-time bounds when the score range clears", () => {
+    expect(
+      removeEvaluatorScoreRangeInQuery({
+        currentQuery: "(evaluator:X AND evaluatorScore:[0 TO 1] AND evaluatorRunAt:>=10)",
+        evaluatorId: "X",
+      }),
+    ).toBe("(evaluator:X AND evaluatorRunAt:>=10)");
+  });
+});

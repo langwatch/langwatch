@@ -59,7 +59,8 @@ describe("given Topic clustering picked", () => {
     expect(isTopicClusteringEvaluator({ type: "code", config: write.config })).toBe(false);
   });
 
-  it("opens a topic's traces over the window, quoting a topic with spaces", () => {
+  /** @scenario "Clicking a topic opens the traces filtered to it" */
+  it("opens a topic's traces run in the window, quoting a topic with spaces", () => {
     const href = topicTracesHrefOf({
       projectSlug: "web-app",
       monitorId: "mon_1",
@@ -70,7 +71,9 @@ describe("given Topic clustering picked", () => {
     });
     const params = new URLSearchParams(href.split("#all-traces?")[1]);
     expect(href.startsWith("/web-app/traces#all-traces?")).toBe(true);
-    expect(params.get("q")).toBe('(evaluator:mon_1 AND evaluatorLabel:"Say \\"hi\\"")');
+    expect(params.get("q")).toBe(
+      '(evaluator:mon_1 AND evaluatorLabel:"Say \\"hi\\"" AND evaluatorRunAt:>=10 AND evaluatorRunAt:<20)',
+    );
     expect(params.get("from")).toBe("5");
     expect(params.get("to")).toBe("20");
   });

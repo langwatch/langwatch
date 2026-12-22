@@ -214,8 +214,7 @@ export function withMappedVariable({
   const expression = expressionOfMapping({ mapping, level });
   if (expression === undefined) return parts;
   const base = mapping.type === "source" ? variableNameOfPath(mapping.path) : "variable";
-  const held = [...parts.variables, ...reserved.map((name) => ({ name, expression: "" }))];
-  const name = freeVariableName(base, held);
+  const name = freeVariableName(base, parts.variables, reserved);
   return { ...parts, variables: [...parts.variables, { name, expression }] };
 }
 

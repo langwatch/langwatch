@@ -89,6 +89,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     When the member clicks that topic
     Then the traces open filtered to this evaluation's results labelled "Refund requests"
     And the trace time reaches back one batch window and the 7 windows a late batch catches up on
+    And only this evaluation's runs inside the window count, so a label from an older run brings no trace in
 
   @integration
   Scenario: A topics read that fails says so and offers to retry

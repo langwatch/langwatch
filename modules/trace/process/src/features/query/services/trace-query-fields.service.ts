@@ -10,6 +10,8 @@ import type {
 import { EVALUATOR_DEF, LABEL_DEF, MODEL_DEF } from "../rules/trace-query-custom-fields.rules.ts";
 import {
   evaluatorLabelRead,
+  evaluatorRunAtExpression,
+  evaluatorRunAtRead,
   evaluatorScoreRead,
   evaluatorStatusRead,
   evaluatorVerdictRead,
@@ -121,6 +123,15 @@ export class TraceQueryFieldsService {
         "evaluations",
         evaluatorLabelRead,
       ),
+      // A link filter, not a facet to browse: no registry entry, so no sidebar section.
+      evaluatorRunAt: crossTableRange({
+        table: "evaluation_runs",
+        timeColumn: this.getTimeColumn("evaluation_runs"),
+        expression: evaluatorRunAtExpression(this.getTimeColumn("evaluation_runs")),
+        read: evaluatorRunAtRead,
+        needs: "evaluations",
+        name: "evaluatorRunAt",
+      }),
       spanType: this.#crossCategoricalFacet("spanType", "spans", spanTypeRead),
       spanName: this.#crossCategoricalFacet("spanName", "spans", spanNameRead),
       spanStatus: this.#crossCategoricalFacet("spanStatus", "spans", spanStatusRead),

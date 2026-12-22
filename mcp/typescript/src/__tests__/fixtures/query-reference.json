@@ -20279,6 +20279,14 @@
         "knownValues": []
       },
       {
+        "name": "evaluatorRunAt",
+        "label": "Evaluator run time (epoch ms)",
+        "valueType": "range",
+        "group": "eval",
+        "facetable": false,
+        "knownValues": []
+      },
+      {
         "name": "traceId",
         "label": "Trace ID",
         "valueType": "text",
