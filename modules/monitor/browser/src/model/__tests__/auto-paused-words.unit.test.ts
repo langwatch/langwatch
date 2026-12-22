@@ -18,6 +18,12 @@ describe("autoPausedWordsOf", () => {
     });
   });
 
+  it("reads only the top error, so run counts like 413 never hide the free evals", () => {
+    const reason =
+      "93% of evaluations failed in the last hour (413 of 444). Most common error: Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.";
+    expect(autoPausedWordsOf(reason).badge).toBe("Paused: free evals used up");
+  });
+
   it("keeps the generic words for any other reason", () => {
     expect(autoPausedWordsOf(KEY_REASON)).toEqual({
       badge: "Paused automatically",

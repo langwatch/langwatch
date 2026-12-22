@@ -15,7 +15,9 @@ export type AutoPausedWords = Readonly<{
 
 /** The badge and notice title for a pause reason, and where to upgrade when that fixes it. */
 export function autoPausedWordsOf(reason: string): AutoPausedWords {
-  if (evaluatorFailureOf(reason).cause === "evaluator_free_evals_used_up") {
+  // Only the stored top error: the run counts before it ("413 of 444") could match another cause.
+  const topError = reason.split("Most common error:")[1] ?? reason;
+  if (evaluatorFailureOf(topError).cause === "evaluator_free_evals_used_up") {
     return {
       badge: "Paused: free evals used up",
       title: "Paused: your free Instant Evals budget is used up",
