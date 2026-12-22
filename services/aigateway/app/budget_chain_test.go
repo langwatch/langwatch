@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/breaker"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/retry"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/budget"
@@ -444,24 +446,61 @@ func TestDispatch_RefusedBeforeDialingReportsOnlyDialedProviders(t *testing.T) {
 	}
 }
 
-// The provider label follows the last credential actually dialed, the same
-// one the trace names, not a later credential refused before dialing.
+// The provider label and the trace name the same credential: the last one
+// actually dialed, never one the walk skipped or ended without dialing.
 // @scenario "A request refused before dialing attributes spend to no provider"
-func TestDispatchProvider_SkipsACredentialRefusedBeforeDialing(t *testing.T) {
+func TestDispatchProvider_NamesTheSameCredentialAsTheTrace(t *testing.T) {
 	creds := []domain.Credential{
 		{ID: "mp_primary", ProviderID: domain.ProviderOpenAI},
 		{ID: "mp_secondary", ProviderID: domain.ProviderAnthropic},
 	}
-	attempt := func(ctx context.Context, slot string) (string, error) {
-		if slot == "mp_primary" {
-			return "", &domain.UpstreamError{StatusCode: 503, Message: "down"}
-		}
-		return "", herr.New(ctx, domain.ErrUnsupportedParameter, nil)
+	down := &domain.UpstreamError{StatusCode: 503, Message: "down"}
+	cases := map[string]struct {
+		opts      func() retry.Options
+		secondary func(ctx context.Context) error
+		cancelled bool
+		wantSlot  string
+	}{
+		"secondary refused before dialing": {secondary: func(ctx context.Context) error {
+			return herr.New(ctx, domain.ErrUnsupportedParameter, nil)
+		}, wantSlot: "mp_primary"},
+		"secondary circuit open": {opts: func() retry.Options {
+			b := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Hour})
+			b.RecordFailure("mp_secondary", 0)
+			return retry.Options{Breaker: b}
+		}, wantSlot: "mp_primary"},
+		"attempt budget spent before the secondary": {opts: func() retry.Options {
+			return retry.Options{MaxAttempts: 1}
+		}, wantSlot: "mp_primary"},
+		"caller gone before the secondary": {cancelled: true, wantSlot: "mp_primary"},
+		"secondary served":                 {secondary: func(context.Context) error { return nil }, wantSlot: "mp_secondary"},
 	}
-	_, el, _ := retry.Walk(context.Background(), retry.Options{}, []string{"mp_primary", "mp_secondary"}, attempt, classifyProviderError)
-	defer el.Release()
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			opts := retry.Options{}
+			if tc.opts != nil {
+				opts = tc.opts()
+			}
+			attempt := func(ctx context.Context, slot string) (string, error) {
+				if slot == "mp_primary" {
+					if tc.cancelled {
+						cancel()
+					}
+					return "", down
+				}
+				if err := tc.secondary(ctx); err != nil {
+					return "", err
+				}
+				return "ok", nil
+			}
+			_, el, _ := retry.Walk(ctx, opts, []string{"mp_primary", "mp_secondary"}, attempt, classifyProviderError)
+			defer el.Release()
 
-	call := &pipeline.Call{Request: &domain.Request{}}
-	assert.Equal(t, string(domain.ProviderOpenAI), (&App{}).dispatchProvider(call, creds, el))
-	assert.Equal(t, "mp_primary", dispatchedSlotID(el))
+			call := &pipeline.Call{Request: &domain.Request{}}
+			assert.Equal(t, tc.wantSlot, dispatchedSlotID(el))
+			assert.Equal(t, string(findCredential(creds, tc.wantSlot).ProviderID), (&App{}).dispatchProvider(call, creds, el))
+		})
+	}
 }
