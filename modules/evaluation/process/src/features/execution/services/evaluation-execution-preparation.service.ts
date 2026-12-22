@@ -211,11 +211,8 @@ export class EvaluationExecutionPreparationService {
       };
     }
 
-    const [problem, ...problems] = this.preconditions.findProblems(monitor.preconditions);
-    if (problem !== undefined) {
-      const details = this.preconditions.heldReason([problem, ...problems]);
-      return { kind: "reported-skip", details, resolved: resolvedVersion };
-    }
+    const [held] = this.preconditions.findHeldReasons(monitor.preconditions);
+    if (held) return { kind: "reported-skip", details: held, resolved: resolvedVersion };
     if (!(await this.preconditionsMet({ data, monitor, spans }))) {
       return drop("Preconditions not met");
     }

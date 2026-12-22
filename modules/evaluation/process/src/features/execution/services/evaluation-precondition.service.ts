@@ -3,7 +3,6 @@ import {
   matchesPreconditions,
   PRECONDITION_RULES,
   preconditionsReadEvents,
-  type PreconditionProblem,
   type PreconditionTraceData,
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
@@ -40,15 +39,15 @@ export class EvaluationPreconditionService {
     );
   }
 
-  /** Every element of a stored precondition list no run can apply; none when all can. */
-  findProblems(preconditions: unknown): PreconditionProblem[] {
-    return findPreconditionProblems(preconditions);
-  }
-
-  /** The reported reason a run is held: the first bad element named, never a silent skip. */
-  heldReason([first, ...rest]: readonly [PreconditionProblem, ...PreconditionProblem[]]): string {
+  /**
+   * The reason a run on this stored list is held and reported, naming its first element no run
+   * can apply; none when every element can. A held run is never a silent skip.
+   */
+  findHeldReasons(preconditions: unknown): string[] {
+    const [first, ...rest] = findPreconditionProblems(preconditions);
+    if (first === undefined) return [];
     const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
-    return `${first.message}${more} Edit the online evaluation's preconditions to run it again.`;
+    return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];
   }
 
   needEvents(preconditions: unknown): boolean {

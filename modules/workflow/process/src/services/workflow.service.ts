@@ -294,9 +294,8 @@ export class WorkflowService {
     // An autosave rewrites the one autosaved row, so it keeps that row's number.
     const autoSavedNumber = autoSaved?.version ?? String(major + 1);
     const versionNumber = command.autoSaved ? autoSavedNumber : String(command.dsl.version);
-    if (
-      versions.some((version) => version.version === versionNumber && version.id !== autoSaved?.id)
-    ) {
+    const taken = versions.some((row) => row.version === versionNumber && row !== autoSaved);
+    if (taken) {
       throw new WorkflowVersionTakenError({
         workflowId: command.workflowId,
         version: versionNumber,
