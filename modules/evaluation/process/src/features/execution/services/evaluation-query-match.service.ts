@@ -4,6 +4,8 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   monitorRunsAfterOf,
   queryRunsAsPreconditions,
+  readsConversationsView,
+  runsAtConversationLevel,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -15,8 +17,6 @@ import {
   conversationEndCheckOf,
   CONVERSATION_SKIP,
   isQuietEnd,
-  readsConversationsView,
-  runsAtConversationLevel,
 } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DEPENDENT_SKIP,

@@ -7,6 +7,7 @@ import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contrac
 import { generate } from "@langwatch/ksuid";
 import {
   monitorScheduleSchema,
+  readsConversationsView,
   type MonitorApi,
   type MonitorMatchPlan,
   type MonitorSchedule,
@@ -40,7 +41,6 @@ import {
   topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DRAFT_CONVERSATION_KEY,
   draftTraceIdsOf,

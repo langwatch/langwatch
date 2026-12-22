@@ -644,6 +644,26 @@ func TestPlaygroundProxy_CatalogMarkRenamesTheLimit(t *testing.T) {
 	assert.Contains(t, string(fake.gotRequest.Body), `"max_completion_tokens":64`)
 }
 
+// @scenario "Renaming the limit keeps the tool schema's property order"
+func TestPlaygroundProxy_ReasoningOverridesKeepToolSchemaOrder(t *testing.T) {
+	fake := okProxy()
+	tools := `[{"type":"function","function":{"name":"submit_verdict","parameters":{"type":"object",` +
+		`"properties":{"reasoning":{"type":"string","description":"why"},"label":{"type":"string","enum":["pass","fail"]}},` +
+		`"required":["reasoning","label"],"additionalProperties":false}}}]`
+	messages := `[{"role":"system","content":"judge"},{"role":"user","content":"x"}]`
+
+	postChatCompletion(t, RouterDeps{PlaygroundProxy: fake, ModelCatalog: fakeCatalog{}},
+		`{"model":"openai/gpt-5-mini","max_tokens":64,"temperature":0,"messages":`+messages+`,"tools":`+tools+`}`)
+
+	sent := string(fake.gotRequest.Body)
+	assert.Contains(t, sent, `"tools":`+tools)
+	assert.Contains(t, sent, `"messages":`+messages)
+	assert.Less(t, strings.Index(sent, `"reasoning":{`), strings.Index(sent, `"label":{`))
+	assert.NotContains(t, sent, `"max_tokens"`)
+	assert.Contains(t, sent, `"max_completion_tokens"`)
+	assert.Contains(t, sent, `"temperature":1`)
+}
+
 func TestPlaygroundProxy_DoublyPrefixedReasoningModelKeepsTheNameRule(t *testing.T) {
 	fake := okProxy()
 

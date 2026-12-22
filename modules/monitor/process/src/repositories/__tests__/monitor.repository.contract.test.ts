@@ -85,6 +85,33 @@ function contractCases(backend: Backend): void {
     };
   };
 
+  describe("when the project's monitors are listed", () => {
+    /** @scenario "The project's online evaluations are listed by name in natural order" */
+    it("orders them by name in natural order, then by id", async () => {
+      const base = id("listed");
+      const named = [
+        { id: `${base}-b`, name: "relevancy" },
+        { id: `${base}-c`, name: "10. Tone" },
+        { id: `${base}-d`, name: "9. Toxicity" },
+        { id: `${base}-a`, name: "Relevancy" },
+        { id: `${base}-f`, name: "2. Faithfulness" },
+        { id: `${base}-e`, name: "2. Faithfulness" },
+      ];
+      for (const monitor of named) await backend.repository().create(creation(monitor));
+
+      const listed = await backend.repository().findAll({ projectId: backend.projectId() });
+
+      expect(listed.filter((monitor) => monitor.id.startsWith(base)).map((m) => m.id)).toEqual([
+        `${base}-e`,
+        `${base}-f`,
+        `${base}-d`,
+        `${base}-c`,
+        `${base}-a`,
+        `${base}-b`,
+      ]);
+    });
+  });
+
   describe("when a monitor is written into one project", () => {
     /** @scenario "Runtime reads are project scoped" */
     it("reads it back inside that project and nowhere else", async () => {

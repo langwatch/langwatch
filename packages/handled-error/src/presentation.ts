@@ -3630,7 +3630,7 @@ const presentations = {
   },
   staff_access_rate_limited: {
     title: "Too many access requests",
-    describe: () => "An agent may make five access requests an hour.",
+    describe: () => "An agent may make fifteen access requests an hour.",
   },
   request_not_pending: {
     title: "This request was already decided",

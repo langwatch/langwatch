@@ -199,6 +199,8 @@ const FALLBACK_HINT = "The evaluator returned an error.";
 const PLAIN_LINE_MAX_LENGTH = 200;
 /** The log reference a judge failure ends with, kept so support can find the log line. */
 const REFERENCE_SUFFIX = /\(reference [A-Za-z0-9_]+\)$/;
+/** The fields a judge's refused verdict broke: names and schema rules only, never values. */
+const SCHEMA_REFUSAL = /What the judge got wrong: .+?\.(?= \(reference |$)/;
 
 function escapedForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -309,7 +311,11 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
 export function evaluatorErrorTextOf(details: string | null | undefined): string {
   const { cause, hint } = evaluatorFailureOf(details);
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
-  if (cause !== "evaluator_error") return reference ? `${hint} ${reference}` : hint;
+  if (cause !== "evaluator_error") {
+    const refusal =
+      cause === "evaluator_no_verdict" ? SCHEMA_REFUSAL.exec(details ?? "")?.[0] : undefined;
+    return [hint, refusal, reference].filter(Boolean).join(" ");
+  }
   const line = plainErrorLineOf(details);
   // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
   const lineFailure = evaluatorFailureOf(line);
