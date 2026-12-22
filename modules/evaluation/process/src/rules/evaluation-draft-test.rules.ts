@@ -17,13 +17,13 @@ import {
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   monitorScheduleSchema,
+  readsConversationsView,
   type MonitorMatchPlan,
   type MonitorQueryIssue,
   type MonitorSchedule,
 } from "@langwatch/monitor-contract";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
-import { readsConversationsView } from "./evaluation-conversation.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;

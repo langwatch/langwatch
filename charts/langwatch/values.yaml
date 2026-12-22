@@ -2179,7 +2179,7 @@ clickhouse:
   replicas: 1
   ## @param clickhouse.memory [string, default: 4Gi] Memory limit per ClickHouse pod. Image auto-tunes MAX_SERVER_MEMORY_USAGE (85%), per-query limits (20%), etc.
   memory: 4Gi
-  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc.
+  ## @param clickhouse.cpu [default: 2] CPU limit per ClickHouse pod. Image auto-tunes merge pool size, insert threads, etc., and max_concurrent_queries (25 per core, at most 200; override with clickhouse.env.MAX_CONCURRENT_QUERIES), which also sizes the app and worker ClickHouse pools.
   cpu: 2
 
   ## @extra clickhouse.storage Hot storage configuration.
