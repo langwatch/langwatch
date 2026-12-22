@@ -67,6 +67,8 @@ export class WorkflowEvaluationService {
     parentTrace?: { traceId: string; parentSpanId: string };
     /** Aborted before the run starts, the engine is never called; later, the engine call is. */
     signal?: AbortSignal | undefined;
+    /** False where the caller retries a pending run key itself: it is thrown, not waited for. */
+    waitForPendingGrant?: boolean | undefined;
   }): Promise<{ result: SingleEvaluationResult; status: ExecutionStatus }> {
     try {
       input.signal?.throwIfAborted();
@@ -86,13 +88,17 @@ export class WorkflowEvaluationService {
           causalityDepth: input.causalityDepth ?? 0,
           parentTrace: input.parentTrace,
         },
-        input.signal === undefined ? {} : { signal: input.signal },
+        {
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+          ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
+        },
       );
 
       return this.normalize(response);
     } catch (error) {
-      // A run key whose grants have not landed is a wait, not a verdict: the caller retries it.
-      if (AuthzGrantNotConfirmedError.is(error) && error.retryable) throw error;
+      // A pending run key is a wait, not a verdict, where the caller retries it itself.
+      const pending = AuthzGrantNotConfirmedError.is(error) && error.retryable;
+      if (pending && input.waitForPendingGrant === false) throw error;
       // Only the named cause leaves the caught error: this result is served back to the
       // browser, and its message or stack can carry absolute server paths.
       const failure = evaluatorFailureOf(error instanceof Error ? error.message : String(error));

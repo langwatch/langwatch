@@ -56,6 +56,18 @@ function formatInputValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** A pending run key is a wait, not a verdict, where the caller retries it itself. */
+function isRetriedByCaller({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): boolean {
+  if (input.waitForPendingGrant !== false) return false;
+  return AuthzGrantNotConfirmedError.is(error) && error.retryable;
+}
+
 /** A run that threw, as the error result its caller records. */
 function thrownRunResultOf(error: unknown): SingleEvaluationResult {
   return {
@@ -123,8 +135,7 @@ export class EvaluatorCodeService {
         status: "processed",
       };
     } catch (error) {
-      // A run key whose grants have not landed is a wait, not a verdict: the caller retries it.
-      if (AuthzGrantNotConfirmedError.is(error) && error.retryable) throw error;
+      if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
       return thrownRunResultOf(error);
     }
@@ -186,6 +197,7 @@ export class EvaluatorCodeService {
       event,
       projectId: input.projectId,
       principal: input.principal,
+      ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
     });
     input.signal?.throwIfAborted();
     return this.options.codeExecution.execute({

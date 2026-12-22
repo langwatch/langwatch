@@ -170,12 +170,16 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
 });
 
 describe("EvaluatorCodeService execute when the run key's grants have not landed", () => {
+  const enrichAsked: { waitForPendingGrant?: boolean }[] = [];
   function refusingRunKey(refusal: Error): EvaluatorCodeService {
     const started: StudioClientEvent[] = [];
     return EvaluatorCodeService.create({
       repository: { ...unusedRepository(), findById: async () => savedEvaluator },
       workflows: {
-        enrichStudioEvent: () => Promise.reject(refusal),
+        enrichStudioEvent: (input: { waitForPendingGrant?: boolean }) => {
+          enrichAsked.push(input);
+          return Promise.reject(refusal);
+        },
       } as never,
       codeExecution: {
         execute: async ({ event }) => {
@@ -191,15 +195,30 @@ describe("EvaluatorCodeService execute when the run key's grants have not landed
   const run = { projectId: "test-project-id", evaluatorId: savedEvaluator.id, data: {} };
 
   /** @scenario "An online run whose run key is still waiting for its access is retried, not recorded as an error" */
-  it("throws the retryable refusal instead of answering an error result", async () => {
+  /** @scenario "A queued online run waits for its run key in one place only" */
+  it("throws the retryable refusal to a caller that retries it, without waiting itself", async () => {
+    enrichAsked.length = 0;
     const service = refusingRunKey(
       new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 2_000 }),
     );
 
-    await expect(service.execute(run)).rejects.toMatchObject({
+    await expect(service.execute({ ...run, waitForPendingGrant: false })).rejects.toMatchObject({
       code: "authz_grant_not_confirmed",
       retryable: true,
     });
+    expect(enrichAsked[0]).toMatchObject({ waitForPendingGrant: false });
+  });
+
+  /** @scenario "A run outside the queue waits for its run key inside the run, then ends as an error" */
+  it("answers an error result once the workflow module's own wait gave up", async () => {
+    enrichAsked.length = 0;
+    const service = refusingRunKey(new AuthzGrantNotConfirmedError({ retryable: true }));
+
+    await expect(service.execute(run)).resolves.toMatchObject({
+      status: "error",
+      error_type: "CODE_EVALUATOR_ERROR",
+    });
+    expect(enrichAsked[0]).not.toHaveProperty("waitForPendingGrant");
   });
 
   /** @scenario "A run key refused for any other reason still ends as an error result" */
