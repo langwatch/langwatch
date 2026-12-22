@@ -34,13 +34,20 @@ export class UserEmailConfirmationService {
 
   private constructor(private readonly repository: EmailConfirmationRepository) {}
 
+  /**
+   * Asked only after an adoption answered `adopted`, so the confirmation is new even when
+   * identity's projection flipped the row first. Its fact is durable: a failed append fails the
+   * proof, whose retry restates it.
+   */
   async markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
     const parsed = markEmailConfirmedInputSchema.parse(input);
     const outcome = await this.repository.markEmailConfirmed({
       id: parsed.userId,
       email: parsed.email,
     });
-    await this.restateWhenAlreadyConfirmed({ outcome, id: parsed.userId });
+    if (outcome === "already_confirmed") {
+      await this.repository.appendEmailVerifiedFact({ id: parsed.userId });
+    }
 
     return outcome;
   }
@@ -80,15 +87,15 @@ export class UserEmailConfirmationService {
   }
 
   /**
-   * Better Auth or identity's projection may confirm the row before user is asked, so the proof
-   * restates the email verified fact. Best-effort: the address is confirmed either way, and a
-   * failed restate must not fail the reset or the sign-in that proved it.
+   * An adoption that finds the row confirmed before the proof began restates the email verified
+   * fact. Best-effort: nothing new was confirmed, and a failed restate must not fail the reset or
+   * the sign-in that proved it.
    */
   private async restateWhenAlreadyConfirmed({
     outcome,
     id,
   }: {
-    outcome: EmailConfirmationOutcome | ProofAdoption["outcome"];
+    outcome: ProofAdoption["outcome"];
     id: string;
   }): Promise<void> {
     if (outcome !== "already_confirmed") return;

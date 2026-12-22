@@ -98,6 +98,36 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
   }
 
+  /** The test client, but reading the clock while one of its transactions is open throws. */
+  function refusingClockReadsInsideTransactions(): PrismaConnection["client"] {
+    const client = connection.client;
+    let open = 0;
+    const runTransaction = Reflect.get(client, "$transaction") as (
+      callback: (transaction: object) => Promise<unknown>,
+      options?: object,
+    ) => Promise<unknown>;
+    return new Proxy(client, {
+      get: (target, property) => {
+        if (property === "$transaction")
+          return async (callback: (transaction: object) => Promise<unknown>, options?: object) => {
+            open += 1;
+            try {
+              return await runTransaction.call(target, callback, options);
+            } finally {
+              open -= 1;
+            }
+          };
+        const value = Reflect.get(target, property);
+        if (property === "$queryRaw" && typeof value === "function")
+          return (...args: unknown[]) => {
+            if (open > 0) throw new Error("the clock was read on a second pooled connection");
+            return Reflect.apply(value, target, args);
+          };
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
   /** The test client, but every transaction it opens refuses an outbox append. */
   function refusingFactAppends(): PrismaConnection["client"] {
     const client = connection.client;
@@ -244,6 +274,31 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       const [intent] = await emailVerifiedIntents(userId);
       if (!intent) throw new Error("expected one email verified intent");
       expect((intent.payload as { occurredAt: number }).occurredAt).toBe(databaseClockMs);
+    });
+  });
+
+  describe("when a confirmation dates its email verified intent", () => {
+    /** @scenario "A confirmation reads the database clock before it opens its transaction" */
+    it("reads the clock before the transaction, so no transaction waits for a second connection", async () => {
+      const users = PrismaUserRepository.create({
+        prisma: refusingClockReadsInsideTransactions(),
+      });
+      const adopted = await seedAccount({
+        label: "clock-adopt",
+        emailVerified: false,
+        signedIn: false,
+      });
+      const marked = await seedAccount({
+        label: "clock-mark",
+        emailVerified: false,
+        signedIn: false,
+      });
+
+      await expect(users.adoptUnconfirmed({ id: adopted })).resolves.toBe("adopted");
+      await expect(
+        users.markEmailConfirmed({ id: marked, email: `clock-mark@${RUN}.test` }),
+      ).resolves.toBe("confirmed");
+      await expect(users.appendEmailVerifiedFact({ id: marked })).resolves.toBeUndefined();
     });
   });
 
@@ -624,7 +679,7 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
     });
 
     /** @scenario "A restate whose email verified fact cannot be appended still answers already confirmed" */
-    it("answers already_confirmed for a confirmed address, which stays confirmed", async () => {
+    it("answers already_confirmed to a reset of a confirmed address, which stays confirmed", async () => {
       const users = PrismaUserRepository.create({ prisma: refusingFactAppends() });
       const confirmation = UserEmailConfirmationService.create({ repository: users });
       const userId = await seedAccount({
@@ -634,8 +689,8 @@ describe.skipIf(!databaseUrl)("given accounts on addresses nobody has proven yet
       });
 
       await expect(
-        confirmation.markEmailConfirmed({ userId, email: `restate-fails@${RUN}.test` }),
-      ).resolves.toBe("already_confirmed");
+        confirmation.adoptByPasswordReset({ userId, email: `restate-fails@${RUN}.test` }),
+      ).resolves.toMatchObject({ outcome: "already_confirmed" });
 
       await expect(standing(userId)).resolves.toMatchObject({ emailVerified: true });
       await expect(emailVerifiedIntents(userId)).resolves.toEqual([]);

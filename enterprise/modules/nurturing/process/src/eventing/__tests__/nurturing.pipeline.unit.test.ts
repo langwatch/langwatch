@@ -473,7 +473,7 @@ describe("nurturing's userCreated peer subscriber", () => {
 
   describe("when user records a minted account, delivered twice", () => {
     /** @scenario A minted account is identified to PostHog and Customer.io, with no signed_up */
-    /** @scenario A minted account tells Customer.io whether its address is confirmed */
+    /** @scenario A minted account with a confirmed address tells Customer.io email_verified true */
     it("identifies the person once to each sink and tracks no signed_up", async () => {
       const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
 
@@ -501,8 +501,8 @@ describe("nurturing's userCreated peer subscriber", () => {
   });
 
   describe("when the minted account's address is not confirmed", () => {
-    /** @scenario A minted account tells Customer.io whether its address is confirmed */
-    it("tells Customer.io email_verified false", async () => {
+    /** @scenario A minted account never tells Customer.io its address is unconfirmed */
+    it("leaves email_verified out, so a confirmation that records no fact is never contradicted", async () => {
       const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
 
       await deliverFact(createdFact({ userId: people.samId }));
@@ -511,8 +511,33 @@ describe("nurturing's userCreated peer subscriber", () => {
       const body = customerIoFetch.mock.calls[0]?.[1]?.body;
       expect(typeof body === "string" ? JSON.parse(body) : body).toEqual({
         userId: people.samId,
-        traits: expect.objectContaining({ email: "sam@example.com", email_verified: false }),
+        traits: {
+          email: "sam@example.com",
+          name: "Sam Roe",
+          first_name: "Sam",
+          createdAt: 1,
+        },
       });
+    });
+  });
+
+  describe("when the created identify lands after the email verified fact's", () => {
+    /** @scenario A late created identify never turns email_verified true back to false */
+    it("tells Customer.io email_verified true and never false", async () => {
+      const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(people.users);
+
+      await deliverFact(emailVerifiedFact({ userId: people.samId }));
+      await deliverFact(createdFact({ userId: people.samId }));
+      await settle();
+
+      const sent = customerIoFetch.mock.calls
+        .map(([, init]) => (typeof init?.body === "string" ? JSON.parse(init.body) : init?.body))
+        .flatMap((body: { batch?: unknown[] }) => body.batch ?? [body]);
+      expect(
+        sent.map(
+          (call) => (call as { traits?: { email_verified?: boolean } }).traits?.email_verified,
+        ),
+      ).toEqual([true, undefined]);
     });
   });
 

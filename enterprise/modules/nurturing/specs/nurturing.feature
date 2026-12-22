@@ -305,10 +305,25 @@ Feature: Nurturing sends the signals its owners record
 
   # Sent for a planned Customer.io filter (not in place yet) on unconfirmed addresses.
   @unit
-  Scenario: A minted account tells Customer.io whether its address is confirmed
-    Given user records "lw.user.created" for an account whose address is confirmed, or is not
+  Scenario: A minted account with a confirmed address tells Customer.io email_verified true
+    Given user records "lw.user.created" for an account whose address is confirmed
     When the fact is delivered
-    Then Customer.io's identify carries email_verified true or false, read fresh from UserApi
+    Then Customer.io's identify carries email_verified true, read fresh from UserApi
+
+  # Some confirmations (identity's projection, Better Auth's own writes) record no fact, so a false
+  # here could stand over a real true. The filter must read a missing trait as unknown.
+  @unit
+  Scenario: A minted account never tells Customer.io its address is unconfirmed
+    Given user records "lw.user.created" for an account whose address is not confirmed
+    When the fact is delivered
+    Then Customer.io's identify carries no email_verified trait
+
+  # The created identify is sent unordered with the email verified fact's identify.
+  @unit
+  Scenario: A late created identify never turns email_verified true back to false
+    Given Customer.io was told email_verified true from user's email verified fact
+    When a created identify that read the address unconfirmed is sent after it
+    Then Customer.io is never told email_verified false
 
   # User may restate the fact after its retention; Customer.io is then told true again.
   @unit

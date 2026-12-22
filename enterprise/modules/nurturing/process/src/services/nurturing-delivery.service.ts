@@ -439,8 +439,9 @@ export class NurturingDeliveryService {
   }
 
   /**
-   * A minted account: Customer.io learns the person, its address, name and whether the address is
-   * confirmed, all read fresh (§9).
+   * A minted account: Customer.io learns the person, its address and name, read fresh (§9).
+   * `email_verified` goes only when true: this send is unordered with the email verified fact's,
+   * and some confirmations record no fact, so a `false` here could stand over a real `true`.
    */
   private identifyCreated(signal: NurturingSignalOf<"user_created">): void {
     void this.deps.users
@@ -454,7 +455,7 @@ export class NurturingDeliveryService {
               ...(user?.email ? { email: user.email } : {}),
               ...(user?.name ? { name: user.name } : {}),
               ...firstNameTraitOf(user?.name),
-              ...(user ? { email_verified: user.emailVerified } : {}),
+              ...(user?.emailVerified ? { email_verified: true } : {}),
               createdAt: unixSecondsOf(signal.occurredAt),
             },
           },

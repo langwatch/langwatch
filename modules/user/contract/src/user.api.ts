@@ -120,7 +120,8 @@ export interface UserApi {
   /**
    * Confirms the account's address in place, only while it still holds `email`, keeping every
    * sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
-   * An address already confirmed restates the email verified fact, best-effort.
+   * Asked after an adoption, so an address already confirmed restates the email verified fact,
+   * and a failed append rejects.
    */
   markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
   /**

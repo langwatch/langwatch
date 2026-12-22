@@ -607,6 +607,8 @@ export class PrismaUserRepository
   }
 
   async adoptUnconfirmed(input: { id: string }): Promise<AdoptUnconfirmedAccountOutcome> {
+    // Read outside the transaction: inside, it would hold one pooled connection waiting on another.
+    const occurredAt = await this.readClock();
     // Serializable, so a sign-in or a confirmation racing the adoption is either seen
     // here or retried against what this one wrote.
     return this.serializableTransaction<AdoptUnconfirmedAccountOutcome>(async (transaction) => {
@@ -628,11 +630,7 @@ export class PrismaUserRepository
           passkeySignupClaimHash: null,
         },
       });
-      await this.#appendEmailVerified({
-        transaction,
-        id: input.id,
-        occurredAt: await this.readClock(),
-      });
+      await this.#appendEmailVerified({ transaction, id: input.id, occurredAt });
 
       return "adopted";
     });
@@ -650,13 +648,14 @@ export class PrismaUserRepository
     email: string;
   }): Promise<EmailConfirmationOutcome> {
     const held = { id, email: { equals: email, mode: "insensitive" as const } };
+    const occurredAt = await this.readClock();
     return this.transaction<EmailConfirmationOutcome>(async (transaction) => {
       const { count } = await transaction.user.updateMany({
         where: { ...held, emailVerified: false },
         data: { emailVerified: true, signupConfirmationPending: false },
       });
       if (count === 1) {
-        await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
+        await this.#appendEmailVerified({ transaction, id, occurredAt });
         return "confirmed";
       }
       const row = await transaction.user.findFirst({
@@ -669,8 +668,9 @@ export class PrismaUserRepository
   }
 
   async appendEmailVerifiedFact({ id }: { id: string }): Promise<void> {
+    const occurredAt = await this.readClock();
     await this.transaction(async (transaction) => {
-      await this.#appendEmailVerified({ transaction, id, occurredAt: await this.readClock() });
+      await this.#appendEmailVerified({ transaction, id, occurredAt });
     });
   }
 

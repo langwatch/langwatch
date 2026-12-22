@@ -247,14 +247,31 @@ Feature: Canonical user lifecycle
     And it is committed whether user confirmed the address or identity's projection confirmed it first
     And a repeat within the outbox retention commits no second one, and an address the account does not hold commits none
 
-  # Restating the fact for an address already confirmed is best-effort: a proof never fails on it.
+  # Restating the fact for an address confirmed before the proof is best-effort: nothing new was
+  # confirmed, so a proof never fails on it.
   @integration
   @unit
   Scenario: A restate whose email verified fact cannot be appended still answers already confirmed
-    Given an account whose address is already confirmed
-    When a proof confirms or adopts it again and appending the email verified fact fails
-    Then the confirmation or adoption answers already_confirmed
+    Given an account whose address was confirmed before the proof
+    When a password reset or a single sign-on adopts it again and appending the email verified fact fails
+    Then the adoption answers already_confirmed
     And the address stays confirmed and no intent is committed
+
+  # Identity's projection flips the row between the adoption and user's confirmation, so the
+  # confirmation answers already_confirmed; the confirmation is still new and its fact durable.
+  @unit
+  Scenario: A new confirmation identity wrote first fails the proof when its email verified fact cannot be appended
+    Given an unconfirmed account a password reset or a single sign-on adopted
+    And identity's projection confirmed the address before user confirms it
+    When user confirms it and appending the email verified fact fails
+    Then the confirmation fails, so the proof fails and its retry records the fact
+
+  # A clock read on the pool inside a transaction holds one connection while waiting for another.
+  @integration
+  Scenario: A confirmation reads the database clock before it opens its transaction
+    Given the database pool serves the confirmation
+    When an adoption, a confirmation or a restate dates its email verified intent
+    Then the clock is read before the transaction opens, never while it is open
 
   @integration
   Scenario: A confirmation whose email verified fact cannot be appended changes nothing
