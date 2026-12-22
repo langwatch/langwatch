@@ -17,6 +17,20 @@ const DRAFT = {
   reasons: [],
 };
 
+/** An error as the model library throws it, told apart by its name. */
+function libraryError({
+  name,
+  message,
+  ...fields
+}: {
+  name: string;
+  message: string;
+  isRetryable?: boolean;
+  lastError?: unknown;
+}): Error {
+  return Object.assign(new Error(message), { name, ...fields });
+}
+
 function serviceWith({
   enabled = true,
   answer,
@@ -71,10 +85,50 @@ describe("EvaluatorTemplateService.propose()", () => {
   });
 
   /** @scenario "A proposal the model could not write is an AI call failure" */
+  it.each(["name", "question", "prompt"])("refuses a draft with a blank %s", async (field) => {
+    const { service } = serviceWith({ answer: async () => ({ ...DRAFT, [field]: "  " }) });
+
+    await expect(service.propose(INPUT)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
+  });
+
+  /** @scenario "A proposal the model could not write is an AI call failure" */
+  it("refuses a provider timeout as a retryable AI call failure", async () => {
+    const { service } = serviceWith({
+      answer: async () => {
+        throw new DOMException("The operation timed out", "TimeoutError");
+      },
+    });
+
+    await expect(service.propose(INPUT)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: true,
+    });
+  });
+
+  /** @scenario "A failure of LangWatch's own while proposing is not blamed on the model" */
+  it("passes an infrastructure failure through as it is", async () => {
+    const outage = new Error("Can't reach database server");
+    const { service } = serviceWith({
+      answer: async () => {
+        throw outage;
+      },
+    });
+
+    await expect(service.propose(INPUT)).rejects.toBe(outage);
+  });
+
+  /** @scenario "A proposal the model could not write is an AI call failure" */
   it("refuses a provider outage as a retryable AI call failure", async () => {
     const { service } = serviceWith({
       answer: async () => {
-        throw new Error("upstream connection reset");
+        throw libraryError({
+          name: "AI_APICallError",
+          message: "upstream connection reset",
+          isRetryable: true,
+        });
       },
     });
 
@@ -89,7 +143,15 @@ describe("EvaluatorTemplateService.propose()", () => {
   it("keeps a provider's own refusal as not retryable", async () => {
     const { service } = serviceWith({
       answer: async () => {
-        throw Object.assign(new Error("invalid request"), { isRetryable: false });
+        throw libraryError({
+          name: "AI_RetryError",
+          message: "Failed after 2 attempts",
+          lastError: libraryError({
+            name: "AI_APICallError",
+            message: "invalid request",
+            isRetryable: false,
+          }),
+        });
       },
     });
 

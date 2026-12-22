@@ -159,6 +159,21 @@ const SAVED_EVALUATOR = {
   workflowId: null,
 };
 
+const SAVED_CODE_EVALUATOR = {
+  id: "evaluator_code",
+  name: "Reply length",
+  type: "code",
+  config: {
+    code: "class Code:\n    def __call__(self, output: str = None):\n        return {}",
+    inputs: [
+      { identifier: "input", type: "str" },
+      { identifier: "output", type: "str" },
+    ],
+    outputs: [],
+  },
+  workflowId: null,
+};
+
 const SAVED_MONITOR = {
   id: "monitor_saved",
   name: "Polite on support",
@@ -277,6 +292,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               isPending: false,
               isError: error !== null,
               error,
+              reset: () => setError(null),
               mutate: (
                 input: Record<string, unknown>,
                 options: { onSuccess: (proposal: unknown) => void },
@@ -582,7 +598,7 @@ describe("given a member who does not find the evaluation in the templates", () 
       { projectId: "proj-1", description: "Flag chats with made up hours" },
     ]);
     const [address = ""] = host.navigations;
-    expect(address).toMatch(/^\/web-app\/online-evaluations\/new\?proposal=/);
+    expect(address).toMatch(/^\/web-app\/online-evaluations\/new\?proposal=[a-z0-9]{1,30}$/);
     unmount();
 
     const proposal = new URLSearchParams(address.split("?")[1]).get("proposal") ?? "";
@@ -628,9 +644,55 @@ describe("given Langy cannot propose the evaluation", () => {
     );
     expect(screen.getByTestId("describe-text")).toHaveValue("Flag chats with made up hours");
     expect(host.navigations).toEqual([]);
+
+    await user().click(screen.getByRole("button", { name: "Try again" }));
+    expect(wrote("evaluators.proposeTemplate")).toHaveLength(2);
+
+    await user().type(screen.getByTestId("describe-text"), " again");
+    expect(screen.queryByTestId("describe-failed")).toBeNull();
   });
 
-  it("keeps Propose it off past the longest description Langy reads", async () => {
+  /** @scenario "Describe it offers Try again only when it could work" */
+  it("offers no Try again on a refusal that would answer the same, and an example clears it", async () => {
+    store.proposeError = {
+      code: "ai_call_failed",
+      httpStatus: 400,
+      retryable: false,
+      meta: { featureKey: "evaluator.propose", featureDisplayName: "Describe an evaluation" },
+    };
+    renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+
+    expect(await screen.findByTestId("describe-failed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await user().click(
+      screen.getByRole("button", { name: "The user asked for a person and did not get one" }),
+    );
+    expect(screen.queryByTestId("describe-failed")).toBeNull();
+  });
+
+  /** @scenario "Describe it says what is missing when the description is too short" */
+  it("says the description is too short on the button and the shortcut, and asks Langy nothing", async () => {
+    renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+    const box = screen.getByTestId("describe-text");
+    await user().type(box, "QA");
+    expect(screen.queryByText(/Write at least 3 characters/)).toBeNull();
+
+    await user().click(screen.getByTestId("describe-propose"));
+    expect(await screen.findByText(/Write at least 3 characters/)).toBeInTheDocument();
+
+    await user().clear(box);
+    expect(screen.queryByText(/Write at least 3 characters/)).toBeNull();
+    await user().type(box, "{Control>}{Enter}{/Control}");
+    expect(await screen.findByText(/Write at least 3 characters/)).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+  });
+
+  it("stops the text at the longest description Langy reads", async () => {
     renderGallery();
     await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
 
@@ -676,6 +738,39 @@ describe("given a project with a saved evaluator", () => {
       name: "Polite on sales",
       query: "SELECT TraceId, CapturedOutput AS output FROM traces",
       evaluatorId: "evaluator_saved",
+    });
+  });
+
+  /** @scenario "A reused code evaluator is shared only while the query sends its inputs" */
+  it.each([
+    { sends: "the saved inputs", select: "CapturedInput AS input, CapturedOutput AS output" },
+    { sends: "fewer inputs", select: "CapturedOutput AS output" },
+  ])("saves a code evaluator whose query sends $sends", async ({ sends, select }) => {
+    store.evaluators = [SAVED_CODE_EVALUATOR];
+    store.monitors = [
+      {
+        ...SAVED_MONITOR,
+        evaluatorId: "evaluator_code",
+        query: `SELECT TraceId, ${select} FROM traces`,
+      },
+    ];
+    renderWithMonitorHost(
+      <NewOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        editorEnabled: true,
+        query: { evaluator: "evaluator_code" },
+        grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+      }),
+    );
+    await screen.findByTestId("template-origin");
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.update")).toEqual([]);
+    const shared = sends === "the saved inputs";
+    expect(wrote("evaluators.create")).toHaveLength(shared ? 0 : 1);
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorId: shared ? "evaluator_code" : "evaluator_1",
     });
   });
 

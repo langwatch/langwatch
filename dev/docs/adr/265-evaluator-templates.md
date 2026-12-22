@@ -61,13 +61,16 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
    turned on blind. `applyTemplates` stays the bulk path for the API and agents.
 7. **Describe it.** `evaluators.proposeTemplate` sends a plain description to the FAST feature
    key `evaluator.propose`, with the shipped decision templates as examples. The answer is
-   template-shaped (name, question, level, query, judge) with no id; it travels to the editor as
-   `?proposal=` and is saved only when the member saves it. It needs `evaluations:manage`. A
+   template-shaped (name, question, level, query, judge) with no id. The browser tab holds it in
+   session storage and `?proposal=<id>` only names it, so its words stay out of browser history
+   and page analytics; it is saved only when the member saves it. It needs `evaluations:manage`. A
    failed call or an answer outside the schema is `ai_call_failed` for "Describe an evaluation".
 8. **Start from a saved evaluator.** `?evaluator=<id>` opens the editor on an evaluator the project
    already has. The new online evaluation reuses that evaluator while its judge is unchanged; an
    edited judge, before the first save or on a retry after a refused save, creates a new
-   evaluator, so a shared one is never overwritten.
+   evaluator, so a shared one is never overwritten. For code, a query that sends other inputs
+   than the saved ones is an edited judge. Reuse follows the shared evaluator's latest version,
+   so an edit someone else saves while the editor is open applies, as one made later would.
 9. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
    is empty, span names and turning on refuse with `monitor_templates_not_enabled`, and a
    proposal refuses with `evaluator_templates_not_enabled`.

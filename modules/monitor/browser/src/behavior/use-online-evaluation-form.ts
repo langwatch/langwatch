@@ -298,7 +298,7 @@ export function useOnlineEvaluationForm({
     base: origin?.base ?? start?.reuse?.base,
     evaluatorId,
   });
-  const reused = reusedEvaluatorOf({ start: origin ? undefined : start, variables });
+  const reused = reusedEvaluatorOf(origin ? undefined : start);
   const savedWrite = origin
     ? judgeWriteOf({
         judge: origin.judge,
@@ -551,15 +551,10 @@ function judgeAnswersOf(write: JudgeWrite): {
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
 
 /** The saved evaluator a new evaluation started from, reused while its judge is as saved. */
-function reusedEvaluatorOf({
-  start,
-  variables,
-}: {
-  start: TemplateStart | undefined;
-  variables: readonly string[];
-}): WrittenEvaluator | undefined {
+function reusedEvaluatorOf(start: TemplateStart | undefined): WrittenEvaluator | undefined {
   if (!start?.reuse) return undefined;
   const { evaluatorId, base } = start.reuse;
+  const variables = codeInputsOf(base);
   return { id: evaluatorId, write: judgeWriteOf({ judge: start.judge, variables, base }) };
 }
 

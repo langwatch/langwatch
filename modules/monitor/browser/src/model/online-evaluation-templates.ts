@@ -5,7 +5,6 @@
  */
 import {
   EVALUATOR_TEMPLATE_USE_CASES,
-  evaluatorProposalSchema,
   type EvaluatorProposal,
   fillTemplateQuery,
   templateNeedsSpan,
@@ -272,25 +271,6 @@ export function proposalStartOf({
   };
 }
 
-/** The `proposal` address value: the proposal as base64url JSON, so a reload keeps it. */
-export function proposalParamOf(proposal: EvaluatorProposal): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(proposal));
-  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-/** The proposal an address carries; undefined when it is not one. */
-export function proposalFromParam(param: string): EvaluatorProposal | undefined {
-  try {
-    const binary = atob(param.replaceAll("-", "+").replaceAll("_", "/"));
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    const parsed = evaluatorProposalSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
-    return parsed.success ? parsed.data : void 0;
-  } catch {
-    return void 0;
-  }
-}
-
 /** A saved evaluator as the gallery lists it, with the online evaluations that run it. */
 export type SavedEvaluatorEntry = Readonly<{
   id: string;
@@ -396,16 +376,15 @@ export function savedEvaluatorEditorHrefOf({
   return `${listHref}/new?${new URLSearchParams({ evaluator: evaluatorId }).toString()}`;
 }
 
-/** The editor address for what Langy proposed. */
+/** The editor address for what Langy proposed, named by the id this tab holds it under. */
 export function proposalEditorHrefOf({
   listHref,
-  proposal,
+  proposalId,
 }: {
   listHref: string;
-  proposal: EvaluatorProposal;
+  proposalId: string;
 }): string {
-  const params = new URLSearchParams({ proposal: proposalParamOf(proposal) });
-  return `${listHref}/new?${params.toString()}`;
+  return `${listHref}/new?${new URLSearchParams({ proposal: proposalId }).toString()}`;
 }
 
 /** Whether a statement still holds the span slot a template left to fill. */

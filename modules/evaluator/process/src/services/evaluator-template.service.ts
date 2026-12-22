@@ -70,7 +70,7 @@ export class EvaluatorTemplateService {
       );
       return proposalOfDraft(draft);
     } catch (error) {
-      if (error instanceof HandledError) throw error;
+      if (error instanceof HandledError || !isModelFailure(error)) throw error;
       throw proposalFailureOf(error);
     }
   }
@@ -80,6 +80,16 @@ export class EvaluatorTemplateService {
     if (!template) throw new EvaluatorTemplateNotFoundError(input.templateId);
     return template;
   }
+}
+
+const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
+
+/** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
+function isModelFailure(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  if (!(error instanceof Error)) return false;
+  // The model library names every error it throws with this prefix.
+  return error.name.startsWith("AI_") || TIMEOUT_NAMES.has(error.name);
 }
 
 /** A provider failure is retryable; an answer that misses the schema is the model's own. */
@@ -97,6 +107,8 @@ function proposalFailureOf(error: unknown): AiCallFailedError {
 
 /** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
 function retryableOf(error: unknown): boolean {
-  if (typeof error !== "object" || error === null || !("isRetryable" in error)) return true;
-  return error.isRetryable !== false;
+  if (typeof error !== "object" || error === null) return true;
+  // Out of retries, the library wraps the last attempt's error.
+  if ("lastError" in error) return retryableOf(error.lastError);
+  return !("isRetryable" in error) || error.isRetryable !== false;
 }

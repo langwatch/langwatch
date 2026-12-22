@@ -142,6 +142,11 @@ Feature: Evaluator templates
     And when the provider times out or is down it is refused with ai_call_failed, retryable
 
   @unit
+  Scenario: A failure of LangWatch's own while proposing is not blamed on the model
+    When the project's model cannot be read from the database
+    Then the failure is passed on as it is, not as ai_call_failed
+
+  @unit
   Scenario: The proposal instructions copy the shipped templates
     When Langy is asked to propose an evaluation
     Then its instructions carry every shipped yes or no template as an example

@@ -12,9 +12,9 @@ import {
   useEvaluatorTemplates,
   useSavedEvaluators,
 } from "../../behavior/use-evaluator-templates.ts";
+import { heldProposalOf } from "../../model/evaluation-proposal-handoff.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
-  proposalFromParam,
   proposalStartOf,
   savedEvaluatorStartOf,
   templateDecisionModelOf,
@@ -88,9 +88,9 @@ function FromTemplate({
   return <TemplateEditor key={template.id} {...scope} template={template} span={span} />;
 }
 
-/** What Langy proposed, carried in the address; one that does not read opens a blank editor. */
-function FromProposal({ param, ...scope }: EditorScope & { param: string }) {
-  const proposal = proposalFromParam(param);
+/** What Langy proposed, held in this tab; an id it does not hold opens a blank editor. */
+function FromProposal({ proposalId, ...scope }: EditorScope & { proposalId: string }) {
+  const proposal = heldProposalOf(proposalId);
   if (!proposal) return <OnlineEvaluationEditor {...scope} />;
   return (
     <DecisionStartEditor
@@ -136,7 +136,7 @@ export default function NewOnlineEvaluationScreen() {
       />
     );
   }
-  if (proposal) return <FromProposal key={proposal} {...scope} param={proposal} />;
+  if (proposal) return <FromProposal key={proposal} {...scope} proposalId={proposal} />;
   if (evaluator) {
     return <FromSavedEvaluator key={evaluator} {...scope} evaluatorId={evaluator} />;
   }

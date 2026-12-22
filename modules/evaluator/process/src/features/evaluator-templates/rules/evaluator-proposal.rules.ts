@@ -19,10 +19,10 @@ const READS = {
 
 /** What the model writes: a name, a question, what to read and the judge's prompt. */
 export const evaluatorProposalDraftSchema = z.object({
-  name: z.string().min(1).max(80),
-  question: z.string().min(1).max(300),
+  name: z.string().trim().min(1).max(80),
+  question: z.string().trim().min(1).max(300),
   reads: z.enum(["input_output", "whole_trace", "conversation"]),
-  prompt: z.string().min(1).max(4000),
+  prompt: z.string().trim().min(1).max(4000),
   reasons: z.array(z.string().min(1).max(64)).max(8),
 });
 export type EvaluatorProposalDraft = z.infer<typeof evaluatorProposalDraftSchema>;
@@ -43,14 +43,14 @@ export function proposalOfDraft(draft: EvaluatorProposalDraft): EvaluatorProposa
   const lead = `Read ${reads.variables.map((variable) => `{{${variable}}}`).join(" and ")}.`;
   const reasons = [...new Set(draft.reasons.map(reasonCodeOf).filter((code) => code.length > 0))];
   return {
-    name: draft.name.trim(),
-    question: draft.question.trim(),
+    name: draft.name,
+    question: draft.question,
     level: reads.level,
     query: reads.query,
     judge: {
       engine: "decision",
       resultType: "pass_fail",
-      prompt: named ? draft.prompt.trim() : `${lead}\n${draft.prompt.trim()}`,
+      prompt: named ? draft.prompt : `${lead}\n${draft.prompt}`,
       failOn: ["true"],
       ...(reasons.length > 0 ? { reasons } : {}),
     },

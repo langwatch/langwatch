@@ -122,6 +122,7 @@ Feature: Start an online evaluation from templates
     When a member describes what good or bad looks like and presses "Propose it"
     Then Langy proposes the evaluation from the description
     And the editor opens on it, unsaved, marked "Proposed by Langy"
+    And the editor's address names the proposal without carrying its words
     And saving it creates an evaluator that records no template
 
   @integration
@@ -154,6 +155,21 @@ Feature: Start an online evaluation from templates
     Given Langy's model call fails
     When a member describes the evaluation and presses Propose it
     Then Describe it shows why, the description stays and the editor does not open
+    And editing the description clears the failure
+
+  @integration
+  Scenario: Describe it offers Try again only when it could work
+    Given Langy's model refuses the request in a way a retry will not fix
+    When a member describes the evaluation and presses Propose it
+    Then Describe it shows why without Try again
+    And picking an example clears the failure
+
+  @integration
+  Scenario: Describe it says what is missing when the description is too short
+    Given a member wrote "QA" on Describe it
+    When they press Propose it, or Ctrl and Enter
+    Then the text box says to write at least 3 characters
+    And Langy is not asked
 
   @integration
   Scenario: A changed judge on a reused evaluator saves a new evaluator
@@ -161,3 +177,10 @@ Feature: Start an online evaluation from templates
     When they change how to judge before saving, or after a refused save
     Then a new evaluator is created for this online evaluation
     And the saved evaluator is never updated
+
+  @integration
+  Scenario: A reused code evaluator is shared only while the query sends its inputs
+    Given a member started from a saved code evaluator that takes an input and an output
+    When they save with a query that sends only the output
+    Then a new evaluator is created with the inputs the query sends
+    And with a query that sends both, the saved evaluator is reused
