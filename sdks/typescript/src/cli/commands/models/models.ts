@@ -44,7 +44,10 @@ export function priceOf(pricing: ModelPricing | undefined): string {
 
 /** The models helper on LANGWATCH_GATEWAY_URL, else on the gateway saved for `endpoint`. */
 function modelsService({ endpoint }: { endpoint: string }): ModelsApiService {
-  const gatewayUrl = process.env.LANGWATCH_GATEWAY_URL?.trim() || savedGatewayUrl({ endpoint });
+  // An exported but empty LANGWATCH_GATEWAY_URL means unset, so it falls through.
+  const exported = process.env.LANGWATCH_GATEWAY_URL?.trim();
+  const gatewayUrl =
+    exported === undefined || exported === "" ? savedGatewayUrl({ endpoint }) : exported;
   return new ModelsApiService({ endpoint, gatewayUrl });
 }
 
