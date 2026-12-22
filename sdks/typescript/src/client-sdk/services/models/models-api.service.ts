@@ -109,10 +109,20 @@ export class ModelsApiService {
   readonly pii = {
     /** Finds personal data in a text: each entity with its type and place. */
     detect: ({ text }: { text: string }): Promise<PiiDetectResult> =>
-      this.request({ operation: "detect PII", method: "POST", path: "/v1/pii/detect", body: { text } }),
+      this.request({
+        operation: "detect PII",
+        method: "POST",
+        path: "/v1/pii/detect",
+        body: { text },
+      }),
     /** Returns the text with personal data replaced by type markers. */
     redact: ({ text }: { text: string }): Promise<PiiRedactResult> =>
-      this.request({ operation: "redact PII", method: "POST", path: "/v1/pii/redact", body: { text } }),
+      this.request({
+        operation: "redact PII",
+        method: "POST",
+        path: "/v1/pii/redact",
+        body: { text },
+      }),
   };
 
   constructor(config?: { endpoint?: string; apiKey?: string; gatewayUrl?: string }) {
