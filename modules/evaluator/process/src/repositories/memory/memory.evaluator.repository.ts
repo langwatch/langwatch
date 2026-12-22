@@ -13,6 +13,7 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -101,7 +102,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   async findAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#live()
       .filter((row) => row.projectId === input.projectId)
-      .toSorted((left, right) => right.updatedAt.getTime() - left.updatedAt.getTime())
+      .toSorted(compareEvaluatorsForList)
       .map((row) => this.#withCopyCount(row));
   }
 
