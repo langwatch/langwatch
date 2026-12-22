@@ -28,9 +28,9 @@ func newMockBreaker() *mockBreaker {
 	}
 }
 
-func (m *mockBreaker) Admit(id string) (uint64, bool) { return 1, !m.blocked[id] }
-func (m *mockBreaker) RecordSuccess(id string)        { m.recorded[id] = "success" }
-func (m *mockBreaker) RecordFailure(id string)        { m.recorded[id] = "failure" }
+func (m *mockBreaker) Admit(id string) (uint64, bool)    { return 1, !m.blocked[id] }
+func (m *mockBreaker) RecordSuccess(id string)           { m.recorded[id] = "success" }
+func (m *mockBreaker) RecordFailure(id string, _ uint64) { m.recorded[id] = "failure" }
 func (m *mockBreaker) Release(id string, probe uint64) {
 	if probe != 0 {
 		m.released[id] = true
@@ -368,8 +368,8 @@ func halfOpenRegistry(t *testing.T) *breaker.Registry {
 	now := time.Now()
 	clock := func() time.Time { return now }
 	r := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: clock})
-	r.RecordFailure("a")
-	r.RecordFailure("b")
+	r.RecordFailure("a", 0)
+	r.RecordFailure("b", 0)
 	now = now.Add(2 * time.Second)
 	return r
 }
@@ -382,60 +382,52 @@ func probeFree(r *breaker.Registry, id string) bool {
 	return ok
 }
 
+type walkExitCase struct {
+	name      string
+	opts      Options
+	attempt   func(ctx context.Context, slot string) (string, error)
+	classify  func(error) Reason
+	wantState map[string]breaker.State
+}
+
+func failingWith(err error) func(context.Context, string) (string, error) {
+	return func(context.Context, string) (string, error) { return "", err }
+}
+
+func classifiedAs(reason Reason) func(error) Reason {
+	return func(error) Reason { return reason }
+}
+
+func walkExitCases() []walkExitCase {
+	both := func(a, b breaker.State) map[string]breaker.State { return map[string]breaker.State{"a": a, "b": b} }
+	return []walkExitCase{
+		{name: "success closes the circuit",
+			attempt:   func(context.Context, string) (string, error) { return "ok", nil },
+			wantState: both(breaker.Closed, breaker.HalfOpen)},
+		{name: "answered terminal error closes the circuit",
+			attempt: failingWith(errFatal), classify: classifiedAs(ReasonNonRetryable),
+			wantState: both(breaker.Closed, breaker.HalfOpen)},
+		{name: "provider failure on every slot reopens both",
+			attempt: failingWith(errRetryable), classify: classifiedAs(ReasonRetryable5xx),
+			wantState: both(breaker.Open, breaker.Open)},
+		{name: "refusal before dialing releases the probe",
+			attempt: failingWith(errors.New("not dialed")), classify: classifiedAs(ReasonNotDialed),
+			wantState: both(breaker.HalfOpen, breaker.HalfOpen)},
+		{name: "caller abandoning mid-attempt releases the probe",
+			attempt: failingWith(context.Canceled), classify: classifiedAs(ReasonContextDone),
+			wantState: both(breaker.HalfOpen, breaker.HalfOpen)},
+		{name: "attempt budget spent never takes the next slot's probe",
+			opts:    Options{MaxAttempts: 1},
+			attempt: failingWith(errRetryable), classify: classifiedAs(ReasonRetryable5xx),
+			wantState: both(breaker.Open, breaker.HalfOpen)},
+	}
+}
+
 // Every way a walk can end leaves no half-open probe reserved without a
 // request behind it: the probe is either resolved by an outcome the slot gave,
 // released because the slot was never reached, or never taken at all.
 func TestWalk_EveryExitLeavesNoProbeHeld(t *testing.T) {
-	errUnreached := errors.New("not dialed")
-	cases := []struct {
-		name      string
-		opts      Options
-		attempt   func(ctx context.Context, slot string) (string, error)
-		classify  func(error) Reason
-		wantState map[string]breaker.State
-	}{
-		{
-			name:      "success closes the circuit",
-			attempt:   func(context.Context, string) (string, error) { return "ok", nil },
-			wantState: map[string]breaker.State{"a": breaker.Closed, "b": breaker.HalfOpen},
-		},
-		{
-			name:      "answered terminal error closes the circuit",
-			attempt:   func(context.Context, string) (string, error) { return "", errFatal },
-			classify:  func(error) Reason { return ReasonNonRetryable },
-			wantState: map[string]breaker.State{"a": breaker.Closed, "b": breaker.HalfOpen},
-		},
-		{
-			name:      "provider failure on every slot reopens both",
-			attempt:   func(context.Context, string) (string, error) { return "", errRetryable },
-			classify:  func(error) Reason { return ReasonRetryable5xx },
-			wantState: map[string]breaker.State{"a": breaker.Open, "b": breaker.Open},
-		},
-		{
-			name:      "refusal before dialing releases the probe",
-			attempt:   func(context.Context, string) (string, error) { return "", errUnreached },
-			classify:  func(error) Reason { return ReasonNotDialed },
-			wantState: map[string]breaker.State{"a": breaker.HalfOpen, "b": breaker.HalfOpen},
-		},
-		{
-			name: "caller abandoning mid-attempt releases the probe",
-			attempt: func(context.Context, string) (string, error) {
-				return "", context.Canceled
-			},
-			classify:  func(error) Reason { return ReasonContextDone },
-			wantState: map[string]breaker.State{"a": breaker.HalfOpen, "b": breaker.HalfOpen},
-		},
-		{
-			name: "attempt budget spent never takes the next slot's probe",
-			opts: Options{MaxAttempts: 1},
-			attempt: func(context.Context, string) (string, error) {
-				return "", errRetryable
-			},
-			classify:  func(error) Reason { return ReasonRetryable5xx },
-			wantState: map[string]breaker.State{"a": breaker.Open, "b": breaker.HalfOpen},
-		},
-	}
-	for _, tc := range cases {
+	for _, tc := range walkExitCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			r := halfOpenRegistry(t)
 			opts := tc.opts
@@ -489,7 +481,7 @@ func TestWalk_StaleAbandonedAttemptKeepsAnotherRequestsProbe(t *testing.T) {
 
 	_, el, _ := Walk(context.Background(), Options{Breaker: r}, []string{"a"},
 		func(context.Context, string) (string, error) {
-			r.RecordFailure("a") // others open the circuit while A is in flight
+			r.RecordFailure("a", 0) // others open the circuit while A is in flight
 			now = now.Add(2 * time.Second)
 			var ok bool
 			probeB, ok = r.Admit("a") // B takes the probe

@@ -270,8 +270,9 @@ func (a *App) recordDispatch(ctx context.Context, call *pipeline.Call, creds []d
 
 // dispatchedSlotID returns the id of the last credential slot the walk
 // actually dispatched against: the one that served the request on success,
-// the last one tried on failure. Slots the walk skipped without dialing
-// (open circuit, exhausted attempt budget, canceled context) do not count:
+// the last one tried on failure. Slots the walk skipped or ended without
+// dialing (open circuit, exhausted budget, canceled context, refused before
+// dialing) do not count:
 // reporting one would attribute spend to a provider that never saw the
 // request.
 func dispatchedSlotID(el *retry.EventLog) string {
@@ -282,7 +283,7 @@ func dispatchedSlotID(el *retry.EventLog) string {
 			continue
 		}
 		switch e.Reason {
-		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone:
+		case retry.ReasonCircuitOpen, retry.ReasonChainExhausted, retry.ReasonContextDone, retry.ReasonNotDialed:
 			continue
 		default:
 			return e.SlotID

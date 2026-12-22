@@ -407,3 +407,37 @@ func (s *stubIterator) Chunk() []byte             { return nil }
 func (s *stubIterator) Usage() domain.Usage       { return domain.Usage{} }
 func (s *stubIterator) Err() error                { return nil }
 func (s *stubIterator) Close() error              { return nil }
+
+// @scenario "A request refused before dialing attributes spend to no provider"
+func TestDispatch_RefusedBeforeDialingReportsOnlyDialedProviders(t *testing.T) {
+	cases := map[string]struct {
+		primary error
+		want    string
+	}{
+		"refused on the first credential":                {nil, ""},
+		"refused on the fallback after a dialed failure": {&domain.UpstreamError{StatusCode: 503, Message: "down"}, "mp_primary"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			provider := &mockProvider{
+				dispatchFn: func(ctx context.Context, _ *domain.Request, cred domain.Credential) (*domain.Response, error) {
+					if cred.ID == "mp_primary" && tc.primary != nil {
+						return nil, tc.primary
+					}
+					return nil, herr.New(ctx, domain.ErrUnsupportedParameter, herr.M{"message": "refused"})
+				},
+			}
+			traces := &mockTraces{}
+
+			result, err := appWithRealBudget(provider, traces).HandleChat(
+				context.Background(), twoProviderBundle(), bytes.NewReader(testBody()), "gpt-4")
+
+			require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
+			assert.Equal(t, tc.want, traces.lastParams.ModelProviderID,
+				"a credential the gateway refused before dialing never saw the request")
+			if result != nil {
+				assert.Equal(t, tc.want, result.Meta.DispatchedProviderID)
+			}
+		})
+	}
+}

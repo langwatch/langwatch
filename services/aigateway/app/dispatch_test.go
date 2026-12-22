@@ -836,7 +836,7 @@ func allowed(b *breaker.Registry, id string) bool {
 func TestParameterRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
 	now := time.Now()
 	b := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: func() time.Time { return now }})
-	b.RecordFailure("cred-1")
+	b.RecordFailure("cred-1", 0)
 	now = now.Add(2 * time.Second)
 
 	refuse := func(ctx context.Context, _ string) (string, error) {

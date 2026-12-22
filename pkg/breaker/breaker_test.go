@@ -34,7 +34,7 @@ func TestRecordFailure_OpensAfterThreshold(t *testing.T) {
 	r := NewRegistry(testOpts(func() time.Time { return now }))
 
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 
 	assert.False(t, allow(r, "slot-a"), "breaker should be open after 3 failures")
@@ -47,7 +47,7 @@ func TestAllow_OpensToHalfOpenAfterDuration(t *testing.T) {
 
 	// Trip the breaker.
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 	require.False(t, allow(r, "slot-a"))
 
@@ -64,7 +64,7 @@ func TestRecordSuccess_ResetsToClosedFromHalfOpen(t *testing.T) {
 	r := NewRegistry(testOpts(func() time.Time { return now }))
 
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 
 	now = now.Add(6 * time.Second)
@@ -81,13 +81,14 @@ func TestRecordFailure_HalfOpenReopens(t *testing.T) {
 	r := NewRegistry(testOpts(func() time.Time { return now }))
 
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 
 	now = now.Add(6 * time.Second)
-	require.True(t, allow(r, "slot-a")) // half-open probe
+	probe, ok := r.Admit("slot-a") // half-open probe
+	require.True(t, ok)
 
-	r.RecordFailure("slot-a")
+	r.RecordFailure("slot-a", probe)
 
 	assert.Equal(t, Open, r.State("slot-a"))
 	assert.False(t, allow(r, "slot-a"), "should be open again after half-open failure")
@@ -108,7 +109,7 @@ func TestState_ReportsCorrectly(t *testing.T) {
 			name: "open after threshold failures",
 			setup: func(r *Registry, _ func(time.Duration)) {
 				for i := 0; i < 3; i++ {
-					r.RecordFailure("slot-a")
+					r.RecordFailure("slot-a", 0)
 				}
 			},
 			want: Open,
@@ -117,7 +118,7 @@ func TestState_ReportsCorrectly(t *testing.T) {
 			name: "half-open after open duration expires",
 			setup: func(r *Registry, advance func(time.Duration)) {
 				for i := 0; i < 3; i++ {
-					r.RecordFailure("slot-a")
+					r.RecordFailure("slot-a", 0)
 				}
 				advance(6 * time.Second)
 			},
@@ -140,7 +141,7 @@ func TestRelease_FreesTheHalfOpenProbeWithoutClosing(t *testing.T) {
 	r := NewRegistry(testOpts(func() time.Time { return now }))
 
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 
 	now = now.Add(6 * time.Second)
@@ -166,7 +167,7 @@ func TestRelease_AStaleTicketCannotFreeAnotherRequestsProbe(t *testing.T) {
 	require.True(t, ok)
 	require.Zero(t, staleProbe)
 	for i := 0; i < 3; i++ {
-		r.RecordFailure("slot-a")
+		r.RecordFailure("slot-a", 0)
 	}
 	now = now.Add(6 * time.Second)
 	probeB, ok := r.Admit("slot-a") // request B takes the probe
@@ -177,7 +178,7 @@ func TestRelease_AStaleTicketCannotFreeAnotherRequestsProbe(t *testing.T) {
 	assert.False(t, allow(r, "slot-a"), "B still holds the only probe")
 
 	// A ticket from an earlier half-open round is just as stale.
-	r.RecordFailure("slot-a")
+	r.RecordFailure("slot-a", probeB)
 	now = now.Add(6 * time.Second)
 	probeD, ok := r.Admit("slot-a")
 	require.True(t, ok)
@@ -185,4 +186,28 @@ func TestRelease_AStaleTicketCannotFreeAnotherRequestsProbe(t *testing.T) {
 	assert.False(t, allow(r, "slot-a"), "an old round's ticket frees nothing")
 	r.Release("slot-a", probeD)
 	assert.True(t, allow(r, "slot-a"), "the owner's ticket frees the probe")
+}
+
+// A request admitted while the circuit was closed that fails after another
+// request took the half-open probe must neither free that probe nor reopen
+// the slot under it; the probe's own outcome decides.
+func TestRecordFailure_AStaleFailureLeavesTheLiveProbeAlone(t *testing.T) {
+	now := time.Now()
+	r := NewRegistry(testOpts(func() time.Time { return now }))
+
+	for i := 0; i < 3; i++ {
+		r.RecordFailure("slot-a", 0)
+	}
+	now = now.Add(6 * time.Second)
+	probeB, ok := r.Admit("slot-a")
+	require.True(t, ok)
+
+	r.RecordFailure("slot-a", 0) // stale request A fails
+
+	assert.Equal(t, HalfOpen, r.State("slot-a"), "a stale failure does not reopen the slot under a live probe")
+	now = now.Add(6 * time.Second)
+	assert.False(t, allow(r, "slot-a"), "B still holds the only probe, however long it runs")
+
+	r.RecordFailure("slot-a", probeB)
+	assert.Equal(t, Open, r.State("slot-a"), "the probe's own failure reopens the slot")
 }

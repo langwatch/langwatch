@@ -55,7 +55,7 @@ type Classifier func(err error) Reason
 type BreakerChecker interface {
 	Admit(id string) (probe uint64, ok bool)
 	RecordSuccess(id string)
-	RecordFailure(id string)
+	RecordFailure(id string, probe uint64)
 	Release(id string, probe uint64)
 }
 
@@ -142,7 +142,7 @@ func recordBreaker(breaker BreakerChecker, slot admission, reason Reason) {
 	}
 	switch {
 	case breakerFailureReasons[reason]:
-		breaker.RecordFailure(slotID)
+		breaker.RecordFailure(slotID, slot.probe)
 	case reason == ReasonContextDone, reason == ReasonNotDialed:
 		// The slot neither answered nor failed to: record nothing, since a
 		// success would force an open breaker closed. Only free a half-open

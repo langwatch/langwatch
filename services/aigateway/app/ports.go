@@ -164,7 +164,7 @@ type VoiceSupervisor interface {
 type CircuitBreaker interface {
 	Admit(id string) (probe uint64, ok bool)
 	RecordSuccess(id string)
-	RecordFailure(id string)
+	RecordFailure(id string, probe uint64)
 	Release(id string, probe uint64)
 	State(id string) breaker.State
 }

@@ -105,8 +105,11 @@ func (r *Registry) Release(id string, probe uint64) {
 	}
 }
 
-// RecordFailure marks a failed attempt. Opens the breaker if threshold is reached.
-func (r *Registry) RecordFailure(id string) {
+// RecordFailure marks a failed attempt, made under the given probe ticket (0
+// when it took none). Opens the breaker if the threshold is reached. While a
+// half-open probe is live, only that probe's own failure reopens the slot; a
+// stale request's failure only counts in the window.
+func (r *Registry) RecordFailure(id string, probe uint64) {
 	s := r.getSlot(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,6 +125,9 @@ func (r *Registry) RecordFailure(id string) {
 	}
 	pruned = append(pruned, now)
 	s.failures = pruned
+	if s.state == HalfOpen && s.probe != 0 && s.probe != probe {
+		return
+	}
 	s.probe = 0
 
 	if s.state == HalfOpen {
