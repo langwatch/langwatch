@@ -11,7 +11,7 @@ Feature: Online evaluations move to engines and queries on upgrade
   @integration
   Scenario: Every langevals online evaluation is moved or left with a reason on upgrade
     When the worker runs both tenant steps for the organization
-    Then the organization finishes with no project held
+    Then no project is held, and the organization finishes unless an evaluator's move waits for a person
     And every evaluator is moved, already moved or left with a known reason
     And every online evaluation stays enabled
     And every trace-level one, and the conversation-level one with a supported idle timeout, gets a query and keeps its conditions

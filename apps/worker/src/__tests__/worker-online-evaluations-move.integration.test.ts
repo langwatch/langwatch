@@ -8,6 +8,7 @@
 import {
   AVAILABLE_EVALUATORS,
   EVALUATOR_ENGINE_MOVE_LEFT_REASONS,
+  EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
   EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -32,6 +33,7 @@ import {
 const LANGEVALS_RUN = /^(langevals|ragas|azure|openai|presidio|lingua)\//;
 const EVALUATOR_STEP = "evaluator:move-to-engines";
 const MONITOR_STEP = "monitor:move-to-queries";
+const OPERATOR = { id: "user_operator" };
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 const REDIS_DB_INDEX = "13";
 
@@ -110,12 +112,12 @@ async function runBothSteps({
   await ops.runSystemMigrationForOrganization({
     organizationId,
     migrationName: EVALUATOR_STEP,
-    operator: null,
+    operator: OPERATOR,
   });
   const { status } = await ops.runSystemMigrationForOrganization({
     organizationId,
     migrationName: MONITOR_STEP,
-    operator: null,
+    operator: OPERATOR,
   });
   const page = await ops.listUpgradeTenants({ step: MONITOR_STEP, limit: 200 });
   const row = page.items.find((item) => item.tenantId === organizationId);
@@ -145,7 +147,11 @@ describe.skipIf(!liveStoresConfigured)(
     describe("when an operator runs both online evaluation move steps", () => {
       /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
       it("moves every evaluator or leaves it with a reason, and every query maps or is left", () => {
-        expect(first.status).toBe("finalized");
+        const waits = first.report.items.some(
+          ({ engine }) =>
+            engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
+        );
+        expect(first.status).toBe(waits ? "migrated" : "finalized");
         expect(first.report.held).toEqual([]);
         expect(first.report.items).toHaveLength(seeded.types.length + 4);
         expect(new Set(first.report.items.map((item) => item.checkTypeBefore))).toEqual(
@@ -188,14 +194,14 @@ describe.skipIf(!liveStoresConfigured)(
         const before = await monitors();
 
         const second = await runBothSteps({ application, organizationId: seeded.organizationId });
-        // A finalized tenant is latched: the runner skips it and keeps the first pass's report.
+        // A finalized tenant is latched and keeps its first report, so the move also runs directly.
         const recomputed = await application
           .service(MonitorApi)
           .moveToQueries({ organizationId: seeded.organizationId, dryRun: false });
 
         expect(await monitors()).toEqual(before);
-        expect(second).toEqual(first);
-        for (const item of recomputed.items) {
+        expect(second.status).toBe(first.status);
+        for (const item of [...second.report.items, ...recomputed.items]) {
           expect(item.engine?.outcome, item.checkTypeBefore).not.toBe("moved");
           expect(item.query.outcome, item.checkTypeBefore).not.toBe("mapped");
         }
