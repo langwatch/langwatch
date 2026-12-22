@@ -147,11 +147,17 @@ Feature: A conversation-level online evaluation is judged once per end
 
   @unit
   Scenario: A matched quiet end goes back to the thread path when the flag turned off
-    Given the micro-batch matched a conversation end
+    Given the micro-batch matched a conversation end of a monitor whose query the upgrade moved from its idle timeout
     And release_online_evaluations_editor turned off before the end ran
     When the end came from the quiet minutes
     Then it is judged on the thread path, on its stored preconditions, as the thread command was
-    And an end the trace's end attribute marked is dropped, since the thread command still runs
+
+  @unit
+  Scenario: A matched end of a query the editor wrote is dropped when the flag turned off
+    Given the micro-batch matched a conversation end of a monitor whose query the editor wrote
+    And release_online_evaluations_editor turned off before the end ran
+    When the end came from the quiet minutes or from the trace's end attribute
+    Then it is dropped, since without the flag that query judges nothing on any path
 
   @unit
   Scenario: A redelivered matched end is still judged

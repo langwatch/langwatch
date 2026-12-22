@@ -171,9 +171,7 @@ export class EvaluationQueryMatchService {
     monitor: MonitorWithEvaluator;
     flag: MicrobatchFlagRead;
   }): Promise<EvaluationQueryMatch> {
-    const editorOn = this.deps.microbatch
-      ? await flag.isOn()
-      : await this.editorFlag.isOn(data.tenantId);
+    const editorOn = await this.conversationEditorOn({ data, flag });
     if (data.conversation && !editorOn) {
       return { kind: "unmatched", reason: CONVERSATION_SKIP.arrivalWithoutEditor };
     }
@@ -228,7 +226,10 @@ export class EvaluationQueryMatchService {
     return { kind: "matched", mappings: null, variables: microbatch.variables };
   }
 
-  /** Whether the thread command a quiet end came from would now run the thread path itself. */
+  /**
+   * Whether the thread command a quiet end came from would now run the thread path itself, by the
+   * same rule decideConversation applies, so the end is judged once or not at all.
+   */
   private async takesThreadPath({
     data,
     monitor,
@@ -239,7 +240,21 @@ export class EvaluationQueryMatchService {
     flag: MicrobatchFlagRead;
   }): Promise<boolean> {
     if (monitor.level !== "thread" || !isQuietEnd(data)) return false;
-    return !monitor.query || !this.deps.microbatch || !(await flag.isOn());
+    if (!monitor.query) return true;
+    if (!(await this.conversationEditorOn({ data, flag })))
+      return queryRunsAsPreconditions(monitor);
+    return !this.deps.microbatch;
+  }
+
+  /** The flag a conversation-level query runs behind: the micro-batch flag when it is wired. */
+  private async conversationEditorOn({
+    data,
+    flag,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    flag: MicrobatchFlagRead;
+  }): Promise<boolean> {
+    return this.deps.microbatch ? flag.isOn() : this.editorFlag.isOn(data.tenantId);
   }
 
   /** Whether this run takes the conversation path, so sampling keys on the conversation. */

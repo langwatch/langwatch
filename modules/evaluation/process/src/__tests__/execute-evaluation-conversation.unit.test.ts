@@ -5,7 +5,11 @@
  * @see modules/evaluation/specs/online-evaluation-conversation-level.feature
  */
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
-import { deriveMonitorMatchPlan, type MonitorEndRule } from "@langwatch/monitor-contract";
+import {
+  deriveMonitorMatchPlan,
+  MONITOR_MOVED_CONVERSATION_QUERY,
+  type MonitorEndRule,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
@@ -472,47 +476,67 @@ describe("a conversation-level online evaluation", () => {
   });
 
   describe("when the flag turns off after the micro-batch matched an end", () => {
+    const MATCHED_END = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
+
+    /** A conversation monitor whose query and end rule are the move of its idle timeout. */
+    function movedConversationMonitor(input: { preconditions?: unknown } = {}) {
+      return {
+        ...conversationMonitor({
+          endRule: QUIET_ONLY,
+          query: MONITOR_MOVED_CONVERSATION_QUERY,
+          ...input,
+        }),
+        executionMode: "ON_MESSAGE" as const,
+        threadIdleTimeout: QUIET_SECONDS,
+      };
+    }
+
     /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
-    it("judges a quiet end on the thread path and drops an end the trace's attribute marked", async () => {
+    it("judges a moved monitor's quiet end on the thread path", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
-      const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
 
       const quiet = await prepare({
-        monitor,
+        monitor: movedConversationMonitor(),
         harness,
         attempt: 1,
-        overrides: { ...end, threadIdleTimeout: QUIET_SECONDS },
+        overrides: { ...MATCHED_END, threadIdleTimeout: QUIET_SECONDS },
       });
-      const marked = await prepare({ monitor, harness, attempt: 1, overrides: end });
 
       expect(quiet.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-      expect(marked.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(await queued(harness)).toEqual([]);
     });
 
     /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
     it("checks the stored preconditions on the thread path", async () => {
       const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({
-        endRule: QUIET_ONLY,
-        preconditions: REFUSING_PRECONDITIONS,
+
+      const quiet = await prepare({
+        monitor: movedConversationMonitor({ preconditions: REFUSING_PRECONDITIONS }),
+        harness,
+        attempt: 1,
+        overrides: { ...MATCHED_END, threadIdleTimeout: QUIET_SECONDS },
       });
+
+      expect(quiet.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
+      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A matched end of a query the editor wrote is dropped when the flag turned off" */
+    it("drops both a quiet and a marked end of a query the editor wrote", async () => {
+      const harness = matchHarness({ withMicrobatch: true, flag: false });
+      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
 
       const quiet = await prepare({
         monitor,
         harness,
         attempt: 1,
-        overrides: {
-          threadId: CONVERSATION,
-          threadIdleTimeout: QUIET_SECONDS,
-          conversation: ENDED,
-          microbatch: MATCHED,
-        },
+        overrides: { ...MATCHED_END, threadIdleTimeout: QUIET_SECONDS },
       });
+      const marked = await prepare({ monitor, harness, attempt: 1, overrides: MATCHED_END });
 
-      expect(quiet.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
       expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(marked.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(await queued(harness)).toEqual([]);
     });
   });
 });
