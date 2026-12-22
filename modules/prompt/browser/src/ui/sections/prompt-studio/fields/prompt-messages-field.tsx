@@ -390,8 +390,11 @@ export function PromptMessagesField({
   otherNodesFields,
   availableSources,
   onSetVariableMapping,
+  fixedMode,
 }: {
   messageFields: MessageFieldArray;
+  /** A mode the caller switches; the field then draws no heading, the caller does. */
+  fixedMode?: PromptEditingMode;
   /** Available variables with their types */
   availableFields: Variable[];
   otherNodesFields: Record<string, string[]>;
@@ -400,7 +403,9 @@ export function PromptMessagesField({
   /** Callback when a variable mapping should be set */
   onSetVariableMapping?: (identifier: string, sourceId: string, field: string) => void;
 }) {
-  const { editingMode, systemIndex, handleModeChange } = useEditingMode(messageFields);
+  const derived = useEditingMode(messageFields);
+  const { systemIndex, handleModeChange } = derived;
+  const editingMode = fixedMode ?? derived.editingMode;
   const onCreateVariable = useCreateVariable();
   const errors = useMessageErrors();
 
@@ -425,13 +430,15 @@ export function PromptMessagesField({
       padding={0}
       {...(borderless && { height: "100%", display: "flex", flexDirection: "column" })}
     >
-      <HStack width="full" flexShrink={0} paddingX={borderless ? 3 : 1}>
-        <EditingModeTitle mode={editingMode} onChange={handleModeChange} />
-        <Spacer />
-        {editingMode === "messages" && (
-          <AddMessageButton onAdd={(role) => messageFields.append({ role, content: "" })} />
-        )}
-      </HStack>
+      {fixedMode === undefined && (
+        <HStack width="full" flexShrink={0} paddingX={borderless ? 3 : 1}>
+          <EditingModeTitle mode={editingMode} onChange={handleModeChange} />
+          <Spacer />
+          {editingMode === "messages" && (
+            <AddMessageButton onAdd={(role) => messageFields.append({ role, content: "" })} />
+          )}
+        </HStack>
+      )}
 
       <VStack gap={2} align="stretch" width="full" {...fillWhen(borderless)}>
         {editingMode === "prompt" ? (

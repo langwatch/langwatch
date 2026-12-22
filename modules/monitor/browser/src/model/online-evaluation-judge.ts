@@ -96,24 +96,24 @@ export function isEngineOffered({
 /** Why Topic clustering is off away from batch level. */
 export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 
-/** The line under the tiles: where specialised models are set up, and why an engine is off. */
-export function engineNoteOf({
+/** What hovering an engine's tile says: where specialised models are set up, or why it is off. */
+export function engineHintOf({
+  kind,
   isMicrobatchEnabled,
   isBatch = true,
 }: {
+  kind: (typeof ENGINE_CHOICES)[number]["kind"];
   isMicrobatchEnabled: boolean;
   isBatch?: boolean;
-}): string {
-  const lines = [
-    "Specialised model opens the form for ready-made evaluators, such as RAG checks and content safety.",
-  ];
-  if (!isMicrobatchEnabled) {
-    lines.push(
-      "Deterministic needs checks that run every minute, which this project does not have.",
-    );
+}): string | undefined {
+  if (kind === "specialised") {
+    return "Opens the form for ready-made evaluators, such as RAG checks and content safety.";
   }
-  if (!isBatch) lines.push(TOPICS_NEED_BATCH);
-  return lines.join(" ");
+  if (kind === "query" && !isMicrobatchEnabled) {
+    return "Deterministic needs checks that run every minute, which this project does not have.";
+  }
+  if (kind === "topics" && !isBatch) return TOPICS_NEED_BATCH;
+  return undefined;
 }
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
@@ -121,12 +121,20 @@ export type JudgeCategory = Readonly<{ name: string; description: string }>;
 /** A decision model's extra question as the form edits it; any other shape is kept as saved. */
 export type EditableQuestion = Readonly<{ id: string; kind: "boolean"; instructions: string }>;
 
+/** One message of a judge written as messages, as the Prompts page's messages editor writes it. */
+export type JudgeMessage = Readonly<{ role: "system" | "user" | "assistant"; content: string }>;
+
+export type JudgePromptMode = "prompt" | "messages";
+
 export type JudgeDraft = Readonly<{
   engine: JudgeEngineKind | null;
   llmModel: string;
   decisionModel: string;
   resultType: EvaluatorJudgeResultType;
   prompt: string;
+  /** An LLM judge's single prompt, or its messages; a decision model always reads the prompt. */
+  promptMode: JudgePromptMode;
+  messages: readonly JudgeMessage[];
   categories: readonly JudgeCategory[];
   /** The answers marked as failing; a score judge has none. */
   failOn: readonly string[];
@@ -207,6 +215,8 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   decisionModel: "",
   resultType: "pass_fail",
   prompt: DEFAULT_PROMPTS.pass_fail,
+  promptMode: "prompt",
+  messages: [],
   categories: [],
   failOn: ["false"],
   scoreMin: 1,
@@ -230,7 +240,61 @@ const RESULT_BY_LEGACY_TYPE: Readonly<Record<string, EvaluatorJudgeResultType>> 
 };
 
 /** The settings keys the form writes; every other key a saved evaluator holds is kept. */
-const JUDGE_SETTING_KEYS = ["model", "prompt", "categories", "min", "max"] as const;
+const JUDGE_SETTING_KEYS = ["model", "prompt", "messages", "categories", "min", "max"] as const;
+
+/** Whether the judge sends its messages: an LLM judge in messages mode. */
+export function isMessagesJudge(judge: JudgeDraft): boolean {
+  return judge.promptMode === "messages" && judge.engine === "llm_judge";
+}
+
+/** Every text the judge reads: its messages' text, or its prompt. */
+export function judgePromptText(judge: JudgeDraft): string {
+  if (!isMessagesJudge(judge)) return judge.prompt;
+  return judge.messages.map((message) => message.content).join("\n\n");
+}
+
+/** The judge in a mode: the prompt is the system message, as on the Prompts page. */
+export function withPromptMode({
+  judge,
+  mode,
+}: {
+  judge: JudgeDraft;
+  mode: JudgePromptMode;
+}): JudgeDraft {
+  const system = judge.messages.find((message) => message.role === "system");
+  if (mode === "prompt") {
+    return { ...judge, promptMode: mode, prompt: system ? system.content : judge.prompt };
+  }
+  const messages = system
+    ? judge.messages.map((message) =>
+        message === system ? { ...message, content: judge.prompt } : message,
+      )
+    : [{ role: "system" as const, content: judge.prompt }, ...judge.messages];
+  return { ...judge, promptMode: mode, messages };
+}
+
+/** An LLM judge saved with messages opens in messages mode; a decision model never does. */
+function messagesModeOf({
+  isDecision,
+  settings,
+}: {
+  isDecision: boolean;
+  settings: unknown;
+}): Partial<Pick<JudgeDraft, "promptMode" | "messages">> {
+  const messages = isDecision ? [] : findSavedMessages(recordOf(settings).messages);
+  return messages.length > 0 ? { promptMode: "messages", messages } : {};
+}
+
+/** Saved messages with known roles; none, and the judge opens on its prompt. */
+function findSavedMessages(value: unknown): JudgeMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown): JudgeMessage[] => {
+    const { role, content } = recordOf(item);
+    if (typeof content !== "string") return [];
+    if (role !== "system" && role !== "user" && role !== "assistant") return [];
+    return [{ role, content }];
+  });
+}
 
 function recordOf(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -382,10 +446,15 @@ function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIss
 }
 
 function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
-  if (judge.prompt.trim().length === 0) {
+  const hasEmptyMessage = judge.messages.some((message) => !message.content.trim());
+  if (isMessagesJudge(judge) && hasEmptyMessage) {
+    return [{ field: "prompt", message: "Write each message, or remove the empty one." }];
+  }
+  const text = judgePromptText(judge);
+  if (text.trim().length === 0) {
     return [{ field: "prompt", message: "Write the prompt the judge reads." }];
   }
-  const unknown = promptVariablesOf(judge.prompt).filter((name) => !variables.includes(name));
+  const unknown = promptVariablesOf(text).filter((name) => !variables.includes(name));
   if (unknown.length === 0) return [];
   const names = unknown.map((name) => `{{${name}}}`).join(", ");
   return [
@@ -618,6 +687,7 @@ export function judgeOfEvaluator(evaluator: {
       decisionModel: isDecision ? model : "",
       resultType,
       prompt,
+      ...messagesModeOf({ isDecision, settings: config.settings }),
       categories,
       failOn: storedFailOn ?? (resultType === "pass_fail" ? ["false"] : []),
       scoreMin,
@@ -817,7 +887,8 @@ function judgeSettingsWriteOf({
   return {
     ...kept,
     model: kind === "decision" ? judge.decisionModel : judge.llmModel,
-    prompt: judge.prompt,
+    prompt: judgePromptText(judge),
+    ...(isMessagesJudge(judge) ? { messages: judge.messages } : {}),
     ...(judge.resultType === "category" ? { categories: judge.categories } : {}),
     ...(judge.resultType === "score" ? { min: judge.scoreMin, max: judge.scoreMax } : {}),
   };
@@ -887,7 +958,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         prompt: judge.prompt,
         questions: Math.min(5, 1 + judge.questions.length + reasons),
       }
-    : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
+    : { kind: "llm_judge", model: judge.llmModel, prompt: judgePromptText(judge) };
 }
 
 /**

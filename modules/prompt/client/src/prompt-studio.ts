@@ -179,6 +179,21 @@ export type PromptTextareaProps = {
   "aria-label"?: string;
   "aria-describedby"?: string;
   "data-testid"?: string;
+  /** Given, a small corner switch turns the field into the Prompts page's messages editor. */
+  messages?: PromptTextareaMessages;
+};
+
+/** One message of the messages editor. */
+export type PromptTextareaMessage = { role: "system" | "user" | "assistant"; content: string };
+
+/** Messages mode of the prompt editor: which mode shows, and the messages it edits. */
+export type PromptTextareaMessages = {
+  mode: "prompt" | "messages";
+  onModeChange: (mode: "prompt" | "messages") => void;
+  value: readonly PromptTextareaMessage[];
+  onChange: (messages: PromptTextareaMessage[]) => void;
+  /** Why messages are off here; the switch is then disabled and says so. */
+  unavailable?: string;
 };
 
 const prompt = uiTokens("prompt");

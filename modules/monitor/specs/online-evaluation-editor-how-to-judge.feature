@@ -203,6 +203,51 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And that editor is handed input and output as the variables it offers after {{
 
   @integration
+  Scenario: An LLM judge's prompt has a small switch in its corner to write messages instead
+    Given the query selects input and output
+    When the member picks LLM judge
+    Then the judge has a single prompt, with a small Prompt switch in the corner of the field
+    When the member switches it to Messages
+    Then the prompt is the system message, edited in the messages editor the Prompts page uses
+    And the member can add user and assistant messages that read the query's variables
+
+  @integration
+  Scenario: An LLM judge written as messages saves them and opens with them
+    Given an LLM judge in messages mode with a system message and a user message reading {{output}}
+    When the member presses Save
+    Then the evaluator's settings hold the messages
+    And its prompt holds the messages' text, for any path that reads only a prompt
+    When the member opens that evaluation again
+    Then How to judge shows the messages, not a single prompt
+
+  @integration
+  Scenario: Switching an LLM judge back to a single prompt saves only the prompt
+    Given an LLM judge in messages mode
+    When the member switches it back to Prompt and presses Save
+    Then the prompt is the system message
+    And the evaluator's settings hold no messages
+
+  @integration
+  Scenario: A decision model judge takes a single question, so messages are off
+    Given the project has a decision model
+    When the member picks Decision model
+    Then the switch to Messages is off and says a decision model reads one question
+
+  @integration
+  Scenario: A message reading a variable the query does not select is refused
+    Given an LLM judge in messages mode and a query selecting input and output
+    When a user message reads {{context}} and the member presses Save
+    Then nothing is written
+    And How to judge says {{context}} is not one of the query's variables
+
+  @integration
+  Scenario: An empty message is refused
+    Given an LLM judge in messages mode
+    When one message is left empty and the member presses Save
+    Then nothing is written
+    And How to judge asks to write that message or remove it
+
+  @integration
   Scenario: Code is written in the workflow code editor
     Given the query selects input and output
     When the member picks Code

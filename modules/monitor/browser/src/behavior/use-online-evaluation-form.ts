@@ -197,7 +197,13 @@ function useJudgeOverQuery({
 function judgeWithRename({ judge, rename }: { judge: JudgeDraft; rename: VariableRename }) {
   const prompt = promptWithRename({ prompt: judge.prompt, rename });
   const code = codeWithRename({ code: judge.code, rename });
-  return prompt === judge.prompt && code === judge.code ? judge : { ...judge, prompt, code };
+  const messages = judge.messages.map((message) => {
+    const content = promptWithRename({ prompt: message.content, rename });
+    return content === message.content ? message : { ...message, content };
+  });
+  const isSame = messages.every((message, index) => message === judge.messages[index]);
+  if (prompt === judge.prompt && code === judge.code && isSame) return judge;
+  return { ...judge, prompt, code, messages };
 }
 
 /**

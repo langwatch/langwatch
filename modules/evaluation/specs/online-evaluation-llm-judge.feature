@@ -92,6 +92,33 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
+  Scenario: A judge written as messages sends them in order with the variables filled
+    Given an LLM judge whose settings hold a system message, a user message reading {{output}},
+      an assistant message and a last user message
+    When it judges a trace with an output
+    Then the system turn is the system message with the verdict framing
+    And the user and assistant turns follow in their order, with {{output}} filled
+    And the output is sent once, where the user message names it
+
+  @unit
+  Scenario: A judge written as messages still sends the content its messages do not name
+    Given an LLM judge whose messages name {{output}} but not the input
+    When it judges a trace with an input and an output
+    Then the last user turn opens with the input section
+
+  @unit
+  Scenario: A judge whose messages end on an assistant message asks for the verdict last
+    Given an LLM judge whose last message is an assistant message
+    When it judges a trace
+    Then a user turn follows it, so the verdict is asked of a user turn
+
+  @unit
+  Scenario: Messages with no text read as the prompt
+    Given an LLM judge whose saved messages are empty or not a list of messages
+    When it judges a trace
+    Then the judge reads its prompt as a judge without messages does
+
+  @unit
   Scenario: A judge with nothing to read is skipped without a call
     Given a trace whose mapped input, output and contexts are all empty
     When the LLM judge runs

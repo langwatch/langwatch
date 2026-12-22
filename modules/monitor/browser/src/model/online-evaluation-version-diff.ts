@@ -3,7 +3,7 @@
  * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
  * prose compared word by word, single settings as before and after. Pure.
  */
-import { judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
+import { judgeOfEvaluator, judgePromptText, type JudgeDraft } from "./online-evaluation-judge.ts";
 import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
 export type VersionChangeStatus = "added" | "removed" | "changed";
@@ -91,7 +91,7 @@ function fieldsOf(
     text: judge.engine === "decision" ? judge.decisionModel : judge.llmModel,
   });
   fields.set("result", { label: "Result", kind: "value", text: RESULT_LABELS[judge.resultType] });
-  fields.set("prompt", { label: "Prompt", kind: "text", text: judge.prompt });
+  fields.set("prompt", { label: "Prompt", kind: "text", text: judgePromptText(judge) });
   if (judge.resultType === "category") {
     fields.set("answers", {
       label: "Answers",

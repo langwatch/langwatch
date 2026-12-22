@@ -103,9 +103,10 @@ function PromptTextareaDouble({
   variables,
   hasError,
   minHeight: _minHeight,
+  messages,
   ...rest
 }: PromptTextareaProps) {
-  return (
+  const prompt = (
     <textarea
       value={value}
       data-variables={variables.join(",")}
@@ -113,6 +114,46 @@ function PromptTextareaDouble({
       onChange={(event) => onChange(event.target.value)}
       {...rest}
     />
+  );
+  if (!messages) return prompt;
+  const edit = (index: number, content: string) =>
+    messages.onChange(
+      messages.value.map((message, at) => (at === index ? { ...message, content } : message)),
+    );
+  return (
+    <div>
+      <button
+        type="button"
+        data-testid="editing-mode-switch"
+        disabled={!!messages.unavailable}
+        title={messages.unavailable}
+        onClick={() => messages.onModeChange(messages.mode === "prompt" ? "messages" : "prompt")}
+      >
+        {messages.mode === "prompt" ? "Prompt" : "Messages"}
+      </button>
+      {messages.mode === "prompt" ? (
+        prompt
+      ) : (
+        <div data-testid="judge-messages" data-variables={variables.join(",")}>
+          {messages.value.map((message, index) => (
+            <textarea
+              key={index}
+              aria-label={`${message.role} message`}
+              data-testid={`judge-message-${index}`}
+              value={message.content}
+              onChange={(event) => edit(index, event.target.value)}
+            />
+          ))}
+          <button
+            type="button"
+            data-testid="add-user-message"
+            onClick={() => messages.onChange([...messages.value, { role: "user", content: "" }])}
+          >
+            Add user message
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

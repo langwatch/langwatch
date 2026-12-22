@@ -74,6 +74,103 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a judge written as messages", () => {
+    const MESSAGES = [
+      { role: "system", content: "You check that answers are polite." },
+      { role: "user", content: "Is this rude? {{output}}" },
+      { role: "assistant", content: "I will check it." },
+      { role: "user", content: "Answer for {{output}} only." },
+    ];
+
+    describe("when it judges a trace with an output", () => {
+      /** @scenario "A judge written as messages sends them in order with the variables filled" */
+      it("sends the system message with the framing and the turns in order, filled", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt: "ignored", messages: MESSAGES },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
+        );
+
+        expect(request.system).toMatch(/^You check that answers are polite\.\n\n/);
+        expect(request.system).toContain("never invert it");
+        expect(request.messages).toEqual([
+          { role: "user", content: [{ type: "text", text: "Is this rude? go away" }] },
+          { role: "assistant", content: "I will check it." },
+          { role: "user", content: [{ type: "text", text: "Answer for go away only." }] },
+        ]);
+      });
+    });
+
+    describe("when its messages do not name the input", () => {
+      /** @scenario "A judge written as messages still sends the content its messages do not name" */
+      it("opens the last user turn with the input section", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { messages: [{ role: "user", content: "Is {{output}} rude?" }] },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({
+            resultType: "pass_fail",
+            settings,
+            data: { input: "hi", output: "go away" },
+          }),
+        );
+
+        expect(request.messages).toEqual([
+          { role: "user", content: [{ type: "text", text: "# Input\nhi\n\nIs go away rude?" }] },
+        ]);
+      });
+    });
+
+    describe("when its last message is an assistant message", () => {
+      /** @scenario "A judge whose messages end on an assistant message asks for the verdict last" */
+      it("asks for the verdict in a user turn after it", () => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "score",
+          settings: {
+            messages: [
+              { role: "user", content: "Score {{output}}." },
+              { role: "assistant", content: "Ready." },
+            ],
+            min: 1,
+            max: 5,
+          },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "score", settings, data: { output: "fine" } }),
+        );
+
+        expect(request.messages.at(-1)).toEqual({
+          role: "user",
+          content: [{ type: "text", text: "Give your verdict on the above." }],
+        });
+        expect(request.system).toBe("The score runs from 1 to 5.");
+      });
+    });
+
+    describe("when the saved messages have no text or are not a list", () => {
+      /** @scenario "Messages with no text read as the prompt" */
+      it.each([
+        [[{ role: "user", content: "  " }]],
+        ["not a list"],
+        [[{ role: "tool", content: "x" }]],
+      ])("reads the prompt as a judge without messages does (%j)", (messages) => {
+        const settings = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: { prompt: "Return false when {{output}} is rude", messages },
+        });
+        const request = askOf(
+          llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
+        );
+
+        expect(settings.messages).toBeUndefined();
+        expect(userTextOf(request)).toBe("# Task\nReturn false when go away is rude");
+      });
+    });
+  });
+
   describe("given a category judge with the categories solved and unsolved", () => {
     describe("when it judges a trace", () => {
       /** @scenario A category judge lists its categories and may only answer one of them */

@@ -18,6 +18,7 @@ import { useState } from "react";
 
 import {
   answersOf,
+  judgePromptText,
   withCategories,
   withFailOnToggled,
   type JudgeDraft,
@@ -94,7 +95,7 @@ export function JudgeAnswers({
     onChange(withCategories(judge, [...answers, name]));
     setDraft("");
   };
-  const proposed = isCategory ? proposeJudgeAnswers({ prompt: judge.prompt }) : [];
+  const proposed = isCategory ? proposeJudgeAnswers({ prompt: judgePromptText(judge) }) : [];
   const canPropose = proposed.length > 0 && proposed.join("\n") !== answers.join("\n");
 
   return (

@@ -809,6 +809,113 @@ describe("given a new online evaluation", () => {
   /** @scenario "Code is written in the workflow code editor" */
   it("hands the lent code editor the query's variables as its inputs", async () => {
     renderNew();
+  /** @scenario "An LLM judge's prompt has a small switch in its corner to write messages instead" */
+  it("switches the prompt to messages, with the prompt as the system message", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("You check politeness.");
+    const toggle = await screen.findByTestId("editing-mode-switch");
+    expect(toggle).toHaveTextContent("Prompt");
+    await user().click(toggle);
+
+    const messages = await screen.findByTestId("judge-messages");
+    expect(messages).toHaveAttribute("data-variables", "input,output");
+    expect(screen.getByLabelText("system message")).toHaveValue("You check politeness.");
+    await user().click(screen.getByTestId("add-user-message"));
+    expect(screen.getByLabelText("user message")).toHaveValue("");
+  });
+
+  /** @scenario "An LLM judge written as messages saves them and opens with them" */
+  it("saves the messages with their text as the prompt", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await setPrompt("You check politeness.");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), {
+      target: { value: "Is {{output}} polite?" },
+    });
+    await save();
+
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: {
+        settings: {
+          prompt: "You check politeness.\n\nIs {{output}} polite?",
+          messages: [
+            { role: "system", content: "You check politeness." },
+            { role: "user", content: "Is {{output}} polite?" },
+          ],
+        },
+      },
+    });
+  });
+
+  /** @scenario "Switching an LLM judge back to a single prompt saves only the prompt" */
+  it("saves the system message as the prompt and no messages", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    fireEvent.change(await screen.findByLabelText("system message"), {
+      target: { value: "Is {{output}} polite?" },
+    });
+    await user().click(screen.getByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), { target: { value: "{{input}}" } });
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    expect(await screen.findByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    await save();
+
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    const settings = (wrote("evaluators.create")[0]!.config as { settings: object }).settings;
+    expect(settings).toMatchObject({ prompt: "Is {{output}} polite?" });
+    expect(settings).not.toHaveProperty("messages");
+  });
+
+  /** @scenario "A decision model judge takes a single question, so messages are off" */
+  it("turns the switch off and says why", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    const toggle = await screen.findByTestId("editing-mode-switch");
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("title", expect.stringContaining("decision model reads one"));
+  });
+
+  /** @scenario "A message reading a variable the query does not select is refused" */
+  it("refuses a message reading {{context}}", async () => {
+    renderNew();
+    await name("Grounded");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), {
+      target: { value: "Is {{output}} grounded in {{context}}?" },
+    });
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("The prompt reads {{context}}, which the query does not select."),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "An empty message is refused" */
+  it("asks to write or remove an empty message", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByText("Write each message, or remove the empty one.")).toBeInTheDocument();
+  });
+
     await pickEngine("code");
     expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
   });
@@ -2680,5 +2787,28 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+});
+
+describe("given a saved LLM judge written as messages", () => {
+  /** @scenario "An LLM judge written as messages saves them and opens with them" */
+  it("opens How to judge on its messages", async () => {
+    const messages = [
+      { role: "system", content: "You check politeness." },
+      { role: "user", content: "Is {{output}} polite?" },
+    ];
+    const evaluator = {
+      ...SAVED_JUDGE,
+      config: {
+        ...SAVED_JUDGE.config,
+        settings: { model: "openai/gpt-5", prompt: "joined", messages },
+      },
+    };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    renderEdit();
+
+    expect(await screen.findByTestId("judge-messages")).toBeInTheDocument();
+    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Messages");
+    expect(screen.getByLabelText("user message")).toHaveValue("Is {{output}} polite?");
   });
 });

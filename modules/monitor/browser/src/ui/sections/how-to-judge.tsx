@@ -33,11 +33,15 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   codeForVariables,
+  isMessagesJudge,
   isStarterCode,
+  withPromptMode,
   withResultType,
   type JudgeDraft,
   type JudgeEngineKind,
   type JudgeIssue,
+  type JudgeMessage,
+  type JudgePromptMode,
 } from "../../model/online-evaluation-judge.ts";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
@@ -46,6 +50,9 @@ import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+
+const DECISION_TAKES_ONE_PROMPT =
+  "A decision model reads one question, so it takes a single prompt.";
 
 const RESULT_TYPES = [
   { value: "pass_fail", label: "Pass or fail" },
@@ -237,6 +244,13 @@ function JudgeBody({
             "aria-label": "Prompt",
             ...(promptError ? { "aria-describedby": promptErrorId } : {}),
             "data-testid": "judge-prompt",
+            messages: {
+              mode: isMessagesJudge(judge) ? "messages" : "prompt",
+              onModeChange: (mode: JudgePromptMode) => onChange(withPromptMode({ judge, mode })),
+              value: judge.messages,
+              onChange: (messages: readonly JudgeMessage[]) => onChange({ ...judge, messages }),
+              ...(judge.engine === "decision" ? { unavailable: DECISION_TAKES_ONE_PROMPT } : {}),
+            },
           }}
           fallback={<Skeleton height="96px" borderRadius="xl" />}
         />
