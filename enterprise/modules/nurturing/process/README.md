@@ -164,14 +164,27 @@ Every 15 minutes the worker sets each person's `email_verified` on their existin
 profile from the `User` row (spec: `../specs/email-verified-sync.feature`). Each call is the Track
 API's person update with `_update: true`, so Customer.io never creates a profile. A person whose
 only sign-in is Microsoft and who is unconfirmed is sent no value. It ships off; switch it on in
-stages, one deploy per stage, checking the profiles in Customer.io before the next:
+stages, one deploy per stage, reading the values back in Customer.io before the next:
 
 | Stage            | Settings                                                                                                                         |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 1. One profile   | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<one user id>`                                       |
+| 1. Made-up users | `NURTURING_EMAIL_VERIFIED_SYNC=on`, `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS=<two user ids>`                                      |
 | 2. A small group | the same, with a comma list of up to 500 user ids                                                                                |
 | 3. Everyone      | unset `NURTURING_EMAIL_VERIFIED_SYNC_USER_IDS`; `NURTURING_EMAIL_VERIFIED_SYNC_MAX_PER_RUN` paces the walk (default 500 per run) |
 | Off              | unset `NURTURING_EMAIL_VERIFIED_SYNC` or set it to `off`                                                                         |
+
+Stage 1's two ids are made-up app users: one already in Customer.io (created beforehand, with its
+own yes, since the job never creates) and one unknown to Customer.io, which must stay absent.
+
+After a run at each stage, read the values back yourself, before the next stage starts:
+
+- Open each sent person in Customer.io (or GET their attributes from the App API, read only) and
+  confirm `email_verified` equals the app's value. At stage 3, check a sample.
+- Confirm no person was created (an id that was not in Customer.io is still absent) and no campaign
+  started for them.
+- At stage 1, this also proves the key works on the Track API: a 401 fails the run.
+
+If anything differs, switch the job off and stop.
 
 With a list, each run sends just those people. Without one, the first run starts a walk over every
 active account by last change, 100 a page, saving its place in Redis after each page; a refused
