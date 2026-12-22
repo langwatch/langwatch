@@ -41,6 +41,8 @@ const instantEvalJudgeSpendPricedEventDataSchemaDefinition = z.object({
   runId: z.string().min(1).optional(),
   /** A paid LangWatch models API call (ADR-252): a `langwatch_models` row, off the allowance. */
   billedAs: z.literal("model_call").optional(),
+  /** The gateway key that made the call, so its budgets are charged (ADR-270). */
+  virtualKeyId: z.string().min(1).optional(),
   /** The free budget hold standing for this spend, which its spend row releases once it counts. */
   holdId: z.string().min(1).optional(),
 });

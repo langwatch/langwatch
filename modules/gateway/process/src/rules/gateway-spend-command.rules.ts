@@ -42,7 +42,7 @@ export function pricedSpendCommandData(input: GatewayPricedSpend): Record<string
     metadata: input.metadata ?? "",
     admitted_at: 0,
     cost_nano_usd: input.costNanoUsd,
-    principal_user_id: "",
+    principal_user_id: input.principalUserId ?? "",
     team_id: input.teamId,
   };
 }

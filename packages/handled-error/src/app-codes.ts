@@ -352,6 +352,7 @@ export const APP_ERROR_CODES = [
   "evaluation_log_results_too_large",
   "evaluation_not_found",
   "evaluation_report_unavailable",
+  "evaluation_response_timeout",
   "evaluation_trace_not_evaluatable",
   "evaluator_config_error",
   "evaluator_deployed_label_protected",

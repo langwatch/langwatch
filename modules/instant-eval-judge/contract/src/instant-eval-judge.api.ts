@@ -46,6 +46,11 @@ export interface InstantEvalJudgeApi {
    */
   judgeScenario(input: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer>;
   /**
+   * One metered completion in the caller's JSON schema (ADR-004): one `judge` call filled when the
+   * schema fits, else one LLM call with the schema as its forced tool. Refusals are returned.
+   */
+  complete(input: InstantEvalJudgeCompletionCall): Promise<InstantEvalJudgeCompletionAnswer>;
+  /**
    * Whether this install's route table can answer a scenario judge: it names a turn decision
    * backend an enabled LLM backend can take. A run is refused before it starts where not.
    */
@@ -243,6 +248,8 @@ export interface InstantEvalJudgeCall extends InstantEvalClassification {
   readonly billedAs?: InstantEvalBilledAs;
   /** The public model id the spend row names, routed or not; absent, the judge's own name. */
   readonly spendModel?: string;
+  /** The gateway key that made the call, so its spend charges that key's budgets (ADR-270). */
+  readonly virtualKeyId?: string;
 }
 
 /** How a judge call is billed when it is not in-platform Instant Evals (ADR-252). */
@@ -257,6 +264,8 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requestId: string;
   /** Input tokens the classifier billed for. Zero records nothing. */
   readonly inputTokens: number;
+  /** Output tokens the classifications reported: stored on the row, never priced. */
+  readonly outputTokens?: number;
   /** The summed cost of routed calls, priced for the routed tokens instead of the rate. */
   readonly costNanoUsd?: number;
   /** The input tokens `costNanoUsd` covers; absent or zero, the spend is unrouted. */
@@ -482,3 +491,46 @@ export const INSTANT_EVAL_CLASSIFIER_LIMITS: InstantEvalClassifierLimits = {
   retryBytesPerInputToken: 1.5,
   requestOverheadTokens: 200,
 };
+
+// A completion in the caller's own JSON schema (ADR-004).
+/** The LangWatch model a completion is asked of, by its job: Instant has no LLM leg. */
+export type InstantEvalCompletionJob = "instant" | "evals" | "judge";
+
+export interface InstantEvalJudgeCompletionCall {
+  readonly projectId: string;
+  readonly job: InstantEvalCompletionJob;
+  /** The public model id the spend row names. */
+  readonly spendModel: string;
+  /** The caller's system, developer or `instructions` text, as one block. */
+  readonly instructions: string;
+  /** The other turns, one per line as "role: text". */
+  readonly transcript: string;
+  /** The caller's `json_schema`: its name and the schema itself, parsed. */
+  readonly schema: Readonly<{ name: string; schema: unknown }>;
+  readonly requestKey?: string;
+  readonly signal?: AbortSignal;
+  /** The gateway key that made the call, so its spend row names that key (ADR-270, ADR-271). */
+  readonly virtualKeyId?: string;
+  readonly billedAs?: InstantEvalBilledAs;
+  /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
+  readonly isInstantRouted?: boolean;
+}
+
+/** Why a charged completion has no answer: nothing writable, or written outside the schema. */
+export type InstantEvalCompletionIncompleteReason = "decision_unwritable" | "answer_not_in_schema";
+
+/** Refusals that charge nothing: Instant cannot write it, no LLM is here, or none can take it. */
+export type InstantEvalCompletionRefusalCode =
+  | InstantEvalJudgeRefusalCode
+  | "schema_needs_llm"
+  | "llm_unavailable"
+  | "schema_unusable";
+
+type Spent = Readonly<{ inputTokens: number; outputTokens: number; priceUsd: number }>;
+
+export type InstantEvalJudgeCompletionAnswer =
+  | (Spent & Readonly<{ outcome: "completed"; json: string; route: "decision" | "llm" }>)
+  | (Spent & Readonly<{ outcome: "incomplete"; reason: InstantEvalCompletionIncompleteReason }>)
+  | Readonly<{ outcome: "refused"; code: InstantEvalCompletionRefusalCode; message: string }>
+  /** The judge gave no answer and charged nothing, for the reason a System One call would give. */
+  | Readonly<{ outcome: "skipped"; reason: InstantEvalSkipReason }>;

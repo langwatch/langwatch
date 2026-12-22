@@ -24,7 +24,7 @@ export class RedisShareCacheRepository implements ShareCacheRepository {
     this.#redis = redis;
   }
 
-  async isNewViewing({
+  async hasViewing({
     shareId,
     viewerKey,
   }: {
@@ -32,20 +32,43 @@ export class RedisShareCacheRepository implements ShareCacheRepository {
     viewerKey: string;
   }): Promise<boolean> {
     if (!this.#redis) {
-      return true;
+      return false;
     }
 
     try {
-      const key = `${VIEW_KEY_PREFIX}${shareId}:${viewerKey}`;
-      const result = await this.#redis.set(key, "1", "EX", VIEW_WINDOW_SECONDS, "NX");
-
-      return result === "OK";
+      return (await this.#redis.get(`${VIEW_KEY_PREFIX}${shareId}:${viewerKey}`)) !== null;
     } catch (error) {
       logger.warn(
         { shareId, error },
         "share view dedupe unavailable; counting this open as a new viewing",
       );
-      return true;
+      return false;
+    }
+  }
+
+  async recordViewing({
+    shareId,
+    viewerKey,
+  }: {
+    shareId: string;
+    viewerKey: string;
+  }): Promise<void> {
+    if (!this.#redis) {
+      return;
+    }
+
+    try {
+      await this.#redis.set(
+        `${VIEW_KEY_PREFIX}${shareId}:${viewerKey}`,
+        "1",
+        "EX",
+        VIEW_WINDOW_SECONDS,
+      );
+    } catch (error) {
+      logger.warn(
+        { shareId, error },
+        "share view dedupe unavailable; this viewer's refresh will count as a new viewing",
+      );
     }
   }
 

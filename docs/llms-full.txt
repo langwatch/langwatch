@@ -5880,6 +5880,10 @@ The body is an OpenAI [Chat Completions](https://platform.openai.com/docs/api-re
 
 Point any OpenAI SDK at the gateway: set the base URL to `https://gateway.langwatch.ai/v1` and the API key to the virtual key. The key also works in an `x-api-key` header.
 
+## LangWatch models
+
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash
@@ -6062,7 +6066,7 @@ Budgets are checked before the call; a key over its budget answers `402 budget_e
 
 The trace span records the model, provider, status, latency, token usage and cost. It never records the `input`, the `questions` or the `answers`.
 
-Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
+Guardrails are separate from tracing. When the key has guardrails, the request body goes to the guardrail check and its evaluator can record what it scores. For private input, use a key without guardrails. A virtual key calling a LangWatch model skips its own guardrails: do not rely on them for those calls. See [Guardrails boundaries](/ai-gateway/guardrails#boundaries).
 
 ## End-user attribution
 
@@ -6169,7 +6173,7 @@ How it differs from an OpenAI model:
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
 - **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
-- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
+- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
 
 ---
 
@@ -6571,9 +6575,15 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |
 | `policy_violation` | 403 | The request content matched a deny rule in the key's policy rules. | Change the request, or change the policy rule. |
-| `model_not_allowed` | 400 | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key names a LangWatch model on `/v1/systemone` or `/v1/decisions`, or calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own. | Send a model the key allows, or widen the key. For LangWatch models and `/v1/pii/*`, use a project-bound LangWatch API key. |
-| `operation_unsupported` | 400 | With a LangWatch API key: a LangWatch model named on `/v1/chat/completions`, a System One or Decisions call that asked to stream, a call that sent an `Idempotency-Key` header, or a score question on Decisions. | Call the route your model answers on, listed on [Models](/ai-gateway/api/models#langwatch-models), without `stream` or `Idempotency-Key`. On Decisions, ask `predicate` or `choice` questions. |
-| `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) or [PII](/ai-gateway/api/pii) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
+| `model_not_allowed` | 400 | The model is outside the key's allowlist, or its provider access or routing policy leaves the model's provider out of the chain. Also: a virtual key without LangWatch models switched on names a LangWatch model on `/v1/systemone` or `/v1/decisions`, or any virtual key calls `/v1/pii/*`, or a LangWatch API key names a model that is not a LangWatch model on a chat or decisions call, or calls any route other than its own. | Send a model the key allows, or widen the key. For LangWatch models and `/v1/pii/*`, use a project-bound LangWatch API key. |
+| `operation_unsupported` | 400 | With a LangWatch API key: a LangWatch model named on `/v1/messages`, a System One, Decisions, chat completions or Responses call that asked to stream, a call that sent an `Idempotency-Key` header, or a score question on Decisions. | Call the route your model answers on, listed on [Models](/ai-gateway/api/models#langwatch-models), without `stream` or `Idempotency-Key`. On Decisions, ask `predicate` or `choice` questions. |
+| `json_schema_required` | 400 | A chat completions or Responses call to a LangWatch model asked for no JSON schema. | Send `response_format` (chat) or `text.format` (Responses) of type `json_schema`. |
+| `json_schema_too_large` | 400 | The JSON schema on a chat completions or Responses call to a LangWatch model is over a [size limit](/ai-gateway/langwatch-models#json-schema-limits): more than 500 values (a `$ref` counted as a copy of what it points to), nested more than 128 levels deep, or longer than 64 KiB. The call is not charged. | Send a smaller schema; `message` names the limit it broke. |
+| `json_schema_unsupported` | 400 | The JSON schema refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`: each part made of ASCII letters, digits, `_`, `.` and `-`, or the `~0` and `~1` escapes, and never just `.` or `..`) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level. The call is not charged. | Write the schema out without recursion, and point each `$ref` at `#/$defs/...`. |
+| `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
+| `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
+| `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. | Retry later, or send a schema one decision can answer. |
+| `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -7573,7 +7583,7 @@ A model from a provider that has an [instance handle](/ai-gateway/model-naming#i
   for your organization, and the prices and shapes may still change.
 </Note>
 
-LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key never lists them, since it cannot call them.
+LangWatch hosts models of its own. A LangWatch API key that holds `models:call` lists them and only them, since it cannot call a provider model. A virtual key lists them beside its own models once [LangWatch models are switched on](/ai-gateway/virtual-keys#langwatch-models) for it and its scopes reach its trace project, PII models aside. A listed model can still be refused when your organisation does not have LangWatch models.
 
 ```bash
 curl https://gateway.langwatch.ai/v1/models \
@@ -7619,6 +7629,21 @@ curl https://gateway.langwatch.ai/v1/models \
       }
     },
     {
+      "id": "langwatch/judge-preview",
+      "object": "model",
+      "created": 0,
+      "owned_by": "langwatch",
+      "pricing": {
+        "is_average": true,
+        "input_per_1m_tokens_usd": 0.24,
+        "output_per_1m_tokens_usd": 0,
+        "tiers": [
+          { "below_input_tokens": 8000, "input_per_1m_tokens_usd": 0.24, "pricing_version": "2026-11-27.prod-1" },
+          { "input_per_1m_tokens_usd": 1.57, "charged_from": "2027-01-01" }
+        ]
+      }
+    },
+    {
       "id": "langwatch/pii-redaction-1",
       "object": "model",
       "created": 0,
@@ -7631,9 +7656,10 @@ curl https://gateway.langwatch.ai/v1/models \
 
 | Model                       | Called on                                                                       | Price, in US dollars                                         |
 | --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | 0.0546 per 1M input tokens. Output tokens are free.          |
+| `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | 0.0546 per 1M input tokens. Output tokens are free.          |
 | `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | The older name of `langwatch/instant-preview`, at its price. |
-| `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | On average 0.37 per 1M input tokens, output included.        |
+| `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | On average 0.37 per 1M input tokens, output included.        |
+| `langwatch/judge-preview`   | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) | On average 0.24 per 1M input tokens, output included, for a call under 8,000 input tokens. From 1 January 2027, a call of 8,000 input tokens or more is charged 1.57 per 1M. |
 | `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii)                                    | 0.50 per 1M characters, counted as UTF-16 code units.        |
 
 PII Redaction 1 is charged exactly its listed price, except where it is included for your organization or self-hosted, where `usage.cost_usd` is `0`.
@@ -7648,7 +7674,8 @@ The `pricing` object holds only the prices its unit has, and an explicit `0` sta
 | `output_per_1m_tokens_usd` | US dollars per 1M output tokens.                                                       |
 | `per_1m_characters_usd`    | US dollars per 1M characters of text, for the PII model, counted as UTF-16 code units. |
 | `is_average`               | `true` when the prices are an average of per-call charges rather than a fixed rate.    |
-| `pricing_version`          | Present on an average: the version of the judge pricing the average was taken from.    |
+| `pricing_version`          | Present on an average without tiers: the version of the judge pricing the average was taken from. A tiered average carries it on each tier instead. |
+| `tiers`                    | Present when the price depends on the call's size. Each tier has `input_per_1m_tokens_usd`, and every tier but the last has `below_input_tokens`: the tier covers calls under that many input tokens. A tier carries `pricing_version` when it is an average, or `charged_from`, the date it starts to be charged. The first tier is the headline price above. |
 
 ## Incomplete discovery
 
@@ -8196,6 +8223,10 @@ The body is an OpenAI [Responses](https://platform.openai.com/docs/api-reference
 
 Codex CLI and opencode send this shape; see [OpenAI Codex](/coding-agents/openai-codex).
 
+## LangWatch models
+
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`text.format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash
@@ -8307,14 +8338,14 @@ Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-One route, two callers. The key decides which one answers:
+One route, two callers. The key and the model you name decide which one answers:
 
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
-A virtual key cannot call a LangWatch model: a body naming a `langwatch/*` model with a virtual key answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
+A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
 ## With a LangWatch API key
 
@@ -8424,9 +8455,9 @@ A charged refusal:
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
-| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                                                                      |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key without LangWatch models switched on named a `langwatch/*` model.                                                                                      |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
@@ -8436,7 +8467,9 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 ## With a virtual key
 
-A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
+
+Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
 
 ### Request
 
@@ -8477,7 +8510,7 @@ Only a TypeSafe provider. The call goes to the provider's base URL, written with
 
 ### Metering and tracing
 
-Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+Budgets and rate limits on the key are checked before the call; a virtual key's own rate limits do not apply to LangWatch models calls. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
 
 ### Errors
 
@@ -12120,12 +12153,13 @@ tag: "Preview"
 
 ## What they are
 
-LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them.
+LangWatch models are models LangWatch runs for you, named `langwatch/...`. You need no provider account and no virtual key: a LangWatch API key calls them. A [virtual key](/ai-gateway/virtual-keys#langwatch-models) can call System One and Decisions models too once you switch LangWatch models on for it, with its budget as the limit; PII Redaction stays on LangWatch API keys.
 
 | Model                       | What it does                                                               | Call it on                                                                        |
 | --------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
-| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) |
+| `langwatch/instant-preview` | Answers yes or no, category and, on System One, score questions, quickly.  | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/evals-preview`   | Answers the same questions with a large language model, at a higher price. | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
+| `langwatch/judge-preview`   | Judges a conversation with a large language model, and answers in your JSON schema. | [Chat completions](/ai-gateway/api/chat-completions), [Responses](/ai-gateway/api/responses) |
 | `langwatch/pii-redaction-1` | Finds and redacts personal data in a text.                                 | [PII detect and redact](/ai-gateway/api/pii)                                      |
 
 ## Get a key
@@ -12163,13 +12197,99 @@ The answer holds a verdict for each question the model answered, and what the ca
 }
 ```
 
+## From any OpenAI client
+
+Instant, Evals and Judge also answer `POST /v1/chat/completions` and `POST /v1/responses`, so an OpenAI SDK pointed at the gateway can call them. Each call must ask for a JSON schema (`response_format` on chat, `text.format` on Responses), and the answer is JSON in that schema:
+
+```python
+import os
+
+from openai import OpenAI
+
+client = OpenAI(base_url="https://gateway.langwatch.ai/v1", api_key=os.environ["LANGWATCH_API_KEY"])
+answer = client.chat.completions.create(
+    model="langwatch/evals-preview",
+    messages=[
+        {"role": "system", "content": "Did the agent resolve the issue?"},
+        {"role": "user", "content": "My parcel never arrived."},
+        {"role": "assistant", "content": "I have sent a new one, it arrives Friday."},
+    ],
+    response_format={
+        "type": "json_schema",
+        "json_schema": {
+            "name": "verdict",
+            "schema": {
+                "type": "object",
+                "properties": {"resolved": {"type": "boolean"}},
+                "required": ["resolved"],
+            },
+        },
+    },
+)
+```
+
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+
+The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
+
+A call without a JSON schema answers `400 json_schema_required`; streaming and `Idempotency-Key` are refused with `400 operation_unsupported`. A refused call is not charged.
+
+### JSON schema limits
+
+Your schema is checked on LangWatch's servers, so it has size limits. A schema over one is refused with `400 json_schema_too_large` before anything is charged, and `message` names the limit:
+
+| Limit | Most allowed |
+| ----- | ------------ |
+| Values: every object, array, string, number, true, false and null in the schema counts once; property names do not. A `$ref` counts as a copy of what it points to. | 500 |
+| Nesting: each object or array inside another is one level, so a property inside `properties` is two. | 128 levels |
+| Size of the schema as JSON | 64 KiB |
+
+A schema that refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`: each part made of ASCII letters, digits, `_`, `.` and `-`, or the `~0` and `~1` escapes, and never just `.` or `..`) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level is refused with `400 json_schema_unsupported`.
+
 To see which models your key can call, and their prices, send `GET /v1/models` with the same key. See [Models](/ai-gateway/api/models#langwatch-models).
+
+## From the LangWatch SDK
+
+The OpenAI SDK covers chat. For the rest, the LangWatch SDKs have a small `models` helper that uses the same `LANGWATCH_API_KEY`:
+
+<CodeGroup>
+
+```python Python
+import langwatch
+
+langwatch.models.list()  # each model with its pricing
+langwatch.models.decide(
+    "langwatch/instant-preview",
+    "Where is my order? It was due on Monday.",
+    [{"type": "predicate", "name": "is_urgent", "instructions": "The customer is waiting on a late order."}],
+)
+langwatch.models.pii.detect("Write to ada@example.com")  # entities with type, start and end
+langwatch.models.pii.redact("Write to ada@example.com")  # {"text": "Write to <EMAIL_ADDRESS>", ...}
+```
+
+```typescript TypeScript
+import { LangWatch } from "langwatch";
+
+const langwatch = new LangWatch();
+await langwatch.models.list();
+await langwatch.models.decide({
+  model: "langwatch/instant-preview",
+  state: "Where is my order? It was due on Monday.",
+  questions: [{ type: "predicate", name: "is_urgent", instructions: "The customer is waiting on a late order." }],
+});
+await langwatch.models.pii.detect({ text: "Write to ada@example.com" });
+await langwatch.models.pii.redact({ text: "Write to ada@example.com" });
+```
+
+</CodeGroup>
+
+The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper calls `https://gateway.langwatch.ai` when your endpoint is LangWatch Cloud and `http://localhost:5563` for a local endpoint on `localhost` or `127.0.0.1` with no path, such as `http://localhost:5560`; on a self-hosted install it refuses rather than send your key elsewhere, so set `LANGWATCH_GATEWAY_URL` to your gateway's URL. A refused call raises an error with the gateway's `code` (for example `credits_exhausted`) and `status`. A charged call is never retried by the helper.
 
 ## Prices and credits
 
 Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One or Decisions call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
+On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
 ## When a call fails
 
@@ -12180,7 +12300,7 @@ Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a 
 | `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
 | `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
 | `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
-| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key cannot call them: use a LangWatch API key. |
+| `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key calls them only with LangWatch models switched on and a trace project it reaches. |
 | `credits_required`  | 402    | Buy [prepaid credits](/pricing/prepaid-credits) on Plan & billing, then retry.                                |
 
 ## Next steps
@@ -13770,6 +13890,57 @@ curl https://gateway.langwatch.ai/v1/chat/completions \
 
 ---
 
+# FILE: ./ai-gateway/providers/mistral.mdx
+
+---
+title: Mistral
+description: Add a Mistral API key under Settings, Model Providers and call Mistral models through the LangWatch AI Gateway, on Mistral's EU endpoint by default.
+sidebarTitle: Mistral
+---
+
+## Add the credential
+
+Open **Settings > Model Providers**, click **Add Model Provider** and select **Mistral**. Give the row a name, pick the organization, team or project it belongs to, and fill in:
+
+| Field | Value |
+|---|---|
+| `MISTRAL_API_KEY` | Your Mistral API key from console.mistral.ai. |
+| `MISTRAL_BASE_URL` | Optional. Leave it empty to use Mistral's EU endpoint. |
+
+Save the row. Every virtual key whose scope can see the row can now dispatch to it, unless the key restricts its providers. See [Virtual keys](/ai-gateway/virtual-keys#create-a-virtual-key).
+
+## Where calls go
+
+The gateway sends Mistral calls to `https://api.eu.mistral.ai`, so prompts and completions are processed in the EU. Mistral bills its EU endpoint at list price plus 10 percent, and LangWatch costs for Mistral 5 Nano and Mistral 5 Flash use that rate.
+
+To send calls somewhere else, such as Mistral's global endpoint `https://api.mistral.ai` or a proxy in front of it, set `MISTRAL_BASE_URL` on the row.
+
+## Model names
+
+Write `mistral/<model>`, for example `mistral/mistral-5-nano`, `mistral/mistral-5-flash` or `mistral/mistral-large-2512`. The gateway does not infer Mistral from a bare name.
+
+## Send a request
+
+```bash
+curl https://gateway.langwatch.ai/v1/chat/completions \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "mistral/mistral-5-nano",
+    "messages": [{"role": "user", "content": "Say hi in one word"}]
+  }'
+```
+
+## Endpoints
+
+| Endpoint | Served |
+|---|---|
+| `POST /v1/chat/completions` | Yes |
+| `POST /v1/messages` | Yes, translated |
+| `GET /v1/models` | Yes, from Mistral's EU catalog, or from `<MISTRAL_BASE_URL>/v1/models` when a base URL is set |
+
+---
+
 # FILE: ./ai-gateway/providers/openai-account.mdx
 
 ---
@@ -13925,6 +14096,7 @@ Model names are `provider/model`. The provider segment is the id in the first co
 | [xAI](/ai-gateway/providers/xai)                                           | `xai`          | API key                                       | Chat, Messages, models                                                                 |
 | [Groq](/ai-gateway/providers/groq)                                         | `groq`         | API key                                       | Chat, Messages, models                                                                 |
 | [Cerebras](/ai-gateway/providers/cerebras)                                 | `cerebras`     | API key                                       | Chat, Messages, models                                                                 |
+| [Mistral](/ai-gateway/providers/mistral)                                   | `mistral`      | API key, optional base URL                    | Chat, Messages, models                                                                 |
 | [DeepSeek](/ai-gateway/providers/deepseek)                                 | `deepseek`     | API key                                       | Chat, Messages, models                                                                 |
 | [Doubleword](/ai-gateway/providers/doubleword)                             | `doubleword`   | API key                                       | Chat, Messages, embeddings, models                                                     |
 | [Voyage AI](/ai-gateway/providers/voyage)                                  | `voyage`       | API key                                       | Embeddings only                                                                        |
@@ -16976,11 +17148,22 @@ Open the key from the list and click **Edit**. Ownership is read-only after crea
 
 The drawer also shows a **Cache control** section. The gateway does not read it: caching is set by [cache rules](/ai-gateway/cache-control), which match on model, key or tag.
 
-The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime`, `guardrailAttachments` and `traceContent`. Model aliases are set on the routing policy, not on the key.
+The same settings are the `config` object on the API (`PATCH /api/gateway/v1/virtual-keys/:id`) and in `vk update <id> --config-json`: `modelsAllowed`, `providersAllowed`, `rateLimits`, `fallback`, `realtime`, `guardrailAttachments`, `traceContent` and `langwatchModels`. Model aliases are set on the routing policy, not on the key.
 
 `traceContent` decides whether the key's traces keep message bodies. `content`, the default, keeps the prompt and the answer. `structural` keeps timings, token usage, cost, status and model, but never a prompt or an answer: use it for a key whose calls carry personal data. It does not remove the end-user id, the session id (read from a session header or a Responses request's `prompt_cache_key`) or the `X-LangWatch-Metadata` values a client sends, so keep personal data out of those.
 
 System One calls (`POST /v1/systemone`) never carry their state or answers in a message body in a trace, whatever the setting. The `X-LangWatch-Metadata` header is still recorded, so never send state or answers in it. Set it in the `config` object on the API or with `vk update <id> --config-json`; the drawer does not show it. See [Model aliases](/ai-gateway/model-aliases).
+
+## LangWatch models
+
+A virtual key can also call [LangWatch models](/ai-gateway/langwatch-models) on `/v1/systemone` and `/v1/decisions`. It is off on every key until you tick **Let this key call LangWatch models** in the key's edit drawer, or set `langwatchModels: true` in the `config` object on the API.
+
+- **Who pays:** your organisation, as for a LangWatch API key: prepaid credits first, then the monthly bill or your licence.
+- **The key's budget is a limit:** each call's price counts against the key's budgets that are not limited to one provider, and once such a blocking budget is spent, calls answer `402 budget_exceeded` before any model runs. A budget limited to one provider does not count these calls. A `warn` budget never refuses.
+- **The limit is not instant:** the spend is recorded after each call and reaches the gateway's cached copy later, both in the background, so calls can pass the limit until the new spend reaches the gateway.
+- **Your organisation needs LangWatch models:** where it has none, the checkbox is not shown and a switched-on key's calls answer `400 model_not_allowed`.
+- **The key needs a trace project it reaches:** that project carries the calls. A key whose ownership no longer reaches it is offered no LangWatch models.
+- **Not included:** PII checks (`/v1/pii/*`) stay on LangWatch API keys. The key's own rate limits, guardrails, policy rules and allowed-models list do not apply to these calls.
 
 Guardrails and cache rules attach to keys from their own pages. See [Guardrails](/ai-gateway/guardrails) and [Cache control](/ai-gateway/cache-control).
 
@@ -37849,6 +38032,10 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### Language Detection
+
+`lingua/language_detection` is off by default on `npx @langwatch/server`, as its language models take about 95MB. Set `LANGWATCH_ENABLE_LINGUA=true` and restart to turn it on. Until then the evaluator picker marks it unavailable, and an evaluation or evaluate API call returns `status: "error"` with that instruction.
+
 ### PII Detection
 
 `presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
@@ -44577,6 +44764,8 @@ The estimate counts the rows exactly, measures the text of fifty rows spread acr
 
 Without a paid plan, your organization can spend 1 USD on Instant Evals in total, across all of its projects. Run `estimate` to see what is left, as `freeBudgetRemainingUsd`. Once you pass the budget, a new run or a judged `langwatch query` is refused with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd`, until you upgrade the organization. If a run is under way when the budget runs out, it stops there and you keep the verdicts it wrote.
 
+An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
+
 A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
 ## Where the spend shows up
@@ -46156,7 +46345,7 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
@@ -81752,6 +81941,12 @@ offered wherever those are.
    that connection, so the button shows only on the break-glass sign-in there.
 4. Until Anthropic approves the app, only its test users (at most 10) can sign
    in; everyone else is told the Claude sign-in didn't complete.
+
+The release flag `release_sign_in_with_claude` is on by default on a self-hosted
+installation. To hold Claude back while it is mounted, set
+`RELEASE_SIGN_IN_WITH_CLAUDE=0` and restart: the button and the "Connect" menu
+item go, and a Claude sign-in or link is refused. Accounts already linked keep
+their Claude row.
 
 Keep one Claude OAuth app for the life of the installation. Claude gives each
 app a different user id for the same person, so after a switch to a new app

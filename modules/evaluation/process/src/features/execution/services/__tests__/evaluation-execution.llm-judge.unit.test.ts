@@ -341,6 +341,31 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the judge answers a label outside its categories", () => {
+      /** @scenario A label outside the categories records which field the judge got wrong */
+      it("records a no-verdict error naming the label field, not the judged content", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage:
+              'The judge model returned no verdict the tool schema accepts (label: Invalid option: expected one of "solved"|"unsolved")',
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result).toMatchObject({ status: "error" });
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_no_verdict");
+        expect(result.error).toContain(
+          'What the judge got wrong: label: Invalid option: expected one of "solved"|"unsolved".',
+        );
+        expect(result.error).toMatch(/\(reference evaluation_\w+\)$/);
+      });
+    });
+
     describe("when a queued run's judge account is out of credit", () => {
       /** @scenario "An out of credit judge is not retried" */
       it("records an out of credit error at once instead of handing it back to the queue", async () => {

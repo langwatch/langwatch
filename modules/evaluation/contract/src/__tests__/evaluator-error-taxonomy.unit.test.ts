@@ -61,6 +61,10 @@ const CASES = [
     "evaluator_no_verdict",
   ],
   ['500 {"detail":"Internal Server Error"}', "evaluator_internal_error"],
+  [
+    "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
+    "evaluator_free_evals_used_up",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
 ] as const;
