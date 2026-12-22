@@ -170,10 +170,12 @@ sugar over a run plan, and creates or joins the plan `<suite name> <target name>
 
 ### Model Providers (requires API key)
 
-| Tool                            | Description                     |
-| ------------------------------- | ------------------------------- |
-| `platform_list_model_providers` | List configured model providers |
-| `platform_set_model_provider`   | Configure a model provider      |
+| Tool                            | Description                                     |
+| ------------------------------- | ----------------------------------------------- |
+| `platform_list_model_providers` | List configured model providers                 |
+| `platform_set_model_provider`   | Configure a model provider                      |
+| `platform_list_models`          | List LangWatch models, their jobs and prices    |
+| `platform_get_credits`          | Read credits, auto top-up and its monthly limit |
 
 ## Output Formats
 

@@ -1303,6 +1303,32 @@ function registerModelProviderTools(server: McpServer): void {
       };
     }),
   );
+
+  server.tool(
+    "platform_list_models",
+    "List the models LangWatch hosts (langwatch/...) that this API key can call through the LangWatch gateway: each model's id, what it does, which routes answer it, and its price. The key must be bound to one project and hold models:call. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    {},
+    withToolLogging("platform_list_models", async () => {
+      requireApiKey();
+      const { handleListLangWatchModels } = await import("./tools/list-langwatch-models.ts");
+      return {
+        content: [{ type: "text", text: await handleListLangWatchModels() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_credits",
+    "Read the organization's prepaid credits that pay for LangWatch models: the balance, who pays, auto top-up with its amount and threshold, and the monthly auto top-up limit. Needs the organization:view permission at the organization.",
+    {},
+    withToolLogging("platform_get_credits", async () => {
+      requireApiKey();
+      const { handleGetCredits } = await import("./tools/get-credits.ts");
+      return {
+        content: [{ type: "text", text: await handleGetCredits() }],
+      };
+    }),
+  );
 }
 
 // --- Platform Agent Tools (require API key) ---

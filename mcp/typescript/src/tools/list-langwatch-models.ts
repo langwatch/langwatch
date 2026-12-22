@@ -1,0 +1,59 @@
+import {
+  type LangWatchModel,
+  type LangWatchModelPricing,
+  listLangWatchModels,
+} from "../langwatch-api-models.ts";
+
+/** What each LangWatch model family does and the gateway routes that answer it. */
+const JOBS: { prefix: string; job: string }[] = [
+  {
+    prefix: "langwatch/pii-",
+    job: "Finds and redacts personal data. Routes: /v1/pii/detect, /v1/pii/redact",
+  },
+  {
+    prefix: "langwatch/judge-",
+    job: "Judges a conversation and answers in your JSON schema. Routes: /v1/chat/completions, /v1/responses",
+  },
+  {
+    prefix: "langwatch/",
+    job: "Answers yes or no, choice and score questions. Routes: /v1/systemone, /v1/decisions, /v1/chat/completions, /v1/responses",
+  },
+];
+
+const usd = (value: number): string => `$${Number(value.toFixed(4))}`;
+
+function priceOf(pricing: LangWatchModelPricing | undefined): string {
+  if (!pricing) return "not listed";
+  const average = pricing.is_average ? " (average)" : "";
+  if (pricing.per_1m_characters_usd !== undefined) {
+    return `${usd(pricing.per_1m_characters_usd)} per 1M characters${average}`;
+  }
+  const tiered = (pricing.tiers?.length ?? 0) > 1 ? " (lowest tier)" : "";
+  const output = pricing.output_per_1m_tokens_usd ?? 0;
+  const outputText = output === 0 ? "output free" : `${usd(output)} per 1M output tokens`;
+  return `${usd(pricing.input_per_1m_tokens_usd ?? 0)} per 1M input tokens${tiered}, ${outputText}${average}`;
+}
+
+const jobOf = (model: LangWatchModel): string =>
+  JOBS.find(({ prefix }) => model.id.startsWith(prefix))?.job ?? "Not described.";
+
+/** Handles platform_list_models: each LangWatch model the key can call, its job and price. */
+export async function handleListLangWatchModels(): Promise<string> {
+  const models = (await listLangWatchModels()).filter(({ id }) => id.startsWith("langwatch/"));
+  if (models.length === 0) {
+    return "This key can call no LangWatch models. A key must be bound to one project and hold models:call.";
+  }
+  const lines = [`# LangWatch models (${models.length})\n`];
+  for (const model of models) {
+    lines.push(
+      `## ${model.id}`,
+      `**Does**: ${jobOf(model)}`,
+      `**Price**: ${priceOf(model.pricing)}`,
+      "",
+    );
+  }
+  lines.push(
+    "Call them through the LangWatch gateway with the same API key; every answer reports its cost in usage.cost_usd.",
+  );
+  return lines.join("\n");
+}
