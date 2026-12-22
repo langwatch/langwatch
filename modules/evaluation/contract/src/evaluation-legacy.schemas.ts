@@ -101,7 +101,7 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
     ),
 });
 export interface EvaluationInputSchema extends Named<typeof evaluationInputSchemaDefinition> {}
@@ -164,7 +164,9 @@ const evaluateResponseSchemaDefinition = z.union([
     passed: z
       .boolean()
       .optional()
-      .describe("Always true in guardrail mode, so a failure does not block"),
+      .describe(
+        "In guardrail mode, true so a failure does not block; false for PII detection, which never lets an unchecked text through",
+      ),
   }),
 ]);
 export interface EvaluateResponseSchema extends Named<typeof evaluateResponseSchemaDefinition> {}

@@ -1584,7 +1584,7 @@ langevals:
 # README. Sizing and measured memory: docs/self-hosting/configuration/sizing-and-scaling.mdx
 ## @section PII redaction model service
 piiRedactionModel:
-  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it.
+  ## @param piiRedactionModel.enabled [default: false] Deploy the PII redaction model (Deployment, Service and PDB) and point the app and workers at it. Strict redaction and the PII Detection evaluator and guardrail use it only with an Enterprise license.
   enabled: false
 
   # Like enabled, it forces release_pii_redaction_model_enabled: Strict

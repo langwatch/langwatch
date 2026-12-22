@@ -73,6 +73,7 @@ import {
   stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
   parseDispatchSettings,
@@ -322,7 +323,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: evaluationInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. Check `passed` and let the request through when it is true.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that could not run answers `passed: false`. Check `passed` and let the request through when it is true.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -869,7 +870,7 @@ async function runAndReport({
     costId,
   });
 
-  return answer(publishedResult({ result, isGuardrail }), 200);
+  return answer(publishedResult({ result, isGuardrail, checkType }), 200);
 }
 
 const STOPPED = Symbol("the request ended before the run finished");
@@ -1012,9 +1013,11 @@ function verdictOf(
 function publishedResult({
   result,
   isGuardrail,
+  checkType,
 }: {
   result: SingleEvaluationResult;
   isGuardrail: boolean;
+  checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
     const { kind, hint, message } = evaluatorFailureOf(result.details);
@@ -1025,7 +1028,7 @@ function publishedResult({
       kind,
       hint,
       details: message,
-      ...(isGuardrail ? { passed: true } : {}),
+      ...(isGuardrail ? { passed: guardrailPassesWhenUnrun({ evaluatorType: checkType }) } : {}),
     };
   }
 

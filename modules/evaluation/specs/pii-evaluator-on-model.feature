@@ -270,6 +270,32 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
+  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+
+    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
+    judge outage does not block the caller's traffic. A PII check that did not run has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop.
+
+    @integration
+    Scenario: A PII guardrail on a deployment without the model does not pass
+      Given a self-hosted deployment that names no PII model
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say the deployment has no PII model configured
+
+    @integration
+    Scenario: A PII guardrail refused for its plan does not pass
+      Given a self-hosted organization without an Enterprise licence
+      When the guardrails API checks a text with PII detection
+      Then the answer has the error status and passed is false
+      And the details say PII detection needs an Enterprise licence
+
+    @integration
+    Scenario: Another evaluator's guardrail that errors still passes
+      Given an exact match guardrail whose evaluator errors
+      When the guardrails API runs it
+      Then the answer has the error status and passed is true
+
   Rule: A check over 1,000 characters is cut into pieces that run at the same time
 
     The model's time grows with the length of a call, so a check is sent in pieces of at most 1,000

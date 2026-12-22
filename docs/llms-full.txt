@@ -38004,7 +38004,7 @@ The evaluators are grouped in the same five categories the platform shows:
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a result with `status: "error"` also has `passed: true`. To block the request when the check could not run, read `status` as well as `passed`.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint, a missing plan or licence, or a model failure, returns `status: "error"` with `passed: false`, so the text is never let through unchecked. Other evaluators that error return `passed: true`.
 
 ### API Keys & Secrets Detection
 
@@ -81552,7 +81552,7 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio. It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
+The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license. It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
 | Per replica | Value |
 | --- | --- |
