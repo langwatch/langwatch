@@ -27,7 +27,13 @@ const CANDIDATE = `(
   OR (EvaluationStatus = 'error' AND match(ifNull(EvaluationDetails, ''), {pattern:String}))
 )`;
 
-type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command">;
+type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command" | "insert">;
+
+/** The error texts a rewrite writes, as read back from the newest version. */
+type StoredTexts = Pick<ExperimentStoredErrorRow, "targetError" | "evaluationDetails">;
+
+const isSameText = (stored: unknown, written: unknown): boolean =>
+  JSON.stringify(stored) === JSON.stringify(written);
 
 /** A stored result as read, with the cell a verdict belongs to: its trace is its target's. */
 type ResultRead = ExperimentStoredErrorRow & {
@@ -247,16 +253,12 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
     if (latest[0]?.version !== row.version) return "replaced";
     signal.throwIfAborted();
     if (latest[0]?.inWeek !== 1) return "kept";
-    await this.client.command({
+    // The copy goes as an insert body: an error text can outgrow a statement's URL parameters.
+    const { rows: copies } = await this.client.query<Record<string, unknown>>({
       tenantId,
       signal,
       sql: `
-        INSERT INTO ${TABLE_NAME}
-        SELECT * REPLACE (
-          {targetError:Nullable(String)} AS TargetError,
-          {evaluationDetails:Nullable(String)} AS EvaluationDetails,
-          OccurredAt + toIntervalMillisecond(1) AS OccurredAt
-        )
+        SELECT * REPLACE (OccurredAt + toIntervalMillisecond(1) AS OccurredAt)
         FROM (
           SELECT *
           FROM ${TABLE_NAME}
@@ -267,50 +269,60 @@ export class ClickHouseExperimentStoredErrorRepository extends ExperimentStoredE
           LIMIT 1
         )
       `,
-      params: {
-        tenantId,
-        runId: row.runId,
-        projectionId: row.projectionId,
-        version: row.version,
-        targetError: row.targetError,
-        evaluationDetails: row.evaluationDetails,
-      },
+      params: { tenantId, runId: row.runId, projectionId: row.projectionId, version: row.version },
       // The one row the read named, at the version it was read: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
-    const { rows: written } = await this.client.query<{ n: string; latest: string }>({
+    const copy = copies[0];
+    if (copy === undefined) return "replaced";
+    signal.throwIfAborted();
+    await this.client.insert({
+      tenantId,
+      signal,
+      table: TABLE_NAME,
+      rows: [
+        {
+          ...copy,
+          TargetError: row.targetError,
+          EvaluationDetails: row.evaluationDetails,
+        },
+      ],
+      // Written before the read back below, which looks for it.
+      settings: { async_insert: 0 },
+    });
+    const { rows: newest } = await this.client.query<StoredTexts & { version: string }>({
       tenantId,
       signal,
       sql: `
         SELECT
-          countIf(
-            toUnixTimestamp64Milli(OccurredAt) = {next:Int64}
-            AND isNull(TargetError) = isNull({targetError:Nullable(String)})
-            AND ifNull(TargetError, '') = ifNull({targetError:Nullable(String)}, '')
-            AND isNull(EvaluationDetails) = isNull({evaluationDetails:Nullable(String)})
-            AND ifNull(EvaluationDetails, '') = ifNull({evaluationDetails:Nullable(String)}, '')
-          ) AS n,
-          toString(max(toUnixTimestamp64Milli(OccurredAt))) AS latest
+          toString(toUnixTimestamp64Milli(OccurredAt)) AS version,
+          TargetError AS targetError,
+          EvaluationDetails AS evaluationDetails
         FROM ${TABLE_NAME}
         WHERE TenantId = {tenantId:String}
           AND RunId = {runId:String}
           AND ProjectionId = {projectionId:String}
+          AND OccurredAt = (
+            SELECT max(OccurredAt)
+            FROM ${TABLE_NAME}
+            WHERE TenantId = {tenantId:String}
+              AND RunId = {runId:String}
+              AND ProjectionId = {projectionId:String}
+          )
       `,
-      // The copy this call wrote: a newer version and the texts it carries.
-      params: {
-        tenantId,
-        runId: row.runId,
-        projectionId: row.projectionId,
-        next: String(BigInt(row.version) + 1n),
-        targetError: row.targetError,
-        evaluationDetails: row.evaluationDetails,
-      },
+      params: { tenantId, runId: row.runId, projectionId: row.projectionId },
       // One key's versions: no time bound applies.
       SKIP_COLD_SCAN_CHECK: true,
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
-    return Number(written[0]?.n ?? 0) > 0 && written[0]?.latest === next ? "written" : "replaced";
+    const ownCopy = newest.some(
+      (stored) =>
+        stored.version === next &&
+        isSameText(stored.targetError, row.targetError) &&
+        isSameText(stored.evaluationDetails, row.evaluationDetails),
+    );
+    return ownCopy ? "written" : "replaced";
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {

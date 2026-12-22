@@ -306,6 +306,81 @@ describe("redactStoredErrorTexts", () => {
     expect(report.pendingErasureCheck).toBeNull();
     expect(report.rowsRewritten).toBe(1);
   });
+  it("passes a tenant the router cannot place, names it, and sweeps the tenants after it", async () => {
+    const rows = rowsOf(seed);
+    const findRows = rows.findRowsWithSecretShapedErrors.bind(rows);
+    rows.findRowsWithSecretShapedErrors = async (params) => {
+      if (params.tenantId !== "tenant_a") return findRows(params);
+      throw Object.assign(new Error('tenant "tenant_a" has no known organisation'), {
+        name: "UnknownTenantError",
+        tenantId: "tenant_a",
+      });
+    };
+
+    const report = await sweep(rows);
+
+    expect(report.tenantsSkipped).toBe(1);
+    expect(report.skippedTenants).toEqual(["tenant_a"]);
+    expect(report.rowsRewritten).toBe(1);
+    expect(rows.tables.tenant_a![0]!.text).toBe(LEAKED);
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+  });
+
+  it("drops a pending erasure check of a tenant the router can no longer place", async () => {
+    const rows = rowsOf(seed);
+    rows.eraseRows = async () => {
+      throw Object.assign(new Error("gone"), { name: "UnknownTenantError", tenantId: "tenant_a" });
+    };
+    const erasedOnlyOfTenantA = async ({
+      tenantId,
+      traceIds,
+    }: {
+      tenantId: string;
+      traceIds: string[];
+    }) => (tenantId === "tenant_a" ? traceIds : []);
+    const resumeFrom: StoredErrorRedactionReport = {
+      afterTenantId: "",
+      inTenant: { tenantId: "tenant_a", afterKey: "a1" },
+      tenants: 0,
+      rowsSeen: 2,
+      rowsRewritten: 0,
+      rowsKept: 0,
+      keptRows: [],
+      tenantsSkipped: 0,
+      skippedTenants: [],
+      pendingErasureCheck: {
+        tenantId: "tenant_a",
+        rows: [{ key: "a1", traceIds: ["trace_a1"] }],
+        writtenKeys: ["a1"],
+      },
+    };
+
+    const report = await redactStoredErrorTexts({
+      rows,
+      redact,
+      findErasedTraceIds: erasedOnlyOfTenantA,
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom,
+      save: async () => undefined,
+    });
+
+    expect(report.skippedTenants).toEqual(["tenant_a"]);
+    expect(report.pendingErasureCheck).toBeNull();
+    expect(rows.tables.tenant_b![0]!.text).toBe("[redacted] rejected");
+  });
+
+  it("fails on a routing refusal that names another tenant", async () => {
+    const rows = rowsOf(seed);
+    rows.findRowsWithSecretShapedErrors = async () => {
+      throw Object.assign(new Error("other"), {
+        name: "UnknownTenantError",
+        tenantId: "elsewhere",
+      });
+    };
+
+    await expect(sweep(rows)).rejects.toThrow("other");
+  });
 });
 
 describe("SECRET_SHAPED_TEXT_RE2", () => {
