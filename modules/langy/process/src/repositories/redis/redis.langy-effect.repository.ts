@@ -112,8 +112,8 @@ class LangyTurnDispatchEffect {
 
   /**
    * The handoff to dispatch, or none. Missing/expired is not recoverable by retrying this intent
-   * (the heartbeat-aware liveness subscriber terminalizes an abandoned turn), and a turn the user
-   * stopped already has its terminal on the record — dispatching would spend a worker for nothing.
+   * (the heartbeat-aware liveness subscriber terminalizes an abandoned turn), and a turn stopped or
+   * finished already has its terminal on the record: dispatching would run it again for nothing.
    */
   private async liveHandoff(turn: TurnRef): Promise<LangyTurnHandoff | undefined> {
     const { projectId, conversationId, turnId } = turn;
@@ -124,7 +124,10 @@ class LangyTurnDispatchEffect {
     }
     assertHandoffIdentity({ handoff: lookup.handoff, projectId, conversationId, turnId });
     if (await this.deps.handoffStore.isStopped({ conversationId, turnId })) {
-      logger.info(turn, "langy turn was stopped before dispatch; not starting the work");
+      logger.info(
+        turn,
+        "langy turn was stopped or finished before dispatch; not starting the work",
+      );
       return undefined;
     }
     return lookup.handoff;
