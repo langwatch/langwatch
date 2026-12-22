@@ -12,6 +12,7 @@ export const providerDefaultBaseUrls: Record<string, string> = {
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",
   cerebras: "https://api.cerebras.ai/v1",
+  mistral: "https://api.eu.mistral.ai/v1",
   doubleword: "https://api.doubleword.ai/v1",
 };
 

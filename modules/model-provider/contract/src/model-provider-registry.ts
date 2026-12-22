@@ -433,6 +433,20 @@ export const modelProviders = {
     keysSchema: z.object({ GROQ_API_KEY: z.string().min(1) }),
     enabledSince: Temporal.Instant.from("2023-01-01T00:00:00Z"),
   },
+  mistral: {
+    name: "Mistral",
+    type: "llm",
+    langySkipPermissionsModels: NO_SKIP_PERMISSIONS_MODELS,
+    apiKey: "MISTRAL_API_KEY",
+    endpointKey: "MISTRAL_BASE_URL",
+    keysSchema: z.object({
+      MISTRAL_API_KEY: z.string().min(1),
+      MISTRAL_BASE_URL: z.string().nullable().optional(),
+    }),
+    optionalKeys: ["MISTRAL_BASE_URL"],
+    enabledSince: Temporal.Instant.from("2026-12-22T00:00:00Z"),
+    blurb: "Calls go to Mistral's EU endpoint, api.eu.mistral.ai, unless you set another base URL.",
+  },
   voyage: {
     name: "Voyage AI",
     type: "llm",

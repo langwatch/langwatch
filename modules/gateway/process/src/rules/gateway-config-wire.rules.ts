@@ -327,6 +327,17 @@ export function resolvePolicySideOfBundle(
   };
 }
 
+/**
+ * Providers whose saved base URL the gateway consumes (mapProvider in bifrost.go): "custom" and
+ * "openai" take Bifrost's VLLM adapter, "anthropic" a derived provider for self-hosted
+ * /v1/messages, "mistral" replaces its EU default endpoint, "elevenlabs" pins realtime residency.
+ */
+const BASE_URL_PROVIDERS = ["custom", "openai", "anthropic", "mistral", "elevenlabs"] as const;
+
+function isBaseUrlProvider(provider: string): provider is (typeof BASE_URL_PROVIDERS)[number] {
+  return (BASE_URL_PROVIDERS as readonly string[]).includes(provider);
+}
+
 export function buildProviderSlot({
   mp,
   index,
@@ -340,18 +351,9 @@ export function buildProviderSlot({
 }): ProviderSlot {
   const credentials = assembly.buildCredentials(mp, credentialReader);
   const customKeys = credentialReader.readCustomKeys(mp.customKeys);
-  // Base-URL override the gateway consumes (mapProvider in bifrost.go):
-  // "custom"/"openai" route to Bifrost's VLLM adapter; "anthropic" derives
-  // a custom provider for self-hosted /v1/messages; "elevenlabs" needs it
-  // for realtime session residency. Registry indexed by the narrowed literal,
-  // so a losing endpointKey entry fails here, not by silently emitting no base_url.
-  const endpointKey =
-    mp.provider === "custom" ||
-    mp.provider === "openai" ||
-    mp.provider === "anthropic" ||
-    mp.provider === "elevenlabs"
-      ? modelProviders[mp.provider].endpointKey
-      : undefined;
+  const endpointKey = isBaseUrlProvider(mp.provider)
+    ? modelProviders[mp.provider].endpointKey
+    : undefined;
   const registryBaseURL = endpointKey ? pickString(customKeys, endpointKey) : undefined;
   const baseURL =
     pickString(customKeys, "base_url") ?? pickString(customKeys, "BASE_URL") ?? registryBaseURL;
