@@ -19,14 +19,14 @@ Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-One route, two callers. The key decides which one answers:
+One route, two callers. The key and the model you name decide which one answers:
 
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it.        |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
-A virtual key cannot call a LangWatch model: a body naming a `langwatch/*` model with a virtual key answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
+A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
 ## With a LangWatch API key
 
@@ -136,9 +136,9 @@ A charged refusal:
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
-| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                                                                      |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key without LangWatch models switched on named a `langwatch/*` model.                                                                                      |
 | `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the key or its project is spent, or the organization used its free LangWatch models allowance.                                                                  |
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
@@ -148,7 +148,9 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 ## With a virtual key
 
-A virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
+
+Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
 
 ### Request
 
@@ -189,7 +191,7 @@ Only a TypeSafe provider. The call goes to the provider's base URL, written with
 
 ### Metering and tracing
 
-Budgets and rate limits on the key are checked before the call. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
+Budgets and rate limits on the key are checked before the call; a virtual key's own rate limits do not apply to LangWatch models calls. `usage.input_tokens` and `usage.output_tokens` are charged at the model's price, on the key's spend and budgets. The trace span records the model, provider, status, latency, token usage and cost, never the state, the questions or the answers.
 
 ### Errors
 

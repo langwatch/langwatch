@@ -80,6 +80,9 @@ function batchWords(when: Extract<FollowUpWhen, { kind: "batch" }>): string {
 /** What the block's When controls say: "every fail, grouped every 15 min" or the rate line. */
 export function followUpWhenWords(when: FollowUpWhen): string {
   if (when.kind === "batch") return batchWords(when);
+  if (when.kind === "score") {
+    return `average score under ${when.threshold} over ${windowWords(when.windowMinutes)}`;
+  }
   return when.kind === "every_fail"
     ? withCadence("every fail", when.cadence)
     : `pass rate under ${when.thresholdPercent}% over ${windowWords(when.windowMinutes)}`;

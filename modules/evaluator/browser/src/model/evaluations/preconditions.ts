@@ -5,7 +5,7 @@ import {
 } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
-import { extractRAGTextualContext } from "@langwatch/trace-contract";
+import { customMetadataOfTraceMetadata, extractRAGTextualContext } from "@langwatch/trace-contract";
 import type {
   CheckPreconditions,
   ElasticSearchTrace,
@@ -101,12 +101,7 @@ export function buildPreconditionTraceDataFromTrace({
   spans: Span[];
   events?: ElasticSearchTrace["events"];
 }): PreconditionTraceData {
-  const customMetadata: Record<string, string | null> = {};
-  if (trace.metadata?.custom) {
-    for (const [key, val] of Object.entries(trace.metadata.custom)) {
-      customMetadata[key] = metadataValueText(val);
-    }
-  }
+  const customMetadata = customMetadataOfTraceMetadata(trace.metadata ?? {});
 
   return {
     input: trace.input?.value ?? null,
@@ -125,9 +120,7 @@ export function buildPreconditionTraceDataFromTrace({
       .map((span) => (span as LLMSpan).model)
       .filter((model): model is string => typeof model === "string" && model !== ""),
     customMetadata: Object.keys(customMetadata).length > 0 ? customMetadata : null,
-    // Not available in legacy collector path — this shape carries parsed
-    // metadata only, so a `metadata.value` precondition on a bare OTEL
-    // resource attribute cannot resolve here.
+    // The flat metadata already holds bare resource attributes, as customMetadata.
     attributes: null,
     annotationIds: [], // Not available in legacy collector path
     events:
@@ -178,21 +171,9 @@ export function buildPreconditionTraceDataFromCommand({
         .map((span) => ("model" in span ? span.model : undefined))
         .filter((model): model is string => typeof model === "string" && model !== ""),
     customMetadata: data.customMetadata ?? null,
-    // Not available at command time — ExecuteEvaluationCommandData carries
-    // customMetadata and no raw attributes (see the command schema), so a
-    // `metadata.value` precondition on a bare OTEL resource attribute
-    // cannot resolve here the way it does for automation triggers.
+    // The command carries customMetadata, which already holds bare resource attributes.
     attributes: null,
     annotationIds: [], // Not available at command time
     events: events ?? null,
   };
-}
-
-function metadataValueText(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
-    return value.toString();
-  }
-  return JSON.stringify(value);
 }

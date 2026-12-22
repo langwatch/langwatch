@@ -14,7 +14,6 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
-  isBackfillEvaluationReport,
   redactedText,
 } from "@langwatch/evaluation-contract";
 import {
@@ -147,7 +146,8 @@ export class EvaluationRunFoldProjection
       traceId: event.data.traceId ?? null,
       isGuardrail: event.data.isGuardrail ?? false,
       status: "scheduled",
-      scheduledAt: event.occurredAt,
+      // The first schedule keeps the run's partition (week of ScheduledAt) for good.
+      scheduledAt: state.scheduledAt ?? event.occurredAt,
     };
   }
 
@@ -226,9 +226,9 @@ export class EvaluationRunFoldProjection
       costId: event.data.costId ?? null,
       evaluatorVersion: event.data.evaluatorVersion ?? null,
       ...resultColumnsOf(event.data),
-      // History is due at its trace, as the online run would have been (ADR-266 §7)
-      scheduledAt:
-        state.scheduledAt ?? (isBackfillEvaluationReport(event) ? event.occurredAt : null),
+      // From the event, never the fold's clock, so a refold keeps the partition; history is
+      // due at its trace, as the online run would have been (ADR-266 §7)
+      scheduledAt: state.scheduledAt ?? event.occurredAt,
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,

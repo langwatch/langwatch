@@ -127,8 +127,8 @@ export type DatasetEvaluationRow = Readonly<{
   projectId: string;
   data: Record<string, unknown>;
   status: string;
-  score: number;
-  passed: boolean;
+  score: number | null;
+  passed: boolean | null;
   label: string | null;
   details: string;
   cost: number;
