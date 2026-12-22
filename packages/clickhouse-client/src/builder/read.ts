@@ -4,7 +4,14 @@
  * setting from the same tenants. It builds a statement; the client sends it.
  * @see specs/clickhouse/typed-query-builder.feature
  */
-import { conditionsExpression, fenceExpression, PINNED_SETTINGS } from "../authorized-reads.ts";
+import { TENANT_SCOPE_HIDES_REMOVED_TRACES } from "@langwatch/clickhouse-markers";
+
+import {
+  conditionsExpression,
+  fenceExpression,
+  hiddenTracesExpression,
+  PINNED_SETTINGS,
+} from "../authorized-reads.ts";
 import { TENANT_IDS_SETTING } from "../identity/tenantSetting.ts";
 import { refuseOverBudget } from "../statementBudget.ts";
 import { StatementScopeError } from "../statementScopeError.ts";
@@ -1258,7 +1265,11 @@ function tenantPredicate({
     expression = conditionsExpression({ fence, column, held });
   }
   Object.assign(context.params, expression.params);
-  return expression.sql;
+  if (!TENANT_SCOPE_HIDES_REMOVED_TRACES[column]) return expression.sql;
+  // As the fence does: a trace-bearing table leaves removed traces out (ADR-217 §4).
+  const hidden = hiddenTracesExpression(fence);
+  Object.assign(context.params, hidden.params);
+  return `(${expression.sql} AND ${hidden.sql})`;
 }
 
 /**

@@ -213,7 +213,7 @@ describe("given a negated set subquery", () => {
       const inner = fenceExpression({ fence: scope.fence, column: "StartTime" }).sql;
 
       expect(built.sql).toContain(
-        `NOT IN (SELECT TenantId, TraceId FROM stored_spans WHERE ${inner}`,
+        `NOT IN (SELECT TenantId, TraceId FROM stored_spans WHERE (${inner} AND`,
       );
       expect(built.settings[TENANT_IDS_SETTING]).toBe(`${READER},${MEMBER}`);
     });

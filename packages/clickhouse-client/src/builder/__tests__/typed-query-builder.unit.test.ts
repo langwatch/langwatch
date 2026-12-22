@@ -22,6 +22,7 @@ import {
   expandStatement,
   fenceExpression,
   HAND_WRITTEN_TENANT_PREDICATE,
+  hiddenTracesExpression,
   type ReadResource,
 } from "../../authorized-reads.ts";
 import { TENANT_IDS_SETTING } from "../../identity/tenantSetting.ts";
@@ -245,9 +246,12 @@ describe("the typed read builder", () => {
         .select({ SpanId: storedSpans.SpanId })
         .build();
       const fence = fenceExpression({ fence: scope.fence, column: "StartTime" });
+      const hidden = hiddenTracesExpression(scope.fence);
 
-      expect(built.sql).toBe(`SELECT SpanId FROM stored_spans WHERE ${fence.sql}`);
-      expect(built.params).toEqual(fence.params);
+      expect(built.sql).toBe(
+        `SELECT SpanId FROM stored_spans WHERE (${fence.sql} AND ${hidden.sql})`,
+      );
+      expect(built.params).toEqual({ ...fence.params, ...hidden.params });
       expect(built.settings[TENANT_IDS_SETTING]).toBe(`${READER},${MEMBER}`);
       expect(built.params.tenantScope_all).toEqual(built.tenantIds);
       expect(built.routeTenantId).toBe(READER);
@@ -281,8 +285,12 @@ describe("the typed read builder", () => {
         held: { kind: "traceId", param: "v0" },
       });
 
-      expect(built.sql).toBe(`SELECT SpanId FROM stored_spans WHERE ${conditions.sql}`);
-      expect(built.params).toEqual({ ...conditions.params, v0: "trace_1" });
+      const hidden = hiddenTracesExpression(scope.fence);
+
+      expect(built.sql).toBe(
+        `SELECT SpanId FROM stored_spans WHERE (${conditions.sql} AND ${hidden.sql})`,
+      );
+      expect(built.params).toEqual({ ...conditions.params, ...hidden.params, v0: "trace_1" });
       expect(built.expiresAt).toBe(NOW + 30_000);
       expect(refusalOf(() => read.withinWindows())).toEqual({
         code: "store_statement_scope",
