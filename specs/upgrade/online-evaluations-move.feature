@@ -14,7 +14,8 @@ Feature: Online evaluations move to engines and queries on upgrade
     Then the organization finishes with no project held
     And every evaluator is moved, already moved or left with a known reason
     And every online evaluation stays enabled
-    And only the one with no conditions gets a query, the others are left with a known reason
+    And every trace-level one, and the conversation-level one with a supported idle timeout, gets a query and keeps its conditions
+    And the guardrail and the conversation-level one with no idle timeout are left with a known reason
 
   @integration
   Scenario: A second pass of both online evaluation move steps changes nothing

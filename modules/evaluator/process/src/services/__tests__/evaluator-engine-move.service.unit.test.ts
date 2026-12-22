@@ -683,6 +683,25 @@ describe("EvaluatorEngineMoveService", () => {
         after: { evaluatorType: "langevals/llm_score", engineKind: "llm_judge", version: 3 },
       });
     });
+
+    /** @scenario "A write that finds the evaluator changed reads it again" */
+    it("refuses a write when the evaluator is archived while the write runs", async () => {
+      const { repository, create } = setup();
+      const created = await create({ id: "judge", config: judge("langevals/llm_boolean") });
+
+      const moving = repository.appendEngineMove({
+        id: "judge",
+        projectId,
+        readUpdatedAt: fromDate(created.updatedAt),
+        config: judge("langevals/llm_boolean"),
+        engine: { kind: "llm_judge", resultType: "pass_fail" },
+        commitMessage: "x",
+      });
+      await repository.archive({ id: "judge", projectId });
+
+      expect(await moving).toEqual({ kind: "stale" });
+      expect(await repository.findById({ id: "judge", projectId })).toBeUndefined();
+    });
   });
 
   describe("when the organization pass runs", () => {

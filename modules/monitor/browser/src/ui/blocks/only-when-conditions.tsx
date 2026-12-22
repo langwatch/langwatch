@@ -14,6 +14,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { X } from "lucide-react";
+import { useId } from "react";
 
 import {
   conditionFieldOptions,
@@ -57,17 +58,20 @@ function ConditionSelect({
 function ConditionRow({
   condition,
   position,
-  showIssues,
+  errorId,
   onChange,
   onRemove,
 }: {
   condition: KeptCondition;
   position: number;
-  showIssues: boolean;
+  /** The id of the issue under the block once Save was pressed; none before. */
+  errorId: string | undefined;
   onChange: (condition: KeptCondition) => void;
   onRemove: () => void;
 }) {
   const keyLabel = conditionKeyLabel(condition.field);
+  const keyInvalid = errorId !== undefined && !condition.key?.trim();
+  const valueInvalid = errorId !== undefined && condition.value.trim() === "";
   return (
     <HStack gap={2} align="start" flexWrap="wrap" data-testid={`kept-condition-${position}`}>
       <ConditionSelect
@@ -82,7 +86,8 @@ function ConditionRow({
           size="sm"
           width="140px"
           aria-label={`Condition ${position} ${keyLabel.toLowerCase()}`}
-          aria-invalid={showIssues && !condition.key?.trim() ? true : undefined}
+          aria-invalid={keyInvalid ? true : undefined}
+          aria-describedby={keyInvalid ? errorId : undefined}
           placeholder={keyLabel}
           value={condition.key ?? ""}
           onChange={(event) => onChange({ ...condition, key: event.target.value })}
@@ -100,7 +105,8 @@ function ConditionRow({
         flex={1}
         minWidth="120px"
         aria-label={`Condition ${position} value`}
-        aria-invalid={showIssues && condition.value.trim() === "" ? true : undefined}
+        aria-invalid={valueInvalid ? true : undefined}
+        aria-describedby={valueInvalid ? errorId : undefined}
         placeholder="value"
         value={condition.value}
         onChange={(event) => onChange({ ...condition, value: event.target.value })}
@@ -121,12 +127,16 @@ export function OnlyWhenConditions({
   conditions,
   onChange,
   issue,
+  isBatch,
 }: {
   conditions: readonly KeptCondition[];
   onChange: (conditions: readonly KeptCondition[]) => void;
   /** What stops these conditions from saving, shown once Save was pressed. */
   issue: string | undefined;
+  /** A batch judges every item it matched: the conditions are kept but not applied. */
+  isBatch: boolean;
 }) {
+  const errorId = useId();
   const replace = (index: number, next: KeptCondition) =>
     onChange(conditions.map((condition, at) => (at === index ? next : condition)));
   const remove = (index: number) => onChange(conditions.filter((_, at) => at !== index));
@@ -140,9 +150,10 @@ export function OnlyWhenConditions({
           Remove all
         </Button>
       </HStack>
-      <Text textStyle="xs" color="fg.muted" marginBottom={2}>
-        These conditions come from this evaluation's earlier setup. What the query matches is judged
-        only when every one holds.
+      <Text textStyle="xs" color="fg.muted" marginBottom={2} data-testid="only-when-note">
+        {isBatch
+          ? "These conditions come from this evaluation's earlier setup. A batch judges everything the query matches, so they do not apply at Batch level."
+          : "These conditions come from this evaluation's earlier setup. What the query matches is judged only when every one holds."}
       </Text>
       <VStack align="stretch" gap={2}>
         {conditions.map((condition, index) => (
@@ -151,14 +162,14 @@ export function OnlyWhenConditions({
             key={index}
             condition={condition}
             position={index + 1}
-            showIssues={issue !== undefined}
+            errorId={issue === undefined ? undefined : errorId}
             onChange={(next) => replace(index, next)}
             onRemove={() => remove(index)}
           />
         ))}
       </VStack>
       {issue && (
-        <Text role="alert" textStyle="xs" color="fg.error" marginTop={2}>
+        <Text id={errorId} role="alert" textStyle="xs" color="fg.error" marginTop={2}>
           {issue}
         </Text>
       )}

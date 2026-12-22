@@ -131,6 +131,33 @@ describe("a moved query after a later write", () => {
     },
   );
 
+  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
+  it("still refuses an end rule the write sends itself while the editor flag is off", async () => {
+    const { app, stored } = harness({ editor: false, seed: movedConversation() });
+    const endRule = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 10 };
+
+    const refused: unknown = await app
+      .patch({
+        id: "monitor-moved",
+        projectId: PROJECT,
+        changes: { threadIdleTimeout: 600, endRule },
+      })
+      .then(
+        () => undefined,
+        (thrown: unknown) => thrown,
+      );
+
+    expect(refused).toMatchObject({
+      code: "validation_error",
+      meta: { issues: [expect.objectContaining({ code: "query_fields_unavailable" })] },
+    });
+    expect(await stored()).toMatchObject({
+      query: MONITOR_MOVED_CONVERSATION_QUERY,
+      endRule: QUIET_END,
+      threadIdleTimeout: 300,
+    });
+  });
+
   /** @scenario "A write that keeps the preconditions keeps the moved query" */
   it.each([false, true])("keeps them on a rename (editor %s)", async (editor) => {
     const { app, stored } = harness({ editor });

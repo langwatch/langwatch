@@ -404,9 +404,10 @@ function writeAfterMove(input: {
   const write = clears ? clearedMove({ write: input.write, existing }) : input.write;
   const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
   if (write.level === "batch" && existing?.level !== "batch") touched.push("query");
-  const gated = clears
-    ? touched.filter((field) => field !== "query" && field !== "endRule")
-    : touched;
+  // Only what the clear itself writes skips the flag; an end rule the caller sent still needs it.
+  const cleared = (field: MonitorQueryStateField) =>
+    field === "query" || (field === "endRule" && input.write.endRule === undefined);
+  const gated = clears ? touched.filter((field) => !cleared(field)) : touched;
   return { write, touched, gated };
 }
 

@@ -76,6 +76,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the move runs for the organization
     Then the monitor's check type reads "langevals/llm_boolean"
     And a monitor whose evaluator the move left keeps its check type
+    And each monitor's report names the evaluator version it runs, its label's when that label stayed on an older version
+    And while that move waits on a model, a licence or an upgrade, the organization stays open, so a later pass updates the check type
 
   @unit
   Scenario: Moved evaluations keep their enabled state
@@ -135,6 +137,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout
     Then the query, its end rule and its match plan are cleared, with the editor flag on or off
     And the idle timeout stays as written, so it runs on its preconditions on the thread path
+    And a write that sends an end rule of its own still needs the editor flag
 
   @unit
   Scenario: A write that keeps the preconditions keeps the moved query

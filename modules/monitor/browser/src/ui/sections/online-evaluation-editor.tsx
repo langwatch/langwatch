@@ -491,6 +491,7 @@ export function OnlineEvaluationEditor({
                   conditions={form.conditions.conditions}
                   onChange={form.setConditions}
                   issue={issues.conditions}
+                  isBatch={what.isBatch}
                 />
               )}
               <SectionRule />

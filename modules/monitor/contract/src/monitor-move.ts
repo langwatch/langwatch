@@ -261,8 +261,14 @@ const monitorMoveItemSchemaDefinition = z
     evaluatorId: z.string().nullable(),
     checkTypeBefore: z.string(),
     checkTypeAfter: z.string(),
+    /** The evaluator-level move, shared by every monitor on the evaluator. */
     engine: evaluatorEngineMoveItemSchema.nullable(),
     engineReason: z.enum(["no_evaluator_row"]).nullable(),
+    /**
+     * The evaluator version this monitor runs (its label's, else the latest) after the pass, or
+     * now on a dry run. A label left on an older version shows here; null without a row.
+     */
+    runsVersion: z.number().int().nullable(),
     query: monitorMoveQuerySchema,
   })
   .strict();

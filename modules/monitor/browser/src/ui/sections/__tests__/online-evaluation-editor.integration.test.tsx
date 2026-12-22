@@ -2673,6 +2673,9 @@ describe("given conditions kept from an earlier setup", () => {
       await onlyWhen().findByText("Fill in every condition under Only when, or remove it."),
     ).toBeInTheDocument();
     expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveAccessibleDescription(
+      "Fill in every condition under Only when, or remove it.",
+    );
     expect(wrote("monitors.update")).toHaveLength(0);
   });
 

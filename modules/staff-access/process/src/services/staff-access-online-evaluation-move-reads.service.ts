@@ -78,6 +78,7 @@ function rowOf(item: MonitorMoveItem): Row {
       : null,
     labelsMoved: engine?.labelsMoved.length ?? 0,
     labelsLeftVersions: engine?.labelsLeft.map((left) => left.version) ?? [],
+    runsVersion: item.runsVersion,
     queryOutcome: item.query.outcome,
     queryReason: item.query.reason,
     queryNotes: [...item.query.notes],

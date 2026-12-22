@@ -32,7 +32,7 @@ export const monitorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Online evaluations move to LangWatch engines and queries",
       description:
-        "Moves each online evaluation's evaluator onto a LangWatch engine and gives the ones that judge every trace the query that judges the same traces, keeping them on or off as they were.",
+        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
       enrolledAutomatically: false,

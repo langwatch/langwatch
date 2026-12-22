@@ -1,5 +1,6 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
+  EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
   readEvaluatorEngine,
   type Evaluator,
   type EvaluatorConfig,
@@ -60,13 +61,6 @@ type Deps = Readonly<{
   /** The oldest release this image upgrades from: the rollback target when the ledger is silent. */
   oldestSupportedRelease: () => string;
 }>;
-
-/** Left reasons a later run may clear (a licence, a model, an upgrade): the tenant stays open. */
-const WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> = new Set([
-  "pii_model_unavailable",
-  "instant_unavailable",
-  "previous_release_cannot_read",
-]);
 
 /** What one project's move reads at most once, and whether a read failed and may pass later. */
 type ProjectReads = {
@@ -438,7 +432,9 @@ function tenantOutcomeOf({
   if (transient || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
     return { status: "migrated", heldReason: "pending", report };
   }
-  const waiting = report.items.some(({ reason }) => reason !== null && WAITING_REASONS.has(reason));
+  const waiting = report.items.some(
+    ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(reason),
+  );
   if (report.held.length > 0 || waiting) {
     return { status: "migrated", heldReason: "person", report };
   }

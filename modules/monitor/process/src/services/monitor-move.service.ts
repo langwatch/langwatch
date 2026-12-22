@@ -1,7 +1,8 @@
-import type {
-  Evaluator,
-  EvaluatorApi,
-  EvaluatorEngineMoveItem,
+import {
+  EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
+  type Evaluator,
+  type EvaluatorApi,
+  type EvaluatorEngineMoveItem,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -87,7 +88,15 @@ export class MonitorMoveService {
     if (aborted || raced || unreadable) {
       return { status: "migrated", heldReason: "pending", report };
     }
-    if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
+    // An evaluator left until a model, licence or upgrade arrives moves on a later pass, which
+    // also updates its monitors' check type.
+    const evaluatorWaits = report.items.some(
+      ({ engine }) =>
+        engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
+    );
+    if (report.held.length > 0 || evaluatorWaits) {
+      return { status: "migrated", heldReason: "person", report };
+    }
     return { status: "finalized", report };
   }
 
@@ -145,6 +154,7 @@ export class MonitorMoveService {
       checkTypeBefore: monitor.checkType,
       engine,
       engineReason: monitor.evaluatorId ? null : ("no_evaluator_row" as const),
+      runsVersion: version?.version ?? null,
     };
     const writesQuery = query.outcome === "mapped" && query.columns !== undefined;
     if (pass.dryRun || (checkTypeAfter === monitor.checkType && !writesQuery)) {

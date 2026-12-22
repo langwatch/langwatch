@@ -21,6 +21,7 @@ function itemOf(overrides: Partial<MonitorMoveItem> & { monitorId: string }): Mo
     checkTypeAfter: "langevals/llm_boolean",
     engine: null,
     engineReason: null,
+    runsVersion: null,
     query: { outcome: "mapped", reason: null, statement: "SELECT TraceId FROM traces", notes: [] },
     ...overrides,
   };
@@ -56,6 +57,7 @@ describe("org.online_evaluations_move", () => {
       items: [
         itemOf({
           monitorId: "m1",
+          runsVersion: 2,
           engine: {
             projectId: "project_a",
             evaluatorId: "evaluator_m1",
@@ -118,6 +120,7 @@ describe("org.online_evaluations_move", () => {
           engineKind: "llm_judge",
           version: null,
         },
+        runsVersion: 2,
         queryOutcome: "mapped",
         queryNotes: [],
         level: "trace",

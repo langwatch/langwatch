@@ -11,12 +11,17 @@ import type { UpgradeHistoryRepository } from "../upgrade-history.repository.ts"
 // The upgrade ledger describes the installation, not a tenant.
 const LEDGER_TENANCY = `${skipTenantCheck({ SKIP_TENANT_CHECK: true }).sql}\n`;
 const RUN_PAGE = 100;
-/** Runs past this many pages are not read; only the newest releases decide a rollback target. */
-const MAX_RUN_PAGES = 20;
+/** A ledger longer than this throws rather than answer from part of it. */
+const MAX_RUN_PAGES = 1_000;
 
 /** The ledger's run list over this process's Postgres, through the upgrade framework's reader. */
 export class PrismaUpgradeHistoryRepository implements UpgradeHistoryRepository {
-  private constructor(private readonly reader: UpgradeReader) {}
+  private constructor(private readonly reader: Pick<UpgradeReader, "listRuns">) {}
+
+  /** Over a reader the caller built, such as a test's. */
+  static fromReader(reader: Pick<UpgradeReader, "listRuns">): PrismaUpgradeHistoryRepository {
+    return new PrismaUpgradeHistoryRepository(reader);
+  }
 
   static create({
     prisma,
@@ -42,8 +47,8 @@ export class PrismaUpgradeHistoryRepository implements UpgradeHistoryRepository 
         if (run.outcome === "succeeded" && run.release !== null) releases.push(run.release);
       }
       cursor = runs.cursor;
-      if (cursor === null) break;
+      if (cursor === null) return releases;
     }
-    return releases;
+    throw new Error(`the upgrade ledger holds more than ${MAX_RUN_PAGES * RUN_PAGE} runs`);
   }
 }

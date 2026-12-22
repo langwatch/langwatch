@@ -7,7 +7,8 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   done when the trace settles. The query's variables fill the evaluator from what
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. After the
   plan matches, the stored preconditions are checked on the same trace with the same function the
-  old path uses (editor saves write none). Monitors with no query, monitors at conversation level
+  old path uses (a new evaluation from the editor writes none; an edit writes back the ones it
+  kept). Monitors with no query, monitors at conversation level
   and projects without the flag run on their preconditions as before.
   ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-271.
 
@@ -31,7 +32,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
 
   @unit
   Scenario: An editor-saved query is judged by its plan alone
-    Given a trace-level monitor with a query and the empty preconditions every editor save writes
+    Given a trace-level monitor with a query and the empty preconditions a new evaluation from the editor writes
     And a settled trace that meets every condition of the plan
     When the evaluation is prepared
     Then it is ready to judge

@@ -70,6 +70,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Then the evaluator is left with reason "previous_release_cannot_read" and nothing is written
     And an install whose previous release is 3.29.0 or later, or that was installed fresh, moves it
     And when the ledger records no run or cannot be read, the oldest supported release decides
+    And the whole ledger is read, and one too long to read to its end counts as unreadable
     And a later run moves it once the install upgraded past a release that reads the id
     And Cloud, whose previous release reads the id, moves it
 

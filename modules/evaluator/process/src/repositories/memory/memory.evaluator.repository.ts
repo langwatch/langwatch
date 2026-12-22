@@ -333,6 +333,8 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       createdById: existing.createdById ?? null,
     });
     const from = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    // A write that landed while this one awaited replaced the row: the read is stale.
+    if (this.#rows.get(input.id) !== existing) return { kind: "stale" };
     const updated = evaluatorSchema.parse({
       ...existing,
       config: evaluatorConfigSchema.parse(input.config),

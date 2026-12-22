@@ -118,8 +118,9 @@ every row the move writes, and so does this release with the editor flag turned 
    conversation end, the evaluation runtime calls the same `EvaluationPreconditionService.areMet` on
    the same command data and spans the old path reads: the trace itself, or the conversation's end
    trace. A refused trace drops with "Preconditions not met", recorded as the old path records it.
-   Batch items carry no trace fields and are never checked. Editor saves write `[]`, so an
-   editor-written query is judged by its plan alone. Since the trace-level query matches every
+   Batch items carry no trace fields and are never checked, and the editor says so on a batch.
+   A new evaluation from the editor writes `[]` and an edit writes back the conditions it kept or
+   edited, so only a query with empty preconditions is judged by its plan alone. Since the trace-level query matches every
    trace, a moved trace-level monitor decides every trace as before, with the flag on or off, at
    any sample. A moved conversation-level monitor decides each end as the thread path did at a
    sample of 1; the remaining differences are reported as notes on the moved item:

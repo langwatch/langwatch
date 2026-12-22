@@ -42,6 +42,8 @@ const onlineEvaluationRow = z
     labelsMoved: z.number().int(),
     /** The versions of the deploy labels left on older versions, one per label. */
     labelsLeftVersions: z.array(z.number().int()),
+    /** The version this evaluation runs; older than engineAfter's when its label was left. */
+    runsVersion: z.number().int().nullable(),
     /** `mapped`, `already_has_query`, `left` or `held`. */
     queryOutcome: z.string(),
     queryReason: z.string().nullable(),

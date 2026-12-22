@@ -188,10 +188,14 @@ describe.skipIf(!liveStoresConfigured)(
         const before = await monitors();
 
         const second = await runBothSteps({ application, organizationId: seeded.organizationId });
+        // A finalized tenant is latched: the runner skips it and keeps the first pass's report.
+        const recomputed = await application
+          .service(MonitorApi)
+          .moveToQueries({ organizationId: seeded.organizationId, dryRun: false });
 
         expect(await monitors()).toEqual(before);
-        expect(second.status).toBe("finalized");
-        for (const item of second.report.items) {
+        expect(second).toEqual(first);
+        for (const item of recomputed.items) {
           expect(item.engine?.outcome, item.checkTypeBefore).not.toBe("moved");
           expect(item.query.outcome, item.checkTypeBefore).not.toBe("mapped");
         }
@@ -202,7 +206,7 @@ describe.skipIf(!liveStoresConfigured)(
               item.engine?.outcome === "left" ? null : (item.engine?.after?.version ?? null),
             ]),
           );
-        expect(versionsAfter(second.report)).toEqual(versionsAfter(first.report));
+        expect(versionsAfter(recomputed)).toEqual(versionsAfter(first.report));
       });
     });
   },

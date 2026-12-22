@@ -370,6 +370,63 @@ describe("MonitorMoveService", () => {
         engine: { outcome: "left", reason: "ragas_port_pending" },
       });
     });
+
+    /** @scenario "The check type follows a moved evaluator" */
+    it("names the version each monitor runs, a label left on an older version included", async () => {
+      const { move, real } = await harness({
+        seed: [
+          monitorRow({ id: "monitor-pinned", evaluatorId: "judge", evaluatorLabel: "production" }),
+          monitorRow({ id: "monitor-latest", evaluatorId: "judge" }),
+        ],
+        evaluators: { judge: JUDGE },
+      });
+      await real.assignLabel({
+        projectId: PROJECT,
+        evaluatorId: "judge",
+        label: "production",
+        version: 1,
+        caller: CALLER,
+      });
+      await real.update({
+        id: "judge",
+        projectId: PROJECT,
+        data: { config: { ...JUDGE, settings: { ...JUDGE.settings, prompt: "Is it kind?" } } },
+        caller: CALLER,
+      });
+
+      const report = await move();
+
+      const moved = itemOf(report.items, "monitor-latest");
+      expect(moved?.engine).toMatchObject({ outcome: "moved", after: { version: 3 } });
+      expect(moved?.runsVersion).toBe(3);
+      expect(itemOf(report.items, "monitor-pinned")).toMatchObject({
+        runsVersion: 1,
+        engine: { labelsLeft: [{ label: "production", version: 1 }] },
+      });
+    });
+
+    /** @scenario "The check type follows a moved evaluator" */
+    it("keeps the organization open while the evaluator's move waits, so a later pass follows it", async () => {
+      const { stored, app } = await harness({
+        seed: [
+          monitorRow({
+            id: "monitor-lingua",
+            evaluatorId: "lingua",
+            checkType: "lingua/language_detection",
+          }),
+        ],
+        evaluators: { lingua: { evaluatorType: "lingua/language_detection", settings: {} } },
+      });
+
+      const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
+
+      expect((await stored("monitor-lingua"))?.checkType).toBe("lingua/language_detection");
+      expect(outcome).toMatchObject({ status: "migrated", heldReason: "person" });
+      const item = itemOf(monitorMoveReportSchema.parse(outcome.report).items, "monitor-lingua");
+      expect(["instant_unavailable", "previous_release_cannot_read"]).toContain(
+        item?.engine?.reason,
+      );
+    });
   });
 
   describe("when moved evaluations were on and off", () => {

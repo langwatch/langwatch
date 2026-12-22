@@ -23,6 +23,10 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);
 export type EvaluatorEngineMoveLeftReason = z.infer<typeof evaluatorEngineMoveLeftReasonSchema>;
 
+/** Left reasons a later run may clear (a licence, a model, an upgrade): the tenant stays open. */
+export const EVALUATOR_ENGINE_MOVE_WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
+  new Set(["pii_model_unavailable", "instant_unavailable", "previous_release_cannot_read"]);
+
 export const EVALUATOR_ENGINE_MOVE_OUTCOMES = ["moved", "already_moved", "left"] as const;
 export type EvaluatorEngineMoveOutcome = (typeof EVALUATOR_ENGINE_MOVE_OUTCOMES)[number];
 
