@@ -396,9 +396,28 @@ describe("a completion in the caller's JSON schema", () => {
     expect(llmJudge.calls).toHaveLength(0);
   });
 
+  /** @scenario "A schema nested deeper than the size limits allow is refused, not a crash" */
+  it("refuses a schema 10,000 levels deep as schema_unusable, sending nothing", async () => {
+    const { service, llmJudge, recorded } = harness();
+    let schema: Record<string, unknown> = { type: "string" };
+    for (let level = 1; level < 10_000; level++) {
+      schema = { type: "object", properties: { a: schema } };
+    }
+
+    const answer = await service.complete(completion({ schema: { name: "verdict", schema } }));
+
+    expect(answer).toMatchObject({ outcome: "refused", code: "schema_unusable" });
+    expect(llmJudge.calls).toHaveLength(0);
+    expect(recorded).toHaveLength(0);
+  });
+
   /** @scenario "A schema no LLM can take is refused before anything is sent" */
   it.each([
     ["a string root", { type: "string" }],
+    [
+      "a schema that refers to itself",
+      { type: "object", properties: { children: { type: "array", items: { $ref: "#" } } } },
+    ],
     ["a required list that is text", { type: "object", required: "verdict" }],
     [
       "patternProperties",

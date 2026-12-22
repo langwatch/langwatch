@@ -113,10 +113,11 @@ function doorOver({
   payers?: ModelCallPayerRead;
 } = {}) {
   const complete = vi.fn<InstantEvalJudgeApi["complete"]>(async () => answer);
+  const getModelCallPayer = vi.fn<BillingApi["getModelCallPayer"]>(async () => payers ?? NO_PAYER);
   const payer = payers
     ? LangwatchModelsPayerService.create({
         featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-        billing: createApiFixture<BillingApi>({ getModelCallPayer: async () => payers }),
+        billing: createApiFixture<BillingApi>({ getModelCallPayer }),
       })
     : modelCreditsNotReleased();
   const door = LangwatchModelsDoorService.create({
@@ -144,8 +145,34 @@ function doorOver({
     if (!first) throw new Error("complete was not called");
     return first[0];
   };
-  return { call, complete, asked };
+  return { call, complete, asked, getModelCallPayer, door };
 }
+
+/** An object schema of `count` string properties: 3 + 2 * count JSON values. */
+function flatSchema(count: number): Record<string, unknown> {
+  const properties = Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [`p${index}`, { type: "string" }]),
+  );
+  return { type: "object", properties };
+}
+
+/** `depth` nested schemas: two JSON levels each (the schema and its `properties`). */
+function deepSchema(depth: number): unknown {
+  let schema: Record<string, unknown> = { type: "string" };
+  for (let level = 1; level < depth; level++)
+    schema = { type: "object", properties: { a: schema } };
+  return schema;
+}
+
+const PREPAID: ModelCallPayerRead = {
+  payer: "credits",
+  balanceNanoUsd: 5_000_000_000,
+  hasPurchased: true,
+};
+const NO_PAYER: ModelCallPayerRead = { payer: "none", balanceNanoUsd: 0, hasPurchased: false };
+
+/** Exactly 500 JSON values: 3 + 2 * 248 + the title and its text. */
+const AT_THE_LIMIT = { ...flatSchema(248), title: "t" };
 
 const errorCodeOf = (body: unknown) =>
   (body as { error?: { code?: string } } | undefined)?.error?.code;
@@ -285,6 +312,72 @@ describe("the models door on chat completions", () => {
     expect(answered.status).toBe(400);
     expect(errorCodeOf(answered.body)).toBe("json_schema_required");
     expect(complete).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A json_schema over the size limits is refused by name before the payer is asked" */
+  it.each([
+    ["more than 500 values", { ...AT_THE_LIMIT, description: "d" }],
+    ["nested more than 128 levels deep", deepSchema(65)],
+    ["longer than 64 KiB", { type: "object", description: "x".repeat(70_000) }],
+  ])(
+    "refuses a schema %s as json_schema_too_large, asking no payer and no judge",
+    async (_n, schema) => {
+      const { call, complete, getModelCallPayer } = doorOver({ payers: PREPAID });
+
+      const chat = await call("chat", chatBody({ schema }));
+      const responses = await call(
+        "responses",
+        responsesBody({ text: { format: { type: "json_schema", name: "verdict", schema } } }),
+      );
+
+      for (const answered of [chat, responses]) {
+        expect(answered.status).toBe(400);
+        expect(errorCodeOf(answered.body)).toBe("json_schema_too_large");
+        expect(answered.body).not.toHaveProperty("usage");
+      }
+      expect(getModelCallPayer).not.toHaveBeenCalled();
+      expect(complete).not.toHaveBeenCalled();
+    },
+  );
+
+  /** @scenario "A json_schema that refers to itself or outside itself is refused by name" */
+  it.each([
+    ["refers to itself", { type: "object", properties: { child: { $ref: "#" } } }],
+    ["points to another document", { type: "object", $ref: "https://example.com/s.json" }],
+  ])("refuses a schema that %s as json_schema_unsupported", async (_name, schema) => {
+    const { call, complete, getModelCallPayer } = doorOver({ payers: PREPAID });
+
+    const answered = await call("chat", chatBody({ schema }));
+
+    expect(answered.status).toBe(400);
+    expect(errorCodeOf(answered.body)).toBe("json_schema_unsupported");
+    expect(getModelCallPayer).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A json_schema nested far too deep is refused by name, not by a crash" */
+  it("refuses a schema 10,000 levels deep as json_schema_too_large", async () => {
+    const { door, complete } = doorOver({ payers: PREPAID });
+    const levels = 10_000;
+    const schema = `${'{"type":"object","properties":{"a":'.repeat(levels - 1)}{"type":"string"}${"}}".repeat(levels - 1)}`;
+    const body = JSON.stringify(chatBody({ schema: "SCHEMA" })).replace('"SCHEMA"', schema);
+    const raw = `{"virtual_key_id":"vk-1","organization_id":"org-1","project_id":"project-1","payload":${body}}`;
+
+    const answered = await door.answer({ operation: "chat", raw });
+
+    expect(answered.status).toBe(400);
+    expect(errorCodeOf(answered.body)).toBe("json_schema_too_large");
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A json_schema at the size limits is answered" */
+  it("asks the judge for a schema of exactly 500 values", async () => {
+    const { call, asked } = doorOver({ payers: PREPAID });
+
+    const answered = await call("chat", chatBody({ schema: AT_THE_LIMIT }));
+
+    expect(answered.status).toBe(200);
+    expect(asked().schema.schema).toEqual(AT_THE_LIMIT);
   });
 
   /** @scenario "A chat completion LangWatch models could not answer charges nothing and says so as System One does" */
