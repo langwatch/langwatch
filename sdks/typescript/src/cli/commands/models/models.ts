@@ -121,7 +121,7 @@ const isPermissionRefusal = (error: unknown): boolean => {
 };
 
 const NEEDS_ORGANIZATION_VIEW =
-  "It needs the organization:view permission at the organization. Use an organization API key, or log in as a member who has it.";
+  "It needs the organization:view permission at the organization. Use an organization API key, or run langwatch login --device --management, which asks for Organization Read.";
 
 function printCredits(credits: CreditsRead): void {
   console.log();
