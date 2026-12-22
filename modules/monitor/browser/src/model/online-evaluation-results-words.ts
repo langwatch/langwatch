@@ -23,6 +23,7 @@ import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 
 import { batchItemOf } from "./online-evaluation-batch.ts";
+import { reasonTextOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -233,7 +234,7 @@ export function failureReasonRowsOf({
       return {
         status: reason.status,
         kind: KIND[reason.status],
-        message: reason.message,
+        message: reasonTextOf(reason.message),
         count: judgedCountOf({ value: reason.count, level }),
         share,
         shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,

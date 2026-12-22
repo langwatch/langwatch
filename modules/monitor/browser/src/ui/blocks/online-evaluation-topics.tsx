@@ -121,7 +121,7 @@ export function OnlineEvaluationTopicsCard({
                     width="full"
                     height="8px"
                     fillRatio={topic.share}
-                    fillColor="orange.solid"
+                    fillColor="blue.solid"
                   />
                 </Box>
               </ListTable.Cell>

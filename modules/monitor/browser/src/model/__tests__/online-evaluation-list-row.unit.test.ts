@@ -5,7 +5,26 @@
 
 import { describe, expect, it } from "vitest";
 
-import { labelStripOf, modelNameOf, topicsResultOf } from "../online-evaluation-list-row.ts";
+import {
+  labelStripOf,
+  modelNameOf,
+  resultLinesOf,
+  topicsResultOf,
+  trendOf,
+  trendPointsOf,
+} from "../online-evaluation-list-row.ts";
+import { reasonTextOf, skipReasonWordsOf } from "../online-evaluation-skip-words.ts";
+
+describe("skipReasonWordsOf", () => {
+  it("reads a stored skip code in plain words, and leaves other texts alone", () => {
+    const stored = "Instant Evals skipped this evaluation: nothing_to_judge";
+    expect(skipReasonWordsOf(stored)).toBe("nothing to judge");
+    expect(reasonTextOf(stored)).toBe("Nothing to judge");
+    expect(reasonTextOf("The trace had no output to judge.")).toBe(
+      "The trace had no output to judge.",
+    );
+  });
+});
 
 const topic = (label: string, share: number, grouped = false) => ({
   label,
@@ -43,6 +62,32 @@ describe("labelStripOf", () => {
   it("gives neighbouring labels different colours", () => {
     const strip = labelStripOf([topic("a", 0.5), topic("b", 0.3), topic("c", 0.2)]);
     expect(new Set(strip.map((part) => part.color)).size).toBe(3);
+  });
+});
+
+describe("resultLinesOf", () => {
+  it("leads with the first clause and puts the rest under it", () => {
+    expect(resultLinesOf({ text: "94% pass, 841 of 14,020 failed", runs: 14_020 })).toEqual({
+      headline: "94% pass",
+      detail: "841 of 14,020 failed",
+    });
+  });
+
+  it("puts how many it judged under a result that says it all in one clause", () => {
+    expect(resultLinesOf({ text: "resolved 79%", runs: 10_000 })).toEqual({
+      headline: "resolved 79%",
+      detail: "10,000 judged",
+    });
+  });
+});
+
+describe("trendPointsOf and trendOf", () => {
+  it("draws the days that have a pass rate, and reads the week as going up", () => {
+    const day = (passRate: number | null) => ({ passRate, meanScore: null });
+    const points = trendPointsOf({ metric: "pass_rate", days: [day(0.8), day(null), day(0.9)] });
+    expect(points).toEqual([0.8, 0.9]);
+    expect(trendOf(points)).toBe("up");
+    expect(trendOf([])).toBe("neutral");
   });
 });
 

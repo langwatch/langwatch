@@ -6,8 +6,10 @@
 
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
+import { MeterBar } from "@langwatch/design-system/meter-bar";
 import {
   Badge,
+  Box,
   HStack,
   IconButton,
   Skeleton,
@@ -21,8 +23,10 @@ import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
 import {
   judgedWordsOf,
-  labelStripOf,
-  topicsResultOf,
+  resultLinesOf,
+  rowResultOf,
+  trendOf,
+  trendPointsOf,
 } from "../../model/online-evaluation-list-row.ts";
 import { createdWordsOf, lastRunAgoOf } from "../../model/online-evaluation-provenance.ts";
 import {
@@ -30,13 +34,21 @@ import {
   engineBadgeOf,
   evaluationModelsOf,
   matchReadingOf,
-  levelNameOf,
-  resultOf,
   type OnlineEvaluationSummaryRow,
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
-import { CostWords, EngineChip, ModelWords, ResultBar } from "../elements/result-words.tsx";
+import {
+  LabelDistribution,
+  Sparkline,
+} from "../elements/online-evaluation-performance-preview.tsx";
+import {
+  CostWords,
+  EngineChip,
+  LevelWords,
+  ModelWords,
+  WeekTrend,
+} from "../elements/result-words.tsx";
 
 /** Where the seven-day read is: no answer yet, failed with nothing held, or answered. */
 export type SummariesState = "loading" | "failed" | "ready";
@@ -69,21 +81,30 @@ export const detailsHref = (projectSlug: string, monitorId: string) =>
 function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
   const summary = row.summary;
   if (!summary) return { text: "Waiting for traces", bar: [], waiting: true };
-  const totals = summary.totals;
-  if (summary.metric === "label" && isTopicClusteringEvaluator(row.evaluator)) {
-    const topics = topicsResultOf(totals.labels);
-    if (topics) return topics;
-  }
-  const result = resultOf({
+  return rowResultOf({
     metric: summary.metric,
-    totals,
+    totals: summary.totals,
     matches: matchReadingOf(row.evaluator),
     level: row.level,
+    isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
-  if (summary.metric === "label" && totals.labels.length > 0) {
-    return { ...result, bar: labelStripOf(totals.labels) };
+}
+
+/** The graph beside the words: labels as a strip, a pass rate or score as a line over the days. */
+function WeekGraph({ row, result }: { row: OnlineEvaluationSummaryRow; result: WeekResult }) {
+  const summary = row.summary;
+  if (summary?.metric === "label" && summary.totals.labels.length > 0) {
+    return <LabelDistribution labels={summary.totals.labels} name={row.name} />;
   }
-  return result;
+  if (summary && matchReadingOf(row.evaluator) && result.bar.length > 0) {
+    return (
+      <Box flexShrink={0} width="112px">
+        <MeterBar width="112px" height="8px" segments={result.bar} data-testid="result-bar" />
+      </Box>
+    );
+  }
+  const points = summary ? trendPointsOf({ metric: summary.metric, days: summary.days }) : [];
+  return <Sparkline points={points} trend={trendOf(points)} name={row.name} />;
 }
 
 function WeekCell({
@@ -98,7 +119,9 @@ function WeekCell({
   now: number;
 }) {
   if (summariesState === "loading") {
-    return <Skeleton height="8px" width="120px" data-testid={`monitor-result-loading-${row.id}`} />;
+    return (
+      <Skeleton height="32px" width="200px" data-testid={`monitor-result-loading-${row.id}`} />
+    );
   }
   if (summariesState === "failed") {
     return (
@@ -116,10 +139,19 @@ function WeekCell({
         timeZone,
       })
     : null;
+  const result = weekResultOf(row);
+  const runs = summary?.totals.runs ?? 0;
+  const lines = resultLinesOf({ text: result.text, runs });
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <ResultBar result={weekResultOf(row)} testId={`monitor-result-${row.id}`} />
-      <JudgedWords row={row} />
+      <WeekTrend
+        graph={<WeekGraph row={row} result={result} />}
+        headline={lines.headline}
+        detail={lines.detail}
+        waiting={result.waiting}
+        title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
+        testId={`monitor-result-${row.id}`}
+      />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
@@ -129,22 +161,7 @@ function WeekCell({
   );
 }
 
-/** How many it judged, in the same seven days as the result above it. */
-function JudgedWords({ row }: { row: OnlineEvaluationSummaryRow }) {
-  return (
-    <Text
-      textStyle="xs"
-      color="fg.subtle"
-      fontVariantNumeric="tabular-nums"
-      whiteSpace="nowrap"
-      data-testid={`monitor-runs-${row.id}`}
-    >
-      {judgedWordsOf(row.summary?.totals.runs ?? 0)}
-    </Text>
-  );
-}
-
-/** When it last ran, and under it who created it and when. */
+/** When it last ran; who created it and when reads on hover. */
 function LastRunCell({
   row,
   timeZone,
@@ -156,41 +173,24 @@ function LastRunCell({
   now: number;
   summariesState: SummariesState;
 }) {
-  const ago = lastRunAgoOf({ lastRunAt: row.summary?.lastRunAt, now });
+  if (summariesState === "loading") return <Skeleton height="14px" width="64px" />;
+  const ago =
+    summariesState === "ready" ? lastRunAgoOf({ lastRunAt: row.summary?.lastRunAt, now }) : null;
   const created = createdWordsOf({
     createdByName: row.createdByName,
     createdAt: row.createdAt,
     timeZone,
   });
   return (
-    <VStack align="start" gap={0} minWidth={0}>
-      {summariesState === "loading" && <Skeleton height="14px" width="64px" />}
-      {summariesState === "ready" && ago && (
-        <Text
-          textStyle="bodySm"
-          color="fg.muted"
-          whiteSpace="nowrap"
-          data-testid={`monitor-last-run-${row.id}`}
-        >
-          {ago}
-        </Text>
-      )}
-      {summariesState === "ready" && !ago && (
-        <Text textStyle="bodySm" color="fg.subtle" whiteSpace="nowrap">
-          Not this week
-        </Text>
-      )}
-      {created && (
-        <Text
-          textStyle="xs"
-          color="fg.subtle"
-          title={created}
-          data-testid={`monitor-created-${row.id}`}
-        >
-          {created}
-        </Text>
-      )}
-    </VStack>
+    <Text
+      textStyle="bodySm"
+      color={ago ? "fg.muted" : "fg.subtle"}
+      whiteSpace="nowrap"
+      title={created ?? undefined}
+      data-testid={`monitor-last-run-${row.id}`}
+    >
+      {ago ?? "Not this week"}
+    </Text>
   );
 }
 
@@ -295,7 +295,7 @@ function SummaryRow({
     <ListTable.Row data-testid={`monitor-row-${row.id}`} onActivate={() => onOpen(href)}>
       <ListTable.Cell>
         <HStack gap={2} minWidth={0}>
-          <Text as="span" textStyle="bodySm" truncate title={row.name}>
+          <Text as="span" textStyle="bodySm" fontWeight="medium" truncate title={row.name}>
             <ListTable.RowAction href={href} onNavigate={() => onOpen(href)}>
               {row.name}
             </ListTable.RowAction>
@@ -308,7 +308,7 @@ function SummaryRow({
         </HStack>
       </ListTable.Cell>
       <ListTable.Cell>
-        <VStack align="start" gap={1} minWidth={0}>
+        <HStack gap={2} minWidth={0}>
           <EngineChip
             engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
           />
@@ -316,12 +316,10 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
-        </VStack>
+        </HStack>
       </ListTable.Cell>
       <ListTable.Cell>
-        <Text textStyle="bodySm" color="fg.muted">
-          {levelNameOf(row.level)}
-        </Text>
+        <LevelWords level={row.level} testId={`monitor-level-${row.id}`} />
       </ListTable.Cell>
       <ListTable.Cell>
         <WeekCell row={row} summariesState={summariesState} timeZone={timeZone} now={now} />
@@ -361,12 +359,12 @@ export const OnlineEvaluationSummariesTable = ({
       <ListTable.Header>
         <ListTable.Row>
           <ListTable.ColumnHeader width="19%">Online evaluation</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="16%">Engine</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="9%">Level</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="25%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="20%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="24%">Last 7 days</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="8%">Cost a day</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="13%">Last ran</ListTable.ColumnHeader>
-          <ListTable.ColumnHeader width="8%">Status</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="10%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="6%">Status</ListTable.ColumnHeader>
           <ListTable.ColumnHeader width="3%" label="Actions" />
         </ListTable.Row>
       </ListTable.Header>

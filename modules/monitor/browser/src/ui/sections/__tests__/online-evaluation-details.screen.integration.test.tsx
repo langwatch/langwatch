@@ -285,7 +285,9 @@ describe("given an online evaluation with results", () => {
       const facts = within(header as HTMLElement).getByTestId("monitor-details-facts");
       expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
       expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
-      expect(within(facts).getByText("Trace")).toBeInTheDocument();
+      const level = within(facts).getByTestId("level-chip");
+      expect(level).toHaveTextContent("Trace");
+      expect(level.querySelector("svg")).not.toBeNull();
       expect(header).toContainElement(screen.getByTestId("monitor-details-status"));
       const status = screen.getByTestId("monitor-details-status");
       expect(status).toHaveTextContent("Active");

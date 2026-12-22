@@ -7,7 +7,15 @@
 import { BackLink } from "@langwatch/design-system/back-link";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Badge,
+  Box,
+  HStack,
+  Skeleton,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
@@ -34,7 +42,6 @@ import {
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
-  levelNameOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -51,7 +58,7 @@ import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
-import { EngineChip } from "../elements/result-words.tsx";
+import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 
 function Refused({
   title,
@@ -303,9 +310,7 @@ function MonitorFacts({
   return (
     <HStack gap={2.5} flexShrink={0} data-testid="monitor-details-facts">
       <EngineChip engine={engine} />
-      <Text textStyle="bodySm" color="fg.muted">
-        {levelNameOf(monitor.level)}
-      </Text>
+      <LevelChip level={monitor.level} />
     </HStack>
   );
 }
@@ -322,9 +327,9 @@ function MonitorStatus({
 }) {
   return (
     <HStack gap={2} data-testid="monitor-details-status">
-      <Text textStyle="bodySm" color={monitor.enabled ? "fg" : "fg.muted"}>
+      <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
         {monitor.enabled ? "Active" : "Paused"}
-      </Text>
+      </Badge>
       <Switch
         size="sm"
         colorPalette="green"

@@ -22,8 +22,9 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: Each row shows the engine, level, last seven days, runs, cost a day and status
       Given a pass or fail evaluation on traces that ran 120 times this week, 18 of them failing, at 0.42 US dollars a day
       When the viewer opens the online evaluations list
-      Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120 judged", "$0.42" and a status switch that is on
-      And "120 judged" sits under the result in the "Last 7 days" column, so both read for the same window
+      Then its row reads "LLM judge", "Trace", "85% pass", "$0.42" and a status switch that is on
+      And "18 of 120 failed" sits under "85% pass" in the "Last 7 days" column, beside a line of each day's pass rate
+      And the level reads with its icon
 
     @integration
     Scenario: The engine shows as a coloured chip with its icon
@@ -50,27 +51,27 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation Ana created at 23:30 UTC on 3 December 2026 that last judged a trace 2 hours ago
       And the project's time zone is Europe/Amsterdam
       When the viewer opens the online evaluations list
-      Then its "Last ran" column reads "2 hours ago"
-      And under it "Created by Ana on 4 Dec 2026", the day in the project's zone
+      Then its "Last ran" column reads "2 hours ago" on one line
+      And pointing at it reads "Created by Ana on 4 Dec 2026", the day in the project's zone
 
     @integration
     Scenario: An evaluation without a recorded creator still says when it was created
       Given an evaluation created on 3 December 2026 before creators were recorded, with no run this week
       When the viewer opens the online evaluations list
-      Then its "Last ran" column reads "Not this week" and "Created 3 Dec 2026"
+      Then its "Last ran" column reads "Not this week", and pointing at it reads "Created 3 Dec 2026"
 
     @integration @regression
     Scenario: Each row names the model its evaluator calls beside the cost a day
       Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
       When the viewer opens the online evaluations list
-      Then its row reads "gpt-6-luna" with the OpenAI logo under the engine
+      Then its row reads "gpt-6-luna" with the OpenAI logo beside the engine
       And an evaluation whose evaluator calls no model names none
 
     @integration
     Scenario: A LangWatch model reads by its product name with the LangWatch logo
       Given a decision model evaluation whose evaluator calls "langwatch/instant-evals"
       When the viewer opens the online evaluations list
-      Then its row reads "LangWatch Instant (preview)" with the LangWatch logo under the engine
+      Then its row reads "LangWatch Instant (preview)" with the LangWatch logo beside the engine
 
     @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
@@ -78,13 +79,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       And an evaluation that only answered labels, "billing" on 60% of runs
       When the viewer opens the online evaluations list
       Then the first reads "Mean score 0.72"
-      And the second reads "billing 60%", over a bar split into each label's share
+      And the second reads "billing 60%" over how many it judged, beside a strip split into each label's share
 
     @integration
     Scenario: A topic clustering evaluation reads as its topics
       Given a topic clustering evaluation that grouped this week's conversations into "Scenario Threads" (51%) and "Conversation Metadata" (49%)
       When the viewer opens the online evaluations list
-      Then its row reads "2 topics, largest Scenario Threads (51%)", over a bar split into each topic's share
+      Then its row reads "2 topics" over "largest Scenario Threads (51%)", beside a strip split into each topic's share
       And it never reads a bare "Scenario Threads 51%"
 
     @unit
@@ -231,8 +232,8 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration
     Scenario: The details header carries the engine, level and status
       When the viewer opens an active evaluation's details page
-      Then the header reads its name, its engine chip with its icon and its level
-      And "Active" with the status switch sits beside Edit, at the right of the header
+      Then the header reads its name, its engine chip with its icon and its level as a chip with its icon
+      And "Active" reads as a green badge with the status switch beside Edit, at the right of the header
 
     @integration
     Scenario: The Results tab opens on the last seven days
@@ -310,6 +311,20 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the first row reads "Error", "The judge model refused the request." and "3 traces"
       And the second row reads "Skipped", "The trace had no output to judge." and "1 trace"
       And each row draws its share of the window's traces as a bar
+
+    @integration @regression
+    Scenario: A skip the judge stored by its code reads in plain words
+      Given a window where 2 conversations were skipped with "Instant Evals skipped this evaluation: nothing_to_judge"
+      When the viewer opens its Results tab
+      Then the skipped row reads "Nothing to judge"
+      And no row shows "nothing_to_judge"
+
+    @integration @regression
+    Scenario: A category or topic evaluation reads each version as its split
+      Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
+      When the viewer opens its Results tab
+      Then its version row in "By version" reads "3 topics, largest Refund requests (40%)" over a bar split into each topic's share
+      And it never reads a bare "Refund requests 40%"
 
     @integration
     Scenario: A long reason is cut to one line and shows in full on hover

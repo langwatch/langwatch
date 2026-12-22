@@ -11,7 +11,14 @@ import {
   modelDisplayLabel,
 } from "@langwatch/model-provider-contract";
 
-import { formatCount, formatPercent, type WeekResult } from "./online-evaluation-results-words.ts";
+import {
+  formatCount,
+  formatPercent,
+  resultOf,
+  type MatchReading,
+  type ResultMetric,
+  type WeekResult,
+} from "./online-evaluation-results-words.ts";
 
 /** Strip colours by rank, so neighbouring labels always differ; the grouped tail stays grey. */
 const LABEL_COLORS = ["blue.solid", "green.solid", "orange.solid", "purple.solid", "teal.solid"];
@@ -55,4 +62,68 @@ export function modelNameOf(modelId: string): string {
   const decision = findDecisionModel(modelId);
   if (decision) return decisionModelPickerTitle(decision);
   return modelDisplayLabel({ fullModelId: modelId }) || modelId;
+}
+
+/** A row's result: its topics for topic clustering, each label's share for any other labels. */
+export function rowResultOf({
+  metric,
+  totals,
+  matches,
+  level,
+  isTopics,
+}: {
+  metric: ResultMetric;
+  totals: OnlineEvaluationResultTotals;
+  matches?: MatchReading | undefined;
+  level?: string | undefined;
+  isTopics: boolean;
+}): WeekResult {
+  if (metric === "label" && isTopics) {
+    const topics = topicsResultOf(totals.labels);
+    if (topics) return topics;
+  }
+  const result = resultOf({ metric, totals, matches, level });
+  if (metric === "label" && totals.labels.length > 0) {
+    return { ...result, bar: labelStripOf(totals.labels) };
+  }
+  return result;
+}
+
+/**
+ * The two lines a row reads: the result's first clause ("94% pass"), then the rest of it
+ * ("841 of 14,020 failed"), or how many it judged when the first clause says it all.
+ */
+export function resultLinesOf({ text, runs }: { text: string; runs: number }): {
+  headline: string;
+  detail: string;
+} {
+  const [headline = text, ...rest] = text.split(", ");
+  return { headline, detail: rest.length > 0 ? rest.join(", ") : judgedWordsOf(runs) };
+}
+
+export type Trend = "up" | "down" | "neutral";
+
+type DayFigures = Pick<OnlineEvaluationResultTotals, "passRate" | "meanScore">;
+
+/** Each day's pass rate or mean score for the trend line; a day without one is left out. */
+export function trendPointsOf({
+  metric,
+  days,
+}: {
+  metric: ResultMetric;
+  days: readonly DayFigures[];
+}): number[] {
+  const figureOf = (day: DayFigures) => {
+    if (metric === "pass_rate") return day.passRate;
+    return metric === "score" ? day.meanScore : null;
+  };
+  return days.map(figureOf).filter((value): value is number => value !== null);
+}
+
+/** Whether the week ended above or below where it started. */
+export function trendOf(points: readonly number[]): Trend {
+  const first = points[0];
+  const last = points.at(-1);
+  if (first === undefined || last === undefined || first === last) return "neutral";
+  return last > first ? "up" : "down";
 }

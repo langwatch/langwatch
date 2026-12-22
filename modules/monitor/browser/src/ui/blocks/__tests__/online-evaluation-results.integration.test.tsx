@@ -396,3 +396,69 @@ describe("OnlineEvaluationResultsBody failure reasons", () => {
     expect(screen.queryByTestId("results-runs-hint")).toBeNull();
   });
 });
+
+describe("given the judge stored a skip by its code", () => {
+  /** @scenario "A skip the judge stored by its code reads in plain words" */
+  it("reads the skip in plain words, never the code", () => {
+    renderBody({
+      results: resultsOf({
+        overrides: { skipped: 2 },
+        failureReasons: [
+          {
+            status: "skipped",
+            message: "Instant Evals skipped this evaluation: nothing_to_judge",
+            count: 2,
+          },
+        ],
+      }),
+      level: "thread",
+    });
+
+    const [row] = screen.getAllByTestId("results-failure-reason");
+    expect(row).toHaveTextContent("Skipped");
+    expect(row).toHaveTextContent("Nothing to judge");
+    expect(screen.getByTestId("results-failure-reasons")).not.toHaveTextContent("nothing_to_judge");
+  });
+});
+
+describe("given a topic clustering version that grouped conversations into topics", () => {
+  /** @scenario "A category or topic evaluation reads each version as its split" */
+  it("reads the version as its topics over a split bar", () => {
+    const labels = [
+      { label: "Refund requests", count: 4, share: 0.4, grouped: false },
+      { label: "Billing", count: 4, share: 0.4, grouped: false },
+      { label: "Other", count: 2, share: 0.2, grouped: false },
+    ];
+    const topicTotals = totals({ passCount: 0, passed: 0, passRate: null, labels });
+    renderWithMonitorHost(
+      <OnlineEvaluationResultsBody
+        results={{
+          ...resultsOf({ overrides: { passCount: 0, passed: 0, passRate: null, labels } }),
+          metric: "label",
+          versions: [
+            {
+              version: 1,
+              firstRunAt: DAY_ONE,
+              lastRunAt: DAY_ONE + 3600_000,
+              totals: topicTotals,
+              series: [{ ...topicTotals, start: DAY_ONE }],
+            },
+          ],
+        }}
+        canViewCost
+        timeZone="UTC"
+        level="thread"
+        topicTiles={{ headline: null, judged: 10 }}
+      />,
+      new FakeMonitorHost(),
+    );
+
+    const result = screen.getByText("3 topics, largest Refund requests (40%)");
+    const versionRow = result.closest("tr");
+    if (!versionRow) throw new Error("Expected the version row");
+    expect(within(versionRow).queryByText("Refund requests 40%")).toBeNull();
+    expect(
+      within(versionRow).getByTestId("result-bar").querySelectorAll("[data-fill-ratio]"),
+    ).toHaveLength(3);
+  });
+});

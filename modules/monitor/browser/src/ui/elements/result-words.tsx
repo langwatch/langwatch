@@ -1,13 +1,16 @@
 /** The small pieces the list and the Results tab share: the result bar, cost and engine badge. */
 
 import { MeterBar } from "@langwatch/design-system/meter-bar";
-import { Badge, Box, HStack, Text } from "@langwatch/design-system/primitives";
+import { Badge, Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
   Brain,
   Bot,
   Code,
+  Layers,
+  ListTree,
+  MessagesSquare,
   ScanFace,
   Shapes,
   Shield,
@@ -15,6 +18,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { modelNameOf } from "../../model/online-evaluation-list-row.ts";
 import {
@@ -22,6 +26,7 @@ import {
   costWordsOf,
   type EngineBadge,
   type EngineBadgeKind,
+  levelNameOf,
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 
@@ -105,6 +110,86 @@ export function EngineChip({ engine }: { engine: EngineBadge | null }) {
       <Icon size={12} aria-hidden />
       {engine.name}
     </Badge>
+  );
+}
+
+/** Each level's icon: a trace's span tree, a conversation's messages, a batch's stack. */
+const LEVEL_ICONS: Record<string, LucideIcon> = {
+  Trace: ListTree,
+  Conversation: MessagesSquare,
+  Batch: Layers,
+};
+
+/** The level an evaluation judges, with its icon. */
+export function LevelWords({ level, testId }: { level: string; testId?: string }) {
+  const name = levelNameOf(level);
+  const Icon = LEVEL_ICONS[name] ?? ListTree;
+  return (
+    <HStack gap={1.5} color="fg.muted" data-testid={testId}>
+      <Icon size={14} aria-hidden />
+      <Text textStyle="bodySm">{name}</Text>
+    </HStack>
+  );
+}
+
+/** The level as a quiet chip with its icon, beside the engine chip in a page header. */
+export function LevelChip({ level }: { level: string }) {
+  const name = levelNameOf(level);
+  const Icon = LEVEL_ICONS[name] ?? ListTree;
+  return (
+    <Badge colorPalette="gray" variant="subtle" paddingX={2} gap={1.5} data-testid="level-chip">
+      <Icon size={12} aria-hidden />
+      {name}
+    </Badge>
+  );
+}
+
+/**
+ * The list's week: the trend graph the list always had (a line, or a strip of labels) beside
+ * two lines of words, the result first and what it was over under it.
+ */
+export function WeekTrend({
+  graph,
+  headline,
+  detail,
+  waiting,
+  title,
+  testId,
+}: {
+  graph: ReactNode;
+  headline: string;
+  detail: string;
+  waiting: boolean;
+  title: string;
+  testId?: string;
+}) {
+  return (
+    <HStack gap={3} minWidth={0} title={title} data-testid={testId}>
+      {graph}
+      <VStack align="start" gap={0} minWidth={0}>
+        <Text
+          textStyle="bodySm"
+          fontWeight="medium"
+          color={waiting ? "fg.subtle" : "fg"}
+          fontVariantNumeric="tabular-nums"
+          truncate
+          maxWidth="100%"
+          data-testid={testId && `${testId}-headline`}
+        >
+          {headline}
+        </Text>
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          fontVariantNumeric="tabular-nums"
+          truncate
+          maxWidth="100%"
+          data-testid={testId && `${testId}-detail`}
+        >
+          {detail}
+        </Text>
+      </VStack>
+    </HStack>
   );
 }
 

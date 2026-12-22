@@ -17,6 +17,7 @@ import { type Ref, useRef, useState } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { bucketEndOf, type ResultTracesHrefOf } from "../../model/online-evaluation-drilldown.ts";
+import { rowResultOf } from "../../model/online-evaluation-list-row.ts";
 import {
   bucketLabelOf,
   bucketLabelsOf,
@@ -31,7 +32,6 @@ import {
   judgedNounOf,
   momentOf,
   notJudgedWordsOf,
-  resultOf,
   type MatchReading,
   versionNameOf,
 } from "../../model/online-evaluation-results-words.ts";
@@ -331,12 +331,14 @@ function Versions({
   timeZone,
   matches,
   level,
+  isTopics,
 }: {
   results: OnlineEvaluationResults;
   canViewCost: boolean;
   timeZone: string;
   matches: MatchReading | undefined;
   level: string | undefined;
+  isTopics: boolean;
 }) {
   return (
     <Card title="By version" padding="none">
@@ -375,11 +377,12 @@ function Versions({
                 </ListTable.Cell>
                 <ListTable.Cell>
                   <ResultBar
-                    result={resultOf({
+                    result={rowResultOf({
                       metric: results.metric,
                       totals: version.totals,
                       matches,
                       level,
+                      isTopics,
                     })}
                   />
                 </ListTable.Cell>
@@ -527,31 +530,33 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
       </StatTileGrid>
 
-      <Card
-        title={chart.title}
-        description={openPoint ? `${per}, click a point to open its traces` : per}
-        padding="lg"
-        actions={
-          tracesHrefOf && (
-            <ResultTracesLinks
-              results={results}
-              tracesHrefOf={tracesHrefOf}
-              showsFailed={matches === undefined}
-            />
-          )
-        }
-      >
-        <TimeSeriesChart
-          onPointClick={openPoint}
-          label={`${chart.title} ${per}`}
-          series={[{ name: chart.name, points: chart.points }]}
-          formatValue={chart.formatValue}
-          formatTick={"formatTick" in chart ? chart.formatTick : undefined}
-          markers={markersOf({ results, drawn, label })}
-          emptyDescription="Nothing was judged in this window."
-          data-testid="results-chart"
-        />
-      </Card>
+      {topicTiles === undefined && (
+        <Card
+          title={chart.title}
+          description={openPoint ? `${per}, click a point to open its traces` : per}
+          padding="lg"
+          actions={
+            tracesHrefOf && (
+              <ResultTracesLinks
+                results={results}
+                tracesHrefOf={tracesHrefOf}
+                showsFailed={matches === undefined}
+              />
+            )
+          }
+        >
+          <TimeSeriesChart
+            onPointClick={openPoint}
+            label={`${chart.title} ${per}`}
+            series={[{ name: chart.name, points: chart.points }]}
+            formatValue={chart.formatValue}
+            formatTick={"formatTick" in chart ? chart.formatTick : undefined}
+            markers={markersOf({ results, drawn, label })}
+            emptyDescription="Nothing was judged in this window."
+            data-testid="results-chart"
+          />
+        </Card>
+      )}
 
       {showsLabelShares && totals.labels.length > 0 && <LabelShares results={results} />}
       {results.scoreHistogram && hasScoredVersion(results) && (
@@ -564,6 +569,7 @@ export function OnlineEvaluationResultsBody({
           timeZone={timeZone}
           matches={matches}
           level={level}
+          isTopics={topicTiles !== undefined}
         />
       )}
       {failureReasons}

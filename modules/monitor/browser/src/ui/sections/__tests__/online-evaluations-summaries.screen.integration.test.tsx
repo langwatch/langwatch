@@ -184,18 +184,29 @@ describe("given the online evaluations editor is on", () => {
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("LLM judge")).toBeInTheDocument();
-      expect(within(row).getByText("Trace")).toBeInTheDocument();
-      expect(within(row).getByText("85% pass, 18 of 120 failed")).toBeInTheDocument();
-      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("120 judged");
+      expect(within(row).getByTestId("monitor-level-mon_judge")).toHaveTextContent("Trace");
+      expect(
+        within(row).getByTestId("monitor-level-mon_judge").querySelector("svg"),
+      ).not.toBeNull();
+      expect(within(row).getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
+        "85% pass",
+      );
+      expect(within(row).getByTestId("monitor-result-mon_judge-detail")).toHaveTextContent(
+        "18 of 120 failed",
+      );
+      expect(within(row).getByTestId("monitor-result-mon_judge")).toHaveAttribute(
+        "title",
+        "85% pass, 18 of 120 failed. 120 judged in the last 7 days.",
+      );
+      expect(
+        within(row).getByRole("figure", { name: "Performance trend for Refund within policy" }),
+      ).toBeInTheDocument();
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.42");
       expect(
         within(row).getByRole("checkbox", { name: "Pause Refund within policy" }),
       ).toBeChecked();
       expect(screen.getByRole("columnheader", { name: "Last 7 days" })).toBeInTheDocument();
       expect(screen.queryByRole("columnheader", { name: "Judged" })).toBeNull();
-      expect(within(row).getByTestId("monitor-result-mon_judge").parentElement).toContainElement(
-        within(row).getByTestId("monitor-runs-mon_judge"),
-      );
       expect(calls.summariesQuery).toHaveBeenCalledWith({
         projectId: "proj-1",
         timeZone: "Europe/Amsterdam",
@@ -216,7 +227,8 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
         "2 hours ago",
       );
-      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
+      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveAttribute(
+        "title",
         "Created by Ana on 4 Dec 2026",
       );
     });
@@ -228,11 +240,9 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
-      expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
-        "Created 3 Dec 2026",
-      );
-      expect(within(row).queryByTestId("monitor-last-run-mon_judge")).toBeNull();
-      expect(within(row).getByText("Not this week")).toBeInTheDocument();
+      const lastRun = within(row).getByTestId("monitor-last-run-mon_judge");
+      expect(lastRun).toHaveTextContent("Not this week");
+      expect(lastRun).toHaveAttribute("title", "Created 3 Dec 2026");
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
@@ -337,9 +347,14 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_topics");
-      expect(within(row).getByText("2 topics, largest Scenario Threads (51%)")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-result-mon_topics-headline")).toHaveTextContent(
+        "2 topics",
+      );
+      expect(within(row).getByTestId("monitor-result-mon_topics-detail")).toHaveTextContent(
+        "largest Scenario Threads (51%)",
+      );
       expect(within(row).queryByText("Scenario Threads 51%")).toBeNull();
-      expect(row.querySelectorAll("[data-fill-ratio]")).toHaveLength(2);
+      expect(row.querySelectorAll("[data-label-share]")).toHaveLength(2);
     });
 
     /** @scenario The list leads straight to a new evaluation and nothing else */
@@ -380,7 +395,8 @@ describe("given the online evaluations editor is on", () => {
 
       expect(within(rowOf("mon_score")).getByText("Mean score 0.72")).toBeInTheDocument();
       expect(within(rowOf("mon_topic")).getByText("billing 60%")).toBeInTheDocument();
-      expect(rowOf("mon_topic").querySelectorAll("[data-fill-ratio]")).toHaveLength(2);
+      expect(within(rowOf("mon_topic")).getByText("50 judged")).toBeInTheDocument();
+      expect(rowOf("mon_topic").querySelectorAll("[data-label-share]")).toHaveLength(2);
     });
 
     /** @scenario An evaluation without runs this week waits for traces */
@@ -390,7 +406,9 @@ describe("given the online evaluations editor is on", () => {
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("Waiting for traces")).toBeInTheDocument();
-      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0 judged");
+      expect(within(row).getByTestId("monitor-result-mon_judge-detail")).toHaveTextContent(
+        "0 judged",
+      );
     });
 
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
@@ -537,7 +555,7 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
-      expect(within(row).getByText("85% pass, 18 of 120 failed")).toBeInTheDocument();
+      expect(within(row).getByText("85% pass")).toBeInTheDocument();
       expect(within(row).queryByText("Results unavailable")).toBeNull();
       expect(screen.getByTestId("summaries-error")).toHaveTextContent(
         "Couldn't refresh the last 7 days",
