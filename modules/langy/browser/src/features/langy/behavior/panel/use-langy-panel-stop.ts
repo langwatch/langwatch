@@ -25,12 +25,12 @@ function toastIfTeamCheckTimedOut({ error }: { error: unknown }): void {
 function abandonRefusedStop({
   error,
   target,
-  resumedTurnIdRef,
+  streamedHere,
   resumeStream,
 }: {
   error: unknown;
   target: StopTarget;
-  resumedTurnIdRef: RefObject<string | null>;
+  streamedHere: boolean;
   resumeStream: () => Promise<void>;
 }): void {
   toastIfTeamCheckTimedOut({ error });
@@ -39,10 +39,9 @@ function abandonRefusedStop({
   // The local abort cut this tab's stream, but the turn runs on: reattach to it.
   const stillOnTurn =
     store.activeConversationId === target.conversationId && store.activeTurnId === target.turnId;
-  if (!isTeamCheckTimeout({ error }) || !stillOnTurn) return;
-  // Marked as the adopted-turn resume marks it, so that one does not replay the turn a second time.
-  resumedTurnIdRef.current = target.turnId;
-  void resumeStream();
+  // Only a stream this tab had attached was cut; an adopted turn not yet attached is the
+  // adopted-turn resume's to start, once its user message is on screen.
+  if (isTeamCheckTimeout({ error }) && stillOnTurn && streamedHere) void resumeStream();
 }
 
 /** Nothing was sent and nothing is running: a stale click. */
@@ -64,6 +63,7 @@ export function useLangyPanelStop({
   projectId,
   foldInFlightTurnId,
   stop,
+  dispatchedTurnIdRef,
   resumedTurnIdRef,
   resumeStream,
 }: {
@@ -71,7 +71,9 @@ export function useLangyPanelStop({
   foldInFlightTurnId: string | null | undefined;
   /** Aborts this browser's own subscription. */
   stop: () => Promise<void>;
-  /** The turn this tab already reattached to, shared with the adopted-turn resume. */
+  /** The turn this tab's own send started. */
+  dispatchedTurnIdRef: RefObject<string | null>;
+  /** The adopted turn this tab already reattached to. */
   resumedTurnIdRef: RefObject<string | null>;
   /** Reattaches this browser to the turn's live stream. */
   resumeStream: () => Promise<void>;
@@ -135,10 +137,18 @@ export function useLangyPanelStop({
               conversationId: target.conversationId,
             });
           },
-          (error: unknown) => abandonRefusedStop({ error, target, resumedTurnIdRef, resumeStream }),
+          (error: unknown) =>
+            abandonRefusedStop({
+              error,
+              target,
+              streamedHere:
+                dispatchedTurnIdRef.current === target.turnId ||
+                resumedTurnIdRef.current === target.turnId,
+              resumeStream,
+            }),
         );
     },
-    [stop, resumedTurnIdRef, resumeStream, stopTurn, utils],
+    [stop, dispatchedTurnIdRef, resumedTurnIdRef, resumeStream, stopTurn, utils],
   );
 
   const handleStop = useCallback(() => {

@@ -109,6 +109,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
@@ -130,6 +131,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
@@ -159,6 +161,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
@@ -186,6 +189,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream: async () => {},
         }),
@@ -222,6 +226,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream,
         }),
@@ -240,23 +245,42 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     });
 
     /** @scenario "A membership check that does not answer in time asks the person to stop again" */
-    it("marks the turn resumed, so the adopted-turn resume does not replay it again", async () => {
+    it("keeps the earlier answer when the adopted turn is not on screen yet", async () => {
       startStoppedTurn();
+      const reconnectToStream = vi.fn(async () => replayFromTurnStart());
+      const transport = { sendMessages: async () => replayFromTurnStart(), reconnectToStream };
       const resumedTurnIdRef = { current: null as string | null };
-      const { result } = renderHook(() =>
-        useLangyPanelStop({
+      const { result } = renderHook(() => {
+        const engine = useLangyChatEngine({ transport: transport as never });
+        const handleStop = useLangyPanelStop({
           projectId: "proj-1",
           foldInFlightTurnId: null,
-          stop: async () => {},
+          stop: engine.stop,
+          dispatchedTurnIdRef: { current: null },
           resumedTurnIdRef,
-          resumeStream: async () => {},
-        }),
+          resumeStream: engine.resumeStream,
+        });
+        return { engine, handleStop };
+      });
+      // The previous turn, finished; the adopted turn's own message is still on its way.
+      act(() =>
+        result.current.engine.applyHistoryToEngine([
+          { id: "user-0", role: "user", parts: [{ type: "text", text: "Hi" }], createdAtMs: 0 },
+          {
+            id: "earlier",
+            role: "assistant",
+            parts: [{ type: "text", text: "Earlier answer" }],
+            createdAtMs: 0,
+          },
+        ]),
       );
 
-      act(() => result.current());
+      act(() => result.current.handleStop());
       await refuseStop(timedOut);
 
-      expect(resumedTurnIdRef.current).toBe("turn-1");
+      expect(result.current.engine.messages.map((m) => m.id)).toEqual(["user-0", "earlier"]);
+      expect(reconnectToStream).not.toHaveBeenCalled();
+      expect(resumedTurnIdRef.current).toBeNull();
     });
 
     /** @scenario "A membership check that does not answer in time asks the person to stop again" */
@@ -272,6 +296,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: engine.stop,
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream: engine.resumeStream,
         });
@@ -311,6 +336,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
             projectId: "proj-1",
             foldInFlightTurnId: null,
             stop: async () => {},
+            dispatchedTurnIdRef: { current: "turn-1" },
             resumedTurnIdRef: { current: null },
             resumeStream,
           }),
@@ -337,6 +363,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
           projectId: "proj-1",
           foldInFlightTurnId: null,
           stop: async () => {},
+          dispatchedTurnIdRef: { current: "turn-1" },
           resumedTurnIdRef: { current: null },
           resumeStream,
         }),
