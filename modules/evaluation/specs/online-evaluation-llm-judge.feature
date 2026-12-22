@@ -73,8 +73,23 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
     When it judges a trace
-    Then the prompt lists both categories with their descriptions
+    Then the task lists both categories with their descriptions
+    And the system turn and the verdict tool's fields use langevals llm_category's wording, so a judge moved off langevals keeps its labels
     And the verdict schema only accepts "solved" or "unsolved"
+
+  @unit
+  Scenario: A category label in other case, spacing or quotes is read as that category
+    Given a category judge with the categories "not applicable" and "Pass"
+    When the judge answers "Not Applicable", " pass " or "\"Pass\""
+    Then the run records "not applicable" or "Pass", the category's own name
+    And an answer that matches no category, or two of them, is still refused
+
+  @unit
+  Scenario: A label outside the categories records which field the judge got wrong
+    Given a category judge whose model answers a label that is not one of its categories
+    When the LLM judge runs
+    Then the run records an error saying the judge returned no verdict
+    And the error names the label field and the categories it had to pick from, never the judged content
 
   @unit
   Scenario: A judge with nothing to read is skipped without a call

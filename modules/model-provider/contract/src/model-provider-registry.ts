@@ -537,7 +537,7 @@ export const modelProviders = {
 
 export function findModelProviderDefinition(provider: string): ModelProviderDefinition | null {
   const registry: Record<string, ModelProviderDefinition> = modelProviders;
-  return registry[provider] ?? null;
+  return Object.hasOwn(registry, provider) ? (registry[provider] ?? null) : null;
 }
 
 export function isDispatchableProvider(providerId: string): boolean {

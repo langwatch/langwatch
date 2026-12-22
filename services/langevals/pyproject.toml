@@ -183,6 +183,7 @@ constraint-dependencies = [
   "mcp>=1.30.0,!=2.0.*,!=2.1.*", # MCP SDK unbounded StreamableHTTP sessions, fixed in 1.30.0 and 2.2.0 (#2828)
   "opentelemetry-api>=1.45.2", # quadratic-time traceparent parsing covering <=1.45.1 (#3465)
   "markdown>=3.11.4", # CVE-2019-25781: quadratic link-bracket parsing covering 3.0-3.11.2, fixed in 3.11.4 (#798)
+  "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
   "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
 ]
 
