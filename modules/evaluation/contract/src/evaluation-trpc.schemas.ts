@@ -242,6 +242,70 @@ export interface OnlineEvaluationTestResultSchema extends Named<
 export const onlineEvaluationTestResultSchema: OnlineEvaluationTestResultSchema =
   onlineEvaluationTestResultSchemaDefinition;
 export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResultSchema>;
+
+/** The most dataset rows one backtest of an unsaved online evaluation runs on. */
+export const ONLINE_EVALUATION_BACKTEST_MAX_ROWS = 50;
+
+/**
+ * An unsaved online evaluation run on a dataset's first rows: a row has no trace, so each of the
+ * draft's variables reads one column, and an optional column holds the expected answer.
+ */
+const onlineEvaluationBacktestInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    draft: onlineEvaluationDraftSchemaDefinition,
+    datasetId: z.string().min(1),
+    /** Each variable's column, by variable name. */
+    columns: z.record(z.string().min(1), z.string().min(1)),
+    /** The column each verdict is compared with; absent, nothing is compared. */
+    expectedColumn: z.string().min(1).nullable().default(null),
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS).default(20),
+  })
+  .strict();
+export interface OnlineEvaluationBacktestInputSchema extends Named<
+  typeof onlineEvaluationBacktestInputSchemaDefinition
+> {}
+export const onlineEvaluationBacktestInputSchema: OnlineEvaluationBacktestInputSchema =
+  onlineEvaluationBacktestInputSchemaDefinition;
+export type OnlineEvaluationBacktestInput = z.input<typeof onlineEvaluationBacktestInputSchema>;
+
+/** One dataset row the draft ran on: its variables, the verdict, and the expected answer. */
+const verdictShape = onlineEvaluationTestTraceSchema.shape;
+const onlineEvaluationBacktestRowSchema = z.object({
+  rowId: z.string(),
+  variables: verdictShape.variables,
+  status: verdictShape.status,
+  passed: verdictShape.passed,
+  score: verdictShape.score,
+  label: verdictShape.label,
+  details: verdictShape.details,
+  costUsd: verdictShape.costUsd,
+  /** The expected column's text for this row; null when no column was picked or it is empty. */
+  expected: z.string().nullable(),
+  /** Whether the verdict matches the expected answer; null when nothing could be compared. */
+  agrees: z.boolean().nullable(),
+});
+export type OnlineEvaluationBacktestRow = z.infer<typeof onlineEvaluationBacktestRowSchema>;
+
+const onlineEvaluationBacktestResultSchemaDefinition = z.object({
+  rows: z.array(onlineEvaluationBacktestRowSchema),
+  /** How many rows the dataset holds. */
+  rowCount: z.number().int().nonnegative(),
+  /** How many verdicts matched the expected answer, out of those that could be compared. */
+  agreement: z.object({
+    matched: z.number().int().nonnegative(),
+    compared: z.number().int().nonnegative(),
+  }),
+  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  totalCostUsd: z.number().nullable(),
+  hasLateCosts: z.boolean(),
+});
+export interface OnlineEvaluationBacktestResultSchema extends Named<
+  typeof onlineEvaluationBacktestResultSchemaDefinition
+> {}
+export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResultSchema =
+  onlineEvaluationBacktestResultSchemaDefinition;
+export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
 /**
  * How long the editor waits after the last valid edit before it asks for an estimate. Parsing
  * runs on every keystroke; a count runs only once the query has been still this long (ADR-243).

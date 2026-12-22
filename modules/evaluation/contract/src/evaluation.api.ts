@@ -23,6 +23,8 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  OnlineEvaluationBacktestInput,
+  OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
@@ -93,6 +95,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult>;
+  /** Runs an unsaved online evaluation on a dataset's first rows as the member; reports nothing. */
+  backtestOnlineEvaluation(options: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;

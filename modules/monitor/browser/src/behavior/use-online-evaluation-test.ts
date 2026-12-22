@@ -46,7 +46,7 @@ type Draft = Readonly<{
   schedule?: BatchSchedule | undefined;
 }>;
 
-type StartInput = Draft &
+export type StartInput = Draft &
   Readonly<{
     savedCodeEvaluatorId: string | undefined;
     /** The saved version the editor shows, so the test runs the code on screen. */
@@ -55,6 +55,22 @@ type StartInput = Draft &
 
 /** The listed traces a test runs on, and at conversation level the conversations they end. */
 type TestSelection = Readonly<{ traceIds: readonly string[]; conversationIds?: readonly string[] }>;
+
+/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
+  const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
+  const schedule = level === "batch" ? input.schedule : undefined;
+  const isCode = write.type === "code";
+  return {
+    level,
+    query: statement.trim(),
+    evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
+    settings: write.settings,
+    engine: write.engine,
+    ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
+    ...(schedule ? { schedule } : {}),
+  };
+}
 
 function testInputOf({
   projectId,
@@ -65,9 +81,6 @@ function testInputOf({
   input: StartInput;
   selection?: TestSelection;
 }): OnlineEvaluationTestInput {
-  const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
-  const schedule = level === "batch" ? input.schedule : undefined;
-  const isCode = write.type === "code";
   return {
     projectId,
     limit: TEST_TRACE_LIMIT,
@@ -75,15 +88,7 @@ function testInputOf({
     ...(selection?.conversationIds?.length
       ? { conversationIds: [...selection.conversationIds] }
       : {}),
-    draft: {
-      level,
-      query: statement.trim(),
-      evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
-      settings: write.settings,
-      engine: write.engine,
-      ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
-      ...(schedule ? { schedule } : {}),
-    },
+    draft: testDraftOf(input),
   };
 }
 

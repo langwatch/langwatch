@@ -25,6 +25,7 @@
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
     "@langwatch/data-privacy-contract": "workspace:*",
+    "@langwatch/dataset-client": "workspace:*",
     "@langwatch/design-system": "workspace:*",
     "@langwatch/error-views": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",

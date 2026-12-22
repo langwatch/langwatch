@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationBacktestInputSchema,
+  onlineEvaluationBacktestResultSchema,
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewInputSchema,
   onlineEvaluationTestPreviewSchema,
@@ -68,6 +70,15 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("testOnlineEvaluation")
   .withInput(onlineEvaluationTestInputSchema)
   .withOutput(onlineEvaluationTestResultSchema)
+
+  /**
+   * Runs an unsaved online evaluation on a dataset's first rows, each variable read from a column,
+   * and compares each verdict with an expected column. Reports nothing; each call's cost is an
+   * EVALUATION_TEST cost row.
+   */
+  .mutation("backtestOnlineEvaluation")
+  .withInput(onlineEvaluationBacktestInputSchema)
+  .withOutput(onlineEvaluationBacktestResultSchema)
 
   /**
    * The traces a test of the draft's query would run on, with their variables, before any judge

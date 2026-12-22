@@ -440,10 +440,37 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Langy is asked with the prompt, the disagreed verdict and the note
 
   @integration
-  Scenario: Backtest says why it cannot be opened yet
-    When the editor opens
-    Then the Backtest tab is marked Soon and cannot be opened
-    And hovering it says what Backtest will do
+  Scenario: Backtest runs the unsaved judge on a dataset and counts how often it agrees
+    Given a dataset with columns named after the query's variables and a label column
+    When the member opens Backtest, picks the dataset and picks label as the expected answer
+    Then each variable already points at the column with its name
+    And Run backtest sends the unsaved draft, the dataset, each variable's column and label
+    And each row shows its expected answer beside the judge's verdict
+    And the pane says how many verdicts match label
+
+  @integration
+  Scenario: Backtest says what it still needs before it can run
+    When the member opens Backtest
+    Then Run backtest is off and the pane asks for a dataset
+    When the member picks a dataset whose columns do not match the variables
+    Then the pane names the variables that still need a column
+
+  @integration
+  Scenario: Backtest says why a run failed and offers Retry
+    Given the backtest is refused because the dataset was not found
+    When the member runs the backtest
+    Then the pane says the dataset was not found and offers Retry
+
+  @integration
+  Scenario: Backtest says a saved trace search cannot be a source yet
+    When the member opens Backtest and picks Searched traces
+    Then the pane says running on a saved trace search is not available yet
+
+  @integration
+  Scenario: Backtest says when the project has no datasets
+    Given the project has no datasets
+    When the member opens Backtest
+    Then the pane says to create one on the Datasets page
 
   @integration
   Scenario: Test it off for the project says so

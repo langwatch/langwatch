@@ -29,6 +29,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type OnlineEvaluationBacktestInput,
+  type OnlineEvaluationBacktestResult,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestPreviewInput,
@@ -102,6 +104,7 @@ import { EvaluationConfirmedOrganizationService } from "../features/execution/se
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -169,6 +172,21 @@ export type EvaluationInfrastructure = Readonly<{
   draftTests: EvaluationDraftTests;
 }>;
 
+/** A test, a preview and a backtest of an unsaved online evaluation, as one capability. */
+function draftTestsOf({
+  tests,
+  backtests,
+}: {
+  tests: Pick<EvaluationDraftTests, "test" | "preview">;
+  backtests: Pick<EvaluationDraftTests, "backtest">;
+}): EvaluationDraftTests {
+  return {
+    test: (input) => tests.test(input),
+    preview: (input) => tests.preview(input),
+    backtest: (input) => backtests.backtest(input),
+  };
+}
+
 /** Closed evaluation capabilities for a process that installs reads but no evaluator runtime. */
 function createUnavailableEvaluationInfrastructure(processName: string): EvaluationInfrastructure {
   const unavailable = (capability: string): never => {
@@ -204,6 +222,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
     draftTests: {
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
+      backtest: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -275,6 +294,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview>;
+  backtest(input: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -727,14 +750,23 @@ export class EvaluationModule implements EvaluationApiContract {
             }),
         },
         runner,
-        draftTests: EvaluationDraftTestService.create({
-          flag: editorFlag,
-          monitors: dependencies.monitors,
-          analytics: dependencies.analytics,
-          runner,
-          costs,
-          topics: channels.topics,
-          traces: dependencies.traces,
+        draftTests: draftTestsOf({
+          backtests: EvaluationDraftBacktestService.create({
+            flag: editorFlag,
+            datasets: dependencies.datasets,
+            runner,
+            costs,
+            traces: dependencies.traces,
+          }),
+          tests: EvaluationDraftTestService.create({
+            flag: editorFlag,
+            monitors: dependencies.monitors,
+            analytics: dependencies.analytics,
+            runner,
+            costs,
+            topics: channels.topics,
+            traces: dependencies.traces,
+          }),
         }),
         warmup: {
           probe: ({ projectId }) =>
@@ -1119,6 +1151,16 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult> {
     return this.#draftTests.test({ input, by });
+  }
+
+  backtestOnlineEvaluation({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult> {
+    return this.#draftTests.backtest({ input, by });
   }
 
   previewOnlineEvaluationTest({

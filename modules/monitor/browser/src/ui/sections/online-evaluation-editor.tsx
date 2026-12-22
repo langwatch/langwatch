@@ -199,6 +199,7 @@ function useEditorTest({
         ? test.startAll(draft, listed.traces)
         : test.start(draft)),
     onRunOne: (row: ListedRow) => void test.startOne({ ...draft, ...row }),
+    draft,
   };
 }
 
@@ -546,6 +547,13 @@ export function OnlineEvaluationEditor({
               prompt={judgePromptText(form.judge)}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
+              backtest={{
+                projectId,
+                draft: test.draft,
+                variables: form.variables,
+                blockedReason: test.blockedReason,
+                canViewCost,
+              }}
             />
           </Box>
         </Grid>

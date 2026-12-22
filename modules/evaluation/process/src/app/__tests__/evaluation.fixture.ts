@@ -176,6 +176,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     draftTests: {
       test: unreachable("online evaluation test runtime"),
       preview: unreachable("online evaluation test runtime"),
+      backtest: unreachable("online evaluation test runtime"),
     },
   };
 }

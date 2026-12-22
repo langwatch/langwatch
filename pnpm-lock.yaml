@@ -12300,6 +12300,9 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../data-privacy/contract
+      '@langwatch/dataset-client':
+        specifier: workspace:*
+        version: link:../../dataset/client
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system

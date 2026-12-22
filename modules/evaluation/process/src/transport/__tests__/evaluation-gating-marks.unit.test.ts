@@ -31,7 +31,7 @@ describe("evaluation tRPC gating marks", () => {
       const procedures = declared();
 
       expect(
-        ["runEvaluation", "testOnlineEvaluation"].filter(
+        ["runEvaluation", "testOnlineEvaluation", "backtestOnlineEvaluation"].filter(
           (name) => procedures.get(name)?.spends !== true,
         ),
       ).toEqual([]);

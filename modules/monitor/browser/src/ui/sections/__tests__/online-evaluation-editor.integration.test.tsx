@@ -310,6 +310,22 @@ function dataPrivacyFixture() {
   );
 }
 
+/** One dataset whose columns match none of the query's variables. */
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: {
+    dataset: {
+      getAll: {
+        useQuery: () => ({
+          data: [{ id: "dataset_1", name: "Support QA", columnTypes: [{ name: "question" }] }],
+          isLoading: false,
+          isError: false,
+          refetch: () => Promise.resolve(),
+        }),
+      },
+    },
+  },
+}));
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -450,6 +466,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 traces: result.traces.filter((trace) => only.includes(trace.traceId)),
               };
             }),
+            backtestOnlineEvaluation: mutation("evaluations.backtestOnlineEvaluation", () => ({
+              rows: [],
+              rowCount: 0,
+              agreement: { matched: 0, compared: 0 },
+              totalCostUsd: 0,
+              hasLateCosts: false,
+            })),
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -1334,16 +1357,21 @@ describe("given Test it", () => {
     expect(question).toContain("What I expected: It was polite.");
   });
 
-  /** @scenario "Backtest says why it cannot be opened yet" */
-  it("keeps Backtest closed and says on hover that it is coming", async () => {
+  /** @scenario "Backtest says what it still needs before it can run" */
+  it("opens Backtest and names what it needs before Run backtest turns on", async () => {
     renderNew();
     await pickEngine("llm_judge");
-    const backtest = screen.getByTestId("backtest-soon");
-    expect(backtest).toHaveTextContent("Soon");
-    await user().hover(backtest);
-    expect(
-      await screen.findByText(/Backtest runs the judge on a saved trace search/),
-    ).toBeInTheDocument();
+    await user().click(screen.getByTestId("backtest-tab"));
+
+    expect(await screen.findByTestId("backtest-waiting")).toHaveTextContent(
+      "Pick a dataset to run the judge on.",
+    );
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
+    await user().selectOptions(screen.getByTestId("backtest-dataset"), "dataset_1");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent(
+      "Point {{input}}, {{output}} at a column.",
+    );
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
   });
 
   /** @scenario "Test it says when it cannot list the matching traces and offers Retry" */

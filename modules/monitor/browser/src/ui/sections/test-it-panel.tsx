@@ -36,6 +36,7 @@ import {
   skipWordsOf,
   testRowLinesOf,
 } from "../../model/online-evaluation-test-row.ts";
+import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -705,10 +706,9 @@ type TestItPanelProps = Readonly<{
   reading: VerdictReading;
   /** The judge's prompt, which Langy reads when the member disagrees with a verdict. */
   prompt?: string | undefined;
+  /** What the Backtest tab runs; the tab mounts its pane only once it is opened. */
+  backtest?: BacktestPaneProps;
 }>;
-
-const BACKTEST_SOON =
-  "Coming soon. Backtest runs the judge on a saved trace search or a dataset and compares each answer with your labels.";
 
 export function TestItPanel(props: TestItPanelProps) {
   return (
@@ -716,22 +716,18 @@ export function TestItPanel(props: TestItPanelProps) {
       <Text as="h2" textStyle="sm" fontWeight="semibold" minHeight="28px" lineHeight="28px">
         Test it
       </Text>
-      <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange">
+      <Tabs.Root defaultValue="traces" size="sm" variant="line" colorPalette="orange" lazyMount>
         <Tabs.List>
           <Tabs.Trigger value="traces">Your traces</Tabs.Trigger>
-          <Tooltip content={BACKTEST_SOON} showArrow>
-            <span data-testid="backtest-soon">
-              <Tabs.Trigger value="backtest" disabled>
-                Backtest
-                <Badge size="xs" colorPalette="gray" marginLeft={1}>
-                  Soon
-                </Badge>
-              </Tabs.Trigger>
-            </span>
-          </Tooltip>
+          <Tabs.Trigger value="backtest" data-testid="backtest-tab">
+            Backtest
+          </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="traces" paddingTop={3}>
           <YourTraces {...props} />
+        </Tabs.Content>
+        <Tabs.Content value="backtest" paddingTop={3}>
+          {props.backtest && <BacktestPane {...props.backtest} />}
         </Tabs.Content>
       </Tabs.Root>
     </VStack>
