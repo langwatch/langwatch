@@ -151,7 +151,13 @@ function outcomeOf({ run }: { run: ReturnType<typeof usePlaygroundRun> }): Playg
     return {
       state: "refused",
       refusal: playgroundRefusalOf({ code: handled?.code }),
-      copy: { title: copy.title, description: copy.description },
+      copy: {
+        title: copy.title,
+        description: copy.description,
+        tips: copy.tips,
+        ...(copy.docsUrl ? { docsUrl: copy.docsUrl } : {}),
+        ...(copy.traceId ? { traceId: copy.traceId } : {}),
+      },
       ...(typeof costUsd === "number" ? { costUsd } : {}),
     };
   }

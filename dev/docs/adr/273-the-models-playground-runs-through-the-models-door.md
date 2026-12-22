@@ -68,7 +68,7 @@
 
 ## Consequences
 
-- Positive: one charge path; Playground runs show in Usage under the project, like API key calls.
+- Positive: one charge path; Playground runs show in Usage under the project, like API key calls, once #10925 lands (Models Usage does not count credit-paid calls before it).
 - Negative: no rate limit beyond the payer's own; the 60 s paying cache admits runs for a minute after the balance reaches zero (ADR-252 decision 7, LangWatch absorbs it).
 - Neutral: Add credits returns to Plan & billing, not the Playground; a `models` return value is a billing contract change.
 

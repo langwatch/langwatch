@@ -21,7 +21,13 @@ export type PlaygroundOutcome =
       state: "refused";
       refusal: PlaygroundRefusal;
       /** The registry's copy, for a refusal the page has no own words for. */
-      copy: { title: string; description: string };
+      copy: {
+        title: string;
+        description: string;
+        tips?: readonly string[];
+        docsUrl?: string;
+        traceId?: string;
+      };
       /** What an unfinished run was charged; absent when nothing was. */
       costUsd?: number;
     }>;
@@ -174,7 +180,22 @@ function RefusalBanner({
     case "other":
       return (
         <Banner placement="inline" status="error" title={copy.title}>
-          {copy.description}
+          <VStack align="stretch" gap={1}>
+            <Text>{copy.description}</Text>
+            {copy.tips?.map((tip) => (
+              <Text key={tip}>{tip}</Text>
+            ))}
+            {(copy.docsUrl ?? copy.traceId) && (
+              <HStack gap={2} textStyle="xs" color="fg.subtle">
+                {copy.docsUrl && (
+                  <Link href={copy.docsUrl} target="_blank" rel="noopener noreferrer">
+                    Docs
+                  </Link>
+                )}
+                {copy.traceId && <Text>Error ID: {copy.traceId}</Text>}
+              </HStack>
+            )}
+          </VStack>
         </Banner>
       );
   }

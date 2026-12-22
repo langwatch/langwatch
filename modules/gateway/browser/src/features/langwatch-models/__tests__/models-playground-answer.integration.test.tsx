@@ -118,3 +118,34 @@ describe("given an answer that cost under a millionth of a dollar", () => {
     expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.0000005 USD");
   });
 });
+
+describe("given a refusal the page has no own words for", () => {
+  /** @scenario "Any other refusal shows its own words" */
+  it("keeps the registry's tips, docs link and error id", () => {
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "refused",
+          refusal: { kind: "other" },
+          copy: {
+            title: "The model could not finish this call",
+            description: "Try again in a moment.",
+            tips: ["Shorter text finishes sooner."],
+            docsUrl: "https://docs.langwatch.ai/models/errors",
+            traceId: "trace-abc123",
+          },
+          costUsd: 0.000001037,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Shorter text finishes sooner.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://docs.langwatch.ai/models/errors",
+    );
+    expect(screen.getByText("Error ID: trace-abc123")).toBeVisible();
+    expect(screen.getByTestId("playground-Cost")).toHaveTextContent("Cost 0.000001037 USD");
+  });
+});
