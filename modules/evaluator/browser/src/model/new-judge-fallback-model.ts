@@ -7,7 +7,7 @@ import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
   isInstantEvalJudgeEvaluatorType,
 } from "@langwatch/instant-eval-judge-contract";
-import { DEFAULT_MODEL, isDispatchableProvider } from "@langwatch/model-provider-contract";
+import { DEFAULT_MODEL, isChatProvider } from "@langwatch/model-provider-contract";
 
 export function newJudgeFallbackModel({
   evaluatorType,
@@ -38,6 +38,6 @@ export function hasOwnModelProvider({
 }): boolean {
   if (isUnread || !providers) return true;
   return providers.some(
-    (entry) => entry.enabled && !entry.disabledAt && isDispatchableProvider(entry.provider),
+    (entry) => entry.enabled && !entry.disabledAt && isChatProvider(entry.provider),
   );
 }

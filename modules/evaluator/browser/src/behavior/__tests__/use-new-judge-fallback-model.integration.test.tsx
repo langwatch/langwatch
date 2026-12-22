@@ -81,6 +81,16 @@ describe("useNewJudgeFallbackModel", () => {
     expect(fallbackFor("langevals/llm_boolean").fallbackModel).toBe(INSTANT_EVAL_JUDGE_MODEL_ID);
   });
 
+  it("falls back to LangWatch Evals (preview) when the only provider serves no chat models", () => {
+    reads.providers = {
+      data: [{ provider: "typesafe", enabled: true, disabledAt: null }],
+      isLoading: false,
+      isError: false,
+    };
+
+    expect(fallbackFor("langevals/llm_boolean").fallbackModel).toBe(INSTANT_EVAL_JUDGE_MODEL_ID);
+  });
+
   it("does not wait on the provider list for an evaluator the hosted judge does not answer", () => {
     reads.providers = { data: undefined, isLoading: true, isError: false };
 

@@ -20,8 +20,9 @@ key, and the judge picker already offers it where it is released (`use-instant-e
 1. **A new project is one with no default model and no enabled model provider.** That is the state a
    project stays in until its first provider is saved, which also seeds its defaults
    (`model-provider-onboarding-defaults.service.ts`). A project's resolved default model always wins.
-   Only an enabled provider that is not switched off and can run models counts
-   (`isDispatchableProvider`, the gateway's own test); a provider list that cannot be read counts as
+   Only an enabled provider that is not switched off and serves chat models counts
+   (`isChatProvider`: a decision-only provider such as TypeSafe cannot run the default model, and
+   the settings form is held until the starting value is applied); a provider list that cannot be read counts as
    a provider, so a failed read never moves a project onto a billed model.
    Rejected: "no default model" alone, which would move an older project that runs judges on its
    own key, and never saved a default, onto our billed model.

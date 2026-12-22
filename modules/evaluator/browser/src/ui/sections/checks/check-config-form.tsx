@@ -234,6 +234,7 @@ export default function CheckConfigForm({
               isNameAlreadyInUse={isNameAlreadyInUse}
               nameValue={nameValue}
               slug={slug}
+              isSettingsLoading={fallback.isLoading}
             />
 
             <ExecutionCard
@@ -291,6 +292,7 @@ function EvaluatorSummaryCard({
   isNameAlreadyInUse,
   nameValue,
   slug,
+  isSettingsLoading,
 }: {
   form: CheckForm;
   evaluatorDefinition: EvaluatorDefinition;
@@ -298,6 +300,8 @@ function EvaluatorSummaryCard({
   isNameAlreadyInUse: boolean;
   nameValue: string;
   slug: string;
+  /** Held until the new judge's defaults are applied, so no edit is written over. */
+  isSettingsLoading: boolean;
 }) {
   const router = useRouter();
   const {
@@ -362,7 +366,7 @@ function EvaluatorSummaryCard({
             </Text>
           </VStack>
         </HorizontalFormControl>
-        {settingsLookup.found && (
+        {settingsLookup.found && !isSettingsLoading && (
           <DynamicZodForm
             schema={settingsLookup.schema}
             evaluatorType={checkType}

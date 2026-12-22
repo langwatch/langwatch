@@ -38,7 +38,7 @@ export function useEvaluatorDefaultSettings({
   form: SettingsForm;
   evaluatorType: string;
   enabled: boolean;
-}) {
+}): { isLoading: boolean } {
   const { project } = useOrganizationTeamProject();
   const { resolvedDefaultModel, resolvedDefaultEmbeddings } = useEvaluatorDefaultModels({
     projectId: project?.id,
@@ -75,4 +75,5 @@ export function useEvaluatorDefaultSettings({
     fallbackModel,
     isFallbackLoading,
   ]);
+  return { isLoading: enabled && isFallbackLoading };
 }
