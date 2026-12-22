@@ -137,8 +137,10 @@ export class GithubBranchMappingService {
         throw error;
       });
     if (!covering) {
-      // A branch the sweep holds that the connection no longer covers waits out a backoff.
-      if (target.origin === "sweep") await this.backOff(scope, target.origin);
+      // A swept branch the connection no longer covers backs off; with no App, nothing is written.
+      if (target.origin === "sweep" && this.deps.appTokens.configured) {
+        await this.backOff(scope, target.origin);
+      }
       return 0;
     }
     if (!(await this.claim(scope, target.origin))) {
