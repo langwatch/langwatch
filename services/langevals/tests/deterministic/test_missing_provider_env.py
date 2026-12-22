@@ -25,13 +25,19 @@ from fastapi.testclient import TestClient
 from langevals_core.base_evaluator import EnvMissingException, never_retried
 from langevals_openai import moderation
 
+MODERATION_ROUTE = "/openai/moderation/evaluate"
+
+# Another test file may have imported the server first with other evaluators only.
+if not any(getattr(route, "path", None) == MODERATION_ROUTE for route in server.app.routes):
+    server.create_evaluator_routes(moderation.OpenAIModerationEvaluator)
+
 
 # @scenario "A run without the provider key answers an error naming the key and the provider"
 def test_a_run_without_the_key_answers_an_error_naming_it(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     response = TestClient(server.app).post(
-        "/openai/moderation/evaluate",
+        MODERATION_ROUTE,
         json={"data": [{"input": "hello"}, {"input": "there"}]},
     )
 
@@ -63,7 +69,7 @@ def test_a_key_sent_with_the_request_is_used(monkeypatch):
     monkeypatch.setattr(moderation, "_moderate", stopped_before_the_network)
 
     response = TestClient(server.app).post(
-        "/openai/moderation/evaluate",
+        MODERATION_ROUTE,
         json={
             "data": [{"input": "hello"}],
             "env": {"OPENAI_API_KEY": "sk-from-request"},
