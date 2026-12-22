@@ -40,3 +40,9 @@ Feature: Server-side experiment run returns per-row results
   Scenario: A missing dataset id surfaces a clear error
     When I run the experiment passing a dataset id that does not exist
     Then an error is raised that names the dataset id
+
+  @unit @regression
+  Scenario: A dataset field named index does not change evaluation attribution
+    Given two dataset entries whose input index values are swapped
+    When I build the results DataFrame
+    Then each evaluator score and pass status is attached to its original platform row

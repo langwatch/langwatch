@@ -62,6 +62,26 @@ class TestBuildDfFromPlatform:
         assert df.loc[0, "cost"] == 0.003
         assert df.loc[0, "output"] == "AI is..."
 
+    # @scenario "A dataset field named index does not change evaluation attribution"
+    def test_a_dataset_index_field_does_not_move_evaluation_scores(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"invoice": "00042", "index": 1}},
+                {"index": 1, "entry": {"invoice": "00043", "index": 0}},
+            ],
+            "evaluations": [
+                {"index": 0, "name": "accuracy", "score": 0.25, "passed": False},
+                {"index": 1, "name": "accuracy", "score": 0.90, "passed": True},
+            ],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert df.index.tolist() == [0, 1]
+        assert df["invoice"].tolist() == ["00042", "00043"]
+        assert df["accuracy"].tolist() == [0.25, 0.90]
+        assert df["accuracy_passed"].tolist() == [False, True]
+
     def test_multi_target_uses_target_as_top_level_index(self):
         data = {
             "dataset": [

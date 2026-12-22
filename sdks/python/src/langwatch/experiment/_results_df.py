@@ -85,12 +85,10 @@ def build_results_df(
         keys.append(
             (entry.get("index", 0), entry.get("traceId") or "", entry.get("targetId"))
         )
-        row: Dict[str, Any] = {"index": entry.get("index", 0)}
-        # Flatten entry data
         entry_data = entry.get("entry", {})
-        if isinstance(entry_data, dict):
-            for k, v in entry_data.items():
-                row[k] = v
+        row: dict[str, Any] = dict(entry_data) if isinstance(entry_data, dict) else {}
+        # The DataFrame index is the platform row identity, not an input field.
+        row["index"] = entry.get("index", 0)
         # Output from the target
         predicted = entry.get("predicted")
         if predicted is not None:
