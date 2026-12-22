@@ -48,6 +48,24 @@ Feature: Mistral model provider
     Then the call reaches that server's /v1/chat/completions with the API key as a bearer token
 
   @unit
+  Scenario: Mistral evaluators default to the EU endpoint
+    Given a Mistral provider without a saved base URL
+    When langevals prepares an evaluator model call
+    Then the call uses "https://api.eu.mistral.ai/v1"
+
+  @unit
+  Scenario: Mistral topic clustering defaults to the EU endpoint
+    Given a Mistral provider without a saved base URL
+    When langevals prepares a topic clustering model call
+    Then the call uses "https://api.eu.mistral.ai/v1"
+
+  @unit
+  Scenario: Langevals honors a saved Mistral base URL
+    Given a Mistral provider with a saved base URL
+    When langevals prepares an evaluator or topic clustering model call
+    Then the call uses the saved base URL
+
+  @unit
   Scenario: The credential check asks the models route the gateway will call
     Given a Mistral credential whose base URL is "https://mistral-proxy.internal"
     When the credential is checked

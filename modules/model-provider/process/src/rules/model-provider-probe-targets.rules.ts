@@ -1,5 +1,7 @@
 import { DEFAULT_AZURE_API_VERSION } from "@langwatch/model-provider-contract";
 
+export const MISTRAL_DEFAULT_BASE_URL = "https://api.eu.mistral.ai/v1";
+
 /**
  * The documented API root and default endpoint of every provider the probe
  * knows how to reach.
@@ -12,7 +14,7 @@ export const providerDefaultBaseUrls: Record<string, string> = {
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",
   cerebras: "https://api.cerebras.ai/v1",
-  mistral: "https://api.eu.mistral.ai/v1",
+  mistral: MISTRAL_DEFAULT_BASE_URL,
   doubleword: "https://api.doubleword.ai/v1",
 };
 

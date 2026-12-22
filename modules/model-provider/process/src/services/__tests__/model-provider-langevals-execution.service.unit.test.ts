@@ -43,6 +43,35 @@ function serviceFor({
 }
 
 describe("ModelProviderLangevalsExecutionService", () => {
+  describe("given a Mistral model", () => {
+    const parameters = { model: "mistral/mistral-5-nano", api_key: "mistral-key" };
+
+    /**
+     * @scenario "Mistral evaluators default to the EU endpoint"
+     * @scenario "Mistral topic clustering defaults to the EU endpoint"
+     */
+    it("uses the EU base URL for the shared langevals model call", async () => {
+      const { service } = serviceFor({ parameters });
+
+      const call = await service.prepare({ model: parameters.model, projectId: "acme-prod" });
+
+      expect(call).toEqual({
+        parameters: { ...parameters, api_base: "https://api.eu.mistral.ai/v1" },
+        headers: {},
+      });
+    });
+
+    /** @scenario "Langevals honors a saved Mistral base URL" */
+    it("uses the base URL saved on the provider", async () => {
+      const configured = { ...parameters, api_base: "https://mistral.example.com/v1" };
+      const { service } = serviceFor({ parameters: configured });
+
+      const call = await service.prepare({ model: configured.model, projectId: "acme-prod" });
+
+      expect(call).toEqual({ parameters: configured, headers: {} });
+    });
+  });
+
   describe("given a model whose base URL host is bound in the project's organization", () => {
     const parameters = {
       model: "openai/judge",
