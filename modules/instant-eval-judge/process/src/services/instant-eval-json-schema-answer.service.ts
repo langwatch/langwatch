@@ -153,22 +153,44 @@ function draftFor(declared: string): Ajv {
 /** One pass over the items, each read as canonical JSON: equal values read the same. */
 function hasDistinctItems(items: readonly unknown[]): boolean {
   const seen = new Set<string>();
-  try {
-    for (const item of items) {
-      const key = JSON.stringify(item, sortedKeys);
-      if (seen.has(key)) return false;
-      seen.add(key);
-    }
-  } catch {
-    return false; // An item too deep to write is not one we can call distinct.
+  for (const item of items) {
+    const key = canonicalJsonOf(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
   }
   return true;
 }
 
-/** A `JSON.stringify` replacer writing every object's keys in sorted order. */
-function sortedKeys(_key: string, part: unknown): unknown {
-  if (typeof part !== "object" || part === null || Array.isArray(part)) return part;
-  return Object.fromEntries(Object.entries(part).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+type Pending =
+  | Readonly<{ kind: "text"; text: string }>
+  | Readonly<{ kind: "value"; value: unknown }>;
+
+/** JSON with every object's keys sorted, written without recursion so no depth overflows it. */
+function canonicalJsonOf(value: unknown): string {
+  const out: string[] = [];
+  const pending: Pending[] = [{ kind: "value", value }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    if (next.kind === "text") out.push(next.text);
+    else for (const part of partsOf(next.value).toReversed()) pending.push(part);
+  }
+  return out.join("");
+}
+
+/** One value as its opening text, its members in order and its closing text. */
+function partsOf(value: unknown): Pending[] {
+  const text = (part: string): Pending => ({ kind: "text", text: part });
+  if (typeof value !== "object" || value === null) return [text(JSON.stringify(value) ?? "null")];
+  const members: [string | undefined, unknown][] = Array.isArray(value)
+    ? value.map((item) => [undefined, item])
+    : Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1));
+  const parts: Pending[] = [text(Array.isArray(value) ? "[" : "{")];
+  members.forEach(([key, member], index) => {
+    if (index > 0) parts.push(text(","));
+    if (key !== undefined) parts.push(text(`${JSON.stringify(key)}:`));
+    parts.push({ kind: "value", value: member });
+  });
+  parts.push(text(Array.isArray(value) ? "]" : "}"));
+  return parts;
 }
 
 /** Maps whose keys are names the caller chose, not keywords. */
