@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { answerDnsFrom } from "../../__tests__/support/fake-dns.fixture.ts";
 import { memoryBudgetSeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
 import { memoryGatewayService } from "../../__tests__/support/memory.gateway-service.ts";
 import {
@@ -215,6 +216,8 @@ async function bundleInReachingProject(
   };
   return { wire, getGatewayCustomKeys, materialiser };
 }
+
+answerDnsFrom();
 
 describe("the configuration of a project's managed model key", () => {
   describe("when the project has its own provider, a budget and an agent", () => {
