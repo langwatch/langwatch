@@ -24,6 +24,9 @@ import { z } from "zod";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveLeftLabel,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -596,6 +599,108 @@ export class PrismaEvaluatorRepository
       }
       return { row: row.count > 0, versions };
     });
+  }
+
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.transaction((transaction) =>
+          this.#engineMoveOnce({ transaction, input }),
+        );
+      } catch (error) {
+        if (isVersionRace(error)) continue;
+        throw error;
+      }
+    }
+    throw new Error(
+      `Evaluator ${input.id} lost the version number race ${VERSION_WRITE_ATTEMPTS} times`,
+    );
+  }
+
+  async #engineMoveOnce({
+    transaction,
+    input,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+  }): Promise<EngineMoveWrite> {
+    const readAt = toDate(input.readUpdatedAt);
+    const scope = { id: input.id, projectId: input.projectId };
+    const before = await transaction.evaluator.findFirst({ where: { ...scope, archivedAt: null } });
+    if (!before || before.updatedAt.getTime() !== readAt.getTime()) return { kind: "stale" };
+    // updatedAt is written back as read, so the guard takes the row lock and a move is no edit.
+    const written = await transaction.evaluator.updateMany({
+      where: { ...scope, archivedAt: null, updatedAt: readAt },
+      data: {
+        config: jsonInput(input.config),
+        engine: engineInput(input.engine),
+        updatedAt: readAt,
+      },
+    });
+    if (written.count === 0) return { kind: "stale" };
+    const old = mapRow(before);
+    await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
+    const from = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { version: "desc" },
+      select: { id: true },
+    });
+    const updated = await transaction.evaluator.findFirst({ where: scope });
+    if (!updated) return { kind: "stale" };
+    const version = await this.#appendVersion({
+      transaction,
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const created = await transaction.evaluatorVersion.findFirst({
+      where: { projectId: input.projectId, evaluatorId: input.id, version },
+      select: { id: true },
+    });
+    if (!from || !created) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    return {
+      kind: "written",
+      version,
+      ...(await this.#moveLabels({ transaction, input, from: from.id, to: created.id })),
+    };
+  }
+
+  /** Moves the labels on `from` onto `to`, and names the ones left on other versions. */
+  async #moveLabels({
+    transaction,
+    input,
+    from,
+    to,
+  }: {
+    transaction: VersionTransaction;
+    input: AppendEngineMoveInput;
+    from: string;
+    to: string;
+  }): Promise<{ labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] }> {
+    const labels = await transaction.evaluatorVersionLabel.findMany({
+      where: { projectId: input.projectId, evaluatorId: input.id },
+      orderBy: { label: "asc" },
+    });
+    const labelsMoved = labels
+      .filter((label) => label.versionId === from)
+      .map(({ label }) => label);
+    if (labelsMoved.length > 0) {
+      await transaction.evaluatorVersionLabel.updateMany({
+        where: { projectId: input.projectId, evaluatorId: input.id, versionId: from },
+        data: { versionId: to, updatedById: null },
+      });
+    }
+    const others = labels.filter((label) => label.versionId !== from);
+    const versions = await transaction.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, id: { in: others.map((label) => label.versionId) } },
+      select: { id: true, version: true },
+    });
+    const numbers = new Map(versions.map((version) => [version.id, version.version]));
+    const labelsLeft = others.flatMap((label) => {
+      const version = numbers.get(label.versionId);
+      return version === void 0 ? [] : [{ label: label.label, version }];
+    });
+    return { labelsMoved, labelsLeft };
   }
 
   async backfillFirstVersion(input: {

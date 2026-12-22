@@ -6,6 +6,7 @@
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { PermissionDeniedError } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
   AVAILABLE_EVALUATORS,
@@ -23,6 +24,8 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorCreateInput,
+  type EvaluatorEngineMoveInput,
+  type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
   type EvaluatorPushToCopiesResult,
@@ -50,12 +53,14 @@ import {
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
+import { loadReleaseBaseline } from "@langwatch/upgrade/manifest";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -68,6 +73,10 @@ import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import {
+  EvaluatorEngineMoveService,
+  type EngineMoveTenantOutcome,
+} from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
@@ -132,6 +141,8 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
+  engineMoves: EvaluatorEngineMoveService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -154,6 +165,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     plans: EntitlementApi,
     /** Whether a project's saves record the evaluator engine (online evaluations editor). */
     flags: FeatureFlagApi,
+    /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
+    privacy: DataPrivacyApi,
+    /** Whether LangWatch Instant runs here, which the language detection move asks. */
+    instantJudge: InstantEvalJudgeApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -222,6 +237,17 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       workflowVersions: EvaluatorWorkflowVersionService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
+      }),
+      engineMoves: EvaluatorEngineMoveService.create({
+        repository: repositories.evaluators,
+        modelProviders: dependencies.modelProviders,
+        projects: dependencies.projects,
+        flags: dependencies.flags,
+        privacy: dependencies.privacy,
+        instantJudge: dependencies.instantJudge,
+        upgradeHistory: repositories.upgradeHistory,
+        isSaas: config.isSaas,
+        oldestSupportedRelease: () => loadReleaseBaseline().release,
       }),
     });
   }
@@ -866,6 +892,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       preconditions,
       traces,
     });
+  }
+
+  /** Moves the project's langevals-run evaluators onto LangWatch engines; system-only. */
+  moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveReport> {
+    return this.#dependencies.engineMoves.moveToEngines(input);
+  }
+
+  /** The `evaluator:move-to-engines` tenant step's pass over one organization. */
+  moveOrganizationToEngines(args: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<EngineMoveTenantOutcome> {
+    return this.#dependencies.engineMoves.migrateOrganization(args);
   }
 }
 

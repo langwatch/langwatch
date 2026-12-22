@@ -291,6 +291,13 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "evaluator:move-to-engines",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "evaluator",
+    "description": "Moves LLM judges, PII detection and language detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
+  },
+  {
     "id": "experiment:redact-stored-evaluator-errors",
     "kind": "data",
     "mode": "background",
@@ -449,6 +456,13 @@
     "owner": "model-provider",
     "description": "Encrypts model provider API keys still stored in plaintext.",
     "needsOldWritersGone": true
+  },
+  {
+    "id": "monitor:move-to-queries",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "monitor",
+    "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives the ones that judge every trace the query that judges the same traces, keeping them on or off as they were."
   },
   {
     "id": "nurturing:replay-user-erasure-marks",

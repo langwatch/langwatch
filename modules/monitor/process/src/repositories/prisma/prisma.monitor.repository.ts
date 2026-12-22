@@ -428,6 +428,37 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    checkType: string;
+    query?: Readonly<{ statement: string; matchPlan: MonitorMatchPlan }>;
+  }): Promise<boolean> {
+    const revision = toDate(input.revision);
+    const { query } = input;
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    const { count } = await this.prisma.monitor.updateMany({
+      where: {
+        id: input.id,
+        projectId: input.projectId,
+        updatedAt: revision,
+        ...(query ? { query: null } : {}),
+      },
+      data: {
+        checkType: input.checkType,
+        updatedAt: revision,
+        ...(query
+          ? {
+              query: query.statement,
+              matchPlan: jsonOrNull(query.matchPlan),
+            }
+          : {}),
+      },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;

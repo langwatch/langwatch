@@ -40,10 +40,13 @@ import {
   type MonitorBatchSchedule,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
+  type MonitorMoveInput,
+  type MonitorMoveReport,
 } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
+import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -68,6 +71,7 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
@@ -114,14 +118,16 @@ export class MonitorModule implements MonitorApi {
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
   #templates: MonitorTemplateService;
+  #move: MonitorMoveService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
   private constructor(
     repositories: MonitorRepositories,
     dependencies: MonitorSetup["dependencies"],
-    publicBaseUrl: string | undefined,
+    config: MonitorServerConfig,
   ) {
+    const { publicBaseUrl } = config;
     this.#monitors = MonitorService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
@@ -138,6 +144,14 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#move = MonitorMoveService.create({
+      repository: repositories.monitors,
+      evaluators: dependencies.evaluators,
+      queries: this.#queries,
+      projects: dependencies.projects,
+      flags: dependencies.featureFlags,
+      isSaas: config.isSaas,
+    });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
@@ -172,7 +186,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   static create(setup: MonitorSetup): MonitorModule {
-    return new MonitorModule(setup.repositories, setup.dependencies, setup.config.publicBaseUrl);
+    return new MonitorModule(setup.repositories, setup.dependencies, setup.config);
   }
 
   /** monitor_lifecycle's senders, once the pipeline registers in this process. */
@@ -482,6 +496,19 @@ export class MonitorModule implements MonitorApi {
    */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount> {
     return this.#usage.countUsage(input);
+  }
+
+  async moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport> {
+    const { aborted: _aborted, ...report } = await this.#move.moveToQueries(input);
+    return report;
+  }
+
+  /** The `monitor:move-to-queries` tenant step's pass over one organization. */
+  moveTenantToQueries(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#move.migrateTenant(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

@@ -28,7 +28,7 @@ async function bootEvaluator() {
   const runtime = await bootInstalledProcess({
     role: "api",
     modules: [evaluatorProcessModule],
-    config: { evaluator: { publicBaseUrl: undefined } },
+    config: { evaluator: { publicBaseUrl: undefined, isSaas: false } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),

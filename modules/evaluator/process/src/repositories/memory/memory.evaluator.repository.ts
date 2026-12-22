@@ -16,6 +16,8 @@ import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged } from "../../rules/evaluator-version.rules.ts";
 import type {
+  AppendEngineMoveInput,
+  EngineMoveWrite,
   EvaluatorIdsInput,
   EvaluatorLabelRecord,
   EvaluatorRepository,
@@ -314,6 +316,49 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
         ),
     );
     return this.#labels.length < before;
+  }
+
+  async appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite> {
+    const existing = this.#rows.get(input.id);
+    if (
+      !existing ||
+      existing.projectId !== input.projectId ||
+      existing.archivedAt !== null ||
+      existing.updatedAt.getTime() !== input.readUpdatedAt.epochMilliseconds
+    ) {
+      return { kind: "stale" };
+    }
+    await this.backfillFirstVersion({
+      evaluator: existing,
+      createdById: existing.createdById ?? null,
+    });
+    const from = await this.findVersion({ projectId: input.projectId, evaluatorId: input.id });
+    const updated = evaluatorSchema.parse({
+      ...existing,
+      config: evaluatorConfigSchema.parse(input.config),
+      engine: input.engine,
+    });
+    this.#rows.set(updated.id, updated);
+    const version = this.#appendVersion({
+      evaluator: updated,
+      author: { authorId: null, authorKind: "system" },
+      commitMessage: input.commitMessage,
+    });
+    const to = this.#versions.find(
+      (row) => row.evaluatorId === input.id && row.version === version,
+    );
+    const labels = await this.findLabels({ projectId: input.projectId, ids: [input.id] });
+    if (!from || !to) return { kind: "written", version, labelsMoved: [], labelsLeft: [] };
+    const labelsMoved = labels.filter((label) => label.versionId === from.id).map((l) => l.label);
+    this.#labels = this.#labels.map((label) =>
+      label.evaluatorId === input.id && label.versionId === from.id
+        ? { ...label, versionId: to.id, updatedAt: nowInstant(), updatedById: null }
+        : label,
+    );
+    const labelsLeft = labels
+      .filter((label) => label.versionId !== from.id)
+      .map(({ label, version: number }) => ({ label, version: number }));
+    return { kind: "written", version, labelsMoved, labelsLeft };
   }
 
   async findUnversioned(input: { afterId: string | null; limit: number }): Promise<Evaluator[]> {

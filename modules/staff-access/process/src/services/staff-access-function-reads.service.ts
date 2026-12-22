@@ -39,6 +39,7 @@ import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-e
 import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
 import type { StaffAccessObservabilityFunctionReadsService } from "./staff-access-observability-function-reads.service.ts";
+import type { StaffAccessOnlineEvaluationMoveReadsService } from "./staff-access-online-evaluation-move-reads.service.ts";
 import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-people-function-reads.service.ts";
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
@@ -69,6 +70,7 @@ type ReadsDeps = Readonly<{
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
+  onlineEvaluationMove: Pick<StaffAccessOnlineEvaluationMoveReadsService, "reads">;
   digest: Pick<StaffAccessDigestFunctionService, "reads">;
   privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
 }>;
@@ -103,6 +105,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.platformTraces.reads,
       ...deps.providers.reads,
       ...deps.topics.reads,
+      ...deps.onlineEvaluationMove.reads,
       ...deps.digest.reads,
       ...deps.privacy.reads,
     };

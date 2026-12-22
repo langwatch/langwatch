@@ -105,10 +105,18 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
 
   @unit
   Scenario: A trace whose summary cannot be read is not judged
-    Given a trace-level monitor with a streaming plan
+    Given a trace-level monitor with a streaming plan that has a trace filter
     And the trace's summary cannot be found
     When the evaluation is prepared
     Then it is dropped because the trace could not be read
+
+  @unit
+  Scenario: A plan that judges every trace judges a trace whose summary is not readable yet
+    Given a trace-level monitor whose plan has no condition and reads no spans
+    And the trace's summary cannot be found yet
+    When the evaluation is prepared, with the editor flag on
+    Then it is judged with the monitor's own mappings, as empty preconditions judge it
+    And no trace summary is read for the plan
 
   @unit
   Scenario: The query's variables fill the evaluator
@@ -146,3 +154,15 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     When the same trace is prepared twice
     Then both times give the same sampling decision
     And a trace sampled out reads no trace summary, spans or results
+
+  @unit
+  Scenario: The every-trace query the upgrade moves to judges what empty preconditions judge
+    Given a trace-level monitor with empty preconditions, and the same monitor with the move's every-trace query and plan
+    And settled traces with and without input or output, with errors, metadata, labels, spans and origins, some sampled out
+    When each trace is prepared for both, its filter checked by trace's real in-memory matcher
+    Then both reach the same ready or drop decision with the same mappings for every trace
+
+  @unit
+  Scenario: Each precondition the move leaves has a trace its closest filter decides differently
+    Given a precondition comparing ignoring case, a regex, a field without a filter form, and an unreadable list
+    Then for each there is a trace whose preconditions decision differs from what the closest exact filter decides

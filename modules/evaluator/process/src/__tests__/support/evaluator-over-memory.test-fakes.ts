@@ -86,7 +86,7 @@ export function evaluatorOverMemory({
           }),
         }),
       },
-      config: { publicBaseUrl: "https://langwatch.test" },
+      config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),
       secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     },

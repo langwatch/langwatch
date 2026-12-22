@@ -57,6 +57,18 @@ export interface MonitorRepository {
     revision: Instant;
     until: Instant;
   }): Promise<boolean>;
+  /**
+   * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
+   * the check type, and a query with its plan only where none is stored. False when it is gone,
+   * was changed since, or got a query meanwhile.
+   */
+  recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    checkType: string;
+    query?: Readonly<{ statement: string; matchPlan: MonitorMatchPlan }>;
+  }): Promise<boolean>;
   create(
     input: MonitorCreateInput & {
       id: string;

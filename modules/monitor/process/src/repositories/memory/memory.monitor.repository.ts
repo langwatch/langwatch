@@ -303,6 +303,24 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return true;
   }
 
+  async recordMove(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    checkType: string;
+    query?: Readonly<{ statement: string; matchPlan: MonitorMatchPlan }>;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    if (input.query && row.query != null) return false;
+    row.checkType = input.checkType;
+    if (input.query) {
+      row.query = input.query.statement;
+      row.matchPlan = structuredClone(input.query.matchPlan);
+    }
+    return true;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       slug: string;

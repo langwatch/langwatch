@@ -309,6 +309,8 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     plan: Extract<ArrivingTracePlan, { kind: "streaming" }>;
   }): Promise<EvaluationQueryMatch> {
+    // An every-trace plan holds before the trace settles, as empty preconditions do. ADR-271.
+    if (plan.filter === "" && !plan.readsSpans) return { kind: "matched", mappings: plan.mappings };
     const read = { tenantId: data.tenantId, traceId: data.traceId, occurredAtMs: data.occurredAt };
     const foldState = await this.deps.traces.findSummary({
       projectId: data.tenantId,

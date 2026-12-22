@@ -173,6 +173,15 @@ Feature: Ops shows an installation's release upgrades, read-only
     Then only the held organization is listed, with its step and state
 
   @integration
+  Scenario: The organization list opens any organization's stored report, finished or held
+    Given a finalized organization and an organization held for a person, each with a stored report
+    And an organization with no report
+    When an operator opens the finalized organization's report in the Organizations tab
+    Then its report is shown beneath its row
+    And the held organization offers its report too
+    And the organization with no report says so
+
+  @integration
   Scenario: The organization list names a failed read instead of showing an empty list
     Given the organization read fails
     When an operator opens the Organizations tab

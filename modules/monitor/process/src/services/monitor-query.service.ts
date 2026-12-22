@@ -32,6 +32,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { clearsMovedQuery, isEveryTracePlan } from "../rules/monitor-move.rules.ts";
 import {
   batchStatementIssues,
   conversationStatementIssues,
@@ -76,6 +77,7 @@ type MonitorWriteQueryFields = MonitorQueryWrite & {
   level?: MonitorLevelInput | undefined;
   executionMode?: Monitor["executionMode"] | undefined;
   threadIdleTimeout?: number | null | undefined;
+  preconditions?: unknown;
 };
 
 const WRITE_FIELDS = ["query", "endRule", "schedule", "dailyCapUsd"] as const;
@@ -158,11 +160,15 @@ export class MonitorQueryService {
     /** Stored settings this release reads as unset; a new plan cannot be derived without them. */
     unreadable?: readonly MonitorStoredQuerySetting[];
   }): Promise<MonitorQueryColumns> {
-    const { projectId, write, existing } = input;
+    const { projectId, existing } = input;
+    // A moved query its preconditions no longer map to is cleared, with or without the flag.
+    const clears = clearsMovedQuery({ existing, write: input.write });
+    const write = clears ? { ...input.write, query: null } : input.write;
     const touched = WRITE_FIELDS.filter((field) => write[field] !== undefined);
     if (write.level === "batch" && existing?.level !== "batch") touched.push("query");
-    if (touched.length > 0 && !(await this.isEnabled(projectId))) {
-      throw new MonitorQueryInvalidError(touched.map((field) => unavailable(field)));
+    const gated = clears ? touched.filter((field) => field !== "query") : touched;
+    if (gated.length > 0 && !(await this.isEnabled(projectId))) {
+      throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
     }
     const state = stateAfter(write, existing);
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
@@ -194,6 +200,30 @@ export class MonitorQueryService {
       matchPlan: planned.matchPlan,
       ...(capChanged ? { cappedUntil: null } : {}),
     };
+  }
+
+  /**
+   * The query columns the upgrade's move writes as the system, whatever the editor flag says,
+   * with the plan derived as a member's save of that statement on a trace-level monitor without
+   * other query settings derives it. Refuses a plan that is not "every trace" (ADR-239).
+   */
+  async movedQueryColumns(input: {
+    projectId: string;
+    query: string;
+  }): Promise<{ statement: string; matchPlan: MonitorMatchPlan }> {
+    const state: MonitorQueryState = {
+      level: "trace",
+      query: input.query,
+      endRule: null,
+      schedule: null,
+      dailyCapUsd: null,
+    };
+    const planned = await this.plan({ projectId: input.projectId, state });
+    if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
+    if (!isEveryTracePlan(planned.matchPlan) || !planned.matchPlan) {
+      throw new Error("The moved query did not derive a streaming plan that matches every trace");
+    }
+    return { statement: input.query, matchPlan: planned.matchPlan };
   }
 
   /**
@@ -322,7 +352,12 @@ export class MonitorQueryService {
 
 type MonitorQueryStateField = (typeof WRITE_FIELDS)[number];
 type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
-  Partial<Pick<Monitor, "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel">>;
+  Partial<
+    Pick<
+      Monitor,
+      "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel" | "preconditions"
+    >
+  >;
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored. A write that

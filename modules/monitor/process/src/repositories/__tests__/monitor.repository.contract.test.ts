@@ -423,6 +423,61 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when the upgrade's move records a monitor's check type and query", () => {
+    const MOVED_PLAN: MonitorMatchPlan = {
+      version: 2,
+      mode: "streaming",
+      conditions: [],
+      end: null,
+      reads: [],
+      dependsOn: [],
+      runsAfter: [],
+      variables: [],
+    };
+
+    /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
+    it("writes only those, keeps updatedAt, and refuses a stale revision or a stored query", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const query = { statement: "SELECT TraceId\nFROM traces", matchPlan: MOVED_PLAN };
+
+      const moved = await backend.repository().recordMove({
+        ...key,
+        revision,
+        checkType: "langevals/llm_boolean",
+        query,
+      });
+      const overStored = await backend.repository().recordMove({
+        ...key,
+        revision,
+        checkType: "langevals/llm_boolean",
+        query: { ...query, statement: "SELECT TraceId FROM traces" },
+      });
+      const stale = await backend.repository().recordMove({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        checkType: "langevals/llm_score",
+      });
+
+      expect([moved, overStored, stale]).toEqual([true, false, false]);
+      const after = await backend.repository().findById(key);
+      expect(after).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        query: "SELECT TraceId\nFROM traces",
+        matchPlan: MOVED_PLAN,
+        updatedAt: written.updatedAt,
+        enabled: written.enabled,
+        preconditions: written.preconditions,
+        parameters: written.parameters,
+        mappings: written.mappings,
+        sample: written.sample,
+        name: written.name,
+        slug: written.slug,
+      });
+    });
+  });
+
   describe("when an experiment is published as a monitor twice", () => {
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");
