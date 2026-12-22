@@ -197,4 +197,7 @@ def test_langwatch_models_is_the_facade_even_after_its_module_is_imported() -> N
     import langwatch
     import langwatch.models_facade  # noqa: F401
 
-    assert isinstance(langwatch.models, ModelsFacade)
+    try:
+        assert isinstance(langwatch.models, ModelsFacade)
+    finally:
+        langwatch.__dict__.pop("models", None)
