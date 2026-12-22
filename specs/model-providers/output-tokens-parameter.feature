@@ -111,7 +111,7 @@ Feature: The model catalog says how each model takes its output token limit
       Given a judge call on a reasoning model whose verdict tool lists "reasoning" before "label"
       When the proxy renames the limit and pins the temperature
       Then the tool schema reaches the provider with "reasoning" still before "label"
-      And every field the overrides do not change keeps its bytes
+      And every field the overrides do not change keeps its value and nested key order
 
     @unit
     Scenario: The engine reads the catalog the image ships with

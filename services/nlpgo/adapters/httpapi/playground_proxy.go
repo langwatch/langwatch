@@ -286,7 +286,7 @@ func reasoningOverridesModelID(model, bareModel string, catalog litellm.OutputTo
 // raw-bytes-in / raw-bytes-out wrapper for the playground proxy.
 //
 // Only the top-level fields the overrides change are re-encoded; every other
-// field keeps its bytes. Decoding the whole body into map[string]any sorted
+// field keeps its value and nested key order. Decoding the whole body into map[string]any sorted
 // every nested key, so a tool schema's `reasoning` property went after
 // `label` and judges answered before justifying.
 func applyReasoningOverridesToBody(body []byte, modelID string, catalog litellm.OutputTokensLookup) ([]byte, error) {
