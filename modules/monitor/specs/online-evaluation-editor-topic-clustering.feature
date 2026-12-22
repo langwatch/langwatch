@@ -48,9 +48,9 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Then Topic clustering is picked and How to judge can be edited
 
   @unit
-  Scenario: Test it does not run a topic clustering draft
+  Scenario: Test it runs a topic clustering draft
     Given Topic clustering is picked
-    Then Test it says topics are found over a whole window and asks to save first
+    Then Test it can run, and groups the traces of the latest window into topics
 
   # --- The Results tab ---
 

@@ -18,6 +18,7 @@ import {
   type OnlineEvaluationTestInput,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
   type MonitorApi,
@@ -28,6 +29,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -173,6 +175,7 @@ function harness({
     },
   });
   const costs: EvaluationCostRecord[] = [];
+  const topics = MemoryEvaluationTopicsChannel.create();
   const service = EvaluationDraftTestService.create({
     flag: { isOn: async () => flag },
     monitors,
@@ -190,11 +193,22 @@ function harness({
         return { id: entry.id };
       },
     },
+    topics,
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
     now: () => NOW,
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
-  return { service, keyPasses, pages, runs, costs, counted, described, describedSchedules };
+  return {
+    service,
+    keyPasses,
+    pages,
+    runs,
+    costs,
+    counted,
+    described,
+    describedSchedules,
+    topics,
+  };
 }
 
 function previewOf(limit = 5, at: { level?: string; query?: string } = {}) {
@@ -922,6 +936,113 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       await service.preview({ input: previewOf(), by: USER });
 
       expect(described).toEqual(["trace"]);
+    });
+  });
+  describe("given a batch level topic clustering draft", () => {
+    const TOPICS_DRAFT = {
+      level: "batch" as const,
+      evaluatorType: "langwatch/topic_clustering",
+      settings: {},
+      engine: { kind: "specialised" as const, evaluatorType: "langwatch/topic_clustering" },
+    };
+    const windowOf = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `trace-${String(index).padStart(2, "0")}`,
+          { input: `question ${index}`, output: "answer" },
+        ]),
+      );
+
+    /** @scenario "A topic clustering draft groups its window's traces into topics" */
+    it("groups the whole window once, from scratch, and answers each trace's topic", async () => {
+      const { service, topics, runs, costs, keyPasses } = harness({ traces: windowOf(12) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map((_, index) => (index % 3 === 0 ? null : "Refunds")),
+        topics: ["Refunds"],
+        costUsd: 0.012,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT, 5), by: USER });
+
+      expect(keyPasses[0]?.pass).toMatchObject({ kind: "keys", limit: 101 });
+      expect(topics.calls).toHaveLength(1);
+      expect(topics.calls[0]).toMatchObject({ isTest: true, projectId: PROJECT_ID });
+      expect(topics.calls[0]?.texts).toHaveLength(12);
+      expect(runs).toEqual([]);
+      expect(result.traces).toHaveLength(12);
+      expect(result.traces[0]).toMatchObject({ status: "processed", label: "Other" });
+      expect(result.traces[1]).toMatchObject({ status: "processed", label: "Refunds" });
+      expect(result.totalCostUsd).toBeCloseTo(0.012);
+      expect(costs).toHaveLength(1);
+      expect(costs[0]).toMatchObject({ costType: "EVALUATION_TEST" });
+      expect(costs[0]?.amount).toBeCloseTo(0.012);
+    });
+
+    /** @scenario "Testing one listed trace of a topic clustering draft groups the whole window" */
+    it("groups the window for one listed trace and answers only that trace", async () => {
+      const { service, topics } = harness({ traces: windowOf(12) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "clustered",
+        mode: "first",
+        assignments: texts.map(() => "Refunds"),
+        topics: ["Refunds"],
+        costUsd: 0.01,
+        embeddingsModel: "memory",
+      }));
+
+      const result = await service.test({
+        input: { ...inputOf(TOPICS_DRAFT), traceIds: ["trace-03"] },
+        by: USER,
+      });
+
+      expect(topics.calls[0]?.texts).toHaveLength(12);
+      expect(result.traces.map((trace) => [trace.traceId, trace.label])).toEqual([
+        ["trace-03", "Refunds"],
+      ]);
+    });
+
+    /** @scenario "A topic clustering draft with too few traces says how many it needs" */
+    it("skips each trace with the number needed and the number found", async () => {
+      const { service, topics } = harness({ traces: windowOf(4) });
+      topics.answerWith(async ({ texts }) => ({
+        kind: "too_few_texts",
+        count: texts.length,
+        minimum: 10,
+        costUsd: 0,
+      }));
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces).toHaveLength(4);
+      for (const trace of result.traces) {
+        expect(trace).toMatchObject({
+          status: "skipped",
+          details: "At least 10 traces with text are needed to find topics; this window had 4",
+        });
+      }
+    });
+
+    /** @scenario "A topic clustering draft whose grouping fails says why on each trace" */
+    it("answers each trace with the grouping's failure in words", async () => {
+      const { service, topics, costs } = harness({ traces: windowOf(12) });
+      topics.answerWith(async () => {
+        throw new ModelNotConfiguredError({
+          featureKey: "topic_clustering.embeddings",
+          role: "EMBEDDINGS",
+          featureDisplayName: "Topic clustering",
+          projectId: PROJECT_ID,
+        });
+      });
+
+      const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
+
+      expect(result.traces).toHaveLength(12);
+      expect(result.traces[0]).toMatchObject({ status: "error" });
+      expect(result.traces[0]?.details).toMatch(/^Topic clustering has no embeddings model/);
+      expect(costs).toEqual([]);
     });
   });
 });

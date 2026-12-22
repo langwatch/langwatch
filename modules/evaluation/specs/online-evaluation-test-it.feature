@@ -195,6 +195,34 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then its passes bind the period parameters to the latest closed UTC day
 
   @unit
+  Scenario: A topic clustering draft groups its window's traces into topics
+    Given a batch level topic clustering draft whose latest window holds 12 traces with text
+    When the member tests it, asking for 5 traces
+    Then the window's 12 traces are grouped in one call, up to 100 traces
+    And the grouping finds topics from scratch and keeps none for the evaluation
+    And each trace answers with its topic, or Other when it fits none
+    And the call's cost is written once as an EVALUATION_TEST cost row
+
+  @unit
+  Scenario: Testing one listed trace of a topic clustering draft groups the whole window
+    Given a batch level topic clustering draft whose latest window holds 12 traces with text
+    When the member tests one listed trace
+    Then the window's 12 traces are grouped in one call
+    And only that trace is answered, with its topic
+
+  @unit
+  Scenario: A topic clustering draft with too few traces says how many it needs
+    Given a batch level topic clustering draft whose latest window holds 4 traces with text
+    When the member tests it
+    Then each trace is skipped with "At least 10 traces with text are needed to find topics; this window had 4"
+
+  @unit
+  Scenario: A topic clustering draft whose grouping fails says why on each trace
+    Given the project has no embeddings model for topic clustering
+    When the member tests a batch level topic clustering draft
+    Then each trace is an error that says topic clustering has no embeddings model and where to choose one
+
+  @unit
   Scenario: A conversation-level draft is judged on recent conversations its query matches
     Given conversations of the last 7 days, two of which the query over conversations matches
     When the member tests a conversation-level draft

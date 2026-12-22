@@ -16,12 +16,14 @@ import {
 import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import { callFreeDraftResultOf } from "../../../rules/evaluation-call-free.rules.ts";
 import { evaluatorDataOfVariables } from "../../../rules/evaluation-dispatch.rules.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
   DRAFT_TEST_KEY_PAGES,
+  DRAFT_TOPIC_TEST_TRACES,
   DRAFT_TEST_WINDOW_MS,
   draftTestIssues,
   draftTestTraceOf,
@@ -40,10 +42,12 @@ import {
   draftConversationsOf,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
+import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
@@ -65,6 +69,8 @@ type EvaluationDraftTestDeps = Readonly<{
   >;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
+  /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
+  topics: EvaluationTopics;
   /** Whether the member holds `cost:view`, through the same protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
   now?: () => number;
@@ -142,16 +148,19 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, traceIds, conversationIds } = input;
+    const { projectId, draft, traceIds, conversationIds } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
+    // Topics are found over a window, so a topic clustering draft reads it whole, never a few rows.
+    const isTopics = draft.level === "batch" && isTopicClusteringEngine(draft.engine);
+    const named = isTopics ? undefined : traceIds;
     const matched = await this.matched({
       projectId,
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
-      limit,
-      ...(traceIds === undefined ? {} : { traceIds }),
-      ...(traceIds === undefined || conversationIds === undefined ? {} : { conversationIds }),
+      limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : input.limit,
+      ...(named === undefined ? {} : { traceIds: named }),
+      ...(named === undefined || conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
       signal,
     });
@@ -159,15 +168,29 @@ export class EvaluationDraftTestService {
     if (matched.traces.length === 0) {
       return { window, traces: [], hasMore, totalCostUsd: 0, hasLateCosts: false };
     }
-    const traces = await this.judgeAll({
-      projectId,
-      draft,
-      userId: by.id,
-      signal,
-      inputs: matched.traces,
-      tooLarge: matched.tooLarge,
-    });
-    const totalCostUsd = traces.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const judged = isTopics
+      ? await groupDraftTopics({
+          topics: this.deps.topics,
+          costs: this.deps.costs,
+          projectId,
+          draft,
+          userId: by.id,
+          signal,
+          inputs: matched.traces,
+          tooLarge: matched.tooLarge,
+        })
+      : await this.judgeAll({
+          projectId,
+          draft,
+          userId: by.id,
+          signal,
+          inputs: matched.traces,
+          tooLarge: matched.tooLarge,
+        });
+    // Run on one listed row, a topic draft still groups the window and answers for that row.
+    const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
+    const traces = wanted ? judged.filter((trace) => wanted.has(trace.traceId)) : judged;
+    const totalCostUsd = judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
     return { window, traces, hasMore, totalCostUsd, hasLateCosts };
   }

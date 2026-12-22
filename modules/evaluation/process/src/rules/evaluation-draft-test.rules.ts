@@ -31,6 +31,8 @@ export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const DRAFT_TEST_DEADLINE_MS = 60_000;
 /** How many evaluator calls one test runs at once. */
 export const DRAFT_TEST_CONCURRENCY = 5;
+/** How many traces of its window a topic clustering draft's test groups. */
+export const DRAFT_TOPIC_TEST_TRACES = 100;
 /** How many key pages a test reads when rows repeat a trace, before it stops looking. */
 export const DRAFT_TEST_KEY_PAGES = 3;
 

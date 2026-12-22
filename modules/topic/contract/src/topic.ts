@@ -27,6 +27,8 @@ const topicWindowClusteringInputSchemaDefinition = z
     /** Seeds the naming samples, so a replayed window asks the same. */
     seed: z.string(),
     texts: z.array(z.string().min(1)).max(TOPIC_WINDOW_MAX_ITEMS),
+    /** A test of an unsaved evaluation: topics found from scratch, none read or kept. */
+    isTest: z.literal(true).optional(),
   })
   .strict();
 export interface TopicWindowClusteringInputSchema extends Named<

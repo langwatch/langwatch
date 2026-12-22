@@ -733,6 +733,7 @@ export class EvaluationModule implements EvaluationApiContract {
           analytics: dependencies.analytics,
           runner,
           costs,
+          topics: channels.topics,
           traces: dependencies.traces,
         }),
         warmup: {
