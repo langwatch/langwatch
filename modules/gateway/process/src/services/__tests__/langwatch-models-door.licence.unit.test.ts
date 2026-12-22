@@ -9,6 +9,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type {
   InstantEvalJudgeAnswer,
   InstantEvalJudgeApi,
+  InstantEvalJudgeCompletionAnswer,
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -33,6 +34,16 @@ function judged(): InstantEvalJudgeAnswer {
 
 function doorOver({ licence }: { licence: "none" | "entitled" | "not_entitled" }) {
   const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => judged());
+  const complete = vi.fn<InstantEvalJudgeApi["complete"]>(
+    async (): Promise<InstantEvalJudgeCompletionAnswer> => ({
+      outcome: "completed",
+      json: '{"polite":true}',
+      route: "llm",
+      inputTokens: 40,
+      outputTokens: 6,
+      priceUsd: 0.0001,
+    }),
+  );
   const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(async () => true);
   const getModelCallPayer = vi.fn<BillingApi["getModelCallPayer"]>(async () => ({
     payer: "none",
@@ -44,7 +55,7 @@ function doorOver({ licence }: { licence: "none" | "entitled" | "not_entitled" }
     async (_key: { virtual_key_id: string; organization_id: string }) => licence,
   );
   const door = LangwatchModelsDoorService.create({
-    judge: createApiFixture<InstantEvalJudgeApi>({ judge }),
+    judge: createApiFixture<InstantEvalJudgeApi>({ judge, complete }),
     pii: createApiFixture<DataPrivacyApi>({}),
     payer: LangwatchModelsPayerService.create({
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
@@ -68,7 +79,31 @@ function doorOver({ licence }: { licence: "none" | "entitled" | "not_entitled" }
         },
       }),
     });
-  return { systemOne, judge, getModelCallPayer, licenceOf };
+  const chat = () =>
+    door.answer({
+      operation: "chat",
+      raw: JSON.stringify({
+        virtual_key_id: LICENCE_KEY_ID,
+        organization_id: ORGANIZATION_ID,
+        project_id: "governance-project",
+        payload: {
+          model: "langwatch/judge-preview",
+          messages: [{ role: "user", content: "Is this reply polite: thanks a lot!" }],
+          response_format: {
+            type: "json_schema",
+            json_schema: {
+              name: "verdict",
+              schema: {
+                type: "object",
+                properties: { polite: { type: "boolean" } },
+                required: ["polite"],
+              },
+            },
+          },
+        },
+      }),
+    });
+  return { systemOne, chat, judge, complete, getModelCallPayer, licenceOf };
 }
 
 describe("the LangWatch models door for a licence key", () => {
@@ -90,6 +125,20 @@ describe("the LangWatch models door for a licence key", () => {
       );
       expect(getModelCallPayer).not.toHaveBeenCalled();
       expect(judge).toHaveBeenCalledWith(expect.objectContaining({ billedAs: "model_call" }));
+    });
+  });
+
+  describe("given a licence entitled to managed models calling Judge on chat completions", () => {
+    /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+    it("names the licence key on the completion, so its spend row is the contract's", async () => {
+      const { chat, complete } = doorOver({ licence: "entitled" });
+
+      const answered = await chat();
+
+      expect(answered.status).toBe(200);
+      expect(complete).toHaveBeenCalledWith(
+        expect.objectContaining({ virtualKeyId: LICENCE_KEY_ID, billedAs: "model_call" }),
+      );
     });
   });
 

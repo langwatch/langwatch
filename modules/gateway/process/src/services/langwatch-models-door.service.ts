@@ -16,7 +16,7 @@ import { generate } from "@langwatch/ksuid";
 import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
-import { isLangwatchModelsKeyId } from "../rules/gateway-config-wire.rules.ts";
+import { spendKeyOf } from "../rules/gateway-config-wire.rules.ts";
 import { readJson } from "../rules/gateway-internal-door.rules.ts";
 import {
   checkCompletion,
@@ -263,6 +263,7 @@ export class LangwatchModelsDoorService {
           schema: checked.schema,
           requestKey: getRequestKey({ operation: wire, envelope }),
           signal: deadline.signal,
+          ...spendKeyOf(envelope.virtual_key_id),
           ...(checked.model.job === "instant"
             ? {
                 isInstantRouted: await this.instantRouting.isFlagOn({
@@ -381,9 +382,7 @@ export class LangwatchModelsDoorService {
         requestKey: getRequestKey({ operation, envelope }),
         signal,
         spendModel: model.id,
-        ...(isLangwatchModelsKeyId(envelope.virtual_key_id)
-          ? {}
-          : { virtualKeyId: envelope.virtual_key_id }),
+        ...spendKeyOf(envelope.virtual_key_id),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
         ...(model.job === "instant"
           ? await this.instantRouting.routeOf({

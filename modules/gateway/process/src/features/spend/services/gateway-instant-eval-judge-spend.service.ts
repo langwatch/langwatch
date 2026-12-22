@@ -20,11 +20,13 @@ type GatewayInstantEvalJudgeSpendDeps = Readonly<{
   projects: Pick<ProjectApi, "findWithTeam">;
   /** The spend spine's priced append, keyed by request id, so a repeat is one row. */
   recordPricedSpend: (input: GatewayPricedSpend) => Promise<GatewayPricedSpendResult>;
-  /** A key's owner (null when shared) and purpose; null for a key gone since the call. */
-  keyOf: (key: {
-    virtualKeyId: string;
-    organizationId: string;
-  }) => Promise<{ principalUserId: string | null; purpose: VirtualKeyPurpose } | null>;
+  /** The internal read: a licence's product-managed CONNECT key must be found, not hidden. */
+  keys: Readonly<{
+    findByIdsInternal(input: {
+      organizationId: string;
+      ids: readonly string[];
+    }): Promise<readonly { principalUserId: string | null; purpose: VirtualKeyPurpose }[]>;
+  }>;
   logger?: Pick<Logger, "error">;
 }>;
 
@@ -54,12 +56,12 @@ export class GatewayInstantEvalJudgeSpendService {
       );
       return;
     }
-    const key = fact.virtualKeyId
-      ? await this.deps.keyOf({
-          virtualKeyId: fact.virtualKeyId,
+    const [key] = fact.virtualKeyId
+      ? await this.deps.keys.findByIdsInternal({
           organizationId: fact.organizationId,
+          ids: [fact.virtualKeyId],
         })
-      : null;
+      : [];
     const { status } = await this.deps.recordPricedSpend(
       gatewayPricedSpendOfJudge({
         fact,

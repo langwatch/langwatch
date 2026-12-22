@@ -635,6 +635,11 @@ export function isLangwatchModelsKeyId(id: string): boolean {
   return id.startsWith(LANGWATCH_MODELS_KEY_PREFIX);
 }
 
+/** The key a LangWatch models call charges: any virtual key, a licence's too (ADR-271). */
+export function spendKeyOf(id: string): { virtualKeyId?: string } {
+  return isLangwatchModelsKeyId(id) ? {} : { virtualKeyId: id };
+}
+
 /** One LangWatch model a models-only key may call, as the gateway lists and prices it. */
 type HostedModelWire = {
   id: string;

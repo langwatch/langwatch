@@ -86,7 +86,12 @@ function harness({
   result?: GatewayPricedSpendResult;
 } = {}) {
   const recorded: GatewayPricedSpend[] = [];
-  const keysAsked: { virtualKeyId: string; organizationId: string }[] = [];
+  const keysAsked: { organizationId: string; ids: readonly string[] }[] = [];
+  const keys = [
+    { id: "vk-personal", principalUserId: "user-owner", purpose: "USER" as const },
+    { id: "vk-shared", principalUserId: null, purpose: "USER" as const },
+    { id: "vk-connect-licence-1", principalUserId: null, purpose: "CONNECT" as const },
+  ];
   const logger = { error: vi.fn() };
   const spend = GatewayInstantEvalJudgeSpendService.create({
     projects: { findWithTeam: async (id) => (id === PROJECT_ID ? project : null) },
@@ -94,12 +99,11 @@ function harness({
       recorded.push(input);
       return result;
     },
-    keyOf: async (key) => {
-      keysAsked.push(key);
-      return {
-        principalUserId: key.virtualKeyId === "vk-personal" ? "user-owner" : null,
-        purpose: key.virtualKeyId === "vk-connect-licence-1" ? "CONNECT" : "USER",
-      };
+    keys: {
+      findByIdsInternal: async (input) => {
+        keysAsked.push(input);
+        return keys.filter((key) => input.ids.includes(key.id));
+      },
     },
     logger,
   });
@@ -274,7 +278,7 @@ describe("when the fact names a personal virtual key", () => {
     await append({ ...pricedFact(), virtualKeyId: "vk-personal" }, "evt-priced-1");
     await vi.waitFor(() => expect(recorded).toHaveLength(1));
 
-    expect(keysAsked).toEqual([{ virtualKeyId: "vk-personal", organizationId: ORGANIZATION_ID }]);
+    expect(keysAsked).toEqual([{ organizationId: ORGANIZATION_ID, ids: ["vk-personal"] }]);
     expect(recorded[0]).toEqual(
       expect.objectContaining({ virtualKeyId: "vk-personal", principalUserId: "user-owner" }),
     );
