@@ -82,6 +82,26 @@ class TestBuildDfFromPlatform:
         assert df["accuracy"].tolist() == [0.25, 0.90]
         assert df["accuracy_passed"].tolist() == [False, True]
 
+    # @scenario "A dataset field named target does not impersonate a target id"
+    def test_a_dataset_target_field_without_target_id_does_not_create_multi_index(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"q": "a", "target": "input-a"}},
+                {"index": 1, "entry": {"q": "b", "target": "input-b"}},
+            ],
+            "evaluations": [
+                {"index": 0, "name": "score", "score": 0.5},
+                {"index": 1, "name": "score", "score": 0.75},
+            ],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert "target" not in df.columns
+        assert df.index.tolist() == [0, 1]
+        assert df["q"].tolist() == ["a", "b"]
+        assert df["score"].tolist() == [0.5, 0.75]
+
     def test_multi_target_uses_target_as_top_level_index(self):
         data = {
             "dataset": [

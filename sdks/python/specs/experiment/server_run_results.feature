@@ -46,3 +46,9 @@ Feature: Server-side experiment run returns per-row results
     Given two dataset entries whose input index values are swapped
     When I build the results DataFrame
     Then each evaluator score and pass status is attached to its original platform row
+
+  @unit @regression
+  Scenario: A dataset field named target does not impersonate a target id
+    Given two dataset entries whose input has a target field but no targetId
+    When I build the results DataFrame
+    Then the target column is absent and the rows keep their plain platform indexes

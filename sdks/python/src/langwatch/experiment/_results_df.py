@@ -108,6 +108,8 @@ def build_results_df(
         target_id = entry.get("targetId")
         if target_id:
             row["target"] = target_id
+        else:
+            row.pop("target", None)
         rows.append(row)
 
     columns: Optional[Dict[str, str]] = None
