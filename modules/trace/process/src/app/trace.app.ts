@@ -1886,6 +1886,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
     this.#drawer = TraceDrawerReadService.create({
       reads: this,
+      toolCalls: this.#spanReads,
       braids: this.#braidDetail,
       totals: this.#braidedTotals,
       mappers: traceReadMapperPorts,

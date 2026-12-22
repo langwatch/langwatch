@@ -1,5 +1,6 @@
 import { type Authorization, ownProjectIdReadBy } from "@langwatch/authorization";
 import {
+  type DerivedTraceEvent,
   type ElasticSearchEvent,
   type Span,
   type SpanTreeDeltaInput,
@@ -12,6 +13,7 @@ import {
 import type { TracesSpanReader } from "#app/trace.app";
 
 import type { TraceService } from "../../../services/trace.service.ts";
+import { toolCallEventSpanIds } from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceBraidDetailService } from "../../read/services/trace-braid-detail.service.ts";
 import type { TraceBraidReadsRepository } from "../repositories/trace-braid-reads.repository.ts";
 import { braidedOwnerOf } from "../rules/braided-span-owner.rules.ts";
@@ -241,6 +243,21 @@ export class TraceBraidAuditedSpanReadService {
       ],
       result: { spans, resources },
     });
+  }
+
+  /**
+   * Which of the events a view already read sit on a tool call's span. Only those events' span
+   * ids leave here, never an owner's row, so it records no entry: the events' read did (§8).
+   */
+  async readToolCallEventSpanIds({
+    events,
+    ...params
+  }: SpanReadParams<"getSpanSummaryByTraceId"> & {
+    events: readonly Pick<DerivedTraceEvent, "spanId" | "ownerProjectId">[];
+  }): Promise<ReadonlySet<string>> {
+    if (events.length === 0) return new Set();
+    const rows = await this.#spans.getSpanSummaryByTraceId(params);
+    return toolCallEventSpanIds({ events, rows });
   }
 
   async readSpanTreePage(

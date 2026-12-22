@@ -35,7 +35,7 @@ import {
 import { gateHeaderCost, resourceInfoOf } from "../../../rules/trace-view-gates.rules.ts";
 import { readsBraidedSpans, verifiedMarksOf } from "../../braid/rules/braided-span-owner.rules.ts";
 import { braidedTraceSummaryOf } from "../../braid/rules/braided-trace-totals.rules.ts";
-import { toolCallEventSpanIds } from "../rules/trace-read-redaction.rules.ts";
+import type { TraceBraidAuditedSpanReadService } from "../../braid/services/trace-braid-audited-span-read.service.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 import type { TraceBraidedTotalsService } from "./trace-braided-totals.service.ts";
 import { TraceOwnerProtectionsService } from "./trace-owner-protections.service.ts";
@@ -65,6 +65,8 @@ type StoredResources = Awaited<ReturnType<TraceDrawerReads["readSpanResources"]>
 
 type TraceDrawerReadDependencies = Readonly<{
   reads: TraceDrawerReads;
+  /** Asked for a view's own redaction, never shown, so apart from the reads that audit. */
+  toolCalls: Pick<TraceBraidAuditedSpanReadService, "readToolCallEventSpanIds">;
   braids: TraceBraidDetailService;
   totals: TraceBraidedTotalsService;
   mappers: TraceReadMapperMembers;
@@ -374,13 +376,13 @@ export class TraceDrawerReadService {
   }): Promise<ReadonlySet<string>> {
     const readerMaySee = !hiddenCategoryAudience({ protections, category: "tools" }).hidden;
     if (readerMaySee && !events.some((event) => event.ownerProjectId)) return new Set();
-    const rows = await this.deps.reads.readSpanSummaries({
+    return this.deps.toolCalls.readToolCallEventSpanIds({
       authorization,
       traceId: input.traceId,
-      occurredAtMs: input.occurredAtMs,
+      ...(input.occurredAtMs === undefined ? {} : { occurredAtMs: input.occurredAtMs }),
       reads: "spans",
+      events,
     });
-    return toolCallEventSpanIds({ events, rows });
   }
 
   /**

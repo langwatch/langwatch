@@ -369,25 +369,33 @@ function isToolCallSummaryRow(row: ToolCallSummaryRow): boolean {
 
 type ToolCallSummaryRow = Pick<
   SpanSummaryRow,
-  "spanId" | "spanType" | "spanName" | "toolUseId" | "carriesToolCall"
+  "spanId" | "ownerProjectId" | "spanType" | "spanName" | "toolUseId" | "carriesToolCall"
 >;
 
+/** A span id is unique only within its project, so a braided trace may hold one id twice. */
+const ownedSpanKey = (span: Pick<DerivedTraceEvent, "spanId" | "ownerProjectId">): string =>
+  JSON.stringify([span.ownerProjectId ?? null, span.spanId]);
+
 /**
- * The spans whose events are a tool call's, since an event row does not say. The rows stop at a
- * limit on a very large trace, so an event whose span is not among them counts as a tool's.
+ * The spans whose events are a tool call's, since an event row does not say. An id counts as a
+ * tool's when any project's span with it is one, or when an event's own span is not among the
+ * rows, which stop at a limit on a very large trace.
  */
 export function toolCallEventSpanIds({
   events,
   rows,
 }: {
-  events: readonly Pick<DerivedTraceEvent, "spanId">[];
+  events: readonly Pick<DerivedTraceEvent, "spanId" | "ownerProjectId">[];
   rows: readonly ToolCallSummaryRow[];
 }): ReadonlySet<string> {
-  const otherSpanIds = new Set(
-    rows.filter((row) => !isToolCallSummaryRow(row)).map((row) => row.spanId),
-  );
+  const toolSpanIds = new Set(rows.filter(isToolCallSummaryRow).map((row) => row.spanId));
+  const readSpans = new Set(rows.map(ownedSpanKey));
 
-  return new Set(events.map((event) => event.spanId).filter((id) => !otherSpanIds.has(id)));
+  return new Set(
+    events
+      .filter((event) => toolSpanIds.has(event.spanId) || !readSpans.has(ownedSpanKey(event)))
+      .map((event) => event.spanId),
+  );
 }
 
 /** A trace's spans as one read returned them, and the most spans that read can return. */

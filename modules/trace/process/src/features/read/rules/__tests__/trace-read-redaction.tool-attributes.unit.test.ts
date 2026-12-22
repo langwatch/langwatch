@@ -174,6 +174,41 @@ describe("given the light summary rows of a trace's spans", () => {
   });
 });
 
+describe("given a braided trace where two projects' spans share one id", () => {
+  const readerSpan = { spanId: "shared" };
+  const ownerSpan = { spanId: "shared", ownerProjectId: "proj_specialists" };
+  const events = [readerSpan, ownerSpan];
+
+  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
+  it.each([
+    { side: "owner", readerType: "llm", ownerType: "tool" },
+    { side: "reader", readerType: "tool", ownerType: "llm" },
+  ])("counts the id as a tool's when only the $side's span is one", ({ readerType, ownerType }) => {
+    const rows = [
+      summaryRow({ ...readerSpan, spanType: readerType }),
+      summaryRow({ ...ownerSpan, spanType: ownerType }),
+    ];
+
+    expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["shared"]);
+    expect([...toolCallEventSpanIds({ events, rows: rows.toReversed() })]).toEqual(["shared"]);
+  });
+
+  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
+  it("does not count the id as a tool's when neither span is one", () => {
+    const rows = [summaryRow(readerSpan), summaryRow(ownerSpan)];
+
+    expect([...toolCallEventSpanIds({ events, rows })]).toEqual([]);
+  });
+
+  /** @scenario "A span id two projects share counts as a tool call when either span is one" */
+  it("counts the id as a tool's when an event's own span was not read", () => {
+    const rows = [summaryRow(readerSpan)];
+
+    expect([...toolCallEventSpanIds({ events, rows })]).toEqual(["shared"]);
+    expect([...toolCallEventSpanIds({ events: [readerSpan], rows })]).toEqual([]);
+  });
+});
+
 describe("given one read's protections asked about span after span", () => {
   const redactorFor = (protections: Protections, isToolCall: boolean) =>
     createSpanAttributeRedactor({ protections, isToolCall, mayRepeatToolError: true });

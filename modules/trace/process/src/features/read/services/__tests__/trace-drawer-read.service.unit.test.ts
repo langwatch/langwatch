@@ -16,10 +16,16 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import type { TracesSpanReader } from "#app/trace.app";
+
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { MAX_DERIVATION_SPANS } from "../../../../rules/trace-span-read-limits.rules.ts";
 import { MemoryNullTraceBraidReadsRepository } from "../../../braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
+import {
+  TraceBraidAuditedSpanReadService,
+  type TraceSpanTreeReads,
+} from "../../../braid/services/trace-braid-audited-span-read.service.ts";
 import { TraceBraidDetailService } from "../trace-braid-detail.service.ts";
 import { TraceBraidedTotalsService } from "../trace-braided-totals.service.ts";
 import { TraceDrawerReadService } from "../trace-drawer-read.service.ts";
@@ -132,20 +138,31 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
       },
     ]),
   };
+  const storedSpanRows = vi.fn<TracesSpanReader["getSpanSummaryByTraceId"]>(async () => []);
+  const braids = TraceBraidDetailService.create({
+    directory: {
+      authz: createApiFixture<AuthzApi>({}, "authz"),
+      projects: createApiFixture<ProjectApi>(
+        { findSummaryById: async () => ({ name: "Specialists", slug: "specialists" }) },
+        "projects",
+      ),
+    },
+  });
   const service = TraceDrawerReadService.create({
+    toolCalls: TraceBraidAuditedSpanReadService.create({
+      spans: createApiFixture<TracesSpanReader>(
+        { getSpanSummaryByTraceId: storedSpanRows },
+        "spans",
+      ),
+      tree: createApiFixture<TraceSpanTreeReads>({}, "tree"),
+      braids: MemoryNullTraceBraidReadsRepository.create(),
+      audit: braids,
+    }),
     reads: createApiFixture<Parameters<typeof TraceDrawerReadService.create>[0]["reads"]>(
       reads,
       "reads",
     ),
-    braids: TraceBraidDetailService.create({
-      directory: {
-        authz: createApiFixture<AuthzApi>({}, "authz"),
-        projects: createApiFixture<ProjectApi>(
-          { findSummaryById: async () => ({ name: "Specialists", slug: "specialists" }) },
-          "projects",
-        ),
-      },
-    }),
+    braids,
     totals: TraceBraidedTotalsService.create({
       reads: MemoryNullTraceBraidReadsRepository.create(),
       prices: { estimateCost: () => 0 },
@@ -158,7 +175,7 @@ function drawer({ reader = readerSees, owner = ownerHides } = {}) {
     traceId: "trace-1",
     viewerUserId: "user_ana",
   };
-  return { reads, service, view };
+  return { reads, storedSpanRows, service, view };
 }
 
 describe("the drawer's views of a braided trace", () => {
@@ -194,12 +211,12 @@ describe("the drawer's views of a braided trace", () => {
 
     /** @scenario "Every event of a tool span hides its content" */
     it("hides an ordinary event on the tool span and keeps another span's", async () => {
-      const { reads, service, view } = drawer({ reader: withTools(false) });
+      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(false) });
       reads.readTraceEvents.mockResolvedValueOnce([
         { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
         { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
       ]);
-      reads.readSpanSummaries.mockResolvedValueOnce([
+      storedSpanRows.mockResolvedValueOnce([
         summaryRow({ spanId: "tool-span", spanType: "tool" }),
         summaryRow({ spanId: "llm-span", spanType: "llm" }),
       ]);
@@ -214,14 +231,12 @@ describe("the drawer's views of a braided trace", () => {
 
     /** @scenario "An event whose span was not read counts as a tool call's" */
     it("hides an event whose span is not among the rows read", async () => {
-      const { reads, service, view } = drawer({ reader: withTools(false) });
+      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(false) });
       reads.readTraceEvents.mockResolvedValueOnce([
         { spanId: "beyond-limit", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
         { spanId: "llm-span", timestamp: 2, name: "log", attributes: { message: "asked" } },
       ]);
-      reads.readSpanSummaries.mockResolvedValueOnce([
-        summaryRow({ spanId: "llm-span", spanType: "llm" }),
-      ]);
+      storedSpanRows.mockResolvedValueOnce([summaryRow({ spanId: "llm-span", spanType: "llm" })]);
 
       const events = await service.traceEvents(view);
 
@@ -233,7 +248,7 @@ describe("the drawer's views of a braided trace", () => {
 
     /** @scenario "Every event of a tool span hides its content" */
     it("shows a reader who can see tool calls the event without reading the span types", async () => {
-      const { reads, service, view } = drawer({ reader: withTools(true) });
+      const { reads, storedSpanRows, service, view } = drawer({ reader: withTools(true) });
       reads.readTraceEvents.mockResolvedValueOnce([
         { spanId: "tool-span", timestamp: 1, name: "log", attributes: { message: "acct 4471" } },
       ]);
@@ -241,7 +256,7 @@ describe("the drawer's views of a braided trace", () => {
       const events = await service.traceEvents(view);
 
       expect(events[0]?.attributes.message).toBe("acct 4471");
-      expect(reads.readSpanSummaries).not.toHaveBeenCalled();
+      expect(storedSpanRows).not.toHaveBeenCalled();
     });
 
     /** @scenario "A tool's error repeated by the spans above it is hidden" */
