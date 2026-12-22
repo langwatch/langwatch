@@ -3,7 +3,7 @@
  * in a fixed budget, once per completion, and a schema far too deep is unusable, never a crash.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-completion.feature
  */
-import { checkInstantEvalJsonSchemaSize } from "@langwatch/instant-eval-judge-contract";
+import { checkInstantEvalJsonSchemaSize } from "@langwatch/instant-eval-judge-contract/json-schema-size";
 import AjvCore from "ajv/dist/core.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

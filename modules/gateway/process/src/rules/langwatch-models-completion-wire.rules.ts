@@ -3,12 +3,14 @@
  * call before any charge, and the judge's answer written back in each wire's own shape.
  * Spec: specs/ai-gateway/langwatch-models-chat-responses.feature
  */
+import type {
+  InstantEvalCompletionJob,
+  InstantEvalJudgeCompletionAnswer,
+} from "@langwatch/instant-eval-judge-contract";
 import {
   checkInstantEvalJsonSchemaSize,
-  type InstantEvalCompletionJob,
   type InstantEvalJsonSchemaSize,
-  type InstantEvalJudgeCompletionAnswer,
-} from "@langwatch/instant-eval-judge-contract";
+} from "@langwatch/instant-eval-judge-contract/json-schema-size";
 import {
   findLangWatchHostedModel,
   type LangWatchHostedModel,

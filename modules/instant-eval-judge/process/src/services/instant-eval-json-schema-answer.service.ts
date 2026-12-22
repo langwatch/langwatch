@@ -5,7 +5,7 @@
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
 
-import { checkInstantEvalJsonSchemaSize } from "@langwatch/instant-eval-judge-contract";
+import { checkInstantEvalJsonSchemaSize } from "@langwatch/instant-eval-judge-contract/json-schema-size";
 import Ajv, { type Options } from "ajv";
 import Ajv2019 from "ajv/dist/2019.js";
 import Ajv2020 from "ajv/dist/2020.js";
