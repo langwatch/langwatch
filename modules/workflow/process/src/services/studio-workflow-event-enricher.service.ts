@@ -54,6 +54,7 @@ export type StudioEventEnricher = {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent>;
 };
 
@@ -72,6 +73,7 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent> {
     const event = input.event;
     if (event.type === "is_alive" || event.type === "stop_execution") {
@@ -82,6 +84,7 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
       event,
       projectId: input.projectId,
       principal: input.principal,
+      pendingGrantBudgetMs: input.waitForPendingGrant === false ? 0 : PENDING_GRANT_BUDGET_MS,
     });
 
     return this.withWorkflow(event, workflow, resolutions);
@@ -91,6 +94,7 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
     event: Exclude<StudioClientEvent, { type: "is_alive" | "stop_execution" }>;
     projectId: string;
     principal: WorkflowRunPrincipal | undefined;
+    pendingGrantBudgetMs: number;
   }): Promise<{
     workflow: ServerWorkflow;
     resolutions: readonly WorkflowLlmParameterResolution[];
@@ -119,19 +123,22 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
     ]);
 
     const apiKey = await this.mintRunKey({
-      userId: input.principal?.userId ?? null,
-      ...(input.principal?.callerApiKeyId
-        ? { callerApiKeyId: input.principal.callerApiKeyId }
-        : {}),
-      projectId: input.projectId,
-      permissions: [
-        ...runKeyPermissions({
-          eventType: event.type,
-          nodeId: "node_id" in event.payload ? event.payload.node_id : undefined,
-          nodes: studioWorkflow.nodes,
-        }),
-      ],
-      minRemainingMs: this.options.dispatchKeyFloorMs,
+      budgetMs: input.pendingGrantBudgetMs,
+      key: {
+        userId: input.principal?.userId ?? null,
+        ...(input.principal?.callerApiKeyId
+          ? { callerApiKeyId: input.principal.callerApiKeyId }
+          : {}),
+        projectId: input.projectId,
+        permissions: [
+          ...runKeyPermissions({
+            eventType: event.type,
+            nodeId: "node_id" in event.payload ? event.payload.node_id : undefined,
+            nodes: studioWorkflow.nodes,
+          }),
+        ],
+        minRemainingMs: this.options.dispatchKeyFloorMs,
+      },
     });
 
     return {
@@ -152,16 +159,22 @@ export class StudioWorkflowEventEnricherService implements StudioEventEnricher {
    * authz_grant_not_confirmed): a retry resumes the same pending key, never writes another.
    * No attempt starts once the budget is spent; the last refusal is the answer.
    */
-  private async mintRunKey(input: MintRunKeyInput): Promise<string> {
+  private async mintRunKey({
+    key,
+    budgetMs,
+  }: {
+    key: MintRunKeyInput;
+    budgetMs: number;
+  }): Promise<string> {
     const now = this.options.now ?? (() => nowInstant().epochMilliseconds);
     const sleep = this.options.sleep ?? defaultSleep;
-    const deadline = now() + PENDING_GRANT_BUDGET_MS;
-    let attempt = await this.mintOrPending(input);
+    const deadline = now() + budgetMs;
+    let attempt = await this.mintOrPending(key);
     while ("pending" in attempt && now() < deadline) {
       const { retryAfterMs } = attempt.pending;
       await sleep(Math.min(retryAfterMs ?? PENDING_GRANT_RETRY_MS, deadline - now()));
       if (now() >= deadline) break;
-      attempt = await this.mintOrPending(input);
+      attempt = await this.mintOrPending(key);
     }
     if ("pending" in attempt) throw attempt.pending;
     return attempt.token;

@@ -414,6 +414,7 @@ Feature: Workflow service boundary
     Then the mint is tried again after the wait the error asks for, until its grants land
     And no mint starts once 45 seconds of retries have passed, and the run fails with the last authz_grant_not_confirmed
     And any other mint failure fails the run at once, without a retry
+    And a studio send is answered at once with the pending refusal, since the studio resends it itself
 
   @unit
   Scenario: The run's key stops working after the run ends

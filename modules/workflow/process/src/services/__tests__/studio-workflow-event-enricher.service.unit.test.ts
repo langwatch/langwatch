@@ -498,6 +498,17 @@ describe("StudioWorkflowEventEnricherService run key whose grants have not lande
   });
 
   /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("answers a studio send at once, since the studio resends it itself", async () => {
+    const { enricher, clock } = clockedEnricher([pending(), pending()]);
+
+    await expect(
+      enricher.enrich({ event: event(), projectId, waitForPendingGrant: false }),
+    ).rejects.toMatchObject({ code: "authz_grant_not_confirmed", retryable: true });
+    expect(clock.mints).toBe(1);
+    expect(clock.waits).toEqual([]);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
   it("fails at once on any other mint failure", async () => {
     const { enricher, clock } = clockedEnricher([
       new AuthzGrantNotConfirmedError({ retryable: false }),
