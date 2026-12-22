@@ -126,6 +126,29 @@ function contractCases(backend: Backend): void {
       expect(updated.config).toMatchObject({ cased: true });
     });
 
+    /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
+    it("refuses a pin write once the row left the workflow it was read on", async () => {
+      const created = await create({ type: "workflow", workflowId: "wf_1" });
+      await backend.repository().update({
+        id: created.id,
+        projectId: backend.projectId(),
+        data: { workflowId: "wf_2" },
+      });
+
+      await expect(
+        backend.repository().update({
+          id: created.id,
+          projectId: backend.projectId(),
+          data: {},
+          onWorkflowId: "wf_1",
+          workflowVersionId: null,
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
+      await expect(
+        backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ workflowId: "wf_2" });
+    });
+
     it("pushes a name and config onto a replica without answering a row", async () => {
       const created = await create();
 
@@ -363,6 +386,23 @@ function contractCases(backend: Backend): void {
           actorId: null,
         }),
       ).rejects.toBeInstanceOf(EvaluatorVersionNotFoundError);
+    });
+  });
+
+  describe("when a scan for workflow pins reaches evaluators that hold none", () => {
+    /** @scenario "Scanning for pins pages past evaluators that hold none" */
+    it("returns no evaluator with the last id scanned, and no id past the end", async () => {
+      for (const suffix of ["a", "b", "c"]) {
+        await create({ id: backend.id(suffix), name: `Unpinned ${suffix}` });
+      }
+      const repository = backend.repository();
+
+      await expect(
+        repository.findWithWorkflowPins({ afterId: backend.id(""), limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: backend.id("b") });
+      await expect(
+        repository.findWithWorkflowPins({ afterId: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", limit: 2 }),
+      ).resolves.toEqual({ evaluators: [], lastId: null });
     });
   });
 

@@ -124,6 +124,7 @@ Feature: Strict PII checks are routed by who pays for them
       When the call is recorded
       Then each write is abandoned after 500 ms and retried under the same request id
       And after three writes the call is logged as not billed and the redaction is returned
+      And the call is reported as one whose fact may still land, so its price is not answered as zero
 
     @unit
     Scenario: A free call's spend write keeps today's handling

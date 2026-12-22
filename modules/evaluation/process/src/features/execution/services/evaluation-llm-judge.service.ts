@@ -293,6 +293,7 @@ export class EvaluationLlmJudgeService {
         messages: request.messages,
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+        deterministic: true,
         promptCache: {
           key: `${projectId}:${monitorId ?? "draft"}`,
           ...(ttl ? { ttl } : {}),

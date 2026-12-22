@@ -142,6 +142,45 @@ describe("given a dataset evaluation names an experiment by slug", () => {
   });
 });
 
+describe("given an evaluator that gives no score or verdict", () => {
+  /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
+  it("stores the category result with no score and no verdict", async () => {
+    const { service, calls } = datasetEvaluation({
+      runEvaluator: async (input) => {
+        calls.push(["runEvaluator", input]);
+
+        return { status: "processed", score: null, passed: null, label: "billing" } as never;
+      },
+    });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls).recordDatasetEvaluationRow).toMatchObject({
+      status: "processed",
+      score: null,
+      passed: null,
+      label: "billing",
+    });
+  });
+
+  /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
+  it("stores an errored evaluation with no score and no verdict", async () => {
+    const { service, calls } = datasetEvaluation({
+      runEvaluator: async () => {
+        throw new Error("langevals unreachable");
+      },
+    });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls).recordDatasetEvaluationRow).toMatchObject({
+      status: "error",
+      score: null,
+      passed: null,
+    });
+  });
+});
+
 describe("given a dataset evaluation it cannot run", () => {
   /** @scenario "A dataset evaluation refuses what it cannot run with main's status and body" */
   it("names an evaluator neither built-in nor custom as not found", async () => {

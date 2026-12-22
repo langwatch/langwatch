@@ -1,6 +1,9 @@
 import { extractEmailDomain, isSsoProviderMatch } from "@langwatch/auth-contract";
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
-import { isNativeSocialProvider } from "@langwatch/enterprise-sso-contract/sign-in-providers";
+import {
+  isNativeSocialProvider,
+  requiresProviderVerifiedAddress,
+} from "@langwatch/enterprise-sso-contract/sign-in-providers";
 import { HandledError } from "@langwatch/handled-error";
 import {
   type IdentityApi,
@@ -133,9 +136,10 @@ export function createBeforeUserCreateHook({
       logger.warn("Blocked signup: user is deactivated");
       return false;
     }
-    const door = signUpDoorOfPath(
-      context?.path === undefined ? undefined : toConcretePath(context.path, context.params),
-    );
+    const path =
+      context?.path === undefined ? undefined : toConcretePath(context.path, context.params);
+    refuseUnvouchedProviderAddress({ path, emailVerified: user.emailVerified });
+    const door = signUpDoorOfPath(path);
     await refuseRestrictedSignUp({ email: user.email, door, policy, findGoverningConnections });
     const screening = await policy.screenSignUp(socialScreeningOf({ user, request, door }));
     request.noteScreening(screening);
@@ -144,6 +148,24 @@ export function createBeforeUserCreateHook({
     // real user id to link with.
     return undefined;
   };
+}
+
+/** No account from an address a provider that must vouch for it did not (ADR-268 decision 3). */
+function refuseUnvouchedProviderAddress({
+  path,
+  emailVerified,
+}: {
+  path: string | undefined;
+  emailVerified: unknown;
+}): void {
+  if (path === undefined || emailVerified === true) return;
+  const reading = signInProviderForPath({ path });
+  if (!reading.recognized || !requiresProviderVerifiedAddress(reading.provider)) return;
+  logger.warn({ provider: reading.provider }, "Refused sign-up: the provider did not vouch for it");
+  throw APIError.from("FORBIDDEN", {
+    code: "claude_address_unverified",
+    message: "claude_address_unverified",
+  });
 }
 
 /**
