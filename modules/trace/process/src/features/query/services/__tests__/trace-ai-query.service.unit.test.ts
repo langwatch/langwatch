@@ -72,6 +72,24 @@ describe("TraceAiQueryService", () => {
       timeRange: RANGE,
     });
 
+    /** The system prompt the model is sent when it routes this viewer's sentence. */
+    async function routePromptFor(protections: Protections) {
+      const { service, generateStructured } = composeOverStoredFacets();
+      generateStructured.mockResolvedValueOnce({ route: "filter", query: "status:error" });
+      await service.generateSearchRoute({
+        projectId: "p1",
+        authorization: PROOF,
+        protections,
+        text: "most common error",
+        timeRange: RANGE,
+        target: "traces",
+        known: KNOWN,
+        isLangyAvailable: false,
+        isInstantEvalAvailable: false,
+      });
+      return generateStructured.mock.calls[0]?.[0].system;
+    }
+
     /** @scenario "AI search never shows the model a facet value the viewer may not list" */
     it("leaves a failed tool's error text out of the prompt for a viewer who cannot see tool calls", async () => {
       const { service, generateText, generateStructured } = composeOverStoredFacets();
@@ -88,6 +106,16 @@ describe("TraceAiQueryService", () => {
       await service.generateTraceAction(ask(TOOLS_VISIBLE));
       expect(generateText.mock.calls[0]?.[0].system).toContain(TOOL_ERROR_TEXT);
       expect(generateStructured.mock.calls[0]?.[0].system).toContain(TOOL_ERROR_TEXT);
+    });
+
+    /** @scenario "AI search never shows the model a facet value the viewer may not list" */
+    it("leaves the error text out of the search route prompt for a viewer who cannot see tool calls", async () => {
+      expect(await routePromptFor(TOOLS_HIDDEN)).not.toContain(TOOL_ERROR_TEXT);
+    });
+
+    /** @scenario "AI search never shows the model a facet value the viewer may not list" */
+    it("samples the error text in the search route prompt for a viewer who can see tool calls", async () => {
+      expect(await routePromptFor(TOOLS_VISIBLE)).toContain(TOOL_ERROR_TEXT);
     });
   });
 

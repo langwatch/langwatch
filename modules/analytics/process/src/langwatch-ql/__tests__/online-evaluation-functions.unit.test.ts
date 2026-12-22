@@ -148,13 +148,23 @@ describe("given a statement projecting max_tool_repeats", () => {
 
   describe("when the caller may read captured input but not tool calls", () => {
     /** @scenario "max_tool_repeats needs the tool calls permission" */
-    it("refuses it, and admits a caller holding both", () => {
-      const projection = "max_tool_repeats(TraceId) AS repeats";
+    it("refuses it", () => {
+      const result = validate("max_tool_repeats(TraceId) AS repeats", {
+        heldPermissions: ["input"],
+      });
 
-      expect(codesOf(validate(projection, { heldPermissions: ["input"] }))).toEqual([
-        "APP_FUNCTION_GATED",
-      ]);
-      expect(codesOf(validate(projection, { heldPermissions: ["input", "tools"] }))).toEqual([]);
+      expect(codesOf(result)).toEqual(["APP_FUNCTION_GATED"]);
+    });
+  });
+
+  describe("when the caller may read captured input and tool calls", () => {
+    /** @scenario "max_tool_repeats needs the tool calls permission" */
+    it("accepts it", () => {
+      const result = validate("max_tool_repeats(TraceId) AS repeats", {
+        heldPermissions: ["input", "tools"],
+      });
+
+      expect(codesOf(result)).toEqual([]);
     });
   });
 

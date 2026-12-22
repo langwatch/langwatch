@@ -512,36 +512,48 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
     });
 
-    /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
-    it.each([
-      ["tool calls", TOOLS_HIDDEN],
-      ["captured input", { ...SEES_CONTENT, canSeeCapturedInput: false }],
-      ["captured output", { ...SEES_CONTENT, canSeeCapturedOutput: false }],
-    ])(
-      "leaves the failure reasons out for a viewer who cannot see %s",
-      async (_hidden, content) => {
+    describe("given errors and skip details that quote a tool result", () => {
+      const runs = [
+        run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
+        run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
+        run({ evaluatorId: "judge", passed: true }),
+      ];
+      const resultsFor = async (content: Protections) => {
         const { service } = await serviceOver({
           monitors: [monitor({ id: "judge" })],
-          runs: [
-            run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
-            run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
-            run({ evaluatorId: "judge", passed: true }),
-          ],
+          runs,
           content,
         });
-
-        const results = await service.getResults({
+        return service.getResults({
           projectId: PROJECT,
           monitorId: "judge",
           start: NOW_MS - DAY_MS,
           end: NOW_MS,
         });
+      };
 
-        expect(results).not.toHaveProperty("failureReasons");
-        expect(JSON.stringify(results)).not.toContain("acct 4471");
-        expect(results.totals.passRate).toBe(1);
-      },
-    );
+      describe.each([
+        ["tool calls", TOOLS_HIDDEN],
+        ["captured input", { ...SEES_CONTENT, canSeeCapturedInput: false }],
+        ["captured output", { ...SEES_CONTENT, canSeeCapturedOutput: false }],
+      ])("when a viewer who cannot see %s reads the tab", (_hidden, content) => {
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("leaves the failure reasons out", async () => {
+          const results = await resultsFor(content);
+
+          expect(results).not.toHaveProperty("failureReasons");
+          expect(JSON.stringify(results)).not.toContain("acct 4471");
+        });
+
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("answers everything else as it does a viewer who sees all content", async () => {
+          const full = await resultsFor(SEES_CONTENT);
+          const results = await resultsFor(content);
+
+          expect({ ...results, failureReasons: full.failureReasons }).toEqual(full);
+        });
+      });
+    });
 
     it("reads the rest of the tab when the failure reasons cannot be read", async () => {
       const { service, repository } = await serviceOver({
