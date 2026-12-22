@@ -140,6 +140,15 @@ Feature: Ops runs the system migration passes and names their cohorts
     When an operator runs it for an organization
     Then the run migrates nobody
 
+  # A release older than the serving roster never heartbeats, so the roster alone cannot see it.
+  @unit
+  Scenario: A tenant step waits for a release too old to announce itself
+    Given an installation that upgraded from a release older than the serving roster
+    And a declared step that needs old writers gone
+    When a pass runs within 30 minutes of the upgrade
+    Then the step migrates nobody
+    And after that it runs once every live process ships the step
+
   @unit
   Scenario: An operator's rollback pins the tenant on the step's own state
     Given organization "acme" finalized the authorization engine step
