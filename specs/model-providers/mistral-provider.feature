@@ -48,6 +48,13 @@ Feature: Mistral model provider
     Then the call reaches that server's /v1/chat/completions with the API key as a bearer token
 
   @unit
+  Scenario: A Responses call to Mistral is converted to a chat completion
+    Given a Mistral credential
+    When the gateway dispatches a /v1/responses call with a forced tool, streaming or not
+    Then Mistral receives a chat completion with messages, the developer turn as system, and the forced tool
+    And the caller gets the tool call back as a Responses function_call with its usage
+
+  @unit
   Scenario: The credential check asks the models route the gateway will call
     Given a Mistral credential whose base URL is "https://mistral-proxy.internal"
     When the credential is checked
