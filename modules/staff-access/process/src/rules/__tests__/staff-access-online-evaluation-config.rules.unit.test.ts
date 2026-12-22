@@ -1,6 +1,6 @@
 /** @see modules/staff-access/specs/staff-access-functions-online-evaluations.feature */
 import { findModelById } from "@langwatch/model-provider-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { MONITOR_MATCH_PLAN_VERSION, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { otherKeyOf } from "../staff-access-function.rules.ts";
@@ -14,7 +14,11 @@ import {
 const CATALOGUE_MODEL = "openai/gpt-6-luna";
 
 type MatchFields = Pick<MonitorWithEvaluator, "level" | "query" | "matchPlan" | "checkType">;
-const PLAN = { mode: "streaming" } as MonitorWithEvaluator["matchPlan"];
+const PLAN = {
+  mode: "streaming",
+  version: MONITOR_MATCH_PLAN_VERSION,
+} as MonitorWithEvaluator["matchPlan"];
+const STALE_PLAN = { mode: "streaming", version: 1 } as MonitorWithEvaluator["matchPlan"];
 const traceQuery: MatchFields = {
   level: "trace",
   query: "SELECT TraceId FROM traces",
@@ -37,6 +41,17 @@ describe("maskedModel", () => {
 
     it("answers no provider for a prefix the registry does not name", () => {
       expect(maskedModel("acme-internal/judge").provider).toBeNull();
+    });
+
+    it("never takes an inherited object member for a catalogue model or a provider", () => {
+      expect(maskedModel("constructor")).toEqual({
+        model: otherKeyOf("constructor"),
+        provider: null,
+      });
+      expect(maskedModel("toString/judge")).toEqual({
+        model: otherKeyOf("toString/judge"),
+        provider: null,
+      });
     });
   });
 });
@@ -62,11 +77,15 @@ describe("matchedByOf", () => {
     expect(decide(traceQuery, false)).toBe("preconditions");
     expect(decide({ ...traceQuery, query: null }, true)).toBe("preconditions");
     expect(decide({ ...traceQuery, matchPlan: null }, true)).toBe("preconditions");
+    expect(decide({ ...traceQuery, matchPlan: STALE_PLAN }, true)).toBe("nothing");
     expect(decide({ ...traceQuery, level: "thread", matchPlan: null }, true)).toBe("query");
     expect(decide({ ...traceQuery, level: "batch" }, true)).toBe("query");
     expect(decide({ ...traceQuery, level: "batch" }, false)).toBe("nothing");
     expect(decide({ ...traceQuery, level: "batch", query: null }, true)).toBe("nothing");
     expect(decide({ ...traceQuery, checkType: "langwatch/query" }, false)).toBe("nothing");
+    expect(decide({ ...traceQuery, checkType: "langwatch/query" }, true)).toBe("query");
+    const staleQuery = { ...traceQuery, checkType: "langwatch/query", matchPlan: null };
+    expect(decide(staleQuery, true)).toBe("nothing");
   });
 });
 

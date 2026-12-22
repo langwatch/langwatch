@@ -10,6 +10,7 @@ import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -33,6 +34,7 @@ const ACME_PROJECT = `${ACME.id}_project`;
 const GLOBEX_PROJECT = `${GLOBEX.id}_project`;
 const EDITOR_FLAG = "release_online_evaluations_editor";
 const JUDGE_DEFAULT = "evaluator.create_default";
+const RECOVERY_OFF_FLAG = "ops_evaluator_settings_recovery_disabled";
 
 /** Texts a customer wrote, none of which may leave in an answer. */
 const SECRETS = {
@@ -142,6 +144,7 @@ const builtIn = monitor({
   preconditions: [
     { field: "metadata.value", rule: "contains", value: SECRETS.value, key: "acme_plan" },
     { field: "input", rule: "is", value: SECRETS.value },
+    { field: "acme_private_account", rule: "acme_rule", value: SECRETS.value },
   ],
 });
 
@@ -156,6 +159,7 @@ async function worldWith({
 }) {
   const w = staffAccessWorld({ repositories, ...(projects ? { pageProjects: projects } : {}) });
   w.state.platform.typeMonitors = monitors;
+  w.state.systemFlags.set(RECOVERY_OFF_FLAG, false);
   const session = await redeemedSession({ world: w, scopes: ["org:metadata"], functions: [NAME] });
   const call = (input: unknown) => w.app.callFunction({ session, name: NAME, input });
   return { w, session, call };
@@ -278,8 +282,14 @@ function scenarios(repositories: () => StaffAccessRepositories): void {
               subkey: null,
             },
             { field: "input", rule: "is", key: null, subkey: null },
+            {
+              field: otherKeyOf("acme_private_account"),
+              rule: otherKeyOf("acme_rule"),
+              key: null,
+              subkey: null,
+            },
           ],
-          total: 2,
+          total: 3,
           truncated: false,
           nextCursor: null,
         },
@@ -306,6 +316,36 @@ function scenarios(repositories: () => StaffAccessRepositories): void {
       ]) {
         expect(answered).not.toContain(text);
       }
+    });
+  });
+
+  describe("given a judge whose saved evaluator keeps its model outside its settings", () => {
+    const recovered = monitor({
+      id: "monitor_recovered",
+      evaluatorId: "evaluator_judge",
+      parameters: { model: "azure/acme-gpt-deployment" },
+      evaluator: evaluator({
+        config: { evaluatorType: "langevals/llm_boolean", model: "openai/gpt-6-luna" },
+      }),
+    });
+
+    /** @scenario "The judge model follows the settings-recovery switch as the run reads it" */
+    it("answers the recovered model, or the monitor's own once recovery is switched off", async () => {
+      const { w, call } = await worldWith({
+        repositories: repositories(),
+        monitors: { [ACME_PROJECT]: [recovered] },
+      });
+      const modelNow = async () => {
+        const [row] = itemsOf((await call({})).output);
+        return { model: row?.model, provider: row?.provider };
+      };
+
+      expect(await modelNow()).toEqual({ model: "openai/gpt-6-luna", provider: "openai" });
+      w.state.systemFlags.set(RECOVERY_OFF_FLAG, true);
+      expect(await modelNow()).toEqual({
+        model: otherKeyOf("azure/acme-gpt-deployment"),
+        provider: "azure",
+      });
     });
   });
 
@@ -499,8 +539,11 @@ async function removeTestRows(): Promise<void> {
 describe.skipIf(!connection)("org.online_evaluations on Postgres", () => {
   beforeAll(removeTestRows);
   afterAll(async () => {
-    await removeTestRows();
-    await connection?.client.$disconnect();
+    try {
+      await removeTestRows();
+    } finally {
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
+    }
   });
 
   const postgres = () => {

@@ -172,6 +172,8 @@ export function staffAccessWorld({
     flag: true,
     /** `<flag key>/<project id>` pairs a project-targeted flag read answers off for. */
     projectFlagsOff: new Set<string>(),
+    /** System-targeted flags that answer other than `flag`, by key. */
+    systemFlags: new Map<string, boolean>(),
     /** Each project's resolved model default, keyed `<project id>/<feature key>`. */
     modelDefaults: new Map<string, string>(),
     /** Every model default read, as `<project id>/<feature key>`. */
@@ -1240,10 +1242,15 @@ function flagReadOf({
   key,
   target,
 }: {
-  state: { flag: boolean; projectFlagsOff: ReadonlySet<string> };
+  state: {
+    flag: boolean;
+    projectFlagsOff: ReadonlySet<string>;
+    systemFlags: ReadonlyMap<string, boolean>;
+  };
   key: string;
   target: FeatureFlagTarget;
 }): boolean {
+  if (target.kind === "system") return state.systemFlags.get(key) ?? state.flag;
   if (target.kind !== "project") return state.flag;
   return state.projectFlagsOff.has(`${key}/${target.projectId}`) ? false : state.flag;
 }

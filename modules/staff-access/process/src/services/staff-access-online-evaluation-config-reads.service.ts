@@ -32,6 +32,8 @@ import {
 
 /** The flag that moves a project's online evaluations onto the editor's runtime (ADR-239). */
 const EDITOR_FLAG = "release_online_evaluations_editor";
+/** The operator's switch that stops a run recovering settings from the saved evaluator. */
+const RECOVERY_OFF_FLAG = "ops_evaluator_settings_recovery_disabled";
 /** The feature an LLM judge with no model of its own resolves (model feature registry). */
 const JUDGE_FEATURE_KEY = "evaluator.create_default";
 const NAME = "org.online_evaluations";
@@ -80,16 +82,21 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
       ...pageInputOf(input),
     });
     const pageProjects = [...new Set(page.items.map((monitor) => monitor.projectId))];
+    const recoveryDisabled = await this.recoveryDisabled();
     const [flags, defaults] = await Promise.all([
       this.flagsOf({ projectIds: pageProjects, organizationId }),
-      this.judgeDefaultsOf({ monitors: page.items }),
+      this.judgeDefaultsOf({ monitors: page.items, recoveryDisabled }),
     ]);
     const items = page.items.map((monitor) =>
       onlineEvaluationRowOf({
         monitor,
         monitorIds: monitorIds.get(monitor.projectId) ?? new Set(),
         editorFlagOn: flags.get(monitor.projectId) === true,
-        model: modelOf({ monitor, projectDefault: defaults.get(monitor.projectId) ?? null }),
+        model: modelOf({
+          monitor,
+          recoveryDisabled,
+          projectDefault: defaults.get(monitor.projectId) ?? null,
+        }),
       }),
     );
     return { ...page, items };
@@ -110,6 +117,15 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
       },
     });
     return projectIds.map((projectId) => ({ projectId, monitors: byProject.get(projectId) ?? [] }));
+  }
+
+  /** The switch as the run reads it; a flag that cannot be read leaves recovery on. */
+  private async recoveryDisabled(): Promise<boolean> {
+    try {
+      return await this.deps.featureFlags.isEnabled(RECOVERY_OFF_FLAG, { kind: "system" });
+    } catch {
+      return false;
+    }
   }
 
   private async flagsOf({
@@ -140,13 +156,15 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
   /** The judge default of each project whose page holds an LLM judge naming no model. */
   private async judgeDefaultsOf({
     monitors,
+    recoveryDisabled,
   }: {
     monitors: readonly MonitorWithEvaluator[];
+    recoveryDisabled: boolean;
   }): Promise<Map<string, string | null>> {
     const projectIds = [
       ...new Set(
         monitors
-          .filter((monitor) => settingsModelOf(monitor).model === null)
+          .filter((monitor) => settingsModelOf({ monitor, recoveryDisabled }).model === null)
           .filter(
             (monitor) => fallbackModelSourceOf(engineReadOf(monitor).engine) === "project_default",
           )
@@ -171,12 +189,14 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
 
 function modelOf({
   monitor,
+  recoveryDisabled,
   projectDefault,
 }: {
   monitor: MonitorWithEvaluator;
+  recoveryDisabled: boolean;
   projectDefault: string | null;
 }): Pick<OnlineEvaluationRow, "model" | "provider" | "modelSource"> {
-  const own = settingsModelOf(monitor).model;
+  const own = settingsModelOf({ monitor, recoveryDisabled }).model;
   if (own !== null) return { ...maskedModel(own), modelSource: "evaluator" };
   const modelSource = fallbackModelSourceOf(engineReadOf(monitor).engine);
   if (modelSource === "project_default" && projectDefault !== null) {

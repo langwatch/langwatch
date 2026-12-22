@@ -43,11 +43,21 @@ Feature: Online evaluation configuration ops function
     Then the row answers that model with source "project_default"
     And the default is read once per project on the page
 
+  @integration
+  Scenario: The judge model follows the settings-recovery switch as the run reads it
+    Given an LLM judge whose saved evaluator keeps its model outside its settings
+    And the monitor names another model in its own parameters
+    When the agent calls "org.online_evaluations" with recovery on
+    Then the row answers the saved evaluator's model
+    When ops_evaluator_settings_recovery_disabled is on
+    Then the row answers the monitor's own model, as the run would judge with
+
   @unit
   Scenario: What decides a match follows the editor flag as read now
     Then a trace evaluation with a query and match plan is matched by its query under the flag
     And by its preconditions without the flag or without a query
     And a batch or query-engine evaluation without the flag or a query matches nothing
+    And a trace evaluation whose match plan is out of date matches nothing
 
   @integration
   Scenario: org.online_evaluations reads the editor flag per project now

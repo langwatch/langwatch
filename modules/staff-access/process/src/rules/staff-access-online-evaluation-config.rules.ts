@@ -3,9 +3,13 @@
  * anything a customer could type leaves as `other:` and a digest, so two monitors still compare.
  * Spec: modules/staff-access/specs/staff-access-functions-online-evaluations.feature
  */
+import { PRECONDITION_FIELD_MATCHERS, PRECONDITION_RULES } from "@langwatch/analytics-contract";
 import {
   RESERVED_METADATA_KEYS,
+  SERVER_ONLY_THREAD_SOURCES,
+  SERVER_ONLY_TRACE_SOURCES,
   SPAN_SUBFIELDS,
+  THREAD_MAPPINGS,
   TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
 import {
@@ -22,7 +26,7 @@ import {
   findModelProviderDefinition,
   isDecisionModelId,
 } from "@langwatch/model-provider-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { MONITOR_MATCH_PLAN_VERSION, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import {
   STAFF_ACCESS_ONLINE_EVALUATION_LIST_MAX,
   type StaffAccessFunctionOutput,
@@ -35,7 +39,15 @@ export type OnlineEvaluationRow =
 type ModelSource = OnlineEvaluationRow["modelSource"];
 
 /** Trace filter fields and rules a precondition may name; the rest answer `other`. */
-const PLAIN_WORD = /^[a-z][a-z0-9_.]{0,79}$/;
+const PRECONDITION_FIELDS: ReadonlySet<string> = new Set(Object.keys(PRECONDITION_FIELD_MATCHERS));
+const PRECONDITION_RULE_WORDS: ReadonlySet<string> = new Set(PRECONDITION_RULES);
+/** Sources a trace or conversation mapping may read; the rest answer `other`. */
+const MAPPING_SOURCES: ReadonlySet<string> = new Set([
+  ...Object.keys(TRACE_MAPPINGS),
+  ...Object.keys(THREAD_MAPPINGS),
+  ...SERVER_ONLY_TRACE_SOURCES,
+  ...SERVER_ONLY_THREAD_SOURCES,
+]);
 /** Variable names the product's own evaluators and mappings use. */
 const PRODUCT_VARIABLES = new Set([
   ...Object.keys(TRACE_MAPPINGS),
@@ -81,7 +93,7 @@ function keysOf({
 export function maskedModel(model: string): { model: string; provider: string | null } {
   const known = findModelById(model).length > 0 || isDecisionModelId(model);
   const prefix = model.includes("/") ? (model.split("/")[0] ?? "") : "";
-  const provider = findModelProviderDefinition(prefix) ? prefix : null;
+  const provider = prefix !== "" && findModelProviderDefinition(prefix) ? prefix : null;
   return { model: known ? model : otherKeyOf(model), provider };
 }
 
@@ -98,11 +110,19 @@ export function engineReadOf(monitor: MonitorWithEvaluator): { engine: Evaluator
 }
 
 /** The model the evaluator's effective settings name, as the run resolves them. */
-export function settingsModelOf(monitor: MonitorWithEvaluator): { model: string | null } {
+export function settingsModelOf({
+  monitor,
+  recoveryDisabled,
+}: {
+  monitor: MonitorWithEvaluator;
+  /** The operator's settings-recovery switch, read as the run reads it. */
+  recoveryDisabled: boolean;
+}): { model: string | null } {
   const resolved = resolveEvaluatorEffectiveSettings({
     config: monitor.evaluator ? recordOf(monitor.evaluator.config) : null,
     parameters: recordOf(monitor.parameters),
     evaluatorRecordType: monitor.evaluator?.type,
+    recoveryDisabled,
   });
   const model = resolved.settings?.model;
   return { model: typeof model === "string" && model !== "" ? model : null };
@@ -117,8 +137,8 @@ export function fallbackModelSourceOf(engine: EvaluatorEngine | null): ModelSour
 
 /**
  * What decides a match with the editor flag as read now: a batch or query-engine evaluation
- * needs its query and the flag, or judges nothing; a query decides a trace or conversation
- * only under the flag, else the stored preconditions do (ADR-239, ADR-247, ADR-260, ADR-261).
+ * needs its query, the flag and at trace level a current plan, or judges nothing; a query
+ * decides a trace or conversation only under the flag, and a stale trace plan judges nothing.
  */
 export function matchedByOf({
   monitor,
@@ -130,14 +150,19 @@ export function matchedByOf({
   editorFlagOn: boolean;
 }): OnlineEvaluationRow["matchedBy"] {
   const hasQuery = Boolean(monitor.query);
+  const currentPlan = monitor.matchPlan?.version === MONITOR_MATCH_PLAN_VERSION;
   const queryOnly =
     monitor.level === "batch" ||
     monitor.checkType === QUERY_EVALUATOR_TYPE ||
     engine?.kind === "query";
-  if (queryOnly) return hasQuery && editorFlagOn ? "query" : "nothing";
+  if (queryOnly) {
+    const planned = monitor.level !== "trace" || currentPlan;
+    return hasQuery && editorFlagOn && planned ? "query" : "nothing";
+  }
   if (!hasQuery || !editorFlagOn) return "preconditions";
-  if (monitor.level === "trace" && !monitor.matchPlan) return "preconditions";
-  return "query";
+  if (monitor.level !== "trace") return "query";
+  if (!monitor.matchPlan) return "preconditions";
+  return currentPlan ? "query" : "nothing";
 }
 
 function levelOf(stored: string): OnlineEvaluationRow["level"] {
@@ -167,8 +192,14 @@ function preconditionsOf(stored: unknown): OnlineEvaluationRow["preconditions"] 
     const { field, rule } = stored;
     return [
       {
-        field: typeof field === "string" && PLAIN_WORD.test(field) ? field : "other",
-        rule: typeof rule === "string" && PLAIN_WORD.test(rule) ? rule : "other",
+        field:
+          typeof field === "string"
+            ? wordOrDigest({ value: field, words: PRECONDITION_FIELDS })
+            : "other",
+        rule:
+          typeof rule === "string"
+            ? wordOrDigest({ value: rule, words: PRECONDITION_RULE_WORDS })
+            : "other",
         ...keysOf({ stored, words: PRODUCT_KEYS }),
       },
     ];
@@ -187,7 +218,9 @@ function mappingsOf({
   const rows = Object.entries(monitor.mappings?.mapping ?? {}).map(([variable, raw]) => {
     const entry = recordOf(raw);
     const source =
-      typeof entry.source === "string" && PLAIN_WORD.test(entry.source) ? entry.source : "";
+      typeof entry.source === "string" && entry.source !== ""
+        ? wordOrDigest({ value: entry.source, words: MAPPING_SOURCES })
+        : "";
     return {
       variable: wordOrDigest({ value: variable, words: PRODUCT_VARIABLES }),
       source,
