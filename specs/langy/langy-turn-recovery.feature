@@ -450,6 +450,29 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     When the turn is revived with a fresh session key
     Then the fresh key carries the read-only ceiling the turn ran under, never full access
 
+  # An idle worker revokes its session key when it exits, and the revival record
+  # of a turn not yet delivered may still carry that key.
+  @unit
+  Scenario: A turn delivered again after its key was revoked runs on a fresh key
+    Given a turn whose revival record carries a session key that was revoked or has expired
+    When the turn is dispatched
+    Then a fresh session key is minted under the same ceiling and kept in the revival record
+    And the worker is handed the fresh key
+
+  @unit
+  Scenario: A key not known to be revoked is dispatched as it is
+    Given a turn whose session key is live, has no row yet, or cannot be checked
+    When the turn is dispatched
+    Then the worker is handed that same key
+    And no key is minted
+
+  @unit
+  Scenario: A team turn's key is never replaced by a person's
+    Given a team turn whose revival record carries the team key
+    When the turn is dispatched
+    Then the worker is handed the team key, even if it was revoked
+    And no key is minted
+
   @unit
   Scenario: A worker that checkpoints on shutdown leaves the same turn running
     Given a running turn whose revival record is parked

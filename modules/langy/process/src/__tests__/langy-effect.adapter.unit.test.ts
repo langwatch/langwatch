@@ -47,6 +47,7 @@ function makeDeps(value: LangyTurnHandoff | null = handoff()) {
       apiKeyId: "key-recovered",
     }),
     revokeSessionKey: vi.fn().mockResolvedValue(undefined),
+    isSessionKeyRetired: vi.fn().mockResolvedValue(false),
     titleGenerator: vi.fn().mockResolvedValue({ outcome: "unchanged" }),
     saveTitle: vi.fn().mockResolvedValue(undefined),
     failTurn: { failTurn: vi.fn().mockResolvedValue(undefined) },
@@ -265,6 +266,96 @@ describe("RedisLangyEffectRepository", () => {
     expect(deps.revokeSessionKey).toHaveBeenCalledWith({
       apiKeyId: "key-recovered",
       projectId: PROJECT,
+    });
+  });
+
+  describe("given the handoff's session key was revoked since it was stashed", () => {
+    /** @scenario "A turn delivered again after its key was revoked runs on a fresh key" */
+    it("dispatches once with a fresh key and keeps that key for the next delivery", async () => {
+      const deps = makeDeps();
+      deps.isSessionKeyRetired.mockImplementation(async ({ apiKeyId }) => apiKeyId === "key-1");
+      deps.handoffStore.stash.mockImplementation(async (next: LangyTurnHandoff) => {
+        deps.handoffStore.read.mockResolvedValue({ kind: "hit", handoff: next });
+      });
+      const ports = RedisLangyEffectRepository.create(deps);
+
+      await ports.workerDispatch.dispatchTurn(dispatchParams);
+      await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+      const sent = deps.worker.dispatch.mock.calls.map(([request]) => request);
+      expect(sent.map(({ intent }) => intent)).toEqual(["create", "create"]);
+      expect(sent.map(({ credentials }) => credentials.langwatchApiKey)).toEqual([
+        "sk-lw-recovered",
+        "sk-lw-recovered",
+      ]);
+      expect(deps.mintSessionKey).toHaveBeenCalledTimes(1);
+      expect(deps.handoffStore.stash).toHaveBeenCalledWith(
+        expect.objectContaining({
+          credentials: expect.objectContaining({
+            langwatchApiKey: "sk-lw-recovered",
+            langwatchApiKeyId: "key-recovered",
+          }),
+        }),
+      );
+    });
+
+    /** @scenario "A turn delivered again after its key was revoked runs on a fresh key" */
+    it("keeps a read-only turn under the unattended ceiling", async () => {
+      const { credentials } = handoff();
+      const deps = makeDeps(
+        handoff({ credentials: { ...credentials, langwatchKeyRole: "read_only" } }),
+      );
+      deps.isSessionKeyRetired.mockResolvedValue(true);
+      const ports = RedisLangyEffectRepository.create(deps);
+
+      await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+      expect(deps.mintSessionKey).toHaveBeenCalledWith(
+        expect.objectContaining({ ceiling: "unattended" }),
+      );
+    });
+
+    /** @scenario "A team turn's key is never replaced by a person's" */
+    it("leaves a team turn's key alone", async () => {
+      const { credentials } = handoff();
+      const stored = handoff({ credentials: { ...credentials, langwatchKeyRole: "team" } });
+      const deps = makeDeps(stored);
+      deps.isSessionKeyRetired.mockResolvedValue(true);
+      const ports = RedisLangyEffectRepository.create(deps);
+
+      await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+      expect(deps.mintSessionKey).not.toHaveBeenCalled();
+      expect(deps.worker.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ credentials: stored.credentials }),
+      );
+    });
+  });
+
+  describe("given the handoff's session key is not known to be revoked", () => {
+    /** @scenario "A key not known to be revoked is dispatched as it is" */
+    it.each([
+      { label: "is live", check: async () => false },
+      {
+        label: "cannot be checked",
+        check: async () => {
+          throw new Error("database down");
+        },
+      },
+    ])("dispatches with the same key and mints none when it $label", async ({ check }) => {
+      const stored = handoff();
+      const deps = makeDeps(stored);
+      deps.isSessionKeyRetired.mockImplementation(check);
+      const ports = RedisLangyEffectRepository.create(deps);
+
+      await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+      expect(deps.isSessionKeyRetired).toHaveBeenCalledWith({ apiKeyId: "key-1" });
+      expect(deps.mintSessionKey).not.toHaveBeenCalled();
+      expect(deps.handoffStore.stash).not.toHaveBeenCalled();
+      expect(deps.worker.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({ credentials: stored.credentials }),
+      );
     });
   });
 

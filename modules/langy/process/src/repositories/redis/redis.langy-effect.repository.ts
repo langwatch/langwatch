@@ -32,6 +32,8 @@ interface CreateLangyEffectRepositoryOptions {
     ceiling?: "unattended";
   }) => Promise<{ token: string; apiKeyId: string }>;
   revokeSessionKey: (args: { apiKeyId: string; projectId: string }) => Promise<void>;
+  /** Whether the key is known to be revoked or expired; a key with no row yet is not. */
+  isSessionKeyRetired: (args: { apiKeyId: string }) => Promise<boolean>;
   /** Terminalizes a permanently rejected turn — same port liveness uses. */
   failTurn: LangyFailTurnCommand;
   /** Client-visible error frame for the stream tail. Best-effort. */
@@ -81,10 +83,12 @@ class LangyTurnDispatchEffect {
   readonly dispatchTurn = async (turn: TurnRef): Promise<void> => {
     const handoff = await this.liveHandoff(turn);
     if (!handoff) return;
-    let current = handoff;
+    let current = (await this.hasRetiredKey({ turn, handoff }))
+      ? await this.recoverCredentials({ turn, handoff })
+      : handoff;
     let intent = langyDispatchIntentOf({
-      resumable: Boolean(handoff.resumeToken),
-      hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
+      resumable: Boolean(current.resumeToken),
+      hasApiKey: Boolean(current.credentials.langwatchApiKey),
     });
     let outcome = await this.dispatch({ turn, handoff: current, intent });
 
@@ -124,6 +128,29 @@ class LangyTurnDispatchEffect {
       return undefined;
     }
     return lookup.handoff;
+  }
+
+  /**
+   * An exiting worker revokes the key a stashed handoff may still carry. Only a key known to be
+   * retired counts: a failed read keeps the key, so it neither re-mints nor drops the turn.
+   */
+  private async hasRetiredKey({
+    turn,
+    handoff,
+  }: {
+    turn: TurnRef;
+    handoff: LangyTurnHandoff;
+  }): Promise<boolean> {
+    const { langwatchApiKey, langwatchApiKeyId, langwatchKeyRole } = handoff.credentials;
+    // A team turn's key is never replaced by a person's.
+    if (langwatchKeyRole === LANGY_WORKER_KEY_ROLE.TEAM) return false;
+    if (!langwatchApiKey || !langwatchApiKeyId) return false;
+    try {
+      return await this.deps.isSessionKeyRetired({ apiKeyId: langwatchApiKeyId });
+    } catch (error) {
+      logger.warn({ error, ...turn }, "could not check the Langy session key; dispatching with it");
+      return false;
+    }
   }
 
   /** The seed rides a re-drive too: a fresh session must still get the conversation so far. */
