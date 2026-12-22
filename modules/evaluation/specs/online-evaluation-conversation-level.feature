@@ -151,6 +151,7 @@ Feature: A conversation-level online evaluation is judged once per end
     And release_online_evaluations_editor turned off before the end ran
     When the end came from the quiet minutes
     Then it is judged on the thread path, on its stored preconditions, as the thread command was
+    And it is dropped as already judged when another command already judged the same end
 
   @unit
   Scenario: A matched end of a query the editor wrote is dropped when the flag turned off

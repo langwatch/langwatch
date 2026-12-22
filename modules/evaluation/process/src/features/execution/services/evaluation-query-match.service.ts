@@ -216,14 +216,31 @@ export class EvaluationQueryMatchService {
       (await flag.isOn());
     if (!microbatch || !runs) {
       // A quiet end was the thread command; when the thread path runs again it judges it (ADR-271).
-      if (await this.takesThreadPath({ data, monitor, flag })) return PRECONDITIONS;
-      return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+      if (!(await this.takesThreadPath({ data, monitor, flag }))) {
+        return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
+      }
+      if (threadId && !(await this.claimsEnd({ data, threadId }))) {
+        return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+      }
+      return PRECONDITIONS;
     }
     if (!threadId) return { kind: "unmatched", reason: CONVERSATION_SKIP.noConversation };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
-    const claimed = (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
-    if (!claimed) return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    if (!(await this.claimsEnd({ data, threadId }))) {
+      return { kind: "unmatched", reason: CONVERSATION_SKIP.judged };
+    }
     return { kind: "matched", mappings: null, variables: microbatch.variables };
+  }
+
+  /** Whether this command holds the end's judged mark: the same end is judged once. */
+  private async claimsEnd({
+    data,
+    threadId,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    threadId: string;
+  }): Promise<boolean> {
+    return (await this.deps.conversationMarks?.claim({ ...data, threadId })) ?? true;
   }
 
   /**

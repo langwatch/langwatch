@@ -211,15 +211,19 @@ preconditions after a query matches (decision 6), so with the flag on it judges 
 every conversation end, of a moved monitor whose preconditions are not empty. A rollback on Cloud
 turns the editor flag off for moved organizations first. A self-hosted rollback (Helm or Compose)
 turns `release_online_evaluations_editor` off for all projects first, as the self-hosting upgrade
-page says; the upgrade framework has no per-step rollback note, so the docs carry it.
+page says, with any `FEATURE_FLAG_FORCE_ENABLE` entry or `RELEASE_ONLINE_EVALUATIONS_EDITOR`
+override removed, since an environment override wins over Ops; the upgrade framework has no
+per-step rollback note, so the docs carry it.
 
-Rolling back the move itself is not needed and not offered: the old version stays, and pointing a
-label back at it restores the old evaluator. A monitor's query can be cleared by an edit; the
+Rolling back the move itself is not needed and not offered: the old version stays. A monitor with
+no deploy label runs the latest version, so restoring the old evaluator means saving the old
+version's config again (`PUT /api/evaluators/{id}`), which makes it the latest; a label moved
+back serves only the monitors pinned to it. A monitor's query can be cleared by an edit; the
 preconditions were never touched.
 
 The serving gate admits any image whose own blocking steps are done, so a self-hosted operator
 can roll back to an image older than the ledger's rollback target. If that image cannot read a
-moved language detection model id, restore the evaluator's retained previous version.
+moved language detection model id, save the evaluator's retained previous version again first.
 
 ## Consequences
 

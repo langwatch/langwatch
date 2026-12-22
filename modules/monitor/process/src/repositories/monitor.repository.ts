@@ -61,12 +61,14 @@ export interface MonitorRepository {
   /**
    * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:
    * the check type, and a query with its plan and end rule only where none is stored. False when
-   * it is gone, was changed since, or got a query meanwhile.
+   * it is gone, was changed since, got a query, or another pass moved its check type meanwhile.
    */
   recordMove(input: {
     id: string;
     projectId: string;
     revision: Instant;
+    /** The check type as the caller read it: a move keeps updatedAt, so it guards the write. */
+    readCheckType: string;
     checkType: string;
     query?: Readonly<{
       statement: string;

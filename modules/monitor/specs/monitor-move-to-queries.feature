@@ -171,6 +171,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the move records its check type and query at the row's revision
     Then only the check type, query, match plan and end rule change and updatedAt stays
     And a second write at that revision, or one over a stored query, is refused
+    And a write that read the check type before another pass moved it is refused, query or not
 
   @unit
   Scenario: The monitor module declares the move as an organization tenant step
