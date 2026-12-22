@@ -29,6 +29,7 @@ import {
   conversationTitle,
   conversationUrl,
 } from "../../../rules/langy-local-session-text.rules.ts";
+import type { StoredUserWait } from "../../../rules/langy-local-user-wait-record.rules.ts";
 import type { LangyService } from "../../../services/langy.service.ts";
 import { ControlRequestService } from "../../local-control/services/langy-local-control-request.service.ts";
 import type { LocalControlRuntime } from "../../local-control/services/langy-local-control-runtime.service.ts";
@@ -391,11 +392,8 @@ export class LangyPanelLocalService {
       }
       throw error;
     });
-    if (
-      !wait ||
-      wait.projectId !== input.projectId ||
-      wait.conversationId !== input.conversationId
-    ) {
+    const answerableByRule = rule === "owner" || wait?.kind === "question";
+    if (!wait || !isWaitForThisChat({ wait, input }) || !answerableByRule) {
       throw new LangyWaitExpiredError({ waitId: input.waitId });
     }
   }
@@ -424,4 +422,14 @@ export class LangyPanelLocalService {
     if (!conversation.isOwn) throw new LangyConversationNotFoundError(input.conversationId);
     return conversation;
   }
+}
+
+function isWaitForThisChat({
+  wait,
+  input,
+}: {
+  wait: StoredUserWait;
+  input: { projectId: string; conversationId: string };
+}): boolean {
+  return wait.projectId === input.projectId && wait.conversationId === input.conversationId;
 }

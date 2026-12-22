@@ -322,4 +322,30 @@ describe("the confirmation gate", () => {
       });
     });
   });
+
+  describe("given a command permission card waiting for the folder's owner", () => {
+    // ADR-232 d9: a selection sent as a message is no way round the owner-only permission answer.
+    it("leaves the permission waiting when a selection names it", async () => {
+      const permission = await langy.waits.startPermission({
+        projectId: "proj_unit",
+        conversationId: langy.conversationId,
+        turnId: "turn_1",
+        callId: "call_1",
+        summary: "rm -rf build",
+        pattern: "rm",
+        patterns: ["rm"],
+        reason: "cleans the build",
+        skipOffered: false,
+        workspaceName: "acme-app",
+        hostname: "owner-mbp",
+      });
+
+      await langy.sendMessage({
+        text: "Chose: Allow",
+        selection: { waitId: permission.waitId, optionId: "opt-1" },
+      });
+
+      expect(await langy.waits.getWait(permission.waitId)).toMatchObject({ state: "pending" });
+    });
+  });
 });

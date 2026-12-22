@@ -70,7 +70,12 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("settles it to idle and clears its live lines", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumeStream: async () => {},
+        }),
       );
 
       await pressStopAndAnswer(result.current, () => undefined);
@@ -85,7 +90,12 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("leaves that turn's composer state and live lines untouched", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumeStream: async () => {},
+        }),
       );
 
       await pressStopAndAnswer(result.current, () => {
@@ -108,7 +118,12 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("does not settle the fresh send to idle", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumeStream: async () => {},
+        }),
       );
 
       await pressStopAndAnswer(result.current, () => {
@@ -129,7 +144,12 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("shows why, puts the turn back to active and leaves Stop pressable", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumeStream: async () => {},
+        }),
       );
       const refusal = {
         data: {
@@ -152,6 +172,31 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       act(() => result.current());
       expect(useLangyStore.getState().turnPhase).toBe("stopping");
       expect(stopTurn).toHaveBeenCalledTimes(2);
+    });
+
+    /** @scenario "A membership check that does not answer in time asks the person to stop again" */
+    it("reattaches the presser's tab to the still-running answer", async () => {
+      startStoppedTurn();
+      const resumeStream = vi.fn(async () => {});
+      const { result } = renderHook(() =>
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          resumeStream,
+        }),
+      );
+
+      act(() => result.current());
+      expect(resumeStream).not.toHaveBeenCalled();
+      await act(async () => {
+        stopAnswer.reject({
+          data: { error: { code: "langy_team_check_timed_out", httpStatus: 503, retryable: true } },
+        });
+        await Promise.resolve();
+      });
+
+      expect(resumeStream).toHaveBeenCalledTimes(1);
     });
   });
 });

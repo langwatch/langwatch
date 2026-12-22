@@ -68,6 +68,7 @@ function service({
   latestRequestId = null,
   approved = false,
   declined = false,
+  wait = card,
 }: {
   /** The conversation as the caller sees it; null when it is hidden from them. */
   conversation?: LangyConversationDetail | null;
@@ -75,6 +76,8 @@ function service({
   latestRequestId?: string | null;
   approved?: boolean;
   declined?: boolean;
+  /** The wait the runtime holds under `card.waitId`. */
+  wait?: StoredUserWait;
 } = {}) {
   const touched = vi.fn();
   const requested = vi.fn(async () => {});
@@ -112,7 +115,7 @@ function service({
     }),
     waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({
       answer: touched,
-      getWait: async () => card,
+      getWait: async () => wait,
     }),
     workspace,
     skipPolicy: LocalSkipPolicyService.create({ presence, workspace }),
@@ -371,10 +374,28 @@ describe("approving a command permission on a connected folder in a team convers
       });
     });
 
+    describe("when that teammate answers it through the question card", () => {
+      /** @scenario "A team member cannot approve a command permission on the folder's owner's folder" */
+      it("refuses as for a wait that is gone and records no answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: false },
+          wait: { ...card, kind: "permission" },
+        });
+
+        await expect(answerCardAs(instance, caller.userId)).rejects.toMatchObject({
+          code: "langy_wait_expired",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+
     describe("when the folder's owner approves it", () => {
       /** @scenario "The folder's owner approves a command permission on a teammate's turn" */
       it("records their answer", async () => {
-        const { instance, touched } = service({ conversation: { ...team, isOwn: true } });
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: true },
+          wait: { ...card, kind: "permission" },
+        });
 
         await expect(approveAs(instance, "owner")).resolves.toEqual({ answered: true });
         expect(touched).toHaveBeenCalledWith(

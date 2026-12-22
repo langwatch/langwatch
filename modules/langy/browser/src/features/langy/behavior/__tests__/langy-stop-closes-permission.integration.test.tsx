@@ -129,6 +129,7 @@ describe("a live permission card when Stop is answered", () => {
             projectId: "proj-1",
             foldInFlightTurnId: null,
             stop: async () => {},
+            resumeStream: async () => {},
           }),
         );
         expect(isAnswerable()).toBe(true);
@@ -151,6 +152,7 @@ describe("a live permission card when Stop is answered", () => {
             projectId: "proj-1",
             foldInFlightTurnId: null,
             stop: async () => {},
+            resumeStream: async () => {},
           }),
         );
         expect(isAnswerable()).toBe(true);

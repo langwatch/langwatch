@@ -518,6 +518,7 @@ Feature: Team and private Langy conversations
       Then the person who pressed Stop sees that their membership could not be confirmed in time
       And they can press Stop again
       And the answer keeps running
+      And the answer's text keeps arriving live for the person who pressed Stop
 
     @unit
     Scenario: An authz outage still lists a person's private conversations

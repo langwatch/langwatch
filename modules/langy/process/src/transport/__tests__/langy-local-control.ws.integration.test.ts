@@ -1003,6 +1003,58 @@ describe("given a folder shared with the conversation", () => {
         source: "panel",
       });
     });
+
+    // ADR-232 d9: only the folder's owner settles its permissions, through the owner's socket.
+    it("ignores a teammate's terminal answer, and the owner's still settles the card", async () => {
+      const { callId, waitId } = await askAndWait("uv run mypy");
+      const teammate = `user_${nanoid(10)}`;
+
+      await podA.core.permissionAnswered(
+        {
+          instanceId: "lci_teammate",
+          conversationId,
+          projectId,
+          userId: teammate,
+          requestId: `lcr_${ns}_teammate`,
+          apiKeyId: "key_teammate",
+          workspaceName: "acme-app",
+          hostname: "teammate-mbp",
+          connectedAt: Date.now(),
+          workspace: workspaceInfo(),
+        },
+        {
+          type: "permission_answered",
+          protocol: LOCAL_CONTROL_PROTOCOL_VERSION,
+          callId,
+          decision: "allow_once",
+        },
+      );
+      expect(await podA.runtime.waits.getWait(waitId)).toMatchObject({ state: "pending" });
+
+      cli.send({ type: "permission_answered", callId, decision: "deny" });
+      await expect
+        .poll(() => podA.runtime.waits.getWait(waitId), { timeout: 5_000 })
+        .toMatchObject({ state: "answered", decision: "deny", answeredBy: userId });
+    });
+
+    it("refuses a teammate's approval of the owner's control request", async () => {
+      const request = await podA.runtime.requests.create({
+        projectId,
+        projectName: "Local Control Project",
+        userId,
+        conversationId,
+        conversationTitle: "Instrument tracing",
+        conversationUrl: `/?langyConversation=${conversationId}`,
+      });
+
+      await expect(
+        podA.runtime.requests.approve({
+          requestId: request.id,
+          userId: `user_${nanoid(10)}`,
+          projectId,
+        }),
+      ).rejects.toMatchObject({ code: "langy_local_request_invalid" });
+    });
   });
 });
 

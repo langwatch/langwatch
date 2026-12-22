@@ -12,9 +12,32 @@ import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
 
+function isTeamCheckTimeout({ error }: { error: unknown }): boolean {
+  return readHandledError(error)?.code === LANGY_TEAM_CHECK_TIMED_OUT_CODE;
+}
+
 /** The turn kept running: say why, so the presser knows Stop is worth pressing again. */
 function toastIfTeamCheckTimedOut({ error }: { error: unknown }): void {
-  if (readHandledError(error)?.code === LANGY_TEAM_CHECK_TIMED_OUT_CODE) showErrorToast({ error });
+  if (isTeamCheckTimeout({ error })) showErrorToast({ error });
+}
+
+/** The stop did not land, so the turn is active again; a timed-out check left it running. */
+function abandonRefusedStop({
+  error,
+  target,
+  resumeStream,
+}: {
+  error: unknown;
+  target: StopTarget;
+  resumeStream: () => Promise<void>;
+}): void {
+  toastIfTeamCheckTimedOut({ error });
+  const store = useLangyStore.getState();
+  store.abandonStop();
+  // The local abort cut this tab's stream, but the turn runs on: reattach to it.
+  const stillOnTurn =
+    store.activeConversationId === target.conversationId && store.activeTurnId === target.turnId;
+  if (isTeamCheckTimeout({ error }) && stillOnTurn) void resumeStream();
 }
 
 /** Nothing was sent and nothing is running: a stale click. */
@@ -36,11 +59,14 @@ export function useLangyPanelStop({
   projectId,
   foldInFlightTurnId,
   stop,
+  resumeStream,
 }: {
   projectId: string | undefined;
   foldInFlightTurnId: string | null | undefined;
   /** Aborts this browser's own subscription. */
   stop: () => Promise<void>;
+  /** Reattaches this browser to the turn's live stream. */
+  resumeStream: () => Promise<void>;
 }) {
   const stopTurn = api.langy.stopTurn.useMutation();
   const utils = api.useUtils();
@@ -101,13 +127,10 @@ export function useLangyPanelStop({
               conversationId: target.conversationId,
             });
           },
-          (error: unknown) => {
-            toastIfTeamCheckTimedOut({ error });
-            useLangyStore.getState().abandonStop();
-          },
+          (error: unknown) => abandonRefusedStop({ error, target, resumeStream }),
         );
     },
-    [stop, stopTurn, utils],
+    [stop, resumeStream, stopTurn, utils],
   );
 
   const handleStop = useCallback(() => {
