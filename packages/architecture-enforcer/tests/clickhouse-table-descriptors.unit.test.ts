@@ -294,5 +294,82 @@ export async function both(client: Client) {
         { table: "analytics_own", line: 10, write: false },
       ]);
     });
+
+    /** @scenario "A name a parameter, catch or local function declares hides an outer descriptor" */
+    it("counts only the read through the import, none through a parameter, catch or function", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/shadow-read.repository.ts`,
+        `import { summaries } from "../../../../../trace/process/src/repositories/clickhouse/clickhouse.trace-summaries.table.ts";
+export const one = ({ summaries }: Tables) => clickhouseRead({ scope }).from(summaries).build();
+export function two() {
+  try {
+    run();
+  } catch (summaries) {
+    return clickhouseRead({ scope }).from(summaries).build();
+  }
+}
+export function three() {
+  function summaries() {}
+  return clickhouseRead({ scope }).from(summaries).build();
+}
+export const four = () => clickhouseRead({ scope }).from(summaries).build();
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([
+        { table: "trace_summaries", line: 14, write: false },
+      ]);
+    });
+
+    /** @scenario "A constant aliasing an imported descriptor's table name in another file is that table" */
+    it("resolves an exported alias of an imported descriptor's table name", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(`${ANALYTICS_CLICKHOUSE}/clickhouse.trace-summaries.table.ts`, DESCRIPTOR);
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/names.ts`,
+        `import { summaries } from "./clickhouse.trace-summaries.table.ts";
+export const SUMMARIES = summaries.$table.name;
+`,
+      );
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/alias-read.repository.ts`,
+        `import { SUMMARIES } from "./names.ts";
+export const sql = \`SELECT TenantId FROM \${SUMMARIES}\`;
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([
+        { table: "trace_summaries", line: 2, write: false },
+      ]);
+    });
+
+    /** @scenario "Table-name aliases that import each other in a cycle resolve to nothing" */
+    it("finishes on aliases that import each other and counts no read", () => {
+      const workspace = fixture();
+      workspace.traceOwns();
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/a.ts`,
+        `import { B } from "./b.ts";
+export const A = B.$table.name;
+`,
+      );
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/b.ts`,
+        `import { A } from "./a.ts";
+export const B = A.$table.name;
+`,
+      );
+      workspace.write(
+        `${ANALYTICS_CLICKHOUSE}/cycle-read.repository.ts`,
+        `import { A } from "./a.ts";
+export const sql = \`SELECT TenantId FROM \${A}\`;
+`,
+      );
+
+      expect(workspace.access("analytics")).toEqual([]);
+    });
   });
 });

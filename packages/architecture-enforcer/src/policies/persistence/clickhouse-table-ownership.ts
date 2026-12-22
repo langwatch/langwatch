@@ -238,7 +238,7 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
       table: "trace_evaluation_analytics",
       owner: "trace",
       readers: ["analytics"],
-      reason: lwqlView("trace_evaluation_metrics"),
+      reason: `${lwqlView("trace_evaluation_metrics")}, as does trace_evaluation_checks`,
     },
     {
       table: "trace_labels",
@@ -837,7 +837,7 @@ function descriptorRead(reader: Reader, node: ts.CallExpression): string | undef
     : void 0;
 }
 
-type Binding = ts.VariableDeclaration | ts.ParameterDeclaration;
+type Binding = ts.VariableDeclaration | ts.ParameterDeclaration | ts.DeclarationStatement;
 
 const LOOP_HEADS = new Set([
   ts.SyntaxKind.ForStatement,
@@ -868,14 +868,41 @@ function declaredLists(scope: ts.Node): ts.VariableDeclarationList[] {
   return scope.statements.filter(ts.isVariableStatement).map((entry) => entry.declarationList);
 }
 
+/** Whether a binding name, plain or destructured at any depth, declares `name`. */
+function bindsName(binding: ts.BindingName, name: string): boolean {
+  if (ts.isIdentifier(binding)) return binding.text === name;
+
+  return binding.elements.some(
+    (element) => !ts.isOmittedExpression(element) && bindsName(element.name, name),
+  );
+}
+
+/** The functions and classes a block declares by name, which shadow an outer descriptor. */
+function declaredStatements(scope: ts.Node, name: string): ts.DeclarationStatement | undefined {
+  const holdsStatements = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope);
+  if (!holdsStatements) return void 0;
+
+  return scope.statements.find(
+    (entry): entry is ts.FunctionDeclaration | ts.ClassDeclaration =>
+      (ts.isFunctionDeclaration(entry) || ts.isClassDeclaration(entry)) &&
+      entry.name?.text === name,
+  );
+}
+
 /** The declaration `name` refers to at `node`: the nearest enclosing scope's own. */
 function nearestBinding(node: ts.Node, name: string): Binding | undefined {
-  const named = (binding: Binding) => ts.isIdentifier(binding.name) && binding.name.text === name;
+  const named = (binding: ts.VariableDeclaration | ts.ParameterDeclaration) =>
+    bindsName(binding.name, name);
 
   for (let scope = node.parent; scope; scope = scope.parent) {
     const parameter = ts.isFunctionLike(scope) ? scope.parameters.find(named) : void 0;
+    const caught = ts.isCatchClause(scope) ? scope.variableDeclaration : void 0;
     const declared = declaredLists(scope).flatMap((list) => [...list.declarations]);
-    const binding = parameter ?? declared.find(named);
+    const binding =
+      parameter ??
+      (caught && named(caught) ? caught : void 0) ??
+      declared.find(named) ??
+      declaredStatements(scope, name);
     if (binding) return binding;
   }
 
@@ -900,7 +927,8 @@ function descriptorAt({
   const binding = nearestBinding(node, name);
   if (!binding) return reader.constant(name + DESCRIPTOR_NAME);
 
-  if (ts.isParameter(binding) || hops > MAX_ALIAS_HOPS) return void 0;
+  // A parameter, catch variable, destructured name, function or class holds no known descriptor.
+  if (!isPlainVariable(binding) || hops > MAX_ALIAS_HOPS) return void 0;
 
   const aliased = aliasedKey(binding);
   if (aliased) return descriptorAt({ reader, node: binding, name: aliased, hops: hops + 1 });
@@ -910,6 +938,16 @@ function descriptorAt({
   const value = binding.initializer;
 
   return value ? describedTable(ts.isAsExpression(value) ? value.expression : value) : void 0;
+}
+
+/** A `const`/`let`/`var` statement's own identifier, not a catch variable or a pattern. */
+function isPlainVariable(binding: Binding): binding is ts.VariableDeclaration {
+  return (
+    ts.isVariableDeclaration(binding) &&
+    ts.isIdentifier(binding.name) &&
+    ts.isVariableDeclarationList(binding.parent) &&
+    !ts.isCatchClause(binding.parent)
+  );
 }
 
 /** The descriptor name a declaration's identifier initialiser aliases, if it has one. */

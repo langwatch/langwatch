@@ -81,3 +81,21 @@ Feature: ClickHouse table descriptors in the table-ownership policy
     When analytics reads and inserts through that name inside the block and outside it
     Then the accesses inside the block are of trace_summaries
     And the accesses outside it are of analytics' own table
+
+  @unit @architecture
+  Scenario: A name a parameter, catch or local function declares hides an outer descriptor
+    Given analytics imports trace's descriptor as summaries
+    When a destructured parameter, a catch variable or a local function also named summaries is read from with the builder
+    Then none of those reads is counted as a read of trace_summaries
+
+  @unit @architecture
+  Scenario: A constant aliasing an imported descriptor's table name in another file is that table
+    Given one file binds a constant to an imported descriptor's $table.name and exports it
+    When analytics' repository imports that constant and reads from it in SQL
+    Then the policy counts a read of trace_summaries
+
+  @unit @architecture
+  Scenario: Table-name aliases that import each other in a cycle resolve to nothing
+    Given two files each export a constant aliasing the other's $table.name
+    When analytics' repository reads from one of them in SQL
+    Then the policy finishes and counts no read
