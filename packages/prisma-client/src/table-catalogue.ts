@@ -59,6 +59,7 @@ export const prismaTableCatalogue = {
   "Cost": "Cost",
   "Topic": "Topic",
   "EvaluationTopic": "EvaluationTopic",
+  "TopicDefaultEvaluation": "TopicDefaultEvaluation",
   "Dataset": "Dataset",
   "DatasetRecord": "DatasetRecord",
   "DatasetVersion": "DatasetVersion",
@@ -233,6 +234,7 @@ export const prismaTableCatalogue = {
   "LicenseRenewalClaim": "LicenseRenewalClaim",
   "BlockedSeatChange": "BlockedSeatChange",
   "CreditPurchase": "CreditPurchase",
+  "CreditPurchaseDispute": "CreditPurchaseDispute",
   "CreditAutoTopUpAgreement": "CreditAutoTopUpAgreement",
   "CreditAutoTopUpAttempt": "CreditAutoTopUpAttempt",
   "CreditPaymentFailureNotice": "CreditPaymentFailureNotice",
@@ -1180,7 +1182,9 @@ export const prismaModelFieldCatalogue = {
     "schedule",
     "dailyCapUsd",
     "cappedUntil",
-    "matchPlan"
+    "matchPlan",
+    "systemCreated",
+    "batchStartsAt"
   ],
   "OnlineEvaluationBatchWindow": [
     "id",
@@ -1235,6 +1239,17 @@ export const prismaModelFieldCatalogue = {
     "p95Distance",
     "embeddingsModel",
     "createdAt"
+  ],
+  "TopicDefaultEvaluation": [
+    "projectId",
+    "evaluatorId",
+    "monitorId",
+    "monitorCreated",
+    "backfillAfter",
+    "movedAt",
+    "version",
+    "createdAt",
+    "updatedAt"
   ],
   "Dataset": [
     "id",
@@ -2412,9 +2427,12 @@ export const prismaModelFieldCatalogue = {
     "engine",
     "workflowId",
     "workflow",
+    "workflowVersionId",
     "copiedFromEvaluatorId",
     "copiedFrom",
     "copiedEvaluators",
+    "templateId",
+    "templateVersion",
     "monitors",
     "gatewayGuardrails",
     "archivedAt",
@@ -2433,6 +2451,7 @@ export const prismaModelFieldCatalogue = {
     "config",
     "engine",
     "workflowId",
+    "workflowVersionId",
     "commitMessage",
     "authorId",
     "authorKind",
@@ -3739,6 +3758,17 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "CreditPurchaseDispute": [
+    "id",
+    "organizationId",
+    "creditPurchaseId",
+    "stripePaymentIntentId",
+    "stripeDisputeId",
+    "disputedAt",
+    "keptAt",
+    "createdAt",
+    "updatedAt"
+  ],
   "CreditAutoTopUpAgreement": [
     "id",
     "organizationId",
@@ -4363,6 +4393,7 @@ export const prismaRelationCatalogue = {
     "subtopics": "Topic"
   },
   "EvaluationTopic": {},
+  "TopicDefaultEvaluation": {},
   "Dataset": {
     "project": "Project",
     "datasetRecords": "DatasetRecord",
@@ -4789,6 +4820,7 @@ export const prismaRelationCatalogue = {
   "LicenseRenewalClaim": {},
   "BlockedSeatChange": {},
   "CreditPurchase": {},
+  "CreditPurchaseDispute": {},
   "CreditAutoTopUpAgreement": {},
   "CreditAutoTopUpAttempt": {},
   "CreditPaymentFailureNotice": {},

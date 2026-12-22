@@ -346,6 +346,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a score's framing names the asked scale and maps a scale the prompt states onto it
     And a number outside the range, or a name never offered, is no answer rather than a guess
 
+  @unit @regression
+  Scenario: A routed judgement carries the output tokens of every paid leg
+    Given a routed call whose legs report input and output tokens
+    When it is judged as one kind, or as several kinds merged
+    Then the judgement carries the summed output tokens of every paid leg beside its input tokens
+    And the priced fact the judge records carries them too, at the same price as before
+
+  @unit @regression
+  Scenario: A stopped routed call bills its paid legs' output tokens too
+    Given a routed call whose paid legs reported output tokens
+    When the caller stops it
+    Then the stop carries the paid legs' output tokens beside their input tokens and cost
+    And the priced fact the judge records for the stop carries them
+
   @unit
   Scenario: A routed judgement is priced from the summed cost of every call
     Given a routed judge call whose legs cost a known amount

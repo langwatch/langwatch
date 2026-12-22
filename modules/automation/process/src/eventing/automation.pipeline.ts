@@ -15,6 +15,7 @@ import {
   evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isBackfillEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -257,6 +258,18 @@ const GRAPH_ACTIVITY_OPTIONS = {
     replace: false,
   },
   groupKeyFn: graphTriggerActivityGroupKey,
+};
+
+/** Evaluation reports sweep like any activity, but a backfill result holds its own dedup slot. */
+const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
+  ...GRAPH_ACTIVITY_OPTIONS,
+  deduplication: {
+    ...GRAPH_ACTIVITY_OPTIONS.deduplication,
+    makeId: (event: Event) =>
+      isBackfillEvaluationReport(event)
+        ? `${graphTriggerActivityGroupKey(event)}:history:${event.aggregateId}`
+        : graphTriggerActivityGroupKey(event),
+  },
 };
 
 /** The whole process-manager topology, factored out so its inferred return type can be named. */
@@ -585,13 +598,16 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("evaluationReportedGraphActivity", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
-      handle: (_data, context) =>
-        deps.peerReactions.handleEvaluationGraphTriggerActivity(
+      data: evaluationReportedEventDataSchema.pick({ origin: true }),
+      options: EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS,
+      // A result written for history is no new activity, so it sweeps no graph trigger.
+      handle: async (data, context) => {
+        if (data.origin === "backfill") return;
+        await deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt },
           { tenantId: context.tenantId },
-        ),
+        );
+      },
     })
     // The delete re-reads the triggers still naming the monitor, so a redelivery writes nothing.
     .withPeerSubscriber("monitorDeletedFollowUps", {

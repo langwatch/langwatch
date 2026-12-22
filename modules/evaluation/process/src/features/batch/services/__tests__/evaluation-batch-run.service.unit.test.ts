@@ -46,6 +46,8 @@ type Overrides = {
   query?: string | null;
   dailyCapUsd?: number;
   checkType?: string;
+  systemCreated?: boolean;
+  batchStartsAt?: Date;
 };
 
 function monitorOf(overrides: Overrides = {}) {
@@ -59,6 +61,8 @@ function monitorOf(overrides: Overrides = {}) {
     matchPlan: PLAN,
     schedule: { cron: "0 0 * * *", timezone: "UTC" },
     ...(overrides.dailyCapUsd === undefined ? {} : { dailyCapUsd: overrides.dailyCapUsd }),
+    ...(overrides.systemCreated === undefined ? {} : { systemCreated: overrides.systemCreated }),
+    ...(overrides.batchStartsAt === undefined ? {} : { batchStartsAt: overrides.batchStartsAt }),
     ...(overrides.checkType === undefined
       ? {}
       : { checkType: overrides.checkType, evaluator: null }),
@@ -442,5 +446,69 @@ describe("a batch window's run", () => {
       evaluatorId: MONITOR,
       batch: { periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"), periodEndMs: WINDOW_END },
     });
+    expect(sent[0]).not.toHaveProperty("systemCreated");
+  });
+
+  /** @scenario "A first live run that is late still gives every trace exactly one result" */
+  it("runs its first windows from the evaluation's first window start", async () => {
+    const firstStart = Date.parse("2026-12-15T00:00:00.000Z");
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+
+    await run();
+
+    const windows = (await recorded()).toSorted((a, b) => a.periodStartMs - b.periodStartMs);
+    expect(windows[0]?.periodStartMs).toBe(firstStart);
+    expect(windows.at(-1)?.periodEndMs).toBe(WINDOW_END);
+    windows.slice(1).forEach((window, index) => {
+      expect(window.periodStartMs).toBe(windows[index]!.periodEndMs);
+    });
+  });
+
+  /** @scenario "A first window a crash left failed is read again" */
+  it("claims again a first window a crash left running, and reads it", async () => {
+    const firstStart = WINDOW_END - 2 * DAY_MS;
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+    const crashed = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END - DAY_MS };
+    await windows.claim({ ...crashed, periodStartMs: firstStart, nowMs: NOW - 2 * HOUR_MS });
+
+    await run();
+
+    expect(await recorded()).toEqual([
+      expect.objectContaining({ periodEndMs: WINDOW_END, status: "judged" }),
+      expect.objectContaining({
+        periodStartMs: firstStart,
+        periodEndMs: crashed.periodEndMs,
+        status: "judged",
+        error: null,
+      }),
+    ]);
+    expect(sent.filter((item) => item.batch?.periodEndMs === crashed.periodEndMs)).toHaveLength(3);
+  });
+
+  /** @scenario "After a rollback and re-upgrade the time before the earliest window is caught up" */
+  it("catches up from the first window start to a window an older release recorded", async () => {
+    const firstStart = WINDOW_END - 3 * DAY_MS;
+    monitor = monitorOf({ batchStartsAt: new Date(firstStart) });
+    const older = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END };
+    await windows.claim({ ...older, periodStartMs: WINDOW_END - DAY_MS, nowMs: NOW });
+
+    await run();
+
+    const ran = (await recorded()).toSorted((a, b) => a.periodStartMs - b.periodStartMs);
+    expect(ran.map((window) => [window.periodStartMs, window.periodEndMs])).toEqual([
+      [firstStart, firstStart + DAY_MS],
+      [firstStart + DAY_MS, WINDOW_END - DAY_MS],
+      [WINDOW_END - DAY_MS, WINDOW_END],
+    ]);
+  });
+
+  /** @scenario "A system-created evaluation a member repurposes is billed" */
+  it("leaves the mark off the items once the evaluator runs something else", async () => {
+    monitor = monitorOf({ systemCreated: true });
+
+    await run();
+
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((item) => item.systemCreated === undefined)).toBe(true);
   });
 });

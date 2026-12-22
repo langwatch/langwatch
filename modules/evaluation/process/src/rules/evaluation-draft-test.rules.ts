@@ -8,9 +8,11 @@ import type {
   LangWatchQLSelection,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
-import type {
-  OnlineEvaluationTestResult,
-  OnlineEvaluationTestTrace,
+import {
+  evaluatorErrorTextOf,
+  redactedText,
+  type OnlineEvaluationTestResult,
+  type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
@@ -155,7 +157,10 @@ export function draftTestTraceOf({
       passed: null,
       score: null,
       label: null,
-      details: result.details ?? null,
+      details:
+        result.status === "error"
+          ? evaluatorErrorTextOf(result.details)
+          : redactedText(result.details ?? null),
       costUsd,
     };
   }

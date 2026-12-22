@@ -11,7 +11,7 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 | Classification | core (`modules/catalogue.json`)                                                                        |
 | Subjects       | monitor                                                                                                |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)            |
-| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:102` (27 operations) |
+| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:116` (29 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                             |
 
 ## What monitor owns
@@ -38,6 +38,6 @@ Anything else monitor needs belongs to another module and is reached through its
 
 ## Who depends on monitor
 
-[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [staff-access](../staff-access/README.md) (as a peer).
+[automation](../automation/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [langy](../langy/README.md), [onboarding](../onboarding/README.md), [ops](../ops/README.md), [staff-access](../staff-access/README.md), [topic](../topic/README.md) (as a peer).
 
 <!-- readme:generated:end -->

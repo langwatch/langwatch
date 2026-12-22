@@ -18,6 +18,10 @@ import {
   type TopicClusteringDatabase,
 } from "./prisma.topic-clustering.repository.ts";
 import {
+  PrismaTopicDefaultEvaluationRepository,
+  type TopicDefaultEvaluationDatabase,
+} from "./prisma.topic-default-evaluation.repository.ts";
+import {
   PrismaTopicModelProjectionRepository,
   type TopicModelProjectionDatabase,
 } from "./prisma.topic-model-projection.repository.ts";
@@ -25,6 +29,7 @@ import { PrismaTopicRepository } from "./prisma.topic.repository.ts";
 
 export type TopicRepositoriesDatabase = TopicClusteringDatabase &
   EvaluationTopicDatabase &
+  TopicDefaultEvaluationDatabase &
   RunProjectionPrismaClient &
   RunHistoryPrismaClient &
   TopicModelProjectionDatabase;
@@ -50,6 +55,9 @@ export class PostgresTopicRepositories {
       }),
       topicModel: PrismaTopicModelProjectionRepository.create({ database: members.prisma }),
       evaluationTopics: PrismaEvaluationTopicRepository.create({ database: members.prisma }),
+      defaultEvaluations: PrismaTopicDefaultEvaluationRepository.create({
+        database: members.prisma,
+      }),
     };
   }
 }

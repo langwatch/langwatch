@@ -69,7 +69,7 @@ function contractCases(backend: Backend): void {
     expect(recent[1]).toMatchObject({ status: "running", finishedAtMs: null });
   });
 
-  it("reads each evaluation's latest end across projects", async () => {
+  it("reads each evaluation's latest end and its earliest window across projects", async () => {
     const other = `monitor-${randomUUID()}`;
     await claim(END - HOUR_MS, other);
     await claim(END - 2 * HOUR_MS, other);
@@ -78,7 +78,54 @@ function contractCases(backend: Backend): void {
       .repository()
       .findLatestEnds({ monitorIds: [other, `monitor-${randomUUID()}`] });
 
-    expect(latest).toEqual([{ monitorId: other, periodEndMs: END - HOUR_MS }]);
+    expect(latest).toEqual([
+      {
+        monitorId: other,
+        periodEndMs: END - HOUR_MS,
+        earliest: {
+          periodStartMs: END - 26 * HOUR_MS,
+          periodEndMs: END - 2 * HOUR_MS,
+          status: "running",
+          error: null,
+        },
+      },
+    ]);
+  });
+
+  /** @scenario "A first window a crash left failed is read again" */
+  it("claims again only a window failed with the given reason, from its new start", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    const stale = "Took longer than an hour";
+    await claim(END, monitor);
+    const reclaim = (error: string) =>
+      backend.repository().reclaimCrashed({
+        ...keyOf(END, monitor),
+        periodStartMs: END - 48 * HOUR_MS,
+        nowMs: END + 4 * HOUR_MS,
+        error,
+      });
+    expect(await reclaim(stale)).toBe(false);
+
+    await backend.repository().failStale({
+      monitorIds: [monitor],
+      beforeMs: END + 2 * HOUR_MS,
+      error: stale,
+      nowMs: END + 3 * HOUR_MS,
+    });
+
+    expect(await reclaim("Another reason")).toBe(false);
+    expect(await reclaim(stale)).toBe(true);
+    expect(await reclaim(stale)).toBe(false);
+    const [window] = await backend
+      .repository()
+      .findRecent({ projectId: backend.projectId, monitorId: monitor, limit: 1 });
+    expect(window).toMatchObject({
+      status: "running",
+      error: null,
+      periodStartMs: END - 48 * HOUR_MS,
+      startedAtMs: END + 4 * HOUR_MS,
+      finishedAtMs: null,
+    });
   });
 
   it("frees a released window for the next claim and fails a stale running one", async () => {

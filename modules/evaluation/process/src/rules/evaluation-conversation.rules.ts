@@ -68,11 +68,12 @@ export function runsAtConversationLevel(
   );
 }
 
-/** Whether an evaluation's results count only the latest run of each conversation. */
-export function countsLatestPerConversation(
-  monitor: Pick<MonitorWithEvaluator, "level" | "query">,
-): boolean {
-  return monitor.level === "thread" && !!monitor.query;
+/**
+ * Whether an evaluation's results count only the latest run of each conversation: every
+ * thread-level one, since each run judges the whole thread as it stood.
+ */
+export function countsLatestPerConversation(monitor: Pick<MonitorWithEvaluator, "level">): boolean {
+  return monitor.level === "thread";
 }
 
 /**

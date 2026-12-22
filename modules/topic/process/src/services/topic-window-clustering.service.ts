@@ -3,7 +3,6 @@
  * later windows assign to the same topics. ADR-262.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
-import { HandledError } from "@langwatch/handled-error";
 import { EmbeddingsSpentError, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   TOPIC_FIRST_WINDOW_MIN_TEXTS,
@@ -36,6 +35,7 @@ import {
 import {
   type ClosestNamedPair,
   closestNamedPair,
+  isConfigurationRefusal,
   namingSplitsOf,
   namingSystemPrompt,
   namingUserMessage,
@@ -45,11 +45,16 @@ import {
   SIMILAR_NAME_ROUNDS,
   TOPIC_NAMES_TOOL_DESCRIPTION,
   topicSamplesOf,
+  uniqueNamesOf,
 } from "../rules/topic-naming.rules.ts";
 import { fixedSizeEmbedding } from "../rules/topic-vectors.rules.ts";
+import {
+  TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
+  TopicWindowRebaseService,
+} from "./topic-window-rebase.service.ts";
 
+export { TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY };
 export const TOPIC_WINDOW_NAMING_FEATURE_KEY = "analytics.topic_clustering_llm";
-export const TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY = "analytics.topic_clustering_embeddings";
 /** Attempts per naming split, and how long one naming call may take. */
 const NAMING_ATTEMPTS = 2;
 const NAMING_TIMEOUT_MS = 60_000;
@@ -57,6 +62,9 @@ const NAMING_TIMEOUT_MS = 60_000;
 type WindowModels = Pick<ModelProviderApi, "embedTexts" | "judgeStructured">;
 
 type WindowInput = TopicWindowClusteringInput & { signal?: TopicWindowSignal };
+
+/** A kept topic as a window assigns to it. */
+type StableTopic = Pick<EvaluationTopicRow, "name" | "centroid" | "p95Distance">;
 
 /** A topic the evaluation already keeps, as new topics are matched against it. */
 type KnownTopic = AssignableTopic & Readonly<{ name: string }>;
@@ -111,12 +119,14 @@ export class TopicWindowClusteringService {
     models: WindowModels;
     topics: EvaluationTopicRepository;
   }): TopicWindowClusteringService {
-    return new TopicWindowClusteringService(deps.models, deps.topics);
+    const rebase = TopicWindowRebaseService.create({ models: deps.models });
+    return new TopicWindowClusteringService(deps.models, deps.topics, rebase);
   }
 
   private constructor(
     private readonly models: WindowModels,
     private readonly topics: EvaluationTopicRepository,
+    private readonly rebase: TopicWindowRebaseService,
   ) {}
 
   async cluster(input: WindowInput): Promise<TopicWindowClusteringResult> {
@@ -177,26 +187,61 @@ export class TopicWindowClusteringService {
 
     if (!sameModel) {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
-      const named = await this.findAndName({
-        input,
-        items,
-        ceiling: FIRST_WINDOW_P95_CEILING,
-        known: [],
-        random,
-        cost,
-      });
-      await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
-      return {
-        kind: "clustered",
-        mode: "first",
-        assignments: assignmentsOf({ items, found: named.topics, names: named.names }),
-        topics: uniqueNamesOf(named.names),
-        ...resultCostUsd(cost),
-        embeddingsModel: model,
-      };
+      const { projectId, signal } = input;
+      const { topics: rebased, costUsd } = await this.rebase
+        .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
+        .catch((error: unknown) => {
+          // The part embedded before the failure was spent: the failed window reports it, with
+          // the provider's own error.
+          if (!(error instanceof EmbeddingsSpentError)) throw error;
+          cost.add(error.costUsd);
+          throw error.cause;
+        });
+      if (costUsd !== undefined) cost.add(costUsd);
+      if (rebased.length > 0) {
+        await this.topics.replaceForEvaluation({ ...scope, topics: rebased });
+        return this.clusterStable({ input, stored: rebased, items, model, random, cost });
+      }
+      return this.clusterFirst({ input, items, model, random, cost });
     }
 
     return this.clusterStable({ input, stored, items, model, random, cost });
+  }
+
+  /** A window with no topics to reuse: finds and names its own, which replace the stored set. */
+  private async clusterFirst({
+    input,
+    items,
+    model,
+    random,
+    cost,
+  }: {
+    input: WindowInput;
+    items: ClusterItem[];
+    model: string;
+    random: () => number;
+    cost: CostTally;
+  }): Promise<TopicWindowClusteringResult> {
+    const named = await this.findAndName({
+      input,
+      items,
+      ceiling: FIRST_WINDOW_P95_CEILING,
+      known: [],
+      random,
+      cost,
+    });
+    // Topics found but none named would read as a window with no topics, so it fails instead.
+    if (named.topics.length === 0 && named.namingError !== undefined) throw named.namingError;
+    const scope = { projectId: input.projectId, monitorId: input.monitorId };
+    await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
+    return {
+      kind: "clustered",
+      mode: "first",
+      assignments: assignmentsOf({ items, found: named.topics, names: named.names }),
+      topics: uniqueNamesOf(named.names),
+      ...resultCostUsd(cost),
+      embeddingsModel: model,
+    };
   }
 
   /** A window over stored topics: each item joins its nearest, and enough misfits make new ones. */
@@ -209,7 +254,7 @@ export class TopicWindowClusteringService {
     cost,
   }: {
     input: WindowInput;
-    stored: readonly EvaluationTopicRow[];
+    stored: readonly StableTopic[];
     items: ClusterItem[];
     model: string;
     random: () => number;
@@ -267,7 +312,7 @@ export class TopicWindowClusteringService {
     known: readonly KnownTopic[];
     random: () => number;
     cost: CostTally;
-  }): Promise<{ topics: HierarchyTopic[]; names: string[] }> {
+  }): Promise<{ topics: HierarchyTopic[]; names: string[]; namingError?: unknown }> {
     const spread = evenSpreadOf({ count: input.items.length, limit: TOPIC_WARD_MAX_ITEMS });
     const found = topicHierarchyOf({
       items: spread.map((position) => input.items[position]!),
@@ -286,7 +331,7 @@ export class TopicWindowClusteringService {
           ]
         : [],
     );
-    const names = await this.nameTopics({
+    const { names, namingError } = await this.nameTopics({
       ...input,
       found: fresh,
       existing: uniqueNamesOf(input.known.map((topic) => topic.name)),
@@ -299,20 +344,27 @@ export class TopicWindowClusteringService {
       const known = input.known.find((candidate) => isSameTopicName(candidate.name, name));
       return [{ topic, name: known?.name ?? name }];
     });
-    return { topics: kept.map(({ topic }) => topic), names: kept.map(({ name }) => name) };
+    return {
+      topics: kept.map(({ topic }) => topic),
+      names: kept.map(({ name }) => name),
+      ...(namingError === undefined ? {} : { namingError }),
+    };
   }
 
-  /** langevals' split naming, then up to three renames of the closest pair of names. */
+  /** langevals' split naming, then up to three renames; `namingError` is the last failure. */
   private async nameTopics(input: {
     input: WindowInput;
     found: readonly FoundTopic[];
     existing: readonly string[];
     cost: CostTally;
-  }): Promise<(string | null)[]> {
+  }): Promise<{ names: (string | null)[]; namingError?: unknown }> {
     const samples = input.found.map((topic) => topic.samples);
     const names: (string | null)[] = samples.map(() => null);
+    const failures: unknown[] = [];
+    const onFailure = (error: unknown) => failures.push(error);
     for (const split of namingSplitsOf(samples)) {
       const answer = await this.judgeWithRetry({
+        onFailure,
         input: input.input,
         system: namingSystemPrompt({ existing: input.existing }),
         user: namingUserMessage(split.map((index) => samples[index]!)),
@@ -327,6 +379,7 @@ export class TopicWindowClusteringService {
       const pair = await this.closestPair({ input: input.input, names, cost: input.cost });
       if (pair.kind === "none") break;
       const answer = await this.judgeWithRetry({
+        onFailure,
         input: input.input,
         system: pairSystemPrompt(),
         user: pairUserMessage({
@@ -340,7 +393,7 @@ export class TopicWindowClusteringService {
       names[pair.a] = answer.topic_a;
       names[pair.b] = answer.topic_b;
     }
-    return names;
+    return failures.length === 0 ? { names } : { names, namingError: failures.at(-1) };
   }
 
   private async closestPair(input: {
@@ -364,14 +417,16 @@ export class TopicWindowClusteringService {
     return closestNamedPair({ names: input.names, embeddings });
   }
 
-  /** One forced naming call, tried twice; a split that fails both times answers nothing. */
+  /** One forced, deterministic naming call, tried twice; the last failure goes to `onFailure`. */
   private async judgeWithRetry<Schema extends z.ZodType>(input: {
+    onFailure: (error: unknown) => void;
     input: WindowInput;
     system: string;
     user: string;
     schema: Schema;
     cost: CostTally;
   }): Promise<z.infer<Schema> | undefined> {
+    let lastError: unknown;
     for (let attempt = 1; attempt <= NAMING_ATTEMPTS; attempt++) {
       try {
         const answer = await this.models.judgeStructured({
@@ -381,7 +436,7 @@ export class TopicWindowClusteringService {
           messages: [{ role: "user", content: [{ type: "text", text: input.user }] }],
           schema: input.schema,
           timeoutMs: NAMING_TIMEOUT_MS,
-          temperature: 0,
+          deterministic: true,
           maxRetries: 0,
           ...(input.input.signal ? { signal: input.input.signal } : {}),
         });
@@ -389,28 +444,12 @@ export class TopicWindowClusteringService {
         return answer.object;
       } catch (error) {
         if (input.input.signal?.aborted || isConfigurationRefusal(error)) throw error;
+        lastError = error;
       }
     }
+    input.onFailure(lastError);
     return undefined;
   }
-}
-
-/** A missing, disabled or refused model fails the window by name instead of leaving it unnamed. */
-function isConfigurationRefusal(error: unknown): boolean {
-  return HandledError.isHandled(error) && CONFIGURATION_REFUSALS.has(error.code);
-}
-const CONFIGURATION_REFUSALS = new Set<string>([
-  "model_not_configured",
-  "model_provider_disabled",
-  "model_provider_unavailable",
-  "model_restricted_for_feature",
-  "model_restricted_for_execution",
-  "model_execution_unavailable",
-]);
-
-/** Each name once, in first-seen order. */
-function uniqueNamesOf(names: readonly string[]): string[] {
-  return [...new Set(names)];
 }
 
 function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {

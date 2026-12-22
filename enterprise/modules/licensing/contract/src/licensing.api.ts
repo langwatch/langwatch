@@ -13,6 +13,7 @@ import type {
   ActivationAnswer,
   ConnectClassifyAnswer,
   ConnectDeploymentView,
+  ConnectServiceAccess,
   ConnectServiceState,
   ConnectStatus,
   ConnectUpstream,
@@ -221,6 +222,11 @@ export interface LicensingApi {
     organizationId: string;
     service: ConnectService;
   }): Promise<ConnectServiceState>;
+  /** Available, or the one reason not: Connect first, then the license, then the switch. */
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess>;
   /**
    * Judges one text on LangWatch for an install that holds a license. The
    * install has no judge key of its own, so the judgement happens there and is

@@ -240,6 +240,10 @@ export class ExperimentService {
     return (await this.findById(input)) !== null;
   }
 
+  async touch(input: ExperimentLookup): Promise<void> {
+    await this.options.repository.touch(input);
+  }
+
   async save(input: SaveExperimentInput): Promise<Experiment> {
     const command = saveExperimentInputSchema.parse(input);
     const state = await this.options.repository.findRowState(command);
@@ -247,14 +251,7 @@ export class ExperimentService {
       throw new ExperimentNotFoundError(command.id);
     }
 
-    const slug =
-      command.slugMode === "preserve-existing" && state
-        ? state.slug
-        : await this.slugs.generateUnique({
-            baseSlug: command.requestedSlug,
-            projectId: command.projectId,
-            excludeExperimentId: state ? command.id : undefined,
-          });
+    const slug = await this.slugs.forSave({ command, currentSlug: state?.slug });
 
     try {
       return await this.options.repository.saveActive({ ...command, slug });
@@ -263,7 +260,7 @@ export class ExperimentService {
         throw new ExperimentNotFoundError(command.id, { reasons: [error] });
       }
 
-      if (!isPostgresUniqueConflict(error)) {
+      if (!isPostgresUniqueConflict(error) || command.slugMode === "exact") {
         throw error;
       }
 

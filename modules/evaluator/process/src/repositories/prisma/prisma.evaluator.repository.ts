@@ -1,6 +1,8 @@
 import {
+  EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
   evaluatorSchema,
   evaluatorTypeSchema,
@@ -16,7 +18,7 @@ import { generate } from "@langwatch/ksuid";
 import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
 import { Prisma } from "@langwatch/prisma-client/generated";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
@@ -29,6 +31,7 @@ import type {
   EvaluatorVersionRecord,
   PersistEvaluatorInput,
   UpdatePersistedEvaluatorInput,
+  WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /** The copy lineage names the project a replica sits in, all the way up. */
@@ -53,7 +56,10 @@ type EvaluatorRow = {
   config: unknown;
   engine?: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   copiedFromEvaluatorId: string | null;
+  templateId?: string | null;
+  templateVersion?: number | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -74,7 +80,10 @@ function mapRow(row: EvaluatorRow): Evaluator {
     config,
     engine: parseStoredEvaluatorEngine(row.engine),
     workflowId: row.workflowId,
+    workflowVersionId: row.workflowVersionId ?? null,
     copiedFromEvaluatorId: row.copiedFromEvaluatorId,
+    templateId: row.templateId ?? null,
+    templateVersion: row.templateVersion ?? null,
     archivedAt: row.archivedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -118,6 +127,7 @@ type VersionRow = {
   config: unknown;
   engine: unknown;
   workflowId: string | null;
+  workflowVersionId?: string | null;
   commitMessage: string | null;
   authorId: string | null;
   authorKind: string | null;
@@ -130,6 +140,7 @@ function mapVersionRow(row: VersionRow): EvaluatorVersionRecord {
     type: evaluatorTypeSchema.parse(row.type),
     config: evaluatorConfigSchema.safeParse(row.config).data ?? {},
     engine: parseStoredEvaluatorEngine(row.engine),
+    workflowVersionId: row.workflowVersionId ?? null,
     authorKind: evaluatorVersionAuthorKindSchema.safeParse(row.authorKind).data ?? null,
     createdAt: fromDate(row.createdAt),
   };
@@ -143,6 +154,37 @@ function isVersionRace(error: unknown): boolean {
   return (
     targets.includes("version") || targets.includes("EvaluatorVersion_evaluatorId_version_key")
   );
+}
+
+/** The row a create writes, from the input and the slug this attempt tries. */
+function createDataOf({
+  input,
+  slug,
+  createdById,
+}: {
+  input: PersistEvaluatorInput;
+  slug: string;
+  createdById: string | null;
+}): Prisma.EvaluatorUncheckedCreateInput {
+  return {
+    id: input.id,
+    projectId: input.projectId,
+    name: input.name,
+    slug,
+    type: input.type,
+    config: jsonInput(input.config),
+    ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+    ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
+    ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+    ...(input.copiedFromEvaluatorId !== void 0
+      ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
+      : {}),
+    ...(input.template
+      ? { templateId: input.template.id, templateVersion: input.template.version }
+      : {}),
+    createdById,
+    updatedById: createdById,
+  };
 }
 
 export class PrismaEvaluatorRepository
@@ -203,10 +245,21 @@ export class PrismaEvaluatorRepository
     return row ? mapRow(row) : void 0;
   }
 
-  async countActiveByProjects(input: { projectIds: string[] }): Promise<number> {
+  async countActiveByProjects(input: {
+    projectIds: string[];
+    excludingSlugs?: readonly string[];
+  }): Promise<number> {
     if (input.projectIds.length === 0) return 0;
+    const excluded = input.excludingSlugs ?? [];
     return this.prisma.evaluator.count({
-      where: { projectId: { in: input.projectIds }, archivedAt: null },
+      where: {
+        projectId: { in: input.projectIds },
+        archivedAt: null,
+        // NOT IN alone would drop the evaluators with no slug.
+        ...(excluded.length > 0
+          ? { OR: [{ slug: null }, { slug: { notIn: [...excluded] } }] }
+          : {}),
+      },
     });
   }
 
@@ -266,21 +319,7 @@ export class PrismaEvaluatorRepository
         const slug = requestedSlug;
         const row = await this.transaction(async (transaction) => {
           const created = await transaction.evaluator.create({
-            data: {
-              id: input.id,
-              projectId: input.projectId,
-              name: input.name,
-              slug,
-              type: input.type,
-              config: jsonInput(input.config),
-              ...(input.engine ? { engine: engineInput(input.engine) } : {}),
-              ...(input.workflowId !== void 0 ? { workflowId: input.workflowId } : {}),
-              ...(input.copiedFromEvaluatorId !== void 0
-                ? { copiedFromEvaluatorId: input.copiedFromEvaluatorId }
-                : {}),
-              createdById,
-              updatedById: createdById,
-            },
+            data: createDataOf({ input, slug, createdById }),
           });
           await this.#appendVersion({
             transaction,
@@ -293,6 +332,7 @@ export class PrismaEvaluatorRepository
 
         return mapRow(row);
       } catch (error) {
+        if (isIdCollision(error)) throw new EvaluatorIdTakenError(input.id);
         if (!isSlugCollision(error)) throw error;
 
         requestedSlug = generateEvaluatorSlug(input.name);
@@ -307,6 +347,7 @@ export class PrismaEvaluatorRepository
       ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
       ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
       ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
       ...(input.data.config !== void 0 ? { config: jsonInput(input.data.config) } : {}),
       ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
@@ -316,6 +357,7 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: input.author,
       commitMessage: input.commitMessage,
+      onWorkflowId: input.onWorkflowId,
       data,
     });
 
@@ -480,6 +522,82 @@ export class PrismaEvaluatorRepository
     return rows.map(mapRow);
   }
 
+  async findVersionsRunning(input: {
+    projectId: string;
+    workflowId: string;
+    version: number;
+  }): Promise<EvaluatorVersionRecord[]> {
+    const rows = await this.prisma.evaluatorVersion.findMany({
+      where: { projectId: input.projectId, workflowId: input.workflowId, version: input.version },
+    });
+    return rows.map(mapVersionRow);
+  }
+
+  async findWithWorkflowPins(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<WorkflowPinPage> {
+    // Licence-counted reads of Evaluator cross projects; the version read names its projects.
+    const rows = await this.prisma.evaluator.findMany({
+      where: input.afterId ? { id: { gt: input.afterId } } : {},
+      orderBy: { id: "asc" },
+      take: input.limit,
+    });
+    if (rows.length === 0) return { evaluators: [], lastId: null };
+    const pinnedByVersion = await this.prisma.evaluatorVersion.findMany({
+      where: {
+        projectId: { in: [...new Set(rows.map((row) => row.projectId))] },
+        evaluatorId: { in: rows.map((row) => row.id) },
+        workflowVersionId: { not: null },
+      },
+      select: { evaluatorId: true },
+      distinct: ["evaluatorId"],
+    });
+    const versioned = new Set(pinnedByVersion.map((row) => row.evaluatorId));
+    return {
+      evaluators: rows
+        .filter((row) => !!row.workflowVersionId || versioned.has(row.id))
+        .map(mapRow),
+      lastId: rows.at(-1)!.id,
+    };
+  }
+
+  async clearWorkflowPins(input: {
+    id: string;
+    projectId: string;
+    row: { workflowVersionId: string; updatedAt: Instant } | null;
+    versions: { id: string; workflowVersionId: string }[];
+  }): Promise<{ row: boolean; versions: number }> {
+    return this.transaction(async (transaction) => {
+      // updatedAt is written back as read: an unpin corrects history, it is not an edit.
+      const row = input.row
+        ? await transaction.evaluator.updateMany({
+            where: {
+              id: input.id,
+              projectId: input.projectId,
+              workflowVersionId: input.row.workflowVersionId,
+              updatedAt: toDate(input.row.updatedAt),
+            },
+            data: { workflowVersionId: null, updatedAt: toDate(input.row.updatedAt) },
+          })
+        : { count: 0 };
+      let versions = 0;
+      for (const version of input.versions) {
+        const cleared = await transaction.evaluatorVersion.updateMany({
+          where: {
+            id: version.id,
+            projectId: input.projectId,
+            evaluatorId: input.id,
+            workflowVersionId: version.workflowVersionId,
+          },
+          data: { workflowVersionId: null },
+        });
+        versions += cleared.count;
+      }
+      return { row: row.count > 0, versions };
+    });
+  }
+
   async backfillFirstVersion(input: {
     evaluator: Evaluator;
     createdById: string | null;
@@ -515,6 +633,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         authorId: input.createdById,
         authorKind: input.createdById ? "user" : "system",
         createdAt: evaluator.createdAt,
@@ -539,6 +658,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
@@ -561,6 +681,7 @@ export class PrismaEvaluatorRepository
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
+    onWorkflowId?: string;
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
@@ -575,6 +696,7 @@ export class PrismaEvaluatorRepository
       where: { id: input.id, projectId: input.projectId },
     });
     if (!before) throw new EvaluatorNotFoundError(input.id);
+    assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
       data: {
@@ -605,6 +727,7 @@ export class PrismaEvaluatorRepository
       config: Prisma.JsonValue;
       engine?: unknown;
       workflowId: string | null;
+      workflowVersionId?: string | null;
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
@@ -627,6 +750,7 @@ export class PrismaEvaluatorRepository
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
         ...engineSnapshot(evaluator.engine),
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         commitMessage: input.commitMessage ?? null,
         authorId: input.author?.authorId ?? null,
         authorKind: input.author?.authorKind ?? "system",
@@ -636,10 +760,25 @@ export class PrismaEvaluatorRepository
   }
 }
 
+function isIdCollision(error: unknown): boolean {
+  const targets = uniqueConstraintTargets(error);
+  return targets.includes("id") || targets.includes("Evaluator_pkey");
+}
+
 function isSlugCollision(error: unknown): boolean {
   return (
     error instanceof Error &&
     error.message.includes("Unique constraint") &&
     error.message.includes("slug")
   );
+}
+
+function assertOnWorkflow(input: {
+  row: { id: string; type: string; workflowId: string | null };
+  workflowId: string | undefined;
+}): void {
+  const { row, workflowId } = input;
+  if (workflowId === void 0) return;
+  if (row.type === "workflow" && row.workflowId === workflowId) return;
+  throw new EvaluatorWorkflowChangedError({ evaluatorId: row.id, workflowId });
 }

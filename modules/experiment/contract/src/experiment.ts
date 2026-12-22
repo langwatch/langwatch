@@ -112,7 +112,8 @@ const saveExperimentInputSchemaDefinition = z.object({
   name: z.string().nullable(),
   type: experimentTypeSchema,
   requestedSlug: z.string().min(1),
-  slugMode: z.enum(["deduplicate", "preserve-existing"]),
+  /** `exact` takes the requested slug or fails on a collision, for a caller that re-reads it. */
+  slugMode: z.enum(["deduplicate", "preserve-existing", "exact"]),
   workflowId: z.string().nullable().optional(),
   workbenchState: z.json().nullable(),
 });

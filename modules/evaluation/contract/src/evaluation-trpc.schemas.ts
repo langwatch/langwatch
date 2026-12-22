@@ -6,6 +6,8 @@ import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-co
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
+
 /** Every procedure here answers about one project. */
 const evaluationProjectScopeSchemaDefinition = z.object({ projectId: z.string() });
 export interface EvaluationProjectScopeSchema extends Named<
@@ -28,10 +30,16 @@ export interface EvaluationInputsInputSchema extends Named<
 export const evaluationInputsInputSchema: EvaluationInputsInputSchema =
   evaluationInputsInputSchemaDefinition;
 
-/** What an evaluation was run over, offloaded inputs resolved; null when none are stored. */
-const evaluationInputsSchemaDefinition = z.record(z.string(), z.unknown()).nullable();
+/**
+ * What an evaluation was run over, offloaded inputs resolved; their preview when only the preview
+ * was kept; null when none are stored.
+ */
+const evaluationInputsSchemaDefinition = z
+  .union([evaluationInputsPreviewSchema, z.record(z.string(), z.unknown())])
+  .nullable();
 export interface EvaluationInputsSchema extends Named<typeof evaluationInputsSchemaDefinition> {}
 export const evaluationInputsSchema: EvaluationInputsSchema = evaluationInputsSchemaDefinition;
+export type EvaluationInputs = z.infer<typeof evaluationInputsSchema>;
 
 /**
  * A run's field mappings, with no vocabulary attached: which sources a mapping

@@ -5,6 +5,9 @@ import type { RedisConnection } from "@langwatch/redis-client";
 
 import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
+import { ClickHouseEvaluationStoredErrorRepository } from "../clickhouse/clickhouse.evaluation-stored-error.repository.ts";
+import { ClickHouseEvaluationStoredSizeRepository } from "../clickhouse/clickhouse.evaluation-stored-size.repository.ts";
+import { ClickHouseEvaluationStuckRunRepository } from "../clickhouse/evaluation-stuck-run.repository.ts";
 import { ClickHouseEvaluationRepository } from "../clickhouse/evaluation.repository.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-performance.repository.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
@@ -53,6 +56,7 @@ export class LiveEvaluationRepositories {
       }),
       monitorPerformance: ClickHouseMonitorPerformanceRepository.create({
         resolveClient,
+        resolveQueryClient: async () => clickhouse,
         privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
       }),
       analyticsFoldCache: RedisEvaluationAnalyticsFoldCacheRepository.create({
@@ -69,6 +73,15 @@ export class LiveEvaluationRepositories {
         resolveClient,
         resolveQueryClient: async () => clickhouse,
       }),
+      storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+        client: clickhouse,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
+      stuckRuns: ClickHouseEvaluationStuckRunRepository.create({
+        resolveClient,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
+      storedSizes: ClickHouseEvaluationStoredSizeRepository.create({ clickhouse }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };

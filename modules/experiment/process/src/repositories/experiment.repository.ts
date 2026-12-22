@@ -99,6 +99,8 @@ export abstract class ExperimentRepository {
   }): Promise<string[]>;
   abstract findDraftNames(input: { projectId: string }): Promise<{ name: string | null }[]>;
   abstract findAllSlugs(input: { projectId: string }): Promise<string[]>;
+  /** Moves updatedAt on an active experiment, so the list shows it as recently used. */
+  abstract touch(input: { projectId: string; id: string }): Promise<void>;
   abstract saveActive(
     input: SaveExperimentInput & {
       slug: string;

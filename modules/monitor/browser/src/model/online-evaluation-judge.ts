@@ -12,6 +12,7 @@ import {
   decisionAsksOf,
   type EvaluatorEngine,
   type EvaluatorJudgeResultType,
+  type EvaluatorTemplateJudge,
   judgeAnswersOf,
   judgeFailOnCheckOf,
   PII_DETECTION_EVALUATOR,
@@ -141,7 +142,7 @@ export type JudgeDraft = Readonly<{
 }>;
 
 /** The LLM judge's model until the member picks one: the catalogue default. */
-export const DEFAULT_LLM_MODEL = "openai/gpt-5-mini";
+export const DEFAULT_LLM_MODEL = "openai/gpt-6-luna";
 
 export const DEFAULT_PROMPTS: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail:
@@ -887,4 +888,32 @@ export function estimateEngineOf(judge: JudgeDraft):
         questions: Math.min(5, 1 + judge.questions.length + reasons),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
+}
+
+/**
+ * How to judge as a template starts it: an LLM judge on the editor's default model, a decision
+ * model question on the model given, its code, or a column of its query (ADR-265).
+ */
+export function judgeDraftOfTemplate({
+  judge,
+  decisionModel,
+}: {
+  judge: EvaluatorTemplateJudge;
+  decisionModel: string;
+}): JudgeDraft {
+  if (judge.engine === "code") return { ...DEFAULT_JUDGE, engine: "code", code: judge.code };
+  if (judge.engine === "query") {
+    const { resultType, column, failOnMatch } = judge;
+    return { ...DEFAULT_JUDGE, engine: "query", query: { resultType, column, failOnMatch } };
+  }
+  return {
+    ...DEFAULT_JUDGE,
+    engine: judge.engine,
+    decisionModel: judge.engine === "decision" ? decisionModel : "",
+    resultType: judge.resultType,
+    prompt: judge.prompt,
+    categories: judge.categories ?? [],
+    failOn: judge.resultType === "score" ? [] : (judge.failOn ?? ["false"]),
+    reasons: judge.engine === "decision" ? (judge.reasons ?? []) : [],
+  };
 }

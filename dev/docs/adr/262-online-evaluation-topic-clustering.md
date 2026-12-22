@@ -56,8 +56,15 @@ compared with them.
    The hierarchy is langevals': topics at distance 4, subtopics at 2, at least 5 distinct texts
    each, a topic needs a subtopic, and a topic's members are its subtopics' members. Subtopics
    shape which items a topic keeps; they are not named or written.
-5. **Stable topics.** The first window, and any window after the embeddings model changed, finds
-   topics from scratch. Later windows assign each item to the nearest stored topic within 1.1
+5. **Stable topics.** The first window finds topics from scratch. A window after the embeddings
+   model changed keeps the stored names: it embeds each name with the new model, gives each name
+   the window's texts nearest to it (when the next name sits at least 1.25 times as far, its real
+   distance even past 1; with one name the next is taken at 1), and takes their centroid and p95
+   when at least 5 distinct texts match; a name with fewer keeps its name vector and its old p95.
+   Stored names that are the same name, ignoring case and spacing, match as one and share their
+   texts. The re-embedding waits for a window with at least 10 texts, like a first window; a
+   failed one reports what its answered calls cost. The window then runs as a later window over those topics, so a
+   changed default model keeps the names. Later windows assign each item to the nearest stored topic within 1.1
    times its p95 distance. More than 100 items that fit none become new topics, clustered with the
    stored topics' mean p95 as the ceiling and named away from the existing names; 100 or fewer
    read "Other". A new topic whose centroid sits within 1.5 times the wider p95 of a stored topic,
@@ -69,7 +76,11 @@ compared with them.
    before a topic would take it past 150, where langevals overshoots), up to 3 rounds
    that rename the closest pair of names when their cosine distance is 0.6 or less. Sampling is
    seeded by the evaluation and the window, so a replay asks the same. A split that fails twice
-   leaves its topics unnamed, and their items read "Other".
+   leaves its topics unnamed, and their items read "Other"; a first window whose splits all fail
+   fails with the naming error, so it never reads as a success with no topics. Naming asks for a
+   deterministic answer and sends no temperature, so a reasoning model the catalogue does not
+   know is not refused. A failed window's reason names the model that failed (embeddings or
+   naming; missing, refusing, or busy or unavailable) and where to change it.
 7. **Limits.** A topic window reads at most 5,000 items (the window then reads "Limited, N of M
    judged"), paged in the `spread` order of ADR-261, so a capped window's topics come from the
    whole window, not only its first hours, and a redelivered window reads the same items. Ward runs on at most 2,000 of them, an even spread across the window: the condensed

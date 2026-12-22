@@ -97,6 +97,48 @@ const evaluatorsSchemaDefinition = z.object({
           in_voter: z.boolean().default(false),
           in_passport: z.boolean().default(false),
           br_cpf: z.boolean().default(true),
+          ar_cuit: z.boolean().default(true),
+          br_pis: z.boolean().default(true),
+          ca_sin: z.boolean().default(true),
+          cl_rut: z.boolean().default(true),
+          mx_curp: z.boolean().default(true),
+          mx_rfc: z.boolean().default(true),
+          es_nif: z.boolean().default(true),
+          es_nie: z.boolean().default(true),
+          pt_cc: z.boolean().default(true),
+          fr_nir: z.boolean().default(true),
+          fr_nif: z.boolean().default(true),
+          nl_bsn: z.boolean().default(true),
+          be_nrn: z.boolean().default(true),
+          pl_pesel: z.boolean().default(true),
+          pl_nip: z.boolean().default(true),
+          se_personnummer: z.boolean().default(true),
+          no_fnr: z.boolean().default(true),
+          fi_personal_identity_code: z.boolean().default(true),
+          is_kennitala: z.boolean().default(true),
+          ee_lt_personal_code: z.boolean().default(true),
+          lv_personal_code: z.boolean().default(true),
+          cz_sk_birth_number: z.boolean().default(true),
+          ro_cnp: z.boolean().default(true),
+          si_emso: z.boolean().default(true),
+          rs_jmbg: z.boolean().default(true),
+          it_fiscal_code: z.boolean().default(true),
+          ie_pps: z.boolean().default(true),
+          uk_nino: z.boolean().default(true),
+          ch_ahv: z.boolean().default(true),
+          cn_ric: z.boolean().default(true),
+          hk_hkid: z.boolean().default(true),
+          tw_national_id: z.boolean().default(true),
+          jp_my_number: z.boolean().default(true),
+          kr_rrn: z.boolean().default(true),
+          my_nric: z.boolean().default(true),
+          th_tnin: z.boolean().default(true),
+          pk_cnic: z.boolean().default(true),
+          lk_nic: z.boolean().default(true),
+          tr_tckn: z.boolean().default(true),
+          ae_emirates_id: z.boolean().default(true),
+          za_id: z.boolean().default(true),
+          ru_snils: z.boolean().default(true),
         })
         .describe("The types of PII to check for in the input.")
         .default({
@@ -126,6 +168,48 @@ const evaluatorsSchemaDefinition = z.object({
           in_voter: false,
           in_passport: false,
           br_cpf: true,
+          ar_cuit: true,
+          br_pis: true,
+          ca_sin: true,
+          cl_rut: true,
+          mx_curp: true,
+          mx_rfc: true,
+          es_nif: true,
+          es_nie: true,
+          pt_cc: true,
+          fr_nir: true,
+          fr_nif: true,
+          nl_bsn: true,
+          be_nrn: true,
+          pl_pesel: true,
+          pl_nip: true,
+          se_personnummer: true,
+          no_fnr: true,
+          fi_personal_identity_code: true,
+          is_kennitala: true,
+          ee_lt_personal_code: true,
+          lv_personal_code: true,
+          cz_sk_birth_number: true,
+          ro_cnp: true,
+          si_emso: true,
+          rs_jmbg: true,
+          it_fiscal_code: true,
+          ie_pps: true,
+          uk_nino: true,
+          ch_ahv: true,
+          cn_ric: true,
+          hk_hkid: true,
+          tw_national_id: true,
+          jp_my_number: true,
+          kr_rrn: true,
+          my_nric: true,
+          th_tnin: true,
+          pk_cnic: true,
+          lk_nic: true,
+          tr_tckn: true,
+          ae_emirates_id: true,
+          za_id: true,
+          ru_snils: true,
         }),
       min_threshold: z
         .number()
@@ -195,7 +279,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/competitor_llm": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -209,7 +293,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/competitor_llm_function_call": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -243,7 +327,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/llm_answer_match": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -258,7 +342,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/llm_boolean": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -273,7 +357,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/llm_category": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -295,7 +379,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/llm_score": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -315,7 +399,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/off_topic": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -333,7 +417,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/pairwise_compare": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -368,7 +452,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/query_resolution": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -377,7 +461,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "langevals/select_best_compare": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .optional()
@@ -505,7 +589,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/factual_correctness": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -528,7 +612,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/faithfulness": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -545,7 +629,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/response_context_precision": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -556,7 +640,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/response_context_recall": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -567,7 +651,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/response_relevancy": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -594,7 +678,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/rubrics_based_scoring": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -626,7 +710,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/sql_query_equivalence": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -637,7 +721,7 @@ const evaluatorsSchemaDefinition = z.object({
   }),
   "ragas/summarization_score": z.object({
     settings: z.object({
-      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-5-mini"),
+      model: z.string().describe("The model to use for evaluation.").default("openai/gpt-6-luna"),
       max_tokens: z
         .number()
         .describe(
@@ -869,6 +953,48 @@ social security numbers. It allows customization of the detection threshold and 
           in_voter: false,
           in_passport: false,
           br_cpf: true,
+          ar_cuit: true,
+          br_pis: true,
+          ca_sin: true,
+          cl_rut: true,
+          mx_curp: true,
+          mx_rfc: true,
+          es_nif: true,
+          es_nie: true,
+          pt_cc: true,
+          fr_nir: true,
+          fr_nif: true,
+          nl_bsn: true,
+          be_nrn: true,
+          pl_pesel: true,
+          pl_nip: true,
+          se_personnummer: true,
+          no_fnr: true,
+          fi_personal_identity_code: true,
+          is_kennitala: true,
+          ee_lt_personal_code: true,
+          lv_personal_code: true,
+          cz_sk_birth_number: true,
+          ro_cnp: true,
+          si_emso: true,
+          rs_jmbg: true,
+          it_fiscal_code: true,
+          ie_pps: true,
+          uk_nino: true,
+          ch_ahv: true,
+          cn_ric: true,
+          hk_hkid: true,
+          tw_national_id: true,
+          jp_my_number: true,
+          kr_rrn: true,
+          my_nric: true,
+          th_tnin: true,
+          pk_cnic: true,
+          lk_nic: true,
+          tr_tckn: true,
+          ae_emirates_id: true,
+          za_id: true,
+          ru_snils: true,
         },
       },
       min_threshold: {
@@ -1034,7 +1160,7 @@ This evaluator use an LLM-as-judge to check if the conversation is related to co
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1072,7 +1198,7 @@ This evaluator implements LLM-as-a-judge with a function call approach to check 
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1145,7 +1271,7 @@ Uses an LLM to check if the generated output answers a question correctly the sa
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1177,7 +1303,7 @@ Use an LLM as a judge with a custom prompt to do a true/false boolean evaluation
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1209,7 +1335,7 @@ Use an LLM as a judge with a custom prompt to classify the message into custom d
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1254,7 +1380,7 @@ Use an LLM as a judge with custom prompt to do a numeric score evaluation of the
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1294,7 +1420,7 @@ This evaluator checks if the user message is concerning one of the allowed topic
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1354,7 +1480,7 @@ better one. Superseded by Comparison, which judges two or more candidates.
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1408,7 +1534,7 @@ This evaluator checks if all the user queries in the conversation were resolved.
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1436,7 +1562,7 @@ for that row when the two checks disagree, rather than guessing.
     settings: {
       model: {
         description: "The model to use for evaluation",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description: "Max tokens allowed for evaluation; unset reads as 128000",
@@ -1706,7 +1832,7 @@ Computes with an LLM how factually similar the generated answer is to the expect
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1747,7 +1873,7 @@ This evaluator assesses the extent to which the generated answer is consistent w
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1781,7 +1907,7 @@ Uses an LLM to measure the proportion of chunks in the retrieved context that we
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1811,7 +1937,7 @@ Uses an LLM to measure how many of relevant documents attributable the claims in
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1839,7 +1965,7 @@ Evaluates how pertinent the generated answer is to the given prompt. Higher scor
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1900,7 +2026,7 @@ Rubric-based evaluation metric that is used to evaluate responses. The rubric co
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1953,7 +2079,7 @@ Checks if the SQL query is equivalent to a reference one by using an LLM to infe
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:
@@ -1982,7 +2108,7 @@ Measures how well the summary captures important information from the retrieved 
     settings: {
       model: {
         description: "The model to use for evaluation.",
-        default: "openai/gpt-5-mini",
+        default: "openai/gpt-6-luna",
       },
       max_tokens: {
         description:

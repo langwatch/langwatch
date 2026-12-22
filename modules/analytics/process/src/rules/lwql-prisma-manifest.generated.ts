@@ -784,6 +784,8 @@ export interface LwqlPrismaRows {
     readonly dailyCapUsd: "Float?";
     readonly cappedUntil: "DateTime?";
     readonly matchPlan: "Json?";
+    readonly systemCreated: "Boolean";
+    readonly batchStartsAt: "DateTime?";
   };
   readonly OnlineEvaluationBatchWindow: {
     readonly id: "String";
@@ -834,6 +836,17 @@ export interface LwqlPrismaRows {
     readonly p95Distance: "Float";
     readonly embeddingsModel: "String";
     readonly createdAt: "DateTime";
+  };
+  readonly TopicDefaultEvaluation: {
+    readonly projectId: "String";
+    readonly evaluatorId: "String";
+    readonly monitorId: "String?";
+    readonly monitorCreated: "Boolean";
+    readonly backfillAfter: "String?";
+    readonly movedAt: "DateTime?";
+    readonly version: "Int";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
   };
   readonly Dataset: {
     readonly id: "String";
@@ -1098,9 +1111,9 @@ export interface LwqlPrismaRows {
     readonly projectId: "String";
     readonly data: "Json";
     readonly status: "String";
-    readonly score: "Float";
+    readonly score: "Float?";
     readonly label: "String?";
-    readonly passed: "Boolean";
+    readonly passed: "Boolean?";
     readonly details: "String";
     readonly cost: "Float";
     readonly datasetSlug: "String";
@@ -1897,7 +1910,10 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly copiedFromEvaluatorId: "String?";
+    readonly templateId: "String?";
+    readonly templateVersion: "Int?";
     readonly archivedAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
@@ -1914,6 +1930,7 @@ export interface LwqlPrismaRows {
     readonly config: "Json";
     readonly engine: "Json?";
     readonly workflowId: "String?";
+    readonly workflowVersionId: "String?";
     readonly commitMessage: "String?";
     readonly authorId: "String?";
     readonly authorKind: "String?";
@@ -3152,6 +3169,17 @@ export interface LwqlPrismaRows {
     readonly keptAt: "DateTime?";
     readonly refundedAt: "DateTime?";
     readonly depletionNoticeSentAt: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly CreditPurchaseDispute: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly creditPurchaseId: "String";
+    readonly stripePaymentIntentId: "String";
+    readonly stripeDisputeId: "String";
+    readonly disputedAt: "DateTime";
+    readonly keptAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

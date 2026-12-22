@@ -14,8 +14,12 @@ import {
   monitorConfig,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
+  storedMonitorLevel,
   type Monitor,
+  type MonitorAppliedTemplates,
+  type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorTemplateSpanNames,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -52,8 +56,10 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
+import { repurposesMonitor } from "../rules/monitor-system-created.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
@@ -64,6 +70,7 @@ import {
 } from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
 /** The app's KSUID resource for a monitor row (`KSUID_RESOURCES.MONITOR`). */
@@ -106,6 +113,7 @@ export class MonitorModule implements MonitorApi {
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
   #dependencies: MonitorDependencyService;
+  #templates: MonitorTemplateService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -130,6 +138,15 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
     });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
+    this.#templates = MonitorTemplateService.create({
+      evaluators: dependencies.evaluators,
+      analytics: dependencies.analytics,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      describe: (input) => this.#queries.describe(input),
+      isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
+      createMonitor: (input) => this.create(input),
+      deleteMonitor: (input) => this.delete(input),
+    });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
     this.#replication = MonitorReplicationService.create({
@@ -201,6 +218,14 @@ export class MonitorModule implements MonitorApi {
     return this.#queries.describe(input);
   }
 
+  applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
+    return this.#templates.applyTemplates(input);
+  }
+
+  findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
+    return this.#templates.findSpanNames(input);
+  }
+
   findByEvaluator(input: {
     projectId: string;
     evaluatorId: string;
@@ -239,7 +264,18 @@ export class MonitorModule implements MonitorApi {
     return this.#asReaderSees(await this.#monitors.create({ ...input, ...columns }));
   }
 
-  async update(input: MonitorUpdateInput): Promise<Monitor> {
+  update(input: MonitorUpdateInput): Promise<Monitor> {
+    return this.#save({ input, resumesAutoPause: true });
+  }
+
+  /** Writes the monitor; only a full settings save may resume one that paused itself. */
+  async #save({
+    input,
+    resumesAutoPause,
+  }: {
+    input: MonitorUpdateInput;
+    resumesAutoPause: boolean;
+  }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
       this.#monitors.getAllByIds({ monitorIds: [input.id], projectId: input.projectId }),
       this.#monitors.findUnreadableQuerySettings({ id: input.id, projectId: input.projectId }),
@@ -255,7 +291,22 @@ export class MonitorModule implements MonitorApi {
       monitorId: input.id,
       matchPlan: columns.matchPlan,
     });
-    return this.#asReaderSees(await this.#monitors.update({ ...input, ...columns }));
+    const write = {
+      ...input,
+      ...columns,
+      ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
+    };
+    // A system-created evaluation turned into another workload is billed from this write on.
+    const repurposed = existing?.systemCreated === true && repurposesMonitor({ existing, write });
+    const resumed = resumesAutoPause && resumesOnSave({ existing, write: input });
+    return this.#asReaderSees(
+      await this.#monitors.update({
+        ...input,
+        ...columns,
+        ...(repurposed ? { systemCreated: false } : {}),
+        ...(resumed ? { enabled: true } : {}),
+      }),
+    );
   }
 
   async #asReaderSees(monitor: Monitor): Promise<Monitor> {
@@ -286,26 +337,31 @@ export class MonitorModule implements MonitorApi {
     // whose evaluator changed shape does not fail every later edit.
     const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
 
-    return this.update({
-      id,
-      projectId,
-      name: changes.name ?? existing.name,
-      checkType: changes.checkType ?? existing.checkType,
-      executionMode: changes.executionMode ?? existing.executionMode,
-      preconditions: changes.preconditions ?? existing.preconditions,
-      parameters: changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
-      mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
-      sample: changes.sample ?? existing.sample,
-      enabled: changes.enabled,
-      evaluatorId: changes.evaluatorId,
-      evaluatorLabel: changes.evaluatorLabel,
-      actorId: input.actorId,
-      level: changes.level,
-      query: changes.query,
-      endRule: changes.endRule,
-      schedule: changes.schedule,
-      dailyCapUsd: changes.dailyCapUsd,
-      threadIdleTimeout: changes.threadIdleTimeout,
+    return this.#save({
+      resumesAutoPause: false,
+      input: {
+        id,
+        projectId,
+        name: changes.name ?? existing.name,
+        checkType: changes.checkType ?? existing.checkType,
+        executionMode: changes.executionMode ?? existing.executionMode,
+        preconditions: changes.preconditions ?? existing.preconditions,
+        parameters:
+          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
+        mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
+        sample: changes.sample ?? existing.sample,
+        // A patch names what it changes, so a monitor that paused itself stays paused.
+        enabled: changes.enabled,
+        evaluatorId: changes.evaluatorId,
+        evaluatorLabel: changes.evaluatorLabel,
+        actorId: input.actorId,
+        level: changes.level,
+        query: changes.query,
+        endRule: changes.endRule,
+        schedule: changes.schedule,
+        dailyCapUsd: changes.dailyCapUsd,
+        threadIdleTimeout: changes.threadIdleTimeout,
+      },
     });
   }
 

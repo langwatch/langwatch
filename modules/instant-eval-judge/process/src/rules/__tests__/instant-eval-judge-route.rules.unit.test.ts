@@ -367,7 +367,7 @@ describe("a judgement's spend after one more call", () => {
     version: "test",
     backends: { llm: { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 } },
   };
-  const spend = { inputTokens: 1000, costNanoUsd: 7 };
+  const spend = { inputTokens: 1000, outputTokens: 5, costNanoUsd: 7 };
 
   /** @scenario "A routed judgement is priced from the summed cost of every call" */
   it("adds a priced call's tokens and cost", () => {
@@ -379,7 +379,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 150_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 150_007 },
+      isUnpriced: false,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -392,7 +395,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 7 }, isUnpriced: true });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 7 },
+      isUnpriced: true,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -420,7 +426,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1000, costNanoUsd: 50_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1000, outputTokens: 15, costNanoUsd: 50_007 },
+      isUnpriced: false,
+    });
   });
 });
 

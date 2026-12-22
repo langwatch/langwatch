@@ -10308,7 +10308,7 @@
             },
             {
               "name": "Score",
-              "type": "Float64",
+              "type": "Nullable(Float64)",
               "description": "Numeric score the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -10324,7 +10324,7 @@
             },
             {
               "name": "Passed",
-              "type": "Bool",
+              "type": "Nullable(Bool)",
               "description": "Pass/fail outcome the evaluator produced.",
               "unit": null,
               "gates": [],
@@ -11810,6 +11810,7 @@
             "EvaluatorId",
             "WorkflowId",
             "CopiedFromEvaluatorId",
+            "TemplateId",
             "CreatedById",
             "UpdatedById"
           ],
@@ -11878,6 +11879,22 @@
               "name": "CopiedFromEvaluatorId",
               "type": "Nullable(String)",
               "description": "CopiedFromEvaluatorId",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateId",
+              "type": "Nullable(String)",
+              "description": "The shipped template this evaluator was made from and its version; never re-synced.",
+              "unit": null,
+              "gates": [],
+              "available": true
+            },
+            {
+              "name": "TemplateVersion",
+              "type": "Nullable(Int32)",
+              "description": "TemplateVersion",
               "unit": null,
               "gates": [],
               "available": true

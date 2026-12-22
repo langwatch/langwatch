@@ -1,5 +1,6 @@
 import { generate } from "@langwatch/ksuid";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { skipTenantCheck } from "@langwatch/prisma-client";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type {
   EvaluationTopicRepository,
@@ -41,12 +42,30 @@ export class PrismaEvaluationTopicRepository implements EvaluationTopicRepositor
     monitorId: string;
     topics: readonly NewEvaluationTopic[];
   }): Promise<void> {
-    await this.prisma.$transaction([
-      this.prisma.evaluationTopic.deleteMany({
+    await this.prisma.$transaction(async (tx) => {
+      await lockEvaluation(tx, input);
+      await tx.evaluationTopic.deleteMany({
         where: { projectId: input.projectId, monitorId: input.monitorId },
-      }),
-      this.prisma.evaluationTopic.createMany({ data: rowsOf(input) }),
-    ]);
+      });
+      await tx.evaluationTopic.createMany({ data: rowsOf(input) });
+    });
+  }
+
+  async seedIfEmpty(input: {
+    projectId: string;
+    monitorId: string;
+    topics: readonly NewEvaluationTopic[];
+  }): Promise<number> {
+    if (input.topics.length === 0) return 0;
+    return this.prisma.$transaction(async (tx) => {
+      await lockEvaluation(tx, input);
+      const kept = await tx.evaluationTopic.count({
+        where: { projectId: input.projectId, monitorId: input.monitorId },
+      });
+      if (kept > 0) return 0;
+      await tx.evaluationTopic.createMany({ data: rowsOf(input) });
+      return input.topics.length;
+    });
   }
 
   async addForEvaluation(input: {
@@ -55,8 +74,23 @@ export class PrismaEvaluationTopicRepository implements EvaluationTopicRepositor
     topics: readonly NewEvaluationTopic[];
   }): Promise<void> {
     if (input.topics.length === 0) return;
-    await this.prisma.evaluationTopic.createMany({ data: rowsOf(input) });
+    await this.prisma.$transaction(async (tx) => {
+      await lockEvaluation(tx, input);
+      await tx.evaluationTopic.createMany({ data: rowsOf(input) });
+    });
   }
+}
+
+/** Every write to one evaluation's topic set queues on this lock, so a check-then-write holds. */
+async function lockEvaluation(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; monitorId: string },
+): Promise<void> {
+  const key = `evaluation-topic:${input.projectId}:${input.monitorId}`;
+  await tx.$executeRaw`${skipTenantCheck({
+    // A lock, not a read; its key is scoped to one project's evaluation.
+    SKIP_TENANT_CHECK: true,
+  })}SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
 }
 
 function rowsOf(input: {

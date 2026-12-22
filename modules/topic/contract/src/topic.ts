@@ -145,6 +145,8 @@ const topicClusteringStatusSchemaDefinition = z
     isInProgress: z.boolean(),
     isRunInFlight: z.boolean(),
     nextRunAt: z.number().nullable(),
+    /** The online evaluation the project's topics come from instead (ADR-266). */
+    topicsEvaluationId: z.string().nullable(),
   })
   .strict();
 export interface TopicClusteringStatusSchema extends Named<
@@ -226,6 +228,14 @@ export type TopicClusteringRunHistoryPage = z.infer<typeof topicClusteringRunHis
 const topicClusteringTriggerResultSchemaDefinition = z.union([
   z.object({ started: z.literal(true) }).strict(),
   z.object({ started: z.literal(false), reason: z.literal("already_running") }).strict(),
+  z
+    .object({
+      started: z.literal(false),
+      reason: z.literal("topics_from_evaluation"),
+      /** The online evaluation the project's topics come from. */
+      monitorId: z.string(),
+    })
+    .strict(),
 ]);
 export interface TopicClusteringTriggerResultSchema extends Named<
   typeof topicClusteringTriggerResultSchemaDefinition
@@ -287,6 +297,13 @@ export interface TopicHealthSchema extends Named<typeof topicHealthSchemaDefinit
 export const topicHealthSchema: TopicHealthSchema = topicHealthSchemaDefinition;
 export type TopicHealth = z.infer<typeof topicHealthSchema>;
 
+/** The online evaluation a project's topics are read from: at most one per project (ADR-266). */
+export type TopicDefaultEvaluation = Readonly<{
+  projectId: string;
+  monitorId: string;
+  evaluatorId: string;
+}>;
+
 /** The project's conversation topics, and what the last clustering run did. */
 export interface TopicApi {
   getAll(input: TopicProjectInput): Promise<Topic[]>;
@@ -305,6 +322,8 @@ export interface TopicApi {
   clusterWindow(
     input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
   ): Promise<TopicWindowClusteringResult>;
+  /** The project's default topic evaluation, once the move created one; none before (ADR-266). */
+  findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]>;
 }
 
 export const TopicApi = moduleApi<TopicApi>()("topic");

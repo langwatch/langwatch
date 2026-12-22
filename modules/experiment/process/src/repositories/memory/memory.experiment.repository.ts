@@ -197,6 +197,12 @@ export class MemoryExperimentRepository extends ExperimentRepository {
     return found;
   }
 
+  touch(input: { projectId: string; id: string }): Promise<void> {
+    const row = this.owned(input);
+    if (row && !row.archivedAt) this.rows.set(row.id, { ...row, updatedAt: now() });
+    return Promise.resolve();
+  }
+
   findRowState(input: { projectId: string; id: string }): Promise<ExperimentRowState | null> {
     const row = this.owned(input);
     return Promise.resolve(

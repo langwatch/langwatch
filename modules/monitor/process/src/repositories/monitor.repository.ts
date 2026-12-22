@@ -73,6 +73,8 @@ export interface MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       /** Null clears a capped mark, when the write changed the daily cap. */
       cappedUntil?: null;
+      /** False clears the system-created mark, when the write repurposed the evaluation. */
+      systemCreated?: false;
     },
   ): Promise<Monitor>;
   delete(input: { id: string; projectId: string }): Promise<void>;

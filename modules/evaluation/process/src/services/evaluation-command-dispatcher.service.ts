@@ -1,4 +1,5 @@
 import type {
+  CompleteEvaluationCommandData,
   ExecuteEvaluationCommandData,
   ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -41,6 +42,17 @@ export class EvaluationCommandDispatcherService {
     }
 
     await this.#commands.reportEvaluation.send(data);
+  }
+
+  /** Ends a run as completed; its job id and event key make a resend the same completion. */
+  async completeEvaluation(data: CompleteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no completeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.completeEvaluation.send(data);
   }
 
   async queueTraceEvaluation(data: ExecuteEvaluationCommandData): Promise<void> {

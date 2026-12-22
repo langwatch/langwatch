@@ -8,7 +8,9 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorEngine,
   PII_DETECTION_EVALUATOR,
+  piiEntitySwitchesOf,
 } from "@langwatch/evaluator-contract";
+import { NATIONAL_ID_PII_LABELS } from "@langwatch/redaction";
 
 /** Every kind of personal data the PII model finds, as its settings key and the label shown. */
 export const PII_ENTITY_CHOICES = [
@@ -37,7 +39,12 @@ export const PII_ENTITY_CHOICES = [
   { key: "in_vehicle_registration", label: "Indian vehicle registration" },
   { key: "in_voter", label: "Indian voter ID" },
   { key: "in_passport", label: "Indian passport" },
-] as const;
+  { key: "br_cpf", label: "Brazilian CPF" },
+  ...Object.entries(NATIONAL_ID_PII_LABELS).map(([entity, label]) => ({
+    key: entity.toLowerCase(),
+    label,
+  })),
+];
 
 export type PiiJudge = Readonly<{
   /** The settings keys switched on, in the order the choices list them. */
@@ -77,14 +84,12 @@ export const DEFAULT_PII_JUDGE: PiiJudge = {
   minThreshold: DEFAULT_MIN_THRESHOLD,
 };
 
-/** A saved evaluator's PII settings; a kind they do not name keeps the catalogue default. */
+/** A saved evaluator's PII settings, its entity switches read by {@link piiEntitySwitchesOf}. */
 export function piiJudgeOfSettings(settings: unknown): PiiJudge {
   const fields = recordOf(settings);
-  const given = recordOf(fields.entities);
+  const switches = piiEntitySwitchesOf(fields.entities);
   const entities = inChoiceOrder(
-    PII_ENTITY_CHOICES.map(({ key }) => key).filter((key) =>
-      typeof given[key] === "boolean" ? given[key] === true : catalogueDefaultOf(key),
-    ),
+    PII_ENTITY_CHOICES.map(({ key }) => key).filter((key) => switches[key] === true),
   );
   const threshold = fields.min_threshold;
   return {

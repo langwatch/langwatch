@@ -64,11 +64,11 @@ const guardrailSelect = {
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
-/** Switching a monitor on clears a pause it recorded itself. */
+/** Switching a monitor on or off by hand replaces a pause it recorded itself. */
 const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
 
-function clearedWhenEnabled(enabled: boolean | undefined) {
-  return enabled === true ? NOT_AUTO_PAUSED : {};
+function clearedWhenSwitched(enabled: boolean | undefined) {
+  return enabled === undefined ? {} : NOT_AUTO_PAUSED;
 }
 
 function mapMonitor(row: unknown): Monitor {
@@ -187,9 +187,10 @@ export class PrismaMonitorRepository
     let afterId = input.afterId ?? "";
     while (listed.length < input.limit) {
       const rows = await this.#batchScheduleRows({ afterId, limit: input.limit });
-      for (const { schedule, ...row } of rows) {
+      for (const { schedule, batchStartsAt, ...row } of rows) {
         const parsed = monitorScheduleSchema.safeParse(schedule);
-        if (parsed.success) listed.push({ ...row, schedule: parsed.data });
+        const batchStartsAtMs = batchStartsAt?.getTime() ?? null;
+        if (parsed.success) listed.push({ ...row, schedule: parsed.data, batchStartsAtMs });
       }
       const last = rows.at(-1);
       if (!last || rows.length < input.limit) break;
@@ -199,8 +200,10 @@ export class PrismaMonitorRepository
   }
 
   #batchScheduleRows(input: { afterId: string; limit: number }) {
-    return this.database.$queryRaw<{ id: string; projectId: string; schedule: unknown }[]>`
-      SELECT "id", "projectId", "schedule"
+    return this.database.$queryRaw<
+      { id: string; projectId: string; schedule: unknown; batchStartsAt: Date | null }[]
+    >`
+      SELECT "id", "projectId", "schedule", "batchStartsAt"
       FROM "Monitor"
       WHERE "level" = 'batch'
         AND "enabled" = true
@@ -244,6 +247,8 @@ export class PrismaMonitorRepository
         enabled: true,
         level: { not: "batch" },
       },
+      // The gateway runs an evaluator's first monitor; a fixed order keeps it the same one.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: guardrailSelect,
     });
 
@@ -310,7 +315,7 @@ export class PrismaMonitorRepository
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
-        data: { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) },
+        data: { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) },
       }),
     );
   }
@@ -365,6 +370,8 @@ export class PrismaMonitorRepository
         evaluatorLabel: input.evaluatorLabel ?? null,
         createdById: input.actorId ?? null,
         updatedById: input.actorId ?? null,
+        systemCreated: input.systemCreated ?? false,
+        batchStartsAt: input.batchStartsAt ?? null,
         ...queryColumns(input),
       },
     });
@@ -427,6 +434,7 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
+      systemCreated?: false;
     },
   ): Promise<Monitor> {
     const row = await whenPresent(input.id, () =>
@@ -440,7 +448,7 @@ export class PrismaMonitorRepository
           mappings: input.mappings as Prisma.InputJsonValue,
           sample: input.sample,
           ...(input.enabled !== undefined
-            ? { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }
+            ? { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }
             : {}),
           executionMode: input.executionMode,
           ...(input.evaluatorId !== undefined ? { evaluatorId: input.evaluatorId } : {}),
@@ -450,6 +458,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
+          ...(input.systemCreated === false ? { systemCreated: false } : {}),
           ...queryColumns(input),
           slug: input.slug,
         },
@@ -500,7 +509,7 @@ export class PrismaMonitorRepository
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
-      ...clearedWhenEnabled(input.enabled),
+      ...clearedWhenSwitched(input.enabled),
     };
 
     const row = await this.prisma.monitor.upsert({

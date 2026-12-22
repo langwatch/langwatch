@@ -36,6 +36,7 @@
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/monitor-client": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
+    "@langwatch/redaction": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-client": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",

@@ -18,7 +18,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate, Temporal } from "@langwatch/time";
+import { fromDate, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
@@ -99,6 +99,14 @@ function contractCases(backend: Backend): void {
     });
 
     /** @scenario "A monitor can be created paused in one write" */
+    it("refuses a second monitor with an id already taken", async () => {
+      const written = await backend.repository().create(creation({ name: "First" }));
+
+      await expect(
+        backend.repository().create(creation({ id: written.id, name: "Second" })),
+      ).rejects.toBeInstanceOf(Error);
+    });
+
     it("stores enabled false when asked and enabled true when the field is left out", async () => {
       const paused = await backend.repository().create({ ...creation(), enabled: false });
       const live = await backend.repository().create(creation());
@@ -235,6 +243,24 @@ function contractCases(backend: Backend): void {
       expect(found.map((row) => [row.id, row.workflowId])).toEqual([
         [input.id, workflow.workflowId],
       ]);
+    });
+
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists an evaluator's guardrails oldest first, even after the oldest is saved again", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const older = creation({ name: "Older", executionMode: "AS_GUARDRAIL", evaluatorId });
+      await backend.repository().create(older);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const newer = await backend
+        .repository()
+        .create(creation({ name: "Newer", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      await backend.repository().update({ ...older, name: "Older, saved again" });
+
+      const found = await backend
+        .repository()
+        .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
+
+      expect(found.map((row) => row.id)).toEqual([older.id, newer.id]);
     });
 
     it("asks nothing when the caller named no evaluator", async () => {
@@ -500,6 +526,44 @@ function contractCases(backend: Backend): void {
       expect(read?.endRule ?? null).toBeNull();
     });
 
+    /** @scenario "A first live run that is late still gives every trace exactly one result" */
+    it("lists a batch monitor with the first window start it was created with", async () => {
+      const schedule = { cron: "0 6 * * *", timezone: "UTC" };
+      const startsAt = Temporal.Instant.from("2026-12-18T06:00:00Z");
+      const written = await backend.repository().create({
+        ...creation(),
+        ...query,
+        schedule,
+        level: "batch" as const,
+        batchStartsAt: toDate(startsAt),
+      });
+
+      const [read] = await backend.repository().findBatchSchedules({
+        afterId: written.id.slice(0, -1),
+        limit: 1,
+      });
+      expect(read).toMatchObject({
+        id: written.id,
+        batchStartsAtMs: startsAt.epochMilliseconds,
+      });
+    });
+
+    /** @scenario "A system-created evaluation a member repurposes is billed" */
+    it("clears the system-created mark only when an update asks to", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, systemCreated: true });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+      const read = () =>
+        backend.repository().findById({ id: monitorId, projectId: backend.projectId() });
+
+      await backend.repository().update({ ...rest, id: monitorId, slug });
+      expect((await read())?.systemCreated).toBe(true);
+
+      await backend.repository().update({ ...rest, id: monitorId, slug, systemCreated: false });
+      expect((await read())?.systemCreated).toBe(false);
+    });
+
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
     it("leaves a batch monitor out of the monitors run on each message", async () => {
       const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
@@ -562,6 +626,48 @@ describe("given the memory monitor repository", () => {
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
     workflowEvaluator: () => workflowEvaluator,
+  });
+
+  describe("when an evaluator's guardrails were stored newest first", () => {
+    /** @scenario "the gateway runs the oldest enabled guardrail monitor of an evaluator" */
+    it("lists them by creation time, then id", async () => {
+      const writer = MemoryMonitorRepository.create({ evaluators });
+      const guardrail = (id: string, label: string) => ({
+        id,
+        projectId: "project_memory_a",
+        name: id,
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: "evaluator_memory",
+        evaluatorLabel: label,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: id,
+      });
+      const at = (iso: string) => new Date(iso);
+      const oldest = await writer.create(guardrail("monitor_b", "production"));
+      const tie = await writer.create(guardrail("monitor_c", "staging"));
+      const newest = await writer.create(guardrail("monitor_a", "canary"));
+      const seeded = MemoryMonitorRepository.create({
+        evaluators,
+        seed: [
+          { ...newest, createdAt: at("2026-12-03T00:00:00Z"), evaluator: null },
+          { ...tie, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+          { ...oldest, createdAt: at("2026-12-01T00:00:00Z"), evaluator: null },
+        ],
+      });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: ["evaluator_memory"],
+      });
+
+      expect(found.map((row) => row.id)).toEqual(["monitor_b", "monitor_c", "monitor_a"]);
+    });
   });
 
   describe("when a seeded guardrail is saved again on the same evaluator", () => {
@@ -746,7 +852,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       });
 
       await expect(repository.findBatchSchedules({ afterId: before, limit: 1 })).resolves.toEqual([
-        { id: readable.id, projectId, schedule },
+        { id: readable.id, projectId, schedule, batchStartsAtMs: null },
       ]);
     });
 

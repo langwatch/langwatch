@@ -127,6 +127,15 @@ describe("a recorded result and the evaluations that run after it", () => {
     });
   });
 
+  describe("when the reported event is a backfill result", () => {
+    /** @scenario "Backfill results start no dependent evaluation" */
+    it("is declined even when something runs after its evaluator", () => {
+      const backfill = reportedWith({ hasDependents: true, origin: "backfill" });
+
+      expect(mayHaveDependents(backfill)).toBe(false);
+    });
+  });
+
   describe("when the reported event carries no word on its dependents", () => {
     /** @scenario "A result that does not say whether anything runs after it is offered as before" */
     it("is offered to the dependent subscriber", () => {

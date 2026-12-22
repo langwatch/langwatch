@@ -52,7 +52,12 @@ const evaluatorSchemaDefinition = z
     /** How this version judges; null until a write records it, read with readEvaluatorEngine. */
     engine: storedEvaluatorEngineSchema,
     workflowId: z.string().nullable(),
+    /** The workflow version a workflow evaluator runs; null or absent runs the published one. */
+    workflowVersionId: z.string().nullable().optional(),
     copiedFromEvaluatorId: z.string().nullable(),
+    /** The template this evaluator was made from and its version, never re-synced (ADR-265). */
+    templateId: z.string().nullable().optional(),
+    templateVersion: z.number().int().positive().nullable().optional(),
     archivedAt: z.date().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
@@ -79,12 +84,28 @@ export const standardEvaluatorOutputFields = [
   { identifier: "label", type: "str" },
 ] as const satisfies readonly EvaluatorField[];
 
+/** One committed workflow version: its id and the number people read, such as "4". */
+const evaluatorWorkflowVersionRefSchemaDefinition = z.object({
+  id: z.string(),
+  version: z.string(),
+});
+export interface EvaluatorWorkflowVersionRefSchema extends Named<
+  typeof evaluatorWorkflowVersionRefSchemaDefinition
+> {}
+export const evaluatorWorkflowVersionRefSchema: EvaluatorWorkflowVersionRefSchema =
+  evaluatorWorkflowVersionRefSchemaDefinition;
+export type EvaluatorWorkflowVersionRef = z.infer<typeof evaluatorWorkflowVersionRefSchema>;
+
 const evaluatorWithFieldsSchemaDefinition = evaluatorSchema
   .safeExtend({
     fields: z.array(evaluatorFieldSchema),
     outputFields: z.array(evaluatorFieldSchema),
     workflowName: z.string().optional(),
     workflowIcon: z.string().optional(),
+    /** The workflow version a workflow evaluator runs and reads its fields from, when pinned. */
+    workflowVersion: evaluatorWorkflowVersionRefSchema.optional(),
+    /** The version its workflow publishes now; null when it publishes none. */
+    publishedWorkflowVersion: evaluatorWorkflowVersionRefSchema.nullable().optional(),
   })
   .strict();
 export interface EvaluatorWithFieldsSchema extends Named<

@@ -20,6 +20,10 @@ import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
 
 import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
+import {
+  topicWindowFailureOf,
+  topicWindowFailureReasonOf,
+} from "./evaluation-topic-clustering.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -50,7 +54,11 @@ export const BATCH_SKIP = {
 } as const;
 
 /** One window of a schedule, in epoch milliseconds, half-open: `[startMs, endMs)`. */
-export type BatchWindow = Readonly<{ startMs: number; endMs: number }>;
+/** A window; `owed` when it covers time from the first window start no recorded window covers. */
+export type BatchWindow = Readonly<{ startMs: number; endMs: number; owed?: true }>;
+
+/** An evaluation's earliest recorded window, and whether a crash left it failed. */
+export type BatchFirstWindow = Readonly<{ startMs: number; endMs: number; crashed: boolean }>;
 
 /** How a window ended. */
 export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
@@ -96,28 +104,114 @@ export function getLatestClosedBatchWindow({
 }
 
 /**
- * The windows due at `nowMs`, oldest first: with none run yet, only the latest closed one; after
- * the last window that ran, every slot since, at most the newest {@link BATCH_CATCH_UP_WINDOWS}.
+ * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
+ * recorded window covers comes first, owed; no window reads before that start (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
   nowMs,
   lastEndMs,
+  firstStartMs,
+  first,
 }: {
   schedule: MonitorSchedule;
   nowMs: number;
   lastEndMs: number | null;
+  /** Where the first window starts, when the evaluation was created with one. */
+  firstStartMs?: number | null;
+  /** The earliest recorded window, when there is one. */
+  first?: BatchFirstWindow | null;
 }): BatchWindow[] {
-  const ends = cronFireTimesAtOrBefore({
+  const owed = owedRangesOf({ firstStartMs, first: first ?? null, lastEndMs, nowMs });
+  const owedWindows = owed.flatMap((range) => owedWindowsOf({ schedule, ...range }));
+  if (lastEndMs === null && owed.length > 0) return owedWindows;
+  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
+    firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
+  );
+  return [...owedWindows, ...later];
+}
+
+/**
+ * The time from the first window start no window covers: all of it before any window ran, the
+ * time before the earliest window an older release recorded later, or the first window again when
+ * a crash failed it.
+ */
+function owedRangesOf({
+  firstStartMs,
+  first,
+  lastEndMs,
+  nowMs,
+}: {
+  firstStartMs?: number | null;
+  first: BatchFirstWindow | null;
+  lastEndMs: number | null;
+  nowMs: number;
+}): { sinceMs: number; untilMs: number }[] {
+  if (firstStartMs == null) return [];
+  if (!first) return lastEndMs === null ? [{ sinceMs: firstStartMs, untilMs: nowMs }] : [];
+  if (first.startMs > firstStartMs) return [{ sinceMs: firstStartMs, untilMs: first.startMs }];
+  if (first.crashed && first.endMs > firstStartMs) {
+    return [{ sinceMs: firstStartMs, untilMs: first.endMs }];
+  }
+  return [];
+}
+
+/**
+ * The windows ending at the slots after `sinceMs` up to `untilMs`, at most the newest
+ * {@link BATCH_CATCH_UP_WINDOWS}; with no `sinceMs`, only the latest closed one.
+ */
+function slotWindows({
+  schedule,
+  sinceMs,
+  untilMs,
+}: {
+  schedule: MonitorSchedule;
+  sinceMs: number | null;
+  untilMs: number;
+}): BatchWindow[] {
+  return cronFireTimesAtOrBefore({
     cron: schedule.cron,
     timezone: schedule.timezone,
-    atOrBeforeMs: nowMs,
-    count: lastEndMs === null ? 1 : BATCH_CATCH_UP_WINDOWS,
-  });
-  return ends
-    .filter((end) => lastEndMs === null || end > lastEndMs)
+    atOrBeforeMs: untilMs,
+    count: sinceMs === null ? 1 : BATCH_CATCH_UP_WINDOWS,
+  })
+    .filter((end) => sinceMs === null || end > sinceMs)
     .toSorted((left, right) => left - right)
     .map((endMs) => batchWindowEndingAt({ schedule, endMs }));
+}
+
+/** Owed time as windows: the oldest reaches back to its start, and none starts before it. */
+function owedWindowsOf({
+  schedule,
+  sinceMs,
+  untilMs,
+}: {
+  schedule: MonitorSchedule;
+  sinceMs: number;
+  untilMs: number;
+}): BatchWindow[] {
+  return slotWindows({ schedule, sinceMs, untilMs }).map((window, index) => ({
+    startMs: index === 0 ? sinceMs : Math.max(window.startMs, sinceMs),
+    endMs: window.endMs,
+    owed: true as const,
+  }));
+}
+
+/** The earliest recorded window as the clock reads it; crashed when stale cleanup failed it. */
+export function batchFirstWindowOf(
+  earliest: Readonly<{
+    periodStartMs: number;
+    periodEndMs: number;
+    status: string;
+    error: string | null;
+  }>,
+): BatchFirstWindow {
+  return {
+    startMs: earliest.periodStartMs,
+    endMs: earliest.periodEndMs,
+    crashed: earliest.status === "failed" && earliest.error === BATCH_STALE_REASON,
+  };
 }
 
 /** A millisecond instant as an ISO string with its milliseconds, as a dashboard window has. */
@@ -239,6 +333,22 @@ export function batchRunsQueryEngine(
 ): boolean {
   if (monitor.checkType === QUERY_EVALUATOR_TYPE) return true;
   return evaluatorRunsQueryEngine(
+    monitor.evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    },
+  );
+}
+
+/**
+ * Whether a batch item carries the system-created mark: only while the evaluator it runs, at its
+ * resolved version, is still topic clustering, so any edit to another engine bills (ADR-266).
+ */
+export function batchItemIsSystemCreated(
+  monitor: Pick<MonitorWithEvaluator, "systemCreated" | "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (monitor.systemCreated !== true) return false;
+  return evaluatorRunsTopicClustering(
     monitor.evaluator ?? {
       type: "evaluator",
       config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
@@ -371,8 +481,13 @@ export const BATCH_STALE_REASON = "Took longer than an hour";
 export const BATCH_UNEXPLAINED_REASON =
   "The statement could not be read over this window. Test it shows the error; the next window runs on schedule.";
 
-/** A failed window's reason: a refusal names its fix, anything else points to Test it. */
+/**
+ * A failed window's reason: a topic grouping names the model that failed, a refusal names its
+ * fix, anything else points to Test it.
+ */
 export function batchFailureReasonOf(error: unknown): string {
+  const topic = topicWindowFailureOf(error);
+  if (topic.kind === "topic") return topicWindowFailureReasonOf(topic.failure);
   return error instanceof HandledError && error.fault === "customer"
     ? error.message
     : BATCH_UNEXPLAINED_REASON;

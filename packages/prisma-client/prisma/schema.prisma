@@ -2359,6 +2359,8 @@ model Monitor {
   dailyCapUsd       Float? // The most it spends in a UTC day; null spends without a cap
   cappedUntil       DateTime? // When a monitor that reached its daily cap runs again (ADR-241)
   matchPlan         Json? // Derived from query, level and endRule on every write
+  systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
+  batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
 
   @@unique([projectId, slug])
   @@index([projectId])
@@ -2469,6 +2471,25 @@ model EvaluationTopic {
   createdAt       DateTime @default(now())
 
   @@index([projectId, monitorId])
+}
+
+/// The online evaluation a project's topics are read from (at most one per project), and the move
+/// from the daily topic clustering that created it: where its backfill got to and when it finished.
+model TopicDefaultEvaluation {
+  projectId     String    @id
+  evaluatorId   String
+  /// The move's derived online evaluation id, written with the row; null once the move finished without one.
+  monitorId      String?
+  /// Whether the move created its online evaluation; it creates it only while this is false.
+  monitorCreated Boolean   @default(false)
+  /// The backfill's window and last sent trace, `<since>..<before>|<ts>:<traceId>`; saved as
+  /// `<since>..<before>|` when the evaluation is marked created, before the first page.
+  backfillAfter String?
+  movedAt       DateTime?
+  /// Bumped by every write; a write lands only on the version its pass last read (ADR-266).
+  version       Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 }
 
 model Dataset {
@@ -2959,9 +2980,9 @@ model BatchEvaluation {
   project      Project    @relation(fields: [projectId], references: [id])
   data         Json       @default("{}")
   status       String
-  score        Float
+  score        Float?
   label        String?
-  passed       Boolean
+  passed       Boolean?
   details      String
   cost         Float
   datasetSlug  String
@@ -4869,9 +4890,14 @@ model Evaluator {
   engine                Json?
   workflowId            String? // For "workflow" type - top level for joins
   workflow              Workflow?          @relation(fields: [workflowId], references: [id])
+  /// The workflow version a workflow evaluator runs; null runs the published one.
+  workflowVersionId     String?
   copiedFromEvaluatorId String?
   copiedFrom            Evaluator?         @relation("EvaluatorCopies", fields: [copiedFromEvaluatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copiedEvaluators      Evaluator[]        @relation("EvaluatorCopies")
+  /// The shipped template this evaluator was made from and its version (ADR-265); never re-synced.
+  templateId            String?
+  templateVersion       Int?
   monitors              Monitor[] // Monitors using this evaluator
   gatewayGuardrails     GatewayGuardrail[] @relation("EvaluatorGatewayGuardrails")
   archivedAt            DateTime?
@@ -4900,6 +4926,8 @@ model EvaluatorVersion {
   /// The engine this version snapshots (ADR-234); null for versions written before it.
   engine        Json?
   workflowId    String?
+  /// The workflow version this version runs; null runs the published one.
+  workflowVersionId String?
   commitMessage String?
   authorId      String?
   /// "user", "api_key" or "system": who wrote the version when authorId is null.
@@ -8396,6 +8424,27 @@ model CreditPurchase {
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
+  @@index([organizationId])
+  @@index([stripePaymentIntentId])
+}
+
+/// One Stripe dispute on a credits purchase's payment (ADR-250 decision 18): each stamped once,
+/// at our clock. The purchase pays for nothing while any of its disputes is open.
+model CreditPurchaseDispute {
+  id                    String    @id @default(nanoid())
+  organizationId        String
+  creditPurchaseId      String
+  stripePaymentIntentId String
+  /// Stripe's dispute id (dp_...).
+  stripeDisputeId       String
+  /// When we recorded the chargeback, or the win when its opening was never seen.
+  disputedAt            DateTime
+  /// When we recorded the win; null while the dispute stops the credit.
+  keptAt                DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([creditPurchaseId, stripeDisputeId])
   @@index([organizationId])
   @@index([stripePaymentIntentId])
 }
