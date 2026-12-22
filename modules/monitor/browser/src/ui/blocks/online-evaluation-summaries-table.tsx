@@ -1,6 +1,6 @@
 /**
- * The online evaluations list while the editor is on: each evaluation's creator, engine, level,
- * last seven days, runs and last run, cost a day and status, and a link to its Results tab.
+ * The online evaluations list while the editor is on: engine and model, level, last seven days,
+ * cost a day, last run and creator, and status. A click on a row opens its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -19,37 +19,24 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
-import { createdWordsOf, lastRunWordsOf } from "../../model/online-evaluation-provenance.ts";
+import {
+  judgedWordsOf,
+  labelStripOf,
+  topicsResultOf,
+} from "../../model/online-evaluation-list-row.ts";
+import { createdWordsOf, lastRunAgoOf } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
   engineBadgeOf,
   evaluationModelsOf,
   matchReadingOf,
-  formatCount,
   levelNameOf,
   resultOf,
   type OnlineEvaluationSummaryRow,
+  type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
-import { MonitorLink } from "../elements/monitor-link.tsx";
-import { CostWords, EngineChip, ResultBar } from "../elements/result-words.tsx";
-
-/** The model an evaluation calls, under its engine, so its cost has a name beside it. */
-function ModelWords({ models, rowId }: { models: readonly string[]; rowId: string }) {
-  const model = models.join(", ");
-  if (!model) return null;
-  return (
-    <Text
-      textStyle="xs"
-      color="fg.muted"
-      truncate
-      maxWidth="100%"
-      title={model}
-      data-testid={`monitor-model-${rowId}`}
-    >
-      {model}
-    </Text>
-  );
-}
+import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { CostWords, EngineChip, ModelWords, ResultBar } from "../elements/result-words.tsx";
 
 /** Where the seven-day read is: no answer yet, failed with nothing held, or answered. */
 export type SummariesState = "loading" | "failed" | "ready";
@@ -67,6 +54,8 @@ export type OnlineEvaluationSummariesTableProps = {
   canManage: boolean;
   canViewCost: boolean;
   timeZone: string;
+  /** Opens an evaluation's details page, from its name or anywhere on its row. */
+  onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
@@ -75,6 +64,27 @@ export type OnlineEvaluationSummariesTableProps = {
 
 export const detailsHref = (projectSlug: string, monitorId: string) =>
   `/${projectSlug}/online-evaluations/${encodeURIComponent(monitorId)}`;
+
+/** The week as the row reads it: topics for topic clustering, each label's share for labels. */
+function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
+  const summary = row.summary;
+  if (!summary) return { text: "Waiting for traces", bar: [], waiting: true };
+  const totals = summary.totals;
+  if (summary.metric === "label" && isTopicClusteringEvaluator(row.evaluator)) {
+    const topics = topicsResultOf(totals.labels);
+    if (topics) return topics;
+  }
+  const result = resultOf({
+    metric: summary.metric,
+    totals,
+    matches: matchReadingOf(row.evaluator),
+    level: row.level,
+  });
+  if (summary.metric === "label" && totals.labels.length > 0) {
+    return { ...result, bar: labelStripOf(totals.labels) };
+  }
+  return result;
+}
 
 function WeekCell({
   row,
@@ -88,26 +98,16 @@ function WeekCell({
   now: number;
 }) {
   if (summariesState === "loading") {
-    return (
-      <Skeleton height="14px" width="160px" data-testid={`monitor-result-loading-${row.id}`} />
-    );
+    return <Skeleton height="8px" width="120px" data-testid={`monitor-result-loading-${row.id}`} />;
   }
   if (summariesState === "failed") {
     return (
-      <Text textStyle="sm" color="fg.muted">
+      <Text textStyle="xs" color="fg.subtle">
         Results unavailable
       </Text>
     );
   }
   const summary = row.summary;
-  const result = summary
-    ? resultOf({
-        metric: summary.metric,
-        totals: summary.totals,
-        matches: matchReadingOf(row.evaluator),
-        level: row.level,
-      })
-    : { text: "Waiting for traces", bar: [], waiting: true };
   const capped = summary
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
@@ -118,8 +118,8 @@ function WeekCell({
     : null;
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <ResultBar result={result} testId={`monitor-result-${row.id}`} />
-      <LastRunWords row={row} now={now} />
+      <ResultBar result={weekResultOf(row)} testId={`monitor-result-${row.id}`} />
+      <JudgedWords row={row} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
@@ -129,27 +129,68 @@ function WeekCell({
   );
 }
 
-function CreatedWords({ row, timeZone }: { row: OnlineEvaluationSummaryRow; timeZone: string }) {
-  const words = createdWordsOf({
-    createdByName: row.createdByName,
-    createdAt: row.createdAt,
-    timeZone,
-  });
-  if (!words) return null;
+/** How many it judged, in the same seven days as the result above it. */
+function JudgedWords({ row }: { row: OnlineEvaluationSummaryRow }) {
   return (
-    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-created-${row.id}`}>
-      {words}
+    <Text
+      textStyle="xs"
+      color="fg.subtle"
+      fontVariantNumeric="tabular-nums"
+      whiteSpace="nowrap"
+      data-testid={`monitor-runs-${row.id}`}
+    >
+      {judgedWordsOf(row.summary?.totals.runs ?? 0)}
     </Text>
   );
 }
 
-function LastRunWords({ row, now }: { row: OnlineEvaluationSummaryRow; now: number }) {
-  const words = lastRunWordsOf({ lastRunAt: row.summary?.lastRunAt, now });
-  if (!words) return null;
+/** When it last ran, and under it who created it and when. */
+function LastRunCell({
+  row,
+  timeZone,
+  now,
+  summariesState,
+}: {
+  row: OnlineEvaluationSummaryRow;
+  timeZone: string;
+  now: number;
+  summariesState: SummariesState;
+}) {
+  const ago = lastRunAgoOf({ lastRunAt: row.summary?.lastRunAt, now });
+  const created = createdWordsOf({
+    createdByName: row.createdByName,
+    createdAt: row.createdAt,
+    timeZone,
+  });
   return (
-    <Text textStyle="xs" color="fg.muted" data-testid={`monitor-last-run-${row.id}`}>
-      {words}
-    </Text>
+    <VStack align="start" gap={0} minWidth={0}>
+      {summariesState === "loading" && <Skeleton height="14px" width="64px" />}
+      {summariesState === "ready" && ago && (
+        <Text
+          textStyle="bodySm"
+          color="fg.muted"
+          whiteSpace="nowrap"
+          data-testid={`monitor-last-run-${row.id}`}
+        >
+          {ago}
+        </Text>
+      )}
+      {summariesState === "ready" && !ago && (
+        <Text textStyle="bodySm" color="fg.subtle" whiteSpace="nowrap">
+          Not this week
+        </Text>
+      )}
+      {created && (
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          title={created}
+          data-testid={`monitor-created-${row.id}`}
+        >
+          {created}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
@@ -174,146 +215,166 @@ function StatusCell({
   );
   if (!row.autoPausedReason) return toggle;
   return (
-    <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
-      <HStack gap={2}>
-        {toggle}
-        <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
+    <VStack align="start" gap={1}>
+      {toggle}
+      <Tooltip content={`Paused automatically: ${row.autoPausedReason}`} showArrow>
+        <Badge
+          colorPalette="orange"
+          variant="subtle"
+          size="sm"
+          whiteSpace="nowrap"
+          data-testid="monitor-auto-paused"
+        >
           Paused automatically
         </Badge>
-      </HStack>
-    </Tooltip>
+      </Tooltip>
+    </VStack>
   );
 }
 
-export const OnlineEvaluationSummariesTable = ({
+function RowMenu({
+  row,
+  onEdit,
+  onReplicate,
+  onDelete,
+}: {
+  row: OnlineEvaluationSummaryRow;
+  onEdit: (monitorId: string) => void;
+  onReplicate: (monitorId: string) => void;
+  onDelete: (monitorId: string) => void;
+}) {
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <IconButton aria-label={`Actions for ${row.name}`} variant="ghost" size="sm">
+          <LuEllipsis />
+        </IconButton>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.Item value="edit" data-testid="monitor-action-edit" onClick={() => onEdit(row.id)}>
+          <LuPencil />
+          Edit
+        </Menu.Item>
+        <Menu.Item value="replicate" onClick={() => onReplicate(row.id)}>
+          <LuCopy />
+          Replicate to another project
+        </Menu.Item>
+        <Menu.Item
+          value="delete"
+          color="red.fg"
+          data-testid="monitor-action-delete"
+          onClick={() => onDelete(row.id)}
+        >
+          <LuTrash />
+          Delete
+        </Menu.Item>
+      </Menu.Content>
+    </Menu.Root>
+  );
+}
+
+function SummaryRow({
+  row,
   projectSlug,
-  rows,
   summariesState,
   canManage,
   canViewCost,
   timeZone,
+  now,
+  onOpen,
   onEdit,
   onReplicate,
   onToggle,
   onDelete,
-}: OnlineEvaluationSummariesTableProps) => (
-  <ListTable>
-    <ListTable.Header>
-      <ListTable.Row>
-        <ListTable.ColumnHeader width="24%">Online evaluation</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="13%">Engine</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="10%">Level</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="26%">Last 7 days</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="7%">Judged</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="9%">Cost a day</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="7%">Status</ListTable.ColumnHeader>
-        <ListTable.ColumnHeader width="4%" label="Actions" />
-      </ListTable.Row>
-    </ListTable.Header>
-    <ListTable.Body>
-      {rows.map((row) => (
-        <ListTable.Row key={row.id} data-testid={`monitor-row-${row.id}`}>
-          <ListTable.Cell>
-            <VStack align="start" gap={0.5} minWidth={0}>
-              <Text textStyle="sm" fontWeight="medium">
-                <MonitorLink href={detailsHref(projectSlug, row.id)} style={{ color: "inherit" }}>
-                  {row.name}
-                </MonitorLink>
-              </Text>
-              <HStack gap={1.5} flexWrap="wrap">
-                {row.executionMode === "AS_GUARDRAIL" && (
-                  <Badge colorPalette="gray" variant="subtle" size="sm" flexShrink={0}>
-                    Guardrail
-                  </Badge>
-                )}
-                <CreatedWords row={row} timeZone={timeZone} />
-              </HStack>
-            </VStack>
-          </ListTable.Cell>
-          <ListTable.Cell>
-            <VStack align="start" gap={0.5} minWidth={0}>
-              <EngineChip
-                engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
-              />
-              <ModelWords models={evaluationModelsOf(row.evaluator)} rowId={row.id} />
-            </VStack>
-          </ListTable.Cell>
-          <ListTable.Cell>
-            <Text textStyle="sm" color="fg.muted">
-              {levelNameOf(row.level)}
-            </Text>
-          </ListTable.Cell>
-          <ListTable.Cell>
-            <WeekCell
-              row={row}
-              summariesState={summariesState}
-              timeZone={timeZone}
-              now={nowEpochMs()}
-            />
-          </ListTable.Cell>
-          <ListTable.Cell>
-            {summariesState === "loading" ? (
-              <Skeleton height="14px" width="32px" />
-            ) : (
-              <Text
-                textStyle="sm"
-                color="fg.muted"
-                fontVariantNumeric="tabular-nums"
-                data-testid={`monitor-runs-${row.id}`}
-              >
-                {summariesState === "failed" ? "" : formatCount(row.summary?.totals.runs ?? 0)}
-              </Text>
-            )}
-          </ListTable.Cell>
-          <ListTable.Cell>
-            {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
-            {summariesState === "ready" && (
-              <CostWords
-                costUsd={row.summary?.costPerDayUsd ?? null}
-                canViewCost={canViewCost}
-                testId={`monitor-cost-${row.id}`}
-              />
-            )}
-          </ListTable.Cell>
-          <ListTable.Cell>
-            <StatusCell row={row} canManage={canManage} onToggle={onToggle} />
-          </ListTable.Cell>
-          <ListTable.Cell>
-            {canManage && (
-              <Menu.Root>
-                <Menu.Trigger asChild>
-                  <IconButton aria-label={`Actions for ${row.name}`} variant="ghost" size="sm">
-                    <LuEllipsis />
-                  </IconButton>
-                </Menu.Trigger>
-                <Menu.Content>
-                  <Menu.Item
-                    value="edit"
-                    data-testid="monitor-action-edit"
-                    onClick={() => onEdit(row.id)}
-                  >
-                    <LuPencil />
-                    Edit
-                  </Menu.Item>
-                  <Menu.Item value="replicate" onClick={() => onReplicate(row.id)}>
-                    <LuCopy />
-                    Replicate to another project
-                  </Menu.Item>
-                  <Menu.Item
-                    value="delete"
-                    color="red.fg"
-                    data-testid="monitor-action-delete"
-                    onClick={() => onDelete(row.id)}
-                  >
-                    <LuTrash />
-                    Delete
-                  </Menu.Item>
-                </Menu.Content>
-              </Menu.Root>
-            )}
-          </ListTable.Cell>
+}: Omit<OnlineEvaluationSummariesTableProps, "rows"> & {
+  row: OnlineEvaluationSummaryRow;
+  now: number;
+}) {
+  const href = detailsHref(projectSlug, row.id);
+  return (
+    <ListTable.Row data-testid={`monitor-row-${row.id}`} onActivate={() => onOpen(href)}>
+      <ListTable.Cell>
+        <HStack gap={2} minWidth={0}>
+          <Text as="span" textStyle="bodySm" truncate title={row.name}>
+            <ListTable.RowAction href={href} onNavigate={() => onOpen(href)}>
+              {row.name}
+            </ListTable.RowAction>
+          </Text>
+          {row.executionMode === "AS_GUARDRAIL" && (
+            <Badge colorPalette="gray" variant="subtle" size="sm" flexShrink={0}>
+              Guardrail
+            </Badge>
+          )}
+        </HStack>
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <VStack align="start" gap={1} minWidth={0}>
+          <EngineChip
+            engine={engineBadgeOf({ checkType: row.checkType, evaluator: row.evaluator })}
+          />
+          <ModelWords
+            models={evaluationModelsOf(row.evaluator)}
+            testId={`monitor-model-${row.id}`}
+          />
+        </VStack>
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <Text textStyle="bodySm" color="fg.muted">
+          {levelNameOf(row.level)}
+        </Text>
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <WeekCell row={row} summariesState={summariesState} timeZone={timeZone} now={now} />
+      </ListTable.Cell>
+      <ListTable.Cell>
+        {summariesState === "loading" && <Skeleton height="14px" width="48px" />}
+        {summariesState === "ready" && (
+          <CostWords
+            costUsd={row.summary?.costPerDayUsd ?? null}
+            canViewCost={canViewCost}
+            testId={`monitor-cost-${row.id}`}
+          />
+        )}
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <LastRunCell row={row} timeZone={timeZone} now={now} summariesState={summariesState} />
+      </ListTable.Cell>
+      <ListTable.Cell>
+        <StatusCell row={row} canManage={canManage} onToggle={onToggle} />
+      </ListTable.Cell>
+      <ListTable.Cell>
+        {canManage && (
+          <RowMenu row={row} onEdit={onEdit} onReplicate={onReplicate} onDelete={onDelete} />
+        )}
+      </ListTable.Cell>
+    </ListTable.Row>
+  );
+}
+
+export const OnlineEvaluationSummariesTable = ({
+  rows,
+  ...shared
+}: OnlineEvaluationSummariesTableProps) => {
+  const now = nowEpochMs();
+  return (
+    <ListTable>
+      <ListTable.Header>
+        <ListTable.Row>
+          <ListTable.ColumnHeader width="19%">Online evaluation</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="16%">Engine</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="9%">Level</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="25%">Last 7 days</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8%">Cost a day</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="13%">Last ran</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="8%">Status</ListTable.ColumnHeader>
+          <ListTable.ColumnHeader width="3%" label="Actions" />
         </ListTable.Row>
-      ))}
-    </ListTable.Body>
-  </ListTable>
-);
+      </ListTable.Header>
+      <ListTable.Body>
+        {rows.map((row) => (
+          <SummaryRow key={row.id} row={row} now={now} {...shared} />
+        ))}
+      </ListTable.Body>
+    </ListTable>
+  );
+};

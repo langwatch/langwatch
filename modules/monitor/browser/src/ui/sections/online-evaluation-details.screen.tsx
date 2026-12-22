@@ -7,15 +7,7 @@
 import { BackLink } from "@langwatch/design-system/back-link";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import {
-  Badge,
-  Box,
-  HStack,
-  Skeleton,
-  Spacer,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
@@ -300,27 +292,39 @@ function topicTilesPropOf({
   return { topicTiles: topics.isError ? "unavailable" : null };
 }
 
-/** The engine, level and status badges, with the switch that pauses or resumes. */
+/** Beside the name in the header: the engine it judges with and the level it judges at. */
 function MonitorFacts({
   monitor,
   engine,
+}: {
+  monitor: Readonly<{ level: string }>;
+  engine: ReturnType<typeof engineBadgeOf>;
+}) {
+  return (
+    <HStack gap={2.5} flexShrink={0} data-testid="monitor-details-facts">
+      <EngineChip engine={engine} />
+      <Text textStyle="bodySm" color="fg.muted">
+        {levelNameOf(monitor.level)}
+      </Text>
+    </HStack>
+  );
+}
+
+/** The header's status: Active or Paused, and the switch that pauses or resumes. */
+function MonitorStatus({
+  monitor,
   canManage,
   onToggle,
 }: {
-  monitor: Readonly<{ name: string; level: string; enabled: boolean }>;
-  engine: ReturnType<typeof engineBadgeOf>;
+  monitor: Readonly<{ name: string; enabled: boolean }>;
   canManage: boolean;
   onToggle: (enabled: boolean) => void;
 }) {
   return (
-    <HStack gap={2} flexWrap="wrap" data-testid="monitor-details-facts">
-      <EngineChip engine={engine} />
-      <Badge colorPalette="gray" variant="subtle">
-        {levelNameOf(monitor.level)}
-      </Badge>
-      <Badge colorPalette={monitor.enabled ? "green" : "gray"} variant="subtle">
+    <HStack gap={2} data-testid="monitor-details-status">
+      <Text textStyle="bodySm" color={monitor.enabled ? "fg" : "fg.muted"}>
         {monitor.enabled ? "Active" : "Paused"}
-      </Badge>
+      </Text>
       <Switch
         size="sm"
         colorPalette="green"
@@ -428,11 +432,22 @@ export default function OnlineEvaluationDetailsScreen() {
     <>
       <PageLayout.Header
         actions={
-          canManage && data ? (
-            <EditAction
-              target={editTarget}
-              onEdit={() => editMonitor({ host, projectSlug, target: editTarget, monitor: data })}
-            />
+          data ? (
+            <HStack gap={4}>
+              <MonitorStatus
+                monitor={data}
+                canManage={canManage}
+                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+              />
+              {canManage && (
+                <EditAction
+                  target={editTarget}
+                  onEdit={() =>
+                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                  }
+                />
+              )}
+            </HStack>
           ) : undefined
         }
       >
@@ -440,6 +455,7 @@ export default function OnlineEvaluationDetailsScreen() {
           Online evaluations
         </BackLink>
         {data && <PageLayout.Heading>{data.name}</PageLayout.Heading>}
+        {data && <MonitorFacts monitor={data} engine={engine} />}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
@@ -454,14 +470,6 @@ export default function OnlineEvaluationDetailsScreen() {
                 onRetry={() => void monitor.refetch()}
               />
             </Box>
-          )}
-          {data && (
-            <MonitorFacts
-              monitor={data}
-              engine={engine}
-              canManage={canManage}
-              onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
-            />
           )}
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice

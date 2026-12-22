@@ -186,12 +186,16 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByText("LLM judge")).toBeInTheDocument();
       expect(within(row).getByText("Trace")).toBeInTheDocument();
       expect(within(row).getByText("85% pass, 18 of 120 failed")).toBeInTheDocument();
-      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("120");
+      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("120 judged");
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.42");
       expect(
         within(row).getByRole("checkbox", { name: "Pause Refund within policy" }),
       ).toBeChecked();
       expect(screen.getByRole("columnheader", { name: "Last 7 days" })).toBeInTheDocument();
+      expect(screen.queryByRole("columnheader", { name: "Judged" })).toBeNull();
+      expect(within(row).getByTestId("monitor-result-mon_judge").parentElement).toContainElement(
+        within(row).getByTestId("monitor-runs-mon_judge"),
+      );
       expect(calls.summariesQuery).toHaveBeenCalledWith({
         projectId: "proj-1",
         timeZone: "Europe/Amsterdam",
@@ -208,11 +212,12 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
+      expect(screen.getByRole("columnheader", { name: "Last ran" })).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
+        "2 hours ago",
+      );
       expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
         "Created by Ana on 4 Dec 2026",
-      );
-      expect(within(row).getByTestId("monitor-last-run-mon_judge")).toHaveTextContent(
-        "Last ran 2 hours ago",
       );
     });
 
@@ -227,6 +232,7 @@ describe("given the online evaluations editor is on", () => {
         "Created 3 Dec 2026",
       );
       expect(within(row).queryByTestId("monitor-last-run-mon_judge")).toBeNull();
+      expect(within(row).getByText("Not this week")).toBeInTheDocument();
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
@@ -252,10 +258,98 @@ describe("given the online evaluations editor is on", () => {
       ];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
-      expect(within(rowOf("mon_model")).getByTestId("monitor-model-mon_model")).toHaveTextContent(
-        "openai/gpt-6-luna",
-      );
+      const model = within(rowOf("mon_model")).getByTestId("monitor-model-mon_model");
+      expect(model).toHaveTextContent("gpt-6-luna");
+      expect(model).not.toHaveTextContent("openai/");
+      expect(model.querySelector("svg")).not.toBeNull();
       expect(within(rowOf("mon_code")).queryByTestId("monitor-model-mon_code")).toBeNull();
+    });
+
+    /** @scenario A LangWatch model reads by its product name with the LangWatch logo */
+    it("names a LangWatch model by its product name, with its logo", () => {
+      state.monitors = [
+        monitor({
+          id: "mon_decision",
+          name: "Caller frustration",
+          evaluator: {
+            id: "evaluator_decision",
+            type: "evaluator",
+            config: {
+              evaluatorType: "langevals/llm_boolean",
+              settings: { model: "langwatch/instant-evals", prompt: "Is the caller frustrated?" },
+            },
+          },
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const model = within(rowOf("mon_decision")).getByTestId("monitor-model-mon_decision");
+      expect(model).toHaveTextContent("LangWatch Instant (preview)");
+      expect(model.querySelector("svg")).not.toBeNull();
+    });
+
+    /** @scenario The engine shows as a coloured chip with its icon */
+    it("draws each engine as a chip with its icon", () => {
+      state.monitors = [
+        monitor(),
+        monitor({ id: "mon_topics", name: "Topics", checkType: "langwatch/topic_clustering" }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      for (const [id, name] of [
+        ["mon_judge", "LLM judge"],
+        ["mon_topics", "Topic clustering"],
+      ] as const) {
+        const chip = within(rowOf(id)).getByTestId("engine-chip");
+        expect(chip).toHaveTextContent(name);
+        expect(chip.querySelector("svg")).not.toBeNull();
+      }
+    });
+
+    /** @scenario A topic clustering evaluation reads as its topics */
+    it("reads a topic clustering week as its topics, split by share", () => {
+      state.monitors = [
+        monitor({
+          id: "mon_topics",
+          name: "Topics",
+          checkType: "langwatch/topic_clustering",
+          level: "batch",
+          evaluator: {
+            id: "evaluator_topics",
+            type: "evaluator",
+            config: { evaluatorType: "langwatch/topic_clustering", settings: {} },
+          },
+        }),
+      ];
+      state.summaries = [
+        summary({
+          monitorId: "mon_topics",
+          metric: "label",
+          totals: totals({
+            runs: 592,
+            labels: [
+              { label: "Scenario Threads", count: 302, share: 0.51, grouped: false },
+              { label: "Conversation Metadata", count: 290, share: 0.49, grouped: false },
+            ],
+          }),
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_topics");
+      expect(within(row).getByText("2 topics, largest Scenario Threads (51%)")).toBeInTheDocument();
+      expect(within(row).queryByText("Scenario Threads 51%")).toBeNull();
+      expect(row.querySelectorAll("[data-fill-ratio]")).toHaveLength(2);
+    });
+
+    /** @scenario The list leads straight to a new evaluation and nothing else */
+    it("offers only a new evaluation, with no explanation line", () => {
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Set up guardrail/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
+      expect(screen.queryByText(/judge your traces as they arrive/)).toBeNull();
     });
 
     /** @scenario A scored evaluation shows its mean score and a category evaluation its leading label */
@@ -286,6 +380,7 @@ describe("given the online evaluations editor is on", () => {
 
       expect(within(rowOf("mon_score")).getByText("Mean score 0.72")).toBeInTheDocument();
       expect(within(rowOf("mon_topic")).getByText("billing 60%")).toBeInTheDocument();
+      expect(rowOf("mon_topic").querySelectorAll("[data-fill-ratio]")).toHaveLength(2);
     });
 
     /** @scenario An evaluation without runs this week waits for traces */
@@ -295,7 +390,7 @@ describe("given the online evaluations editor is on", () => {
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("Waiting for traces")).toBeInTheDocument();
-      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0");
+      expect(within(row).getByTestId("monitor-runs-mon_judge")).toHaveTextContent("0 judged");
     });
 
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
@@ -520,14 +615,26 @@ describe("given the online evaluations editor is on", () => {
     });
   });
 
-  describe("when the viewer clicks an evaluation's name", () => {
+  describe("when the viewer clicks an evaluation's name or its row", () => {
     /** @scenario A click on an evaluation opens its details page */
-    it("opens its details page", async () => {
+    it("opens its details page from the name", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       await user.click(screen.getByRole("link", { name: "Refund within policy" }));
 
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
+    });
+
+    /** @scenario A click on an evaluation opens its details page */
+    it("opens its details page from anywhere on the row, but not from its switch", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      await user.click(within(rowOf("mon_judge")).getByText("Trace"));
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
+
+      await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
       expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
     });
   });
@@ -544,11 +651,25 @@ describe("given the online evaluations editor is off", () => {
       ).toBeInTheDocument();
       expect(calls.performanceQuery).toHaveBeenCalled();
       expect(calls.summariesQuery).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /Set up guardrail/ })).toBeInTheDocument();
     });
   });
 });
 
 describe("given an evaluation that was paused automatically", () => {
+  /** @scenario An evaluation paused automatically says so under its switch */
+  it("says Paused automatically under its switch", () => {
+    state.monitors = [
+      monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
+    ];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    const badge = within(rowOf("mon_judge")).getByTestId("monitor-auto-paused");
+    const toggle = screen.getByRole("checkbox", { name: "Resume Refund within policy" });
+    expect(badge).toHaveTextContent("Paused automatically");
+    expect(badge.parentElement?.contains(toggle) ?? false).toBe(true);
+  });
+
   /** @scenario Resuming an automatically paused evaluation clears the automatic pause */
   it("writes it as resumed with no automatic pause left", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });

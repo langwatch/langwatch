@@ -22,8 +22,8 @@ export function createdWordsOf({
   return on ? `Created ${on}` : null;
 }
 
-/** "Last ran 2 hours ago"; null when it has not run in the window or the server did not say. */
-export function lastRunWordsOf({
+/** "2 hours ago"; null when it has not run in the window or the server did not say. */
+export function lastRunAgoOf({
   lastRunAt,
   now,
 }: {
@@ -31,5 +31,5 @@ export function lastRunWordsOf({
   now: number;
 }): string | null {
   if (lastRunAt === null || lastRunAt === undefined) return null;
-  return `Last ran ${formatDistanceStrict(lastRunAt, now, { addSuffix: true })}`;
+  return formatDistanceStrict(lastRunAt, now, { addSuffix: true });
 }

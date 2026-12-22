@@ -200,7 +200,6 @@ function EditorHeader({
   isEdit,
   nameError,
   onHistory,
-  onCancel,
   onSave,
 }: {
   listHref: string;
@@ -208,7 +207,6 @@ function EditorHeader({
   isEdit: boolean;
   nameError: string | undefined;
   onHistory: () => void;
-  onCancel: () => void;
   onSave: () => void;
 }) {
   return (
@@ -262,9 +260,6 @@ function EditorHeader({
             <History size={14} /> History
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          Cancel
-        </Button>
         <Button
           size="sm"
           colorPalette="orange"
@@ -444,7 +439,6 @@ export function OnlineEvaluationEditor({
         isEdit={!!origin}
         nameError={issues.name}
         onHistory={() => setIsHistoryOpen(true)}
-        onCancel={() => host.navigate(listHref)}
         onSave={onSave}
       />
 

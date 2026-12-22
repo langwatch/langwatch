@@ -6,8 +6,8 @@ Feature: The online evaluations list and an evaluation's Results tab
   While release_online_evaluations_editor is on for the project, the online
   evaluations list shows each evaluation's engine, level, last seven days,
   runs, cost a day and status, read from
-  evaluations.listOnlineEvaluationSummaries, and a click on an evaluation opens
-  its details page with the Results tab, read from
+  evaluations.listOnlineEvaluationSummaries, and a click anywhere on an
+  evaluation's row opens its details page with the Results tab, read from
   evaluations.getOnlineEvaluationResults. Off, the list stays as it was and the
   details page says the results are not on for the project.
   The reads are specified in modules/evaluation/specs/online-evaluation-results.feature.
@@ -22,7 +22,27 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: Each row shows the engine, level, last seven days, runs, cost a day and status
       Given a pass or fail evaluation on traces that ran 120 times this week, 18 of them failing, at 0.42 US dollars a day
       When the viewer opens the online evaluations list
-      Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120", "$0.42" and a status switch that is on
+      Then its row reads "LLM judge", "Trace", "85% pass, 18 of 120 failed", "120 judged", "$0.42" and a status switch that is on
+      And "120 judged" sits under the result in the "Last 7 days" column, so both read for the same window
+
+    @integration
+    Scenario: The engine shows as a coloured chip with its icon
+      Given an LLM judge evaluation and a topic clustering evaluation
+      When the viewer opens the online evaluations list
+      Then each engine reads as a chip with that engine's icon, the same icon the editor's engine picker shows
+
+    @integration
+    Scenario: The list leads straight to a new evaluation and nothing else
+      When the viewer opens the online evaluations list
+      Then the header offers only "New online evaluation", which opens the templates
+      And it offers no "Set up guardrail" and no "More evaluation types", because guardrails have their own flow
+      And the list starts with the table, without an explanation line above it
+
+    @integration
+    Scenario: An evaluation paused automatically says so under its switch
+      Given an evaluation the platform paused because its judge failed
+      When the viewer opens the online evaluations list
+      Then its status reads "Paused automatically" under the switch, with the reason on hover
 
     # An evaluation set up by a former teammate keeps judging, and spending, unnoticed.
     @integration
@@ -30,21 +50,27 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation Ana created at 23:30 UTC on 3 December 2026 that last judged a trace 2 hours ago
       And the project's time zone is Europe/Amsterdam
       When the viewer opens the online evaluations list
-      Then its row reads "Created by Ana on 4 Dec 2026", the day in the project's zone
-      And it reads "Last ran 2 hours ago"
+      Then its "Last ran" column reads "2 hours ago"
+      And under it "Created by Ana on 4 Dec 2026", the day in the project's zone
 
     @integration
     Scenario: An evaluation without a recorded creator still says when it was created
       Given an evaluation created on 3 December 2026 before creators were recorded, with no run this week
       When the viewer opens the online evaluations list
-      Then its row reads "Created 3 Dec 2026" and no last run
+      Then its "Last ran" column reads "Not this week" and "Created 3 Dec 2026"
 
     @integration @regression
     Scenario: Each row names the model its evaluator calls beside the cost a day
       Given an LLM judge evaluation whose evaluator calls "openai/gpt-6-luna"
       When the viewer opens the online evaluations list
-      Then its row reads "openai/gpt-6-luna" under the engine
+      Then its row reads "gpt-6-luna" with the OpenAI logo under the engine
       And an evaluation whose evaluator calls no model names none
+
+    @integration
+    Scenario: A LangWatch model reads by its product name with the LangWatch logo
+      Given a decision model evaluation whose evaluator calls "langwatch/instant-evals"
+      When the viewer opens the online evaluations list
+      Then its row reads "LangWatch Instant (preview)" with the LangWatch logo under the engine
 
     @integration
     Scenario: A scored evaluation shows its mean score and a category evaluation its leading label
@@ -52,13 +78,26 @@ Feature: The online evaluations list and an evaluation's Results tab
       And an evaluation that only answered labels, "billing" on 60% of runs
       When the viewer opens the online evaluations list
       Then the first reads "Mean score 0.72"
-      And the second reads "billing 60%"
+      And the second reads "billing 60%", over a bar split into each label's share
+
+    @integration
+    Scenario: A topic clustering evaluation reads as its topics
+      Given a topic clustering evaluation that grouped this week's conversations into "Scenario Threads" (51%) and "Conversation Metadata" (49%)
+      When the viewer opens the online evaluations list
+      Then its row reads "2 topics, largest Scenario Threads (51%)", over a bar split into each topic's share
+      And it never reads a bare "Scenario Threads 51%"
+
+    @unit
+    Scenario: Topics past the ones named still count as more topics
+      Given a topic clustering week whose smaller topics are grouped together
+      When its week is read
+      Then it reads "Over 5 topics" and names the largest
 
     @integration
     Scenario: An evaluation without runs this week waits for traces
       Given an evaluation that has not run this week
       When the viewer opens the online evaluations list
-      Then its last seven days read "Waiting for traces" and its runs read 0
+      Then its last seven days read "Waiting for traces" and "0 judged"
 
     @integration
     Scenario: An evaluation whose runs all errored says so instead of waiting for traces
@@ -134,14 +173,16 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A click on an evaluation opens its details page
-      When the viewer clicks an evaluation's name in the list
+      When the viewer clicks an evaluation's name, or anywhere else on its row, in the list
       Then its details page opens on the Results tab
+      And a click on the row's status switch or its actions menu does not open it
 
     @integration
     Scenario: The list stays as it was while the editor is off
       Given a project without the online evaluations editor
       When the viewer opens the online evaluations list
       Then the list shows the performance column it showed before
+      And the header still offers "Set up guardrail"
       And the seven-day summaries are not read
 
     @integration
@@ -186,6 +227,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       And the switch still shows it as active
 
   Rule: The Results tab shows one evaluation over the window the viewer picks
+
+    @integration
+    Scenario: The details header carries the engine, level and status
+      When the viewer opens an active evaluation's details page
+      Then the header reads its name, its engine chip with its icon and its level
+      And "Active" with the status switch sits beside Edit, at the right of the header
 
     @integration
     Scenario: The Results tab opens on the last seven days

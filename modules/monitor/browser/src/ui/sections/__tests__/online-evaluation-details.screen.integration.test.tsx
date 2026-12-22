@@ -269,7 +269,25 @@ describe("given an online evaluation with results", () => {
       const facts = screen.getByTestId("monitor-details-facts");
       expect(within(facts).getByText("LLM judge")).toBeInTheDocument();
       expect(within(facts).getByText("Trace")).toBeInTheDocument();
-      expect(within(facts).getByText("Active")).toBeInTheDocument();
+      expect(within(facts).getByTestId("engine-chip").querySelector("svg")).not.toBeNull();
+      expect(
+        within(screen.getByTestId("monitor-details-status")).getByText("Active"),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario The details header carries the engine, level and status */
+    it("puts the engine and level beside the name, and Active with its switch beside Edit", () => {
+      renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+      const heading = screen.getByRole("heading", { name: "Refund within policy" });
+      const header = heading.closest("header") ?? heading.parentElement?.parentElement;
+      expect(header).toContainElement(screen.getByTestId("monitor-details-facts"));
+      const status = screen.getByTestId("monitor-details-status");
+      expect(status).toHaveTextContent("Active");
+      expect(
+        within(status).getByRole("checkbox", { name: "Pause Refund within policy" }),
+      ).toBeChecked();
+      expect(status.parentElement).toContainElement(screen.getByTestId("monitor-details-edit"));
     });
 
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */

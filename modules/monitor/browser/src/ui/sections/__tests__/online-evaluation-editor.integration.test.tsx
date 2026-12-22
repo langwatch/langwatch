@@ -1280,6 +1280,13 @@ describe("given Save on a new evaluation", () => {
     expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
   });
 
+  /** @scenario "The editor has no Cancel button" */
+  it("offers Save and no Cancel", () => {
+    renderNew();
+    expect(screen.getByTestId("save-evaluation")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
   /** @scenario "Save names what is missing" */
   it("asks for a name", async () => {
     renderNew();

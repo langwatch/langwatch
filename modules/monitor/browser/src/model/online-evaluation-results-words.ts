@@ -61,13 +61,19 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
   specialised: "yellow",
 };
 
-export type EngineBadge = { name: string; palette: string };
+/** What an engine badge draws: its kind picks the icon, the palette its colour. */
+export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
+export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
 
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
-const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
+const TOPIC_CLUSTERING_BADGE: EngineBadge = {
+  kind: "topics",
+  name: "Topic clustering",
+  palette: "cyan",
+};
 
 /** PII detection runs the specialised engine but reads as its own kind, as the editor shows it. */
-const PII_DETECTION_BADGE: EngineBadge = { name: "PII detection", palette: "pink" };
+const PII_DETECTION_BADGE: EngineBadge = { kind: "pii", name: "PII detection", palette: "pink" };
 
 /** The engine an evaluation's evaluator runs; one named by its check type when it has none. */
 export function engineBadgeOf({
@@ -95,7 +101,7 @@ export function engineBadgeOf({
     return PII_DETECTION_BADGE;
   }
   const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */

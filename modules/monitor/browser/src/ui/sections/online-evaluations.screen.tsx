@@ -9,7 +9,7 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { Activity, Layers, Plus, Shield } from "lucide-react";
+import { Activity, Plus, Shield } from "lucide-react";
 
 import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
@@ -37,8 +37,8 @@ import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
 /**
- * The page header's actions: a guardrail, and a new evaluation from the templates where the editor
- * is on. The drawer stays one click away for the kinds the editor does not write.
+ * The page header's actions. While the editor is on, only a new evaluation from the templates:
+ * guardrails are set up in their own flow. Off, the guardrail drawer and the evaluation drawer.
  */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
@@ -48,20 +48,13 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
 
   return (
     <>
-      <PageLayout.HeaderButton
-        data-testid="monitor-guardrail-open"
-        onClick={() => host.openOverlay({ drawer: "guardrails" })}
-      >
-        <Shield size={16} />
-        Set up guardrail
-      </PageLayout.HeaderButton>
-      {isEditorOn && (
+      {!isEditorOn && (
         <PageLayout.HeaderButton
-          data-testid="monitor-new-drawer-open"
-          onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
+          data-testid="monitor-guardrail-open"
+          onClick={() => host.openOverlay({ drawer: "guardrails" })}
         >
-          <Layers size={16} />
-          More evaluation types
+          <Shield size={16} />
+          Set up guardrail
         </PageLayout.HeaderButton>
       )}
       <PageLayout.HeaderButton
@@ -80,6 +73,17 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
   );
 }
 
+/** The line above the list while the editor is off; with it on the table speaks for itself. */
+function LegacyIntro({ editorOn }: { editorOn: boolean }) {
+  if (editorOn) return null;
+  return (
+    <Text color="fg.muted">
+      Online evaluations judge your traces as they arrive. Guardrails check each request or response
+      before it goes through and can block unsafe ones.
+    </Text>
+  );
+}
+
 type MonitorTableProps = {
   editorOn: boolean;
   summaries: {
@@ -91,6 +95,7 @@ type MonitorTableProps = {
   legacy: { rows: readonly OnlineEvaluationRow[]; canViewAnalytics: boolean };
   projectSlug: string;
   canManage: boolean;
+  onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
@@ -98,11 +103,12 @@ type MonitorTableProps = {
 };
 
 /** The list's table: each one's last seven days while the editor is on, the trend before it. */
-function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTableProps) {
+function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: MonitorTableProps) {
   if (editorOn) {
     return (
       <OnlineEvaluationSummariesTable
         {...shared}
+        onOpen={onOpen}
         rows={summaries.rows}
         summariesState={summaries.state}
         canViewCost={summaries.canViewCost}
@@ -238,12 +244,7 @@ export default function OnlineEvaluationsScreen() {
       {listState === "list" && (
         <FullWidthListPageContent>
           <VStack width="full" gap={4} align="stretch">
-            <VStack align="start" gap={1}>
-              <Text color="fg.muted">
-                Online evaluations judge your traces as they arrive. Guardrails check each request
-                or response before it goes through and can block unsafe ones.
-              </Text>
-            </VStack>
+            <LegacyIntro editorOn={editorOn} />
             {editorOn && summaries.isError && (
               <Box data-testid="summaries-error">
                 <HandledErrorAlert
@@ -268,6 +269,7 @@ export default function OnlineEvaluationsScreen() {
               legacy={{ rows, canViewAnalytics }}
               projectSlug={projectSlug}
               canManage={canManage}
+              onOpen={(href) => host.navigate(href)}
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
