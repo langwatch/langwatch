@@ -45,7 +45,11 @@ describe("ModelsApiService", () => {
           object: "model",
           created: 0,
           owned_by: "langwatch",
-          pricing: { is_average: false, input_per_1m_tokens_usd: 0.37, output_per_1m_tokens_usd: 0 },
+          pricing: {
+            is_average: false,
+            input_per_1m_tokens_usd: 0.37,
+            output_per_1m_tokens_usd: 0,
+          },
         },
         {
           id: "langwatch/pii-redaction-1",
