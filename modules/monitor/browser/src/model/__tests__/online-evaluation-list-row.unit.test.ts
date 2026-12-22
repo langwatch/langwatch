@@ -24,6 +24,16 @@ describe("skipReasonWordsOf", () => {
       "The trace had no output to judge.",
     );
   });
+
+  /** @scenario A skip code we do not know reads as it was stored */
+  it.each(["constructor", "__proto__", "not_a_known_code"])(
+    "leaves the unknown code %s as it was stored",
+    (code) => {
+      const stored = `Instant Evals skipped this evaluation: ${code}`;
+      expect(skipReasonWordsOf(stored)).toBeNull();
+      expect(reasonTextOf(stored)).toBe(stored);
+    },
+  );
 });
 
 const topic = (label: string, share: number, grouped = false) => ({

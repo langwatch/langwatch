@@ -374,6 +374,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the skipped row reads "Nothing to judge"
       And no row shows "nothing_to_judge"
 
+    @unit @regression
+    Scenario: A skip code we do not know reads as it was stored
+      Given a conversation skipped with a code that has no plain words, such as "constructor"
+      When the viewer opens its Results tab
+      Then the skipped row reads the stored text unchanged
+
     @integration @regression
     Scenario: A category or topic evaluation reads each version as its split
       Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
