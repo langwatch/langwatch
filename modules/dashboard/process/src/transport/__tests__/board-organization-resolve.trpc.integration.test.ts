@@ -27,13 +27,18 @@ const OPS = "project-ops";
 const BETA_PROJECT = "project-beta";
 const ME = "member-me";
 
-/** Acme's two projects and another organization's, the seat's readable ones and those off. */
+/**
+ * Acme's two projects and another organization's, the seat's readable ones and those off. A
+ * non-member holds no `organization:view` on the organization asked.
+ */
 async function organization({
   readable,
   dashboardsOffIn = [],
+  member = true,
 }: {
   readable: readonly string[];
   dashboardsOffIn?: readonly string[];
+  member?: boolean;
 }) {
   const repositories = MemoryDashboardRepositories.create();
   const app = createDashboardTestApp({
@@ -69,14 +74,14 @@ async function organization({
     root: trpc,
     procedure: trpc.procedure,
     members: trpcTestMembers<TestContext>({
-      permits: (permission) => permission === "organization:view",
+      permits: (permission) => member && permission === "organization:view",
     }),
   })
     .mount(boardTrpcTransport, () => app)
     .createCaller({ actor: { id: ME } });
   const resolve = (dashboardId: string) => caller.resolve({ organizationId: ACME, dashboardId });
 
-  return { board, resolve };
+  return { board, resolve, caller };
 }
 
 /** The refusal as the wire carries it, for comparing two answers and searching its text. */
@@ -137,6 +142,30 @@ describe("resolving a board of the organization by id", () => {
 
       expect(elsewhere.code).toBe("dashboard_not_found");
       expect({ code: elsewhere.code, meta: elsewhere.meta }).toEqual({
+        code: missing.code,
+        meta: missing.meta,
+      });
+    });
+  });
+
+  describe("given a board of an organization the member is not in", () => {
+    /** @scenario "A board of an organization I am not a member of reads as not available" */
+    it("refuses at the door exactly as for a board that does not exist there", async () => {
+      const { board, caller } = await organization({ readable: [SHOP, OPS], member: false });
+      const id = await board({
+        projectId: BETA_PROJECT,
+        name: "Beta launch",
+        scope: "ORGANIZATION",
+      });
+
+      const there = await refusalOf(caller.resolve({ organizationId: BETA, dashboardId: id }));
+      const missing = await refusalOf(
+        caller.resolve({ organizationId: BETA, dashboardId: "board-never-made" }),
+      );
+
+      expect(there.code).toBe("permission_denied");
+      expect(there.text).not.toContain("Beta launch");
+      expect({ code: there.code, meta: there.meta }).toEqual({
         code: missing.code,
         meta: missing.meta,
       });
