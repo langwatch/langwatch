@@ -33,6 +33,7 @@ export function BoardProjectChip({
           variant="outline"
           size="sm"
           height={8}
+          maxWidth="full"
           paddingX={2.5}
           gap={1.5}
           borderRadius="lg"

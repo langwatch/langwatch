@@ -89,6 +89,7 @@ export function BoardScopeControl({
       <HStack
         as="span"
         flexShrink={0}
+        maxWidth="full"
         gap={1.5}
         borderRadius="lg"
         paddingX={2}

@@ -1,0 +1,309 @@
+/**
+ * A board's header in real Chromium, at the widths that used to break it: jsdom lays nothing out.
+ * @see modules/analytics/specs/dashboard-narrow-screens.feature
+ */
+
+import { BoardHeaderActionToken } from "@langwatch/analytics-client";
+import { UiHostServicesContextProvider } from "@langwatch/browser-host/capabilities";
+import { type UiLend, uiDeclarations } from "@langwatch/browser-host/declarations";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { Button, Text } from "@langwatch/design-system/primitives";
+import { Switch } from "@langwatch/design-system/switch";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { afterEach, describe, expect, it } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import { AddWidgetButton } from "../../elements/add-widget-button.tsx";
+import { BoardDataFromPicker, BoardDataSourceLabel } from "../board-data-source-label.tsx";
+import { BoardHeader } from "../board-header.tsx";
+import { BoardPage } from "../board-page.tsx";
+import { BoardPeriodControl } from "../board-period-control.tsx";
+import { BoardProjectChip } from "../board-project-chip.tsx";
+import { BoardScopeControl } from "../board-scope-control.tsx";
+
+afterEach(cleanup);
+
+const nothing = () => undefined;
+const NAME = "Is my agent recommending the right products?";
+const LONG_NAME = `${NAME} Weekly review for the storefront and support teams, all regions`;
+const NAMES = { project: "Storefront production", organization: "Acme Retail" };
+const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
+/** A title narrower than this breaks inside its words. */
+const READABLE_TITLE_PX = 120;
+/** Two 24px lines and the title button's border. */
+const TWO_LINES_PX = 51;
+
+type HeaderProps = ComponentProps<typeof BoardHeader>;
+type Board = Omit<HeaderProps, "name" | "description" | "pointer" | "periodControl">;
+
+const dataFromPicker = (
+  <BoardDataFromPicker
+    label={NAMES.project}
+    current={undefined}
+    currentKey={undefined}
+    groupsFor={() => []}
+    isOpen={false}
+    isSaving={false}
+    onOpenChange={nothing}
+    onPick={nothing}
+  />
+);
+const scopeControl = (props: Pick<ComponentProps<typeof BoardScopeControl>, "scope" | "lock">) => (
+  <BoardScopeControl {...props} names={NAMES} onPick={nothing} />
+);
+
+const EDITABLE: Board = {
+  scope: scopeControl({ scope: "PROJECT", lock: "none" }),
+  onRename: nothing,
+  onDescribe: nothing,
+  action: <AddWidgetButton onClick={nothing} />,
+};
+const READ_ONLY: Board = {
+  scope: scopeControl({ scope: "PROJECT", lock: "not-author" }),
+  action: null,
+};
+
+const BOARDS: readonly { kind: string; board: Board }[] = [
+  { kind: "an editable product board", board: EDITABLE },
+  { kind: "a read-only product board", board: READ_ONLY },
+  {
+    kind: "an editable organization board",
+    board: {
+      ...EDITABLE,
+      scope: scopeControl({ scope: "ORGANIZATION", lock: "none" }),
+      project: dataFromPicker,
+    },
+  },
+  {
+    kind: "a read-only organization board",
+    board: {
+      scope: scopeControl({ scope: "ORGANIZATION", lock: "guest" }),
+      action: null,
+      project: <BoardDataSourceLabel name={NAMES.project} />,
+    },
+  },
+  {
+    kind: "a shared board with the project chip",
+    board: {
+      ...READ_ONLY,
+      project: (
+        <BoardProjectChip
+          current={PROJECT}
+          ownerProject={PROJECT}
+          projects={[PROJECT]}
+          onPick={nothing}
+        />
+      ),
+    },
+  },
+  {
+    kind: "an editable From LangWatch board",
+    board: {
+      isFromLangWatch: true,
+      onRename: nothing,
+      onDescribe: nothing,
+      action: (
+        <>
+          <AddWidgetButton onClick={nothing} />
+          <Button size="sm">Use this template</Button>
+        </>
+      ),
+    },
+  },
+];
+const CASES = BOARDS.flatMap(({ kind, board }) => [
+  { kind, board, hasInsights: true, insights: "with the insights toggle" },
+  { kind, board, hasInsights: false, insights: "without the insights toggle" },
+]);
+
+/** Drawn as the insight module draws its toggle, which this package may not import. */
+function InsightsToggle() {
+  return (
+    <Switch size="sm" checked={false} inputProps={{ "aria-label": "Turn on daily insights" }}>
+      <Text as="span" textStyle="caption" fontWeight="normal" color="fg.muted">
+        Daily insights
+      </Text>
+    </Switch>
+  );
+}
+
+const INSIGHTS_LEND: UiLend = {
+  token: BoardHeaderActionToken,
+  load: () => Promise.resolve({ default: InsightsToggle }),
+};
+
+async function renderHeader({
+  board,
+  boardWidth,
+  windowWidth,
+  hasInsights,
+  name = NAME,
+}: {
+  board: Board;
+  boardWidth: number;
+  windowWidth: number;
+  hasInsights: boolean;
+  name?: string;
+}) {
+  await page.viewport(windowWidth, 800);
+  const lends = hasInsights ? [INSIGHTS_LEND] : [];
+  const services = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: nothing,
+    }),
+    declarations: uiDeclarations([{ name: "insight", installation: { capabilities: {}, lends } }]),
+  };
+  renderWithDesignSystem(
+    <UiHostServicesContextProvider value={services}>
+      <div data-testid="board" style={{ width: `${boardWidth}px` }}>
+        <BoardPage
+          header={
+            <BoardHeader
+              {...board}
+              name={name}
+              description="How often the agent's suggestions match what people buy."
+              pointer={{
+                boardKind: "dashboard",
+                boardId: "board-1",
+                boardPointerId: "board-1",
+                widgetCount: 2,
+              }}
+              periodControl={
+                <BoardPeriodControl
+                  range="30d"
+                  grain="auto"
+                  period={{ periodStart: 0, periodEnd: 2_592_000_000, granularitySeconds: 86_400 }}
+                  refresh="off"
+                  onRangeChange={nothing}
+                  onCustomChange={nothing}
+                  onGrainChange={nothing}
+                  onRefreshChange={nothing}
+                  onRefreshNow={nothing}
+                />
+              }
+            />
+          }
+        >
+          {null}
+        </BoardPage>
+      </div>
+    </UiHostServicesContextProvider>,
+  );
+  if (hasInsights) await screen.findByText("Daily insights");
+  const heading = screen.getByRole("heading", { level: 1 });
+  const title = heading.querySelector("button") ?? heading;
+  const titleText = heading.querySelector("span") ?? heading;
+  const controls = [
+    ...screen
+      .getByTestId("board")
+      .querySelectorAll("button, label, [data-scope], [aria-label^='Data from']"),
+  ].filter((element) => element !== title);
+  return { title, titleText, controls, content: screen.getByRole("region", { name: "Widgets" }) };
+}
+
+const rect = (element: Element) => element.getBoundingClientRect();
+/** Whether the line clamp hides part of the text. */
+const isShortened = (element: Element) => element.scrollHeight > element.clientHeight;
+const labelOf = (element: Element) => element.getAttribute("aria-label") ?? element.textContent;
+
+/** Every pair of elements that share pixels, by name; half a pixel is rounding. */
+function overlaps(elements: readonly Element[]) {
+  return elements.flatMap((first, index) =>
+    elements.slice(index + 1).flatMap((second) => {
+      const [a, b] = [rect(first), rect(second)];
+      const isApart =
+        a.right <= b.left + 0.5 ||
+        b.right <= a.left + 0.5 ||
+        a.bottom <= b.top + 0.5 ||
+        b.bottom <= a.top + 0.5;
+      return isApart ? [] : [`${labelOf(first)} / ${labelOf(second)}`];
+    }),
+  );
+}
+
+/** Every element that leaves the board's content column, by name. */
+function outside({ elements, content }: { elements: readonly Element[]; content: Element }) {
+  const column = rect(content);
+  return elements
+    .filter(
+      (element) =>
+        rect(element).left < column.left - 0.5 || rect(element).right > column.right + 0.5,
+    )
+    .map(labelOf);
+}
+
+function expectUsable({ title, controls, content }: Awaited<ReturnType<typeof renderHeader>>) {
+  expect(rect(title).width).toBeGreaterThanOrEqual(READABLE_TITLE_PX);
+  expect(rect(title).height).toBeLessThanOrEqual(TWO_LINES_PX);
+  expect(overlaps([title, ...controls])).toEqual([]);
+  expect(outside({ elements: [title, ...controls], content })).toEqual([]);
+}
+
+describe("given a board about 250px wide in a 1280px window", () => {
+  /** @scenario "The board header stays usable when the board is narrow" */
+  it.each(CASES)("keeps $kind usable $insights", async ({ board, hasInsights }) => {
+    expectUsable(await renderHeader({ board, hasInsights, boardWidth: 250, windowWidth: 1280 }));
+  });
+
+  describe("when the name is too long for two lines", () => {
+    /** @scenario "A long board name stays reachable when the header shortens it" */
+    it("opens the full name in the rename field for a reader who may rename", async () => {
+      const header = await renderHeader({
+        board: EDITABLE,
+        hasInsights: true,
+        boardWidth: 250,
+        windowWidth: 1280,
+        name: LONG_NAME,
+      });
+      expectUsable(header);
+      expect(isShortened(header.titleText)).toBe(true);
+
+      await userEvent.click(header.title);
+
+      expect(await screen.findByRole("textbox", { name: "Dashboard name" })).toHaveValue(LONG_NAME);
+    });
+
+    /** @scenario "A long board name stays reachable when the header shortens it" */
+    it("names the board in full on hover for any other reader", async () => {
+      const header = await renderHeader({
+        board: READ_ONLY,
+        hasInsights: true,
+        boardWidth: 250,
+        windowWidth: 1280,
+        name: LONG_NAME,
+      });
+
+      expectUsable(header);
+      expect(isShortened(header.titleText)).toBe(true);
+      expect(header.title).toHaveAttribute("title", LONG_NAME);
+    });
+  });
+});
+
+describe("given a board in a 390px wide window", () => {
+  /** @scenario "The board header stays usable on a 390px wide screen" */
+  it.each(CASES)("keeps $kind usable $insights", async ({ board, hasInsights }) => {
+    expectUsable(await renderHeader({ board, hasInsights, boardWidth: 390, windowWidth: 390 }));
+  });
+});
+
+describe("given a board at desktop width", () => {
+  /** @scenario "A wide board keeps its header on one line" */
+  it("keeps the title and the actions on one line, the actions at the right edge", async () => {
+    const { title, content } = await renderHeader({
+      board: EDITABLE,
+      hasInsights: true,
+      boardWidth: 1040,
+      windowWidth: 1280,
+    });
+    const addWidget = rect(screen.getByRole("button", { name: "Add a widget" }));
+    const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
+
+    expect(rect(title).left).toBeCloseTo(rect(content).left, 0);
+    expect(Math.abs(middle(rect(title)) - middle(addWidget))).toBeLessThan(2);
+    expect(addWidget.right).toBeCloseTo(rect(content).right, 0);
+  });
+});

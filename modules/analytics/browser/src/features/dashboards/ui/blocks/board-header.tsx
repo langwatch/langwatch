@@ -46,13 +46,15 @@ export function BoardHeader({
 }) {
   return (
     <VStack align="stretch" gap={2} marginBottom={5}>
-      <HStack gap={3}>
-        <HStack columnGap={2.5} rowGap={1} flex={1} minWidth={0} flexWrap="wrap">
+      {/* The title asks for 200px: beside less than that, the actions drop to a line of their own.
+          Wrapping follows the board's width, which a docked Langy panel narrows. */}
+      <HStack columnGap={3} rowGap={2} flexWrap="wrap">
+        <HStack columnGap={2.5} rowGap={1} flex="1 1 200px" minWidth={0} flexWrap="wrap">
           <BoardTitle name={name} onRename={onRename} />
           {isFromLangWatch && <FromLangWatchBadge />}
           {scope}
         </HStack>
-        <HStack flexShrink={0} gap={2}>
+        <HStack flexShrink={0} gap={2} maxWidth="full" flexWrap="wrap">
           {pointer && <LentBoardActions boardName={name} {...pointer} />}
           {action}
         </HStack>
@@ -138,17 +140,18 @@ function BoardTitle({ name, onRename }: { name: string; onRename?: (name: string
 
   if (!onRename) {
     return (
-      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact">
+      <Heading as="h1" lineClamp={2} textStyle="pageTitleCompact" title={name}>
         {name}
       </Heading>
     );
   }
 
   return (
-    <Heading as="h1" textStyle="pageTitleCompact">
+    <Heading as="h1" textStyle="pageTitleCompact" minWidth={0}>
       <Button
         variant="plain"
         height="auto"
+        maxWidth="full"
         paddingX={0}
         fontSize="inherit"
         fontWeight="inherit"
