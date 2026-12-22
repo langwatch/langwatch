@@ -5,8 +5,13 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.rerun_run_plan_response_200_items_item import RerunRunPlanResponse200ItemsItem
+    from ..models.rerun_run_plan_response_200_shadowed_evaluators_item import (
+        RerunRunPlanResponse200ShadowedEvaluatorsItem,
+    )
     from ..models.rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 
 
@@ -27,6 +32,9 @@ class RerunRunPlanResponse200:
         plan_name (str): The name that plan answers to.
         created (bool): True when this run created the plan, false when it joined a plan already there.
         platform_url (str): Where to watch this run in the LangWatch platform.
+        shadowed_evaluators (list[RerunRunPlanResponse200ShadowedEvaluatorsItem] | Unset): Plan evaluators a test suite
+            in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or
+            drop the evaluator from the plan to change it. Absent on servers that predate it.
     """
 
     scheduled: bool
@@ -39,6 +47,7 @@ class RerunRunPlanResponse200:
     plan_name: str
     created: bool
     platform_url: str
+    shadowed_evaluators: list[RerunRunPlanResponse200ShadowedEvaluatorsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         scheduled = self.scheduled
@@ -64,6 +73,13 @@ class RerunRunPlanResponse200:
 
         platform_url = self.platform_url
 
+        shadowed_evaluators: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.shadowed_evaluators, Unset):
+            shadowed_evaluators = []
+            for shadowed_evaluators_item_data in self.shadowed_evaluators:
+                shadowed_evaluators_item = shadowed_evaluators_item_data.to_dict()
+                shadowed_evaluators.append(shadowed_evaluators_item)
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -80,12 +96,17 @@ class RerunRunPlanResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if shadowed_evaluators is not UNSET:
+            field_dict["shadowedEvaluators"] = shadowed_evaluators
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.rerun_run_plan_response_200_items_item import RerunRunPlanResponse200ItemsItem
+        from ..models.rerun_run_plan_response_200_shadowed_evaluators_item import (
+            RerunRunPlanResponse200ShadowedEvaluatorsItem,
+        )
         from ..models.rerun_run_plan_response_200_skipped_archived import RerunRunPlanResponse200SkippedArchived
 
         d = dict(src_dict)
@@ -114,6 +135,17 @@ class RerunRunPlanResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        _shadowed_evaluators = d.pop("shadowedEvaluators", UNSET)
+        shadowed_evaluators: list[RerunRunPlanResponse200ShadowedEvaluatorsItem] | Unset = UNSET
+        if _shadowed_evaluators is not UNSET:
+            shadowed_evaluators = []
+            for shadowed_evaluators_item_data in _shadowed_evaluators:
+                shadowed_evaluators_item = RerunRunPlanResponse200ShadowedEvaluatorsItem.from_dict(
+                    shadowed_evaluators_item_data
+                )
+
+                shadowed_evaluators.append(shadowed_evaluators_item)
+
         rerun_run_plan_response_200 = cls(
             scheduled=scheduled,
             batch_run_id=batch_run_id,
@@ -125,6 +157,7 @@ class RerunRunPlanResponse200:
             plan_name=plan_name,
             created=created,
             platform_url=platform_url,
+            shadowed_evaluators=shadowed_evaluators,
         )
 
         return rerun_run_plan_response_200

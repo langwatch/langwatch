@@ -118,3 +118,9 @@ Feature: Start an online evaluation from templates
     When a member clicks the "Prompt injection" card
     Then the editor opens with its name, level, query and judge filled in
     And saving it creates an evaluator that records the template
+
+  @unit
+  Scenario: No default judge model is one its provider retired
+    Given the provider retired openai/gpt-5-mini and openai/gpt-5-nano
+    When a template, the editor or a built-in evaluator picks its default model
+    Then the model is a current one, openai/gpt-6-luna

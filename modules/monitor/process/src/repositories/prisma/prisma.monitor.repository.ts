@@ -64,11 +64,11 @@ const guardrailSelect = {
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
-/** Switching a monitor on clears a pause it recorded itself. */
+/** Switching a monitor on or off by hand replaces a pause it recorded itself. */
 const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
 
-function clearedWhenEnabled(enabled: boolean | undefined) {
-  return enabled === true ? NOT_AUTO_PAUSED : {};
+function clearedWhenSwitched(enabled: boolean | undefined) {
+  return enabled === undefined ? {} : NOT_AUTO_PAUSED;
 }
 
 function mapMonitor(row: unknown): Monitor {
@@ -247,6 +247,8 @@ export class PrismaMonitorRepository
         enabled: true,
         level: { not: "batch" },
       },
+      // The gateway runs an evaluator's first monitor; a fixed order keeps it the same one.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: guardrailSelect,
     });
 
@@ -313,7 +315,7 @@ export class PrismaMonitorRepository
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
-        data: { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) },
+        data: { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) },
       }),
     );
   }
@@ -446,7 +448,7 @@ export class PrismaMonitorRepository
           mappings: input.mappings as Prisma.InputJsonValue,
           sample: input.sample,
           ...(input.enabled !== undefined
-            ? { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }
+            ? { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) }
             : {}),
           executionMode: input.executionMode,
           ...(input.evaluatorId !== undefined ? { evaluatorId: input.evaluatorId } : {}),
@@ -507,7 +509,7 @@ export class PrismaMonitorRepository
       sample: input.sample,
       enabled: input.enabled,
       executionMode: input.executionMode,
-      ...clearedWhenEnabled(input.enabled),
+      ...clearedWhenSwitched(input.enabled),
     };
 
     const row = await this.prisma.monitor.upsert({

@@ -132,6 +132,34 @@ describe("an evaluator paired with its own result", () => {
     });
   });
 
+  describe("when each of two evaluators is paired in its own brackets", () => {
+    it("matches only when each evaluator holds its own result", () => {
+      expect(
+        traceQueryEvaluation.traceMatchesQuery(
+          "(evaluator:X AND evaluatorVerdict:pass) AND (evaluator:Y AND evaluatorVerdict:fail)",
+          xPassedYFailed,
+        ),
+      ).toBe(true);
+      expect(
+        traceQueryEvaluation.traceMatchesQuery(
+          "(evaluator:X AND evaluatorVerdict:fail) AND (evaluator:Y AND evaluatorVerdict:pass)",
+          xPassedYFailed,
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe("when the evaluator id carries a slash", () => {
+    const slashed = traceWith([makeEval({ evaluatorId: "langevals/llm_boolean", passed: false })]);
+
+    it.each([
+      ["evaluator:langevals/llm_boolean AND evaluatorVerdict:fail", true],
+      ["evaluator:langevals/llm_boolean AND evaluatorVerdict:pass", false],
+    ])("reads %s as that evaluator", (query, expected) => {
+      expect(traceQueryEvaluation.traceMatchesQuery(query, slashed)).toBe(expected);
+    });
+  });
+
   describe("when two evaluators are named in one conjunction", () => {
     it.each([
       "evaluator:X AND evaluator:Y AND evaluatorVerdict:fail",

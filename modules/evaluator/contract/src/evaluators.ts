@@ -84,6 +84,22 @@ export function piiEntitySwitchesOf(saved: unknown): Record<string, boolean> {
 }
 
 /**
+ * A saved check's settings as an editor opens them: a PII check's entity switches read by
+ * {@link piiEntitySwitchesOf}, so the editor shows and saves the switches its checks run with.
+ */
+export function savedSettingsForEditing({
+  evaluatorType,
+  settings,
+}: {
+  evaluatorType: string | undefined;
+  settings: Record<string, unknown> | null | undefined;
+}): Record<string, unknown> {
+  const saved = settings ?? {};
+  if (evaluatorType !== PII_DETECTION_EVALUATOR) return saved;
+  return { ...saved, entities: piiEntitySwitchesOf(saved.entities) };
+}
+
+/**
  * The prompt-driven LLM judges: they answer a free-form question about the
  * content, so by default they read the whole trace or thread, tool calls and
  * results included, rather than its first input and last output.

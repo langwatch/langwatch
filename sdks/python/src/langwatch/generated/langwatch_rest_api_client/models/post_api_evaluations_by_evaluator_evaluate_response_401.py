@@ -25,11 +25,13 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse401:
         kind (str | Unset): Stable failure code, on the failures that carry one
         meta (PostApiEvaluationsByEvaluatorEvaluateResponse401Meta | Unset): What the code needs to be acted on, such as
             the missing field
+        retryable (bool | Unset): True when the same call can simply be sent again
     """
 
     error: str
     kind: str | Unset = UNSET
     meta: PostApiEvaluationsByEvaluatorEvaluateResponse401Meta | Unset = UNSET
+    retryable: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -40,6 +42,8 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse401:
         meta: dict[str, Any] | Unset = UNSET
         if not isinstance(self.meta, Unset):
             meta = self.meta.to_dict()
+
+        retryable = self.retryable
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -52,6 +56,8 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse401:
             field_dict["kind"] = kind
         if meta is not UNSET:
             field_dict["meta"] = meta
+        if retryable is not UNSET:
+            field_dict["retryable"] = retryable
 
         return field_dict
 
@@ -73,10 +79,13 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse401:
         else:
             meta = PostApiEvaluationsByEvaluatorEvaluateResponse401Meta.from_dict(_meta)
 
+        retryable = d.pop("retryable", UNSET)
+
         post_api_evaluations_by_evaluator_evaluate_response_401 = cls(
             error=error,
             kind=kind,
             meta=meta,
+            retryable=retryable,
         )
 
         post_api_evaluations_by_evaluator_evaluate_response_401.additional_properties = d

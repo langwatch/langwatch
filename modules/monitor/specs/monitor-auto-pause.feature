@@ -36,6 +36,25 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When the user enables it again
     Then the monitor no longer records a pause reason or time
 
+  @unit
+  Scenario: Saving the settings of a paused monitor turns it back on
+    Given a monitor that paused itself
+    When the user saves its settings in the editor without naming whether it is on
+    Then the monitor is enabled again
+    And it no longer records a pause reason or time
+
+  @unit
+  Scenario: Saving the settings of a monitor turned off by hand keeps it off
+    Given a monitor the user turned off
+    When the user saves its settings in the editor
+    Then the monitor stays disabled
+
+  @unit
+  Scenario: A partial update of a paused monitor keeps it paused
+    Given a monitor that paused itself
+    When an API client changes only its name
+    Then the monitor stays disabled with its pause reason
+
   @integration
   Scenario: The pause reason is stored on the monitor row
     Given a monitor row in Postgres at revision R
@@ -54,3 +73,10 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     Given a monitor that paused itself
     When the online evaluations list renders
     Then its row shows a "Paused automatically" badge whose tooltip carries the reason
+
+  @integration
+  Scenario: The online evaluation page says why it paused and offers to turn it back on
+    Given a monitor that paused itself
+    When its results page renders
+    Then it shows that the evaluation paused itself, with the reason
+    And a button turns the evaluation back on
