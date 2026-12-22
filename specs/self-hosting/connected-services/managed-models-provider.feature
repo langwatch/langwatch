@@ -200,6 +200,20 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
     Then it is forwarded to the LangWatch gateway's Decisions route as model "langwatch/evals-preview"
 
   @unit
+  Scenario Outline: The install refuses a retry key on a LangWatch model call it would forward
+    Given the virtual key holds the "langwatch" provider
+    When a <route> call for model "langwatch/evals-preview" arrives with an Idempotency-Key
+    Then the install refuses it with "operation_unsupported"
+    And nothing is sent to LangWatch, so a retry is never charged twice
+
+    Examples:
+      | route            |
+      | System One       |
+      | Decisions        |
+      | chat completions |
+      | Responses        |
+
+  @unit
   Scenario: Without the langwatch provider a System One call stays on the install
     Given the virtual key holds no "langwatch" provider
     When a System One call for model "langwatch/instant-preview" arrives at the self-hosted gateway

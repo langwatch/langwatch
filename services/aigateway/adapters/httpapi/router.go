@@ -309,6 +309,12 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -420,6 +426,12 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
 			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
+		}
+		if app.ForwardsLangWatchModel(bundle, model) {
+			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
+				writeError(deps.Logger, w, r.Context(), err)
+				return
+			}
 		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)

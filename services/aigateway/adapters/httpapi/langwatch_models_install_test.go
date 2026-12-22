@@ -71,13 +71,34 @@ func TestSystemOne_InstallKeyWithoutLangWatchSlot_StaysOnTheModelsDoor(t *testin
 	assert.Zero(t, provider.count())
 }
 
-// @scenario "The install's System One call for a LangWatch model is forwarded to LangWatch"
-func TestSystemOne_InstallForward_RefusesAnIdempotencyKey(t *testing.T) {
+// @scenario "The install refuses a retry key on a LangWatch model call it would forward"
+func TestInstallForward_RefusesAnIdempotencyKeyOnEveryRoute(t *testing.T) {
+	const schema = `"response_format":{"type":"json_schema","json_schema":{"name":"v","schema":{"type":"object"}}}`
+	for _, tc := range []struct{ name, path, body string }{
+		{name: "System One", path: "/v1/systemone", body: systemOneBody},
+		{name: "Decisions", path: "/v1/decisions", body: `{"model":"langwatch/evals-preview","input":"Thanks!","questions":[{"type":"predicate","name":"polite","instructions":"Is it polite?"}]}`},
+		{name: "chat completions", path: "/v1/chat/completions", body: `{"model":"langwatch/evals-preview","messages":[{"role":"user","content":"Thanks!"}],` + schema + `}`},
+		{name: "Responses", path: "/v1/responses", body: `{"model":"langwatch/evals-preview","input":"Thanks!","text":{"format":{"type":"json_schema","name":"v","schema":{"type":"object"}}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			provider := &countingProvider{}
+			router := lwModelsRouter(lwModelsSetup{bundle: installBundle(true), hosted: ok200(), provider: provider})
+
+			rec := lwCall(router, http.MethodPost, tc.path, tc.body, "Idempotency-Key", "retry-1")
+
+			assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+			assert.Zero(t, provider.count(), "a retry would be charged again, so nothing is sent")
+		})
+	}
+}
+
+// @scenario "The install refuses a retry key on a LangWatch model call it would forward"
+func TestInstallForward_ProviderModelKeepsItsIdempotencyKey(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: installBundle(true), hosted: ok200(), provider: provider})
 
-	rec := lwCall(router, http.MethodPost, "/v1/systemone", systemOneBody, "Idempotency-Key", "retry-1")
+	rec := lwCall(router, http.MethodPost, "/v1/chat/completions",
+		`{"model":"langwatch/gpt-5-mini","messages":[{"role":"user","content":"hi"}]}`, "Idempotency-Key", "retry-1")
 
-	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
-	assert.Zero(t, provider.count(), "a retry would be charged again, so nothing is sent")
+	assert.NotEqual(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
 }

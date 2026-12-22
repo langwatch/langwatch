@@ -194,6 +194,8 @@ curl https://<your-gateway>/v1/systemone \
   -d '{"model": "langwatch/instant-preview", "text": "Thanks so much for your help!", "questions": [{"id": "q1", "kind": "yes_no", "question": "Is the reply polite?"}]}'
 ```
 
+On chat and Responses these models only answer to a JSON schema: send `response_format` with a `json_schema` on chat, or `text.format` on Responses. Without one the call answers `400 json_schema_required`, and an `Idempotency-Key` is refused with `400 operation_unsupported` before the call leaves your install. See [From any OpenAI client](/ai-gateway/langwatch-models#from-any-openai-client) for the shapes.
+
 These calls are paid by your license's contract and stop at its cap like every other hosted call. PII Redaction 1 is not reached this way: it runs in your own cluster. An install older than this release cannot reach them: it sends them to LangWatch without their prefix on chat and Responses, and asks its own install on System One and Decisions. Upgrade to use them.
 
 ## Air-gapped installs and existing licenses
