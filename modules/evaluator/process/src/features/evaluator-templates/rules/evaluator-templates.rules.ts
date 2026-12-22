@@ -7,7 +7,7 @@ import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 
 import {
   askedForPersonTemplate,
-  callerFrustrationTemplate,
+  userFrustrationTemplate,
   readBackBeforeActingTemplate,
   taskResolvedTemplate,
 } from "./conversation-templates.rules.ts";
@@ -26,21 +26,22 @@ import {
   unjustifiedRefusalTemplate,
 } from "./trace-templates.rules.ts";
 
+/** What most teams look for first leads; checks for one kind of agent come last. */
 export const EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
+  promptInjectionTemplate,
+  claimsNotInSourcesTemplate,
+  userFrustrationTemplate,
   taskResolvedTemplate,
-  callerFrustrationTemplate,
-  readBackBeforeActingTemplate,
-  askedForPersonTemplate,
-  confirmationCodeMatchesTemplate,
+  requiredToolCalledTemplate,
+  harmfulContentTemplate,
   falseSuccessClaimTemplate,
   unjustifiedRefusalTemplate,
-  claimsNotInSourcesTemplate,
-  promptInjectionTemplate,
-  harmfulContentTemplate,
+  askedForPersonTemplate,
   secretsInRepliesTemplate,
   toolLoopTemplate,
-  requiredToolCalledTemplate,
+  readBackBeforeActingTemplate,
   toolArgumentLimitTemplate,
+  confirmationCodeMatchesTemplate,
 ];
 
 /** The shipped template with this id, if any. */

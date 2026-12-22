@@ -63,6 +63,11 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 
 export type EngineBadge = { name: string; palette: string };
 
+/** One engine's badge, as every screen names and colours it. */
+export function engineBadgeOfKind(kind: EvaluatorEngineKind): EngineBadge {
+  return { name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
 const TOPIC_CLUSTERING_BADGE: EngineBadge = { name: "Topic clustering", palette: "cyan" };
 

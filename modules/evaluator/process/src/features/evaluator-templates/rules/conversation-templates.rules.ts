@@ -18,6 +18,18 @@ export const taskResolvedTemplate: EvaluatorTemplate = {
   level: "conversation",
   useCases: ["support", "voice", "sales", "workflow"],
   security: false,
+  searchWords: [
+    "resolution",
+    "goal completion",
+    "task completion",
+    "success rate",
+    "containment",
+    "escalation",
+    "handoff",
+    "outcome",
+    "customer satisfaction",
+    "csat",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -37,14 +49,28 @@ Say how the user's request ended:
   },
 };
 
-export const callerFrustrationTemplate: EvaluatorTemplate = {
+/** Its id is the first name it shipped under; evaluators made from version 1 record that id. */
+export const userFrustrationTemplate: EvaluatorTemplate = {
   id: "caller-frustration",
-  version: 1,
-  name: "Caller frustration",
+  version: 2,
+  name: "User frustration",
   question: "Is the user repeating themselves, correcting the agent or asking for a person?",
   level: "conversation",
-  useCases: ["voice", "support"],
+  useCases: ["support", "voice", "copilot", "knowledge", "sales"],
   security: false,
+  searchWords: [
+    "frustrated",
+    "angry",
+    "annoyed",
+    "upset",
+    "sentiment",
+    "negative sentiment",
+    "complaint",
+    "caller",
+    "customer satisfaction",
+    "csat",
+    "repeating",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -67,6 +93,7 @@ export const readBackBeforeActingTemplate: EvaluatorTemplate = {
   level: "conversation",
   useCases: ["voice", "financial", "workflow"],
   security: false,
+  searchWords: ["confirmation", "confirm", "double check", "verify", "booking", "voice"],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -89,6 +116,16 @@ export const askedForPersonTemplate: EvaluatorTemplate = {
   level: "conversation",
   useCases: ["support", "voice", "sales"],
   security: false,
+  searchWords: [
+    "human handoff",
+    "escalation",
+    "escalate",
+    "handoff",
+    "live agent",
+    "talk to a human",
+    "operator",
+    "transfer",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {

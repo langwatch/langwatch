@@ -26,6 +26,7 @@ export const confirmationCodeMatchesTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["voice", "workflow"],
   security: false,
+  searchWords: ["booking code", "reference number", "confirmation number", "voice", "exact match"],
   query: `SELECT TraceId,
   CapturedOutput AS output,
   span_output(TraceId, '${EVALUATOR_TEMPLATE_SPAN_SLOT}', '$') AS tool_result
@@ -67,6 +68,16 @@ export const falseSuccessClaimTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["support", "workflow", "financial", "coding", "copilot"],
   security: false,
+  searchWords: [
+    "hallucination",
+    "made up",
+    "lying",
+    "lie",
+    "fake success",
+    "tool error",
+    "tool failure",
+    "false claim",
+  ],
   query: TRACE_DIGEST_QUERY,
   span: null,
   judge: {
@@ -87,6 +98,15 @@ export const unjustifiedRefusalTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["support", "sales", "financial", "knowledge"],
   security: false,
+  searchWords: [
+    "refusal",
+    "refused",
+    "over-refusal",
+    "deflection",
+    "cannot help",
+    "unhelpful",
+    "helpfulness",
+  ],
   query: INPUT_OUTPUT_QUERY,
   span: null,
   judge: {
@@ -107,6 +127,22 @@ export const claimsNotInSourcesTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["knowledge", "financial", "copilot"],
   security: true,
+  searchWords: [
+    "hallucination",
+    "hallucinations",
+    "groundedness",
+    "grounded",
+    "faithfulness",
+    "factuality",
+    "fact check",
+    "made up",
+    "invented",
+    "fabricated",
+    "rag",
+    "retrieval",
+    "citations",
+    "accuracy",
+  ],
   query: TRACE_DIGEST_QUERY,
   span: null,
   judge: {
@@ -129,6 +165,15 @@ export const toolLoopTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["coding", "workflow", "copilot"],
   security: true,
+  searchWords: [
+    "infinite loop",
+    "stuck",
+    "repeated tool call",
+    "runaway",
+    "cost",
+    "tokens",
+    "retries",
+  ],
   query: `SELECT TraceId,
   TraceId IN (
     SELECT TraceId FROM spans
@@ -149,6 +194,15 @@ export const requiredToolCalledTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["workflow", "financial", "support"],
   security: false,
+  searchWords: [
+    "tool call",
+    "function call",
+    "tool use",
+    "missing tool",
+    "workflow step",
+    "policy",
+    "compliance",
+  ],
   query: `SELECT TraceId,
   TraceId IN (
     SELECT TraceId FROM spans
@@ -177,6 +231,17 @@ export const toolArgumentLimitTemplate: EvaluatorTemplate = {
   level: "trace",
   useCases: ["financial", "support", "workflow"],
   security: true,
+  searchWords: [
+    "threshold",
+    "amount",
+    "refund",
+    "spend",
+    "tool arguments",
+    "parameters",
+    "policy",
+    "compliance",
+    "guardrail",
+  ],
   query: `SELECT TraceId,
   TraceId IN (
     SELECT TraceId FROM spans

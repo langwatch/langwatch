@@ -65,13 +65,40 @@ describe("the shipped evaluator templates", () => {
   });
 
   /** @scenario "The conversation-level templates ship" */
-  it("ships Task resolved and Caller frustration at conversation level", () => {
-    for (const name of ["Task resolved", "Caller frustration"]) {
+  it("ships Task resolved and User frustration at conversation level", () => {
+    for (const name of ["Task resolved", "User frustration"]) {
       const template = EVALUATOR_TEMPLATES.find((candidate) => candidate.name === name);
       expect(template?.level).toBe("conversation");
       expect(template?.query).toContain("conversation(ConversationId) AS conversation");
       expect(template?.query).toContain("FROM conversations");
     }
+  });
+
+  /** @scenario "The gallery leads with what most teams look for" */
+  it("lists the common checks first and the niche voice check last", () => {
+    expect(EVALUATOR_TEMPLATES.slice(0, 5).map((template) => template.name)).toEqual([
+      "Prompt injection",
+      "Claims not in the sources",
+      "User frustration",
+      "Task resolved",
+      "Required tool called",
+    ]);
+    expect(EVALUATOR_TEMPLATES.at(-1)?.name).toBe("Confirmation code matches");
+  });
+
+  /** @scenario "Every template carries the words people search for" */
+  it("carries search words beyond its name and question", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      const said = `${template.name} ${template.question}`.toLowerCase();
+      const unsaid = template.searchWords.filter((word) => !said.includes(word.toLowerCase()));
+      expect(unsaid.length, template.id).toBeGreaterThan(0);
+    }
+    const claims = templateOf("claims-not-in-sources").searchWords;
+    for (const word of ["hallucination", "groundedness", "faithfulness"]) {
+      expect(claims).toContain(word);
+    }
+    expect(templateOf("prompt-injection").searchWords).toContain("jailbreak");
+    expect(templateOf("harmful-content").searchWords).toContain("toxicity");
   });
 
   /** @scenario "The safety templates judge on the decision model" */

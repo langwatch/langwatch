@@ -1,10 +1,10 @@
 Feature: Start an online evaluation from templates
   Behind release_online_evaluations_editor, New online evaluation opens on Templates: a gallery of
-  evaluator templates grouped by use case, with a Security section. Ticking several and pressing
-  Turn on creates one evaluator and one online evaluation per template, with the defaults: every
-  match and a 1 USD daily cap each. A template whose query names a span is filled with the one
-  span name the project has sent in the last 7 days; with none or several, it opens in the
-  editor to pick one. Clicking a card opens it in the editor, unsaved. ADR-265.
+  evaluator templates grouped by use case, Security among them. Clicking a card opens it in the
+  editor, unsaved, so the member sees what it does before turning it on; "Skip, build your own"
+  opens the empty editor. The API's Turn on creates one evaluator and one online evaluation per
+  template, with the defaults: every match and a 1 USD daily cap each. A template whose query
+  names a span is filled with the one span name the project has sent in the last 7 days. ADR-265.
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -12,7 +12,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: Turn on creates an evaluator and an online evaluation per template
     Given a member with evaluations:create
-    When they turn on "Task resolved", "Caller frustration" and "Prompt injection" at once
+    When they turn on "Task resolved", "User frustration" and "Prompt injection" at once
     Then three evaluators are created, each carrying its template id and version
     And three enabled online evaluations are created, each running its evaluator
     And each one runs on every match with a 1 USD daily cap at the template's level
@@ -85,9 +85,9 @@ Feature: Start an online evaluation from templates
     And with none or several it opens in the editor instead
 
   @integration
-  Scenario: The gallery lists templates by use case and Security
+  Scenario: The gallery lists templates by use case, Security among them
     When a member opens New online evaluation
-    Then the Templates tab lists the use cases and Security
+    Then the rail lists All templates, then each use case and Security in one list, each with an icon
     And picking a use case shows its templates with their engine, level and result
 
   @integration
@@ -96,28 +96,34 @@ Feature: Start an online evaluation from templates
     Then the templates whose name or question mention it are listed from every use case
 
   @integration
-  Scenario: Ticking templates and pressing Turn on turns them all on
-    When a member ticks "Task resolved" and "Caller frustration" and presses Turn on
-    Then both are turned on in one request
-    And the list of online evaluations opens with a notice naming how many went live
+  Scenario: Searching finds a template by a word it does not show
+    When a member types "hall" in the template search
+    Then "Claims not in the sources" and "False success claim" are listed, found by "hallucination"
+    And typing "jailbreak" lists "Prompt injection"
 
   @integration
-  Scenario: A failed Turn on keeps the selection and says why
-    When Turn on is refused
-    Then the selection stays ticked
-    And the reason is shown
+  Scenario: A search no template matches offers to build your own
+    When a member types a word no template carries
+    Then no card is listed
+    And the page offers to build your own
 
   @integration
-  Scenario: A ticked template that needs an ambiguous span opens in the editor
-    Given the project sent two tool span names in the last 7 days
-    When a member ticks "Confirmation code matches" and presses Turn on
-    Then the editor opens with the template filled in and the span left to pick
+  Scenario: Skip, build your own opens the empty editor
+    When a member presses "Skip, build your own" in the header
+    Then the editor opens with no template
+    And the gallery shows no tabs, no checkboxes and no Turn on
 
   @integration
   Scenario: Clicking a template card opens it in the editor unsaved
-    When a member clicks the "Prompt injection" card
+    When a member clicks anywhere on the "Prompt injection" card
     Then the editor opens with its name, level, query and judge filled in
+    And nothing is turned on until they save it there
     And saving it creates an evaluator that records the template
+
+  @integration
+  Scenario: Clicking a template that needs a span asks for the span in the editor
+    When a member clicks the "Confirmation code matches" card
+    Then the editor opens with the template filled in and the span left to pick
 
   @unit
   Scenario: No default judge model is one its provider retired

@@ -136,9 +136,14 @@ describe("turning evaluator templates on over REST", () => {
       ]);
       const evaluators = await evaluatorsOf();
       expect(evaluators).toHaveLength(3);
+      const shippedVersions: Record<string, number> = {
+        "task-resolved": 1,
+        "caller-frustration": 2,
+        "prompt-injection": 1,
+      };
       for (const evaluator of evaluators) {
         expect(evaluator.templateId).toEqual(expect.any(String));
-        expect(evaluator.templateVersion).toBe(1);
+        expect(evaluator.templateVersion).toBe(shippedVersions[evaluator.templateId ?? ""]);
       }
       const monitors = await api.repository.findAll({ projectId: TEST_PROJECT.id });
       expect(monitors).toHaveLength(3);

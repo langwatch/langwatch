@@ -15,8 +15,21 @@ Feature: Evaluator templates
   @unit
   Scenario: The conversation-level templates ship
     When the shipped templates are listed
-    Then "Task resolved" and "Caller frustration" are there at conversation level
+    Then "Task resolved" and "User frustration" are there at conversation level
     And both read the whole conversation
+
+  @unit
+  Scenario: The gallery leads with what most teams look for
+    When the shipped templates are listed
+    Then "Prompt injection", "Claims not in the sources", "User frustration", "Task resolved" and "Required tool called" come first
+    And "Confirmation code matches" comes last
+
+  @unit
+  Scenario: Every template carries the words people search for
+    When the shipped templates are listed
+    Then each one carries search words its name and question do not say
+    And "Claims not in the sources" is found by "hallucination", "groundedness" and "faithfulness"
+    And "Prompt injection" is found by "jailbreak" and "Harmful content" by "toxicity"
 
   @unit
   Scenario: The safety templates judge on the decision model

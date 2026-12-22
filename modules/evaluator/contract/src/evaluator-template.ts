@@ -101,6 +101,8 @@ const evaluatorTemplateSchemaDefinition = z
     useCases: z.array(evaluatorTemplateUseCaseSchema),
     /** Listed in the gallery's Security section too. */
     security: z.boolean(),
+    /** Words people search for that the name and question do not say: hallucination, PII. */
+    searchWords: z.array(z.string().min(1).max(40)).max(30),
     /** The LangWatchQL statement; a span the template names is the span slot. */
     query: z.string().min(1),
     /** What the span slot needs, when the query holds it. */

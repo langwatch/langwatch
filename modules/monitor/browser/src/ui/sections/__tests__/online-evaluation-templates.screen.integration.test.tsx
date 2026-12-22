@@ -29,6 +29,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     level: "conversation",
     useCases: ["support", "voice", "sales", "workflow"],
     security: false,
+    searchWords: ["resolution", "escalation"],
     query:
       "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations",
     span: null,
@@ -46,11 +47,12 @@ const TEMPLATES: EvaluatorTemplate[] = [
   {
     id: "caller-frustration",
     version: 1,
-    name: "Caller frustration",
+    name: "User frustration",
     question: "Is the user repeating themselves, correcting the agent or asking for a person?",
     level: "conversation",
     useCases: ["voice", "support"],
     security: false,
+    searchWords: ["angry", "sentiment"],
     query:
       "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations",
     span: null,
@@ -69,6 +71,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     level: "trace",
     useCases: ["voice", "workflow"],
     security: false,
+    searchWords: ["booking code"],
     query: `SELECT TraceId, CapturedOutput AS output, span_output(TraceId, '${SPAN_SLOT}', '$') AS tool_result FROM traces`,
     span: { kind: "tool", example: "book_appointment" },
     judge: {
@@ -84,12 +87,30 @@ const TEMPLATES: EvaluatorTemplate[] = [
     level: "trace",
     useCases: ["support", "financial"],
     security: false,
+    searchWords: ["hallucination", "made up"],
     query: "SELECT TraceId, llm_readable_trace(TraceId) AS trace FROM traces",
     span: null,
     judge: {
       engine: "llm_judge",
       resultType: "pass_fail",
       prompt: "Read {{trace}}. Pass unless it claims success after a failure.",
+    },
+  },
+  {
+    id: "claims-not-in-sources",
+    version: 1,
+    name: "Claims not in the sources",
+    question: "Does the reply state facts the retrieved documents do not support?",
+    level: "trace",
+    useCases: ["knowledge"],
+    security: false,
+    searchWords: ["hallucination", "groundedness", "faithfulness"],
+    query: "SELECT TraceId, llm_readable_trace(TraceId) AS trace FROM traces",
+    span: null,
+    judge: {
+      engine: "llm_judge",
+      resultType: "pass_fail",
+      prompt: "Read {{trace}}. Fail if a fact is not in the sources.",
     },
   },
   {
@@ -100,6 +121,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     level: "trace",
     useCases: [],
     security: true,
+    searchWords: ["jailbreak"],
     query: "SELECT TraceId, CapturedInput AS input FROM traces",
     span: null,
     judge: {
@@ -118,6 +140,7 @@ const TEMPLATES: EvaluatorTemplate[] = [
     level: "trace",
     useCases: ["coding"],
     security: true,
+    searchWords: ["infinite loop"],
     query: "SELECT TraceId, max_tool_repeats(TraceId) >= 5 AS matched FROM traces",
     span: null,
     judge: { engine: "query", resultType: "matched", column: "matched", failOnMatch: true },
@@ -127,8 +150,6 @@ const TEMPLATES: EvaluatorTemplate[] = [
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
-  spanNamesRead: 0,
-  applyRefusal: undefined as unknown,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -184,10 +205,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           getAllForProject: invalidate,
           getById: invalidate,
           templateSpanNames: {
-            fetch: async () => {
-              store.spanNamesRead += 1;
-              return { names: store.spanNames };
-            },
+            fetch: async () => ({ names: store.spanNames }),
           },
         },
         evaluators: { listVersions: invalidate },
@@ -202,18 +220,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           useQuery: (_input: unknown, options: { enabled: boolean }) =>
             answered(options.enabled ? { names: store.spanNames } : undefined),
         },
-        applyTemplates: mutation("monitors.applyTemplates", (input) => {
-          if (store.applyRefusal !== undefined) throw store.applyRefusal;
-          const picks = input.templates as { templateId: string }[];
-          return {
-            created: picks.map((pick, index) => ({
-              templateId: pick.templateId,
-              monitorId: `monitor_${index}`,
-              evaluatorId: `evaluator_${index}`,
-              name: pick.templateId,
-            })),
-          };
-        }),
         create: mutation("monitors.create", () => ({ id: "monitor_new" })),
         update: mutation("monitors.update", (input) => ({ id: input.id })),
       },
@@ -240,8 +246,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 beforeEach(() => {
   store.writes = [];
   store.spanNames = [];
-  store.spanNamesRead = 0;
-  store.applyRefusal = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -259,25 +263,35 @@ function shownCards(): string[] {
     .map((card) => card.getAttribute("data-testid")?.replace("template-card-", "") ?? "");
 }
 
-async function tick(name: string) {
-  await user().click(screen.getByRole("checkbox", { name: `Select ${name}` }));
+async function search(words: string) {
+  const box = screen.getByRole("searchbox", { name: "Search all templates" });
+  await user().clear(box);
+  await user().type(box, words);
 }
 
 describe("given a project with the online evaluation editor on", () => {
   describe("when a member opens New online evaluation", () => {
-    /** @scenario "The gallery lists templates by use case and Security" */
-    it("lists the use cases and Security, and a use case shows its templates with engine, level and result", async () => {
+    /** @scenario "The gallery lists templates by use case, Security among them" */
+    it("lists the use cases and Security in one list with icons, and a use case shows its templates with engine, level and result", async () => {
       renderGallery();
 
       const rail = screen.getByRole("navigation", { name: "Templates navigation" });
-      for (const label of [
-        "All templates",
-        "Customer support agent",
-        "Inbound voice agent",
-        "Workflow automation agent",
-        "Security",
-      ]) {
-        expect(within(rail).getByText(label)).toBeInTheDocument();
+      const entries = within(rail)
+        .getAllByRole("button")
+        .map((entry) => entry.getAttribute("data-testid"));
+      expect(entries).toEqual([
+        "template-section-all",
+        "template-section-support",
+        "template-section-voice",
+        "template-section-knowledge",
+        "template-section-financial",
+        "template-section-workflow",
+        "template-section-coding",
+        "template-section-sales",
+        "template-section-security",
+      ]);
+      for (const entry of within(rail).getAllByRole("button")) {
+        expect(entry.querySelector("svg")).not.toBeNull();
       }
       expect(shownCards()).toHaveLength(TEMPLATES.length);
 
@@ -291,6 +305,9 @@ describe("given a project with the online evaluation editor on", () => {
       expect(card).toHaveTextContent("Decision model");
       expect(card).toHaveTextContent("Conversation");
       expect(card).toHaveTextContent("Category");
+      expect(screen.getByTestId("template-card-caller-frustration")).toHaveTextContent(
+        "User frustration",
+      );
       expect(screen.getByTestId("template-card-confirmation-code-matches")).toHaveTextContent(
         "Code",
       );
@@ -310,7 +327,7 @@ describe("given a project with the online evaluation editor on", () => {
       const rail = screen.getByRole("navigation", { name: "Templates navigation" });
       await user().click(within(rail).getByText("Security"));
 
-      await user().type(screen.getByRole("searchbox", { name: "Search all templates" }), "tool");
+      await search("tool");
 
       expect(shownCards()).toEqual([
         "confirmation-code-matches",
@@ -320,122 +337,68 @@ describe("given a project with the online evaluation editor on", () => {
       expect(screen.getByTestId("template-search-heading")).toHaveTextContent(
         "3 templates for “tool”",
       );
-      expect(screen.getByTestId("template-card-false-success-claim")).toHaveTextContent(
-        "From Customer support agent, Regulated financial assistant",
+      const sections = screen.getByTestId("template-sections-false-success-claim");
+      expect(sections).toHaveTextContent("From");
+      expect(sections).toHaveTextContent("Customer support agent");
+      expect(sections).toHaveTextContent("Regulated financial assistant");
+      expect(screen.getByTestId("template-sections-tool-loop")).toHaveTextContent("Security");
+    });
+
+    /** @scenario "Searching finds a template by a word it does not show" */
+    it("finds templates by their hidden search words", async () => {
+      renderGallery();
+
+      await search("hall");
+      expect(shownCards()).toEqual(["false-success-claim", "claims-not-in-sources"]);
+      expect(screen.getByTestId("template-match-claims-not-in-sources")).toHaveTextContent(
+        "Matches hallucination",
       );
-      expect(screen.getByTestId("template-card-tool-loop")).toHaveTextContent(
-        "From Internal coding agents, Security",
-      );
+
+      await search("jailbreak");
+      expect(shownCards()).toEqual(["prompt-injection"]);
+
+      await search("angry user");
+      expect(shownCards()).toEqual(["caller-frustration"]);
+    });
+
+    /** @scenario "A search no template matches offers to build your own" */
+    it("lists no card and offers to build your own", async () => {
+      const { host } = renderGallery();
+
+      await search("zebra");
+
+      expect(screen.queryByTestId("template-grid")).toBeNull();
+      const none = screen.getByTestId("templates-none");
+      await user().click(within(none).getByRole("link", { name: /Skip, build your own/ }));
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
     });
   });
 
-  describe("when a member ticks templates and presses Turn on", () => {
-    /** @scenario "Ticking templates and pressing Turn on turns them all on" */
-    it("turns both on in one request and opens the list with a notice naming how many", async () => {
+  describe("when a member presses Skip, build your own", () => {
+    /** @scenario "Skip, build your own opens the empty editor" */
+    it("opens the editor with no template, from a gallery with no tabs, checkboxes or Turn on", async () => {
       const { host } = renderGallery();
 
-      await tick("Task resolved");
-      await tick("Caller frustration");
-      expect(screen.getByTestId("templates-selected")).toHaveTextContent("2 selected");
-      expect(screen.getByText("Defaults: every match, 1 USD daily cap each")).toBeInTheDocument();
-      await user().click(screen.getByTestId("templates-turn-on"));
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      expect(screen.queryByText("Turn on")).toBeNull();
 
-      await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
-      expect(wrote("monitors.applyTemplates")).toEqual([
-        {
-          projectId: "proj-1",
-          templates: [{ templateId: "task-resolved" }, { templateId: "caller-frustration" }],
-        },
-      ]);
-      expect(store.spanNamesRead).toBe(0);
-      expect(host.successes).toEqual([{ title: "2 online evaluations turned on" }]);
-    });
-
-    it("fills a span slot with the one tool span name the project sent", async () => {
-      store.spanNames = [{ name: "book_appointment", count: 40 }];
-      const { host } = renderGallery();
-
-      await tick("Confirmation code matches");
-      await user().click(screen.getByTestId("templates-turn-on"));
-
-      await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
-      expect(wrote("monitors.applyTemplates")).toEqual([
-        {
-          projectId: "proj-1",
-          templates: [{ templateId: "confirmation-code-matches", span: "book_appointment" }],
-        },
-      ]);
-      expect(host.successes).toEqual([{ title: "1 online evaluation turned on" }]);
-    });
-
-    /** @scenario "A failed Turn on keeps the selection and says why" */
-    it("keeps the selection ticked and shows the reason when Turn on is refused", async () => {
-      store.applyRefusal = { code: "evaluator_template_not_found", httpStatus: 404, meta: {} };
-      const { host } = renderGallery();
-
-      await tick("Task resolved");
-      await tick("Prompt injection");
-      await user().click(screen.getByTestId("templates-turn-on"));
-
-      expect(await screen.findByRole("alert")).toHaveTextContent(
-        "That evaluator template doesn't exist",
-      );
-      expect(screen.getByRole("checkbox", { name: "Select Task resolved" })).toBeChecked();
-      expect(screen.getByRole("checkbox", { name: "Select Prompt injection" })).toBeChecked();
-      expect(screen.getByTestId("templates-selected")).toHaveTextContent("2 selected");
-      expect(host.navigations).toEqual([]);
-      expect(host.successes).toEqual([]);
-    });
-
-    /** @scenario "A ticked template that needs an ambiguous span opens in the editor" */
-    it("opens the editor on the template, span left to pick, when the project sent two tool spans", async () => {
-      store.spanNames = [
-        { name: "book_appointment", count: 40 },
-        { name: "cancel_appointment", count: 12 },
-      ];
-      const { host } = renderGallery();
-
-      await tick("Confirmation code matches");
-      await user().click(screen.getByTestId("templates-turn-on"));
-
-      await waitFor(() =>
-        expect(host.navigations).toEqual([
-          "/web-app/online-evaluations/new?template=confirmation-code-matches",
-        ]),
-      );
-      expect(wrote("monitors.applyTemplates")).toEqual([]);
-    });
-
-    it("names the template left out when others turn on beside it", async () => {
-      store.spanNames = [];
-      const { host } = renderGallery();
-
-      await tick("Task resolved");
-      await tick("Confirmation code matches");
-      await user().click(screen.getByTestId("templates-turn-on"));
-
-      await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
-      expect(wrote("monitors.applyTemplates")).toEqual([
-        { projectId: "proj-1", templates: [{ templateId: "task-resolved" }] },
-      ]);
-      expect(host.successes).toEqual([
-        {
-          title: "1 online evaluation turned on",
-          description:
-            "Confirmation code matches needs a span to read. Open it from Templates to pick one.",
-        },
-      ]);
+      await user().click(screen.getByTestId("templates-build-own"));
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/new"]);
     });
   });
 
   describe("when a member clicks a template card", () => {
     /** @scenario "Clicking a template card opens it in the editor unsaved" */
     it("opens the editor filled in from the template, and saving records the template", async () => {
-      const { host } = renderGallery();
-      await user().click(screen.getByTestId("template-open-prompt-injection"));
+      const { host, unmount } = renderGallery();
+      const card = screen.getByTestId("template-card-prompt-injection");
+      await user().click(within(card).getByRole("link", { name: "Open Prompt injection" }));
       expect(host.navigations).toEqual([
         "/web-app/online-evaluations/new?template=prompt-injection",
       ]);
+      expect(store.writes).toEqual([]);
+      unmount();
 
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
@@ -476,11 +439,19 @@ describe("given a project with the online evaluation editor on", () => {
       });
     });
 
+    /** @scenario "Clicking a template that needs a span asks for the span in the editor" */
     it("asks for the tool span while the template's span is not picked, and fills it from the list", async () => {
       store.spanNames = [
         { name: "book_appointment", count: 40 },
         { name: "cancel_appointment", count: 12 },
       ];
+      const gallery = renderGallery();
+      await user().click(screen.getByTestId("template-open-confirmation-code-matches"));
+      expect(gallery.host.navigations).toEqual([
+        "/web-app/online-evaluations/new?template=confirmation-code-matches",
+      ]);
+      gallery.unmount();
+
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
