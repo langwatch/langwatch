@@ -176,6 +176,18 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
       .strict(),
     output: piiModelScopeRow,
   }),
+  "privacy.set_pii_model_kept_free": entry({
+    title: "Keep the organization's PII model free whatever its admins change (changes settings)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Marks the organization so LangWatch keeps paying its PII redaction model when an admin " +
+      "changes PII settings: no question and no price. The monthly cap still applies. The mark " +
+      "needs the free list, so the answer says whether the organization is on it. False takes " +
+      "the mark away.",
+    input: z.object({ keptFree: z.boolean() }).strict(),
+    output: z.object({ keptFree: z.boolean(), onFreeList: z.boolean() }).strict(),
+  }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 const STAFF_ACCESS_CORE_FUNCTIONS = {

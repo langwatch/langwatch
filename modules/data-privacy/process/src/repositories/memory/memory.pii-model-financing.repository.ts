@@ -3,14 +3,32 @@ import { PiiModelFinancingRepository } from "../pii-model-financing.repository.t
 /** In-memory twin of the Postgres financing records. */
 export class MemoryPiiModelFinancingRepository extends PiiModelFinancingRepository {
   private readonly ended = new Map<string, { userId: string; endedAt: number }>();
+  private readonly keptFree = new Map<string, boolean>();
   private readonly noticedMonths = new Map<string, number>();
 
   static create(): MemoryPiiModelFinancingRepository {
     return new MemoryPiiModelFinancingRepository();
   }
 
-  async isEnded({ organizationId }: { organizationId: string }): Promise<boolean> {
-    return this.ended.has(organizationId);
+  async getTerms({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<Readonly<{ ended: boolean; keptFree: boolean }>> {
+    return {
+      ended: this.ended.has(organizationId),
+      keptFree: this.keptFree.get(organizationId) ?? false,
+    };
+  }
+
+  async setKeptFree({
+    organizationId,
+    keptFree,
+  }: {
+    organizationId: string;
+    keptFree: boolean;
+  }): Promise<void> {
+    this.keptFree.set(organizationId, keptFree);
   }
 
   async recordEnded({
@@ -32,7 +50,7 @@ export class MemoryPiiModelFinancingRepository extends PiiModelFinancingReposito
     organizationId: string;
     monthStart: number;
   }): Promise<boolean> {
-    if (this.noticedMonths.get(organizationId) === monthStart) return false;
+    if ((this.noticedMonths.get(organizationId) ?? -Infinity) >= monthStart) return false;
     this.noticedMonths.set(organizationId, monthStart);
     return true;
   }

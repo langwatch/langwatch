@@ -61,6 +61,20 @@ Feature: The PII model scope ops functions
     And data privacy is asked nothing
 
   @integration
+  Scenario: privacy.set_pii_model_kept_free marks the approved organization after the audit row
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_kept_free", approved with the name typed
+    When the agent keeps ACME free
+    Then a "staffAccess.write" row naming the function, Olivia and the reason is in ACME's audit log before data privacy is asked
+    And it answers the mark, and whether ACME is on the free list
+
+  @integration
+  Scenario: privacy.set_pii_model_kept_free takes no organization of its own
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_kept_free"
+    When the agent calls it naming another organization, or without the mark
+    Then each call is refused with "staff_function_bad_input"
+    And data privacy is asked nothing
+
+  @integration
   Scenario: privacy.set_pii_model_scope is reached only by an org:support approval
     When an agent asks for "org:metadata" or "org:content" on ACME naming "privacy.set_pii_model_scope"
     Then each request is refused with "staff_function_scope_mismatch"

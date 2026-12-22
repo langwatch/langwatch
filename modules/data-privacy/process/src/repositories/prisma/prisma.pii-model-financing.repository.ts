@@ -17,12 +17,31 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
     super();
   }
 
-  async isEnded({ organizationId }: { organizationId: string }): Promise<boolean> {
-    const rows = await this.database.$queryRaw<{ ended: boolean }[]>`
-      SELECT "endedAt" IS NOT NULL AS "ended"
+  async getTerms({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<Readonly<{ ended: boolean; keptFree: boolean }>> {
+    const rows = await this.database.$queryRaw<{ ended: boolean; keptFree: boolean }[]>`
+      SELECT "endedAt" IS NOT NULL AS "ended", "keptFree"
       FROM "PiiModelFinancing"
       WHERE "organizationId" = ${organizationId}`;
-    return rows[0]?.ended ?? false;
+    return rows[0] ?? { ended: false, keptFree: false };
+  }
+
+  async setKeptFree({
+    organizationId,
+    keptFree,
+  }: {
+    organizationId: string;
+    keptFree: boolean;
+  }): Promise<void> {
+    await this.database.$executeRaw`
+      INSERT INTO "PiiModelFinancing" ("organizationId", "keptFree", "updatedAt")
+      VALUES (${organizationId}, ${keptFree}, now())
+      ON CONFLICT ("organizationId") DO UPDATE SET
+        "keptFree" = EXCLUDED."keptFree",
+        "updatedAt" = now()`;
   }
 
   async recordEnded({
@@ -58,7 +77,8 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
       ON CONFLICT ("organizationId") DO UPDATE SET
         "capNoticedMonth" = EXCLUDED."capNoticedMonth",
         "updatedAt" = now()
-      WHERE "PiiModelFinancing"."capNoticedMonth" IS DISTINCT FROM EXCLUDED."capNoticedMonth"`;
+      WHERE "PiiModelFinancing"."capNoticedMonth" IS NULL
+        OR "PiiModelFinancing"."capNoticedMonth" < EXCLUDED."capNoticedMonth"`;
     return claimed > 0;
   }
 

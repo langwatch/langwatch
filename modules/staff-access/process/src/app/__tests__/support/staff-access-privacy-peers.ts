@@ -5,6 +5,7 @@
 import {
   PiiModelScopeNeedsStrictError,
   type DataPrivacyApi,
+  type PiiModelKeptFreeWrite,
   type PiiModelScope,
   type PiiModelScopeWrite,
 } from "@langwatch/data-privacy-contract";
@@ -13,12 +14,13 @@ import { ProjectNotFoundError } from "@langwatch/project-contract";
 export type PrivacyPeerState = {
   /** Every scope write data privacy was asked for, with the audit rows written before it. */
   writes: (PiiModelScopeWrite & { auditRowsBefore: number })[];
+  keptFree: (PiiModelKeptFreeWrite & { auditRowsBefore: number })[];
   reads: { organizationId: string; projectId: string }[];
   scopes: Map<string, PiiModelScope>;
 };
 
 export function privacyPeerState(): PrivacyPeerState {
-  return { writes: [], reads: [], scopes: new Map() };
+  return { writes: [], keptFree: [], reads: [], scopes: new Map() };
 }
 
 export function privacyPeer({
@@ -27,7 +29,7 @@ export function privacyPeer({
 }: {
   state: PrivacyPeerState;
   audit: readonly unknown[];
-}): Pick<DataPrivacyApi, "getPiiModelScope" | "setPiiModelScope"> {
+}): Pick<DataPrivacyApi, "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"> {
   const scopeOf = ({
     organizationId,
     projectId,
@@ -51,6 +53,10 @@ export function privacyPeer({
     getPiiModelScope: async (input) => {
       state.reads.push({ ...input });
       return scopeOf(input);
+    },
+    setPiiModelKeptFree: async (input) => {
+      state.keptFree.push({ ...input, auditRowsBefore: audit.length });
+      return { keptFree: input.keptFree, onFreeList: true };
     },
     setPiiModelScope: async (input) => {
       state.writes.push({ ...input, auditRowsBefore: audit.length });

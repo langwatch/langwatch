@@ -327,6 +327,23 @@ describe("given an organization LangWatch pays the PII model for", () => {
     });
   });
 
+  describe("when a project admin turns redaction on in the evaluator editor", () => {
+    /** @scenario "Turning redaction on from off in the evaluator editor is not asked" */
+    it("turns it on at Essential and keeps paying", async () => {
+      const acme = await organization();
+      await acme.app.setForScope({
+        organizationId,
+        scope: PROJECT,
+        personalOnly: false,
+        config: { pii: { level: "disabled" } },
+      });
+
+      await expect(acme.app.turnOnPiiRedaction({ projectId })).resolves.toBe("ESSENTIAL");
+
+      await expect(acme.financing()).resolves.toMatchObject({ kind: "financed" });
+    });
+  });
+
   describe("when an API key changes PII", () => {
     /** @scenario "An API key cannot change a financed organization's PII settings" */
     it("refuses a rule and a project's level alike", async () => {
@@ -337,6 +354,9 @@ describe("given an organization LangWatch pays the PII model for", () => {
       ).rejects.toMatchObject(ACCEPTANCE_REQUIRED);
       await expect(
         acme.app.setPiiRedactionLevel({ projectId, level: "ESSENTIAL" }),
+      ).rejects.toMatchObject(ACCEPTANCE_REQUIRED);
+      await expect(
+        acme.app.assertPiiRedactionLevelSettable({ projectId, level: "ESSENTIAL" }),
       ).rejects.toMatchObject(ACCEPTANCE_REQUIRED);
 
       await expect(acme.storedPii(PROJECT)).resolves.toBeUndefined();
@@ -394,6 +414,54 @@ describe("given organizations LangWatch pays no model for", () => {
     await expect(acme.save({ config: ESSENTIAL })).resolves.toMatchObject({ config: ESSENTIAL });
 
     await expect(acme.financing()).resolves.toEqual({ kind: "none" });
+  });
+});
+
+describe("given an organization staff keep free", () => {
+  /** @scenario "An organization kept free changes PII without being asked" */
+  it("saves the PII change unasked and stays on the model, unpriced", async () => {
+    const acme = await organization();
+    await expect(acme.app.setPiiModelKeptFree({ organizationId, keptFree: true })).resolves.toEqual(
+      { keptFree: true, onFreeList: true },
+    );
+
+    await expect(acme.save({ config: ESSENTIAL })).resolves.toMatchObject({ config: ESSENTIAL });
+    await expect(acme.save({ config: STRICT, userId: null })).resolves.toMatchObject({
+      config: STRICT,
+    });
+    await acme.sendTrace("span-1");
+
+    await expect(acme.financing()).resolves.toEqual({ kind: "none" });
+    expect(acme.acceptances).toEqual([]);
+    expect(acme.priced.map((fact) => fact.priceNanoUsd)).toEqual([0]);
+  });
+
+  /** @scenario "The monthly cap still applies to an organization kept free" */
+  it("goes to Presidio past the cap and tells operators once", async () => {
+    const acme = await organization({ costUsd: 31 });
+    await acme.app.setPiiModelKeptFree({ organizationId, keptFree: true });
+
+    await expect(acme.sendTrace("span-1")).resolves.toBe("<redacted by Presidio>");
+    await acme.sendTrace("span-2");
+
+    expect(acme.model.calls()).toBe(0);
+    expect(acme.notices).toHaveLength(1);
+  });
+
+  /** @scenario "Keeping an organization free undoes an acceptance, and stopping brings it back" */
+  it("is unpriced while kept free after an acceptance, and priced once it stops", async () => {
+    const acme = await organization();
+    await acme.save({ config: ESSENTIAL, acceptPaidPii: true });
+    await acme.save({ config: STRICT });
+
+    await acme.app.setPiiModelKeptFree({ organizationId, keptFree: true });
+    await acme.sendTrace("span-1");
+    await acme.app.setPiiModelKeptFree({ organizationId, keptFree: false });
+    await acme.sendTrace("span-2");
+
+    const [free, priced] = acme.priced.map((fact) => fact.priceNanoUsd);
+    expect(free).toBe(0);
+    expect(priced).toBeGreaterThan(0);
   });
 });
 

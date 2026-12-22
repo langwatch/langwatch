@@ -35308,7 +35308,7 @@
     {
       "name": "PiiModelFinancing",
       "tableName": "PiiModelFinancing",
-      "documentation": "An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one\nof its admins accepted paying instead, and the last month operators heard its cap was reached.",
+      "documentation": "An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one\nof its admins accepted paying instead, whether staff keep it free whatever its admins change,\nand the last month operators heard its cap was reached.",
       "primaryKey": [
         "organizationId"
       ],
@@ -35338,6 +35338,15 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "keptFree",
+          "columnName": "keptFree",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
           "documentation": ""
         },
         {

@@ -73,6 +73,9 @@ type SentPieces = Readonly<{
   line: UsageCall;
 }>;
 
+/** An answer that could not be put back into the texts, which its calls cost all the same. */
+type UnusedAnswer = Omit<SentPieces, "answers"> & Readonly<{ unplaceable: Fallback["detail"] }>;
+
 /** One strict-analysis batch, as the redaction pass hands it to Presidio. */
 type ModelClearInput = {
   texts: readonly string[];
@@ -288,8 +291,11 @@ export class PiiRedactionModelService {
       ? await this.#sendSplit({ input, pieces: plan.pieces, call: sentCall })
       : await this.#sendSingle({ input, pieces: plan.pieces, projectId, call: sentCall });
     if (!sent) return null;
-    const cleared = clearOf(sent.answers);
+    const cleared = "unplaceable" in sent ? sent : clearOf(sent.answers);
     if ("unplaceable" in cleared) {
+      const { callDurationsMs } = sent;
+      const { texts } = input;
+      this.spend.countUnusedAnswer({ organizationId, projectId, texts, callDurationsMs, priced });
       return this.#fellBack({
         call: sent.line,
         outcome: "unplaceable",
@@ -330,7 +336,7 @@ export class PiiRedactionModelService {
     pieces: readonly SplitPiece[];
     projectId: string;
     call: UsageCall;
-  }): Promise<SentPieces | null> {
+  }): Promise<SentPieces | UnusedAnswer | null> {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
@@ -365,16 +371,10 @@ export class PiiRedactionModelService {
       });
     }
     const answers = pieceAnswersOf({ answers: result.answers });
-    if ("unplaceable" in answers) {
-      return this.#fellBack({
-        call: line,
-        outcome: "unplaceable",
-        durationMs,
-        detail: answers.unplaceable,
-        level: "warn",
-      });
-    }
-    return { answers, callDurationsMs: [result.durationMs], durationMs, line };
+    const sent = { callDurationsMs: [result.durationMs], durationMs, line };
+    return "unplaceable" in answers
+      ? { ...sent, unplaceable: answers.unplaceable }
+      : { ...sent, answers };
   }
 
   /**

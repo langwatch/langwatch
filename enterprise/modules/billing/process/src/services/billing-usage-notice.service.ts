@@ -133,7 +133,8 @@ export class NotificationService {
   }
 
   private getAdminLink(organizationId: string): string {
-    return `${this.config.baseHost ?? DEFAULT_APP_URL}/admin#/organizations/${organizationId}`;
+    const base = this.config.baseHost ?? DEFAULT_APP_URL;
+    return `${base}/ops/organizations?q=${encodeURIComponent(organizationId)}`;
   }
 
   private getOpsSubscriptionsLink(organizationId: string): string {

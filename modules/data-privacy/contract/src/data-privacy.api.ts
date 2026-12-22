@@ -7,6 +7,7 @@ import type {
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
+import type { PiiModelKeptFree, PiiModelKeptFreeWrite } from "./data-privacy.pii-financing.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
   DataPrivacyConfig,
@@ -131,6 +132,15 @@ export interface DataPrivacyApi {
   }): Promise<void>;
 
   /**
+   * Throws as `setPiiRedactionLevel` would for a change LangWatch pays for, writing nothing, so a
+   * caller that saves more beside the level refuses the whole request first.
+   */
+  assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void>;
+
+  /**
    * The project's resolved model scope, for a staff session of its organization (ADR-202).
    * @throws {ProjectNotFoundError} for a project of another organization, as for none
    */
@@ -141,6 +151,11 @@ export interface DataPrivacyApi {
    * @throws {PiiModelScopeNeedsStrictError} when that rule sets no Strict or Custom level
    */
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
+  /**
+   * Staff only (ADR-202): keeps LangWatch paying the PII model for the organization whatever its
+   * admins change, up to the monthly cap, or stops that.
+   */
+  setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 
   /**
    * The privacy settings surface. Each operation authorizes the caller against

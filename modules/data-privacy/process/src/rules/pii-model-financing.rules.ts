@@ -9,6 +9,37 @@ import { piiRedactionPriceNanoUsd } from "./pii-redaction-spend.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * `none`: never on the free list, or self-hosted. `financed`: LangWatch pays. `capped`: it stopped
+ * paying for this month. `ended`: an admin accepted paying, so the organization is priced.
+ */
+export type FinancingState = "none" | "financed" | "capped" | "ended";
+
+type FinancedUse = "traces" | "evaluations" | "gateway";
+
+/**
+ * What each use does from the cap to the end of the month: the only place that decides it.
+ * `rule_based` is Presidio, counted as financing_capped; `model` stays on it at no price. A caller
+ * that does not handle a use's new answer stops compiling.
+ */
+const PAST_THE_CAP = {
+  traces: "rule_based",
+  evaluations: "model",
+  gateway: "model",
+} as const satisfies Readonly<Record<FinancedUse, "rule_based" | "model">>;
+
+/** Where a use goes while LangWatch pays or stopped at the cap; `not_financed` is priced. */
+export function financedRouteOf<Use extends FinancedUse>({
+  state,
+  use,
+}: {
+  state: FinancingState;
+  use: Use;
+}): "model" | "not_financed" | (typeof PAST_THE_CAP)[Use] {
+  if (state === "financed") return "model";
+  return state === "capped" ? PAST_THE_CAP[use] : "not_financed";
+}
+
 /** One organization's model use on one UTC day, every use summed. */
 export type PiiModelDay = Readonly<{
   /** The day's start, epoch ms. */

@@ -302,6 +302,28 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(priced).toEqual([]);
   });
 
+  /** @scenario "A model answer that could not be used still counts towards the cap" */
+  it("counts what an unusable answer cost LangWatch, and nothing where the call is priced", async () => {
+    const { text, planted } = plantedText([
+      filler(1_000),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(9_000),
+    ]);
+    const turns = Array<FakeTurn>(8).fill("lie");
+    const financed = setup({ planted, turns, freeListed: true });
+    const paying = setup({ planted, turns });
+    financed.presidio.answerWith(presidioAnswer(1));
+    paying.presidio.answerWith(presidioAnswer(1));
+
+    expect(await financed.clear([text])).toEqual([PRESIDIO_MASK]);
+    expect(await paying.clear([text])).toEqual([PRESIDIO_MASK]);
+
+    expect(financed.freeCosts).toEqual([expect.any(Number)]);
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
   it("gives a whole JSON text and a whole spared text exactly a single call's masking", async () => {
     const json = '{"note":"line\\nMaria van der Berg","n":NaN}';

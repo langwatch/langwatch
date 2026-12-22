@@ -18,6 +18,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { z } from "zod";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
+import { financedRouteOf } from "../rules/pii-model-financing.rules.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
@@ -136,7 +137,8 @@ export class PiiGatewayCallService {
 
   async #isFinanced({ organizationId }: { organizationId: string }): Promise<boolean> {
     const { state } = await this.deps.financing.stateOf({ organizationId });
-    return state === "financed" || state === "capped";
+    const financed: "model" | "not_financed" = financedRouteOf({ state, use: "gateway" });
+    return financed === "model";
   }
 
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */

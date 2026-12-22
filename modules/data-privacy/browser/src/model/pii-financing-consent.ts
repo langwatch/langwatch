@@ -58,7 +58,13 @@ export type PiiFinancingQuestion =
       basis: string;
       confirmLabel: string;
     }
-  | { kind: "needs-admin"; title: string; description: string; confirmLabel: string };
+  | {
+      /** `read-price`: the subscription's currency is not known, so no price is shown yet. */
+      kind: "needs-admin" | "read-price";
+      title: string;
+      description: string;
+      confirmLabel: string;
+    };
 
 /** "$12.40", in the subscription's currency; an amount below one cent says so. */
 function monthlyAmount({
@@ -76,13 +82,16 @@ function monthlyAmount({
     : `About ${format.format(amount)}`;
 }
 
+const FINANCING_TITLE = "Start paying for PII redaction?";
+const FINANCING_DESCRIPTION =
+  "LangWatch has been paying for your organization's PII redaction. To change its PII settings, your organization pays for it from now on.";
+
 export function piiFinancingQuestion({
   financing,
-  currency: reading,
+  currency,
   credits,
 }: {
   financing: Extract<PiiModelFinancing, { kind: "financed" }>;
-  /** Dollars, the published price's own currency, while the subscription's is not known. */
   currency: PrivacyBillingCurrencyReading;
   credits: PrivacyStrictCredits;
 }): PiiFinancingQuestion {
@@ -95,13 +104,20 @@ export function piiFinancingQuestion({
       confirmLabel: "Got it",
     };
   }
-  const currency = reading === "EUR" ? "EUR" : "USD";
+  if (currency === "unknown" || currency === "loading") {
+    return {
+      kind: "read-price",
+      title: FINANCING_TITLE,
+      description: `${FINANCING_DESCRIPTION} The price is in your subscription's currency, which hasn't loaded yet. Try again to read it.`,
+      confirmLabel: "Try again",
+    };
+  }
   const price = `${piiRedactionModelPriceIn(currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}`;
   const payer = strictPayerSentence(credits);
   return {
     kind: "accept",
-    title: "Start paying for PII redaction?",
-    description: `LangWatch has been paying for your organization's PII redaction. To change its PII settings, your organization pays for it from now on.${payer ? ` ${payer}` : ""}`,
+    title: FINANCING_TITLE,
+    description: `${FINANCING_DESCRIPTION}${payer ? ` ${payer}` : ""}`,
     estimate:
       financing.estimatedMonthlyNanoUsd === null
         ? null

@@ -231,7 +231,7 @@ describe("NotificationService", () => {
         await service.sendSlackPlanLimitAlert({ ...context, limitType });
 
         expect(sentTexts()).toEqual([expected]);
-        expect(sentJson()).toContain("https://app.langwatch.ai/admin#/organizations/org_1");
+        expect(sentJson()).toContain("https://app.langwatch.ai/ops/organizations?q=org_1");
       });
 
       /** @scenario "Plan limit alert still sends when the organization has no admin email" */

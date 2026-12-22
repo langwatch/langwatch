@@ -44,6 +44,7 @@ function contractCases(backend: Backend): void {
       await expect(
         repository.claimCapNotice({ organizationId, monthStart: JANUARY }),
       ).resolves.toBe(true);
+      await expect(repository.claimCapNotice(december)).resolves.toBe(false);
     });
 
     it("lets a notice that was given back be taken again", async () => {
@@ -68,8 +69,35 @@ function contractCases(backend: Backend): void {
       await repository.recordEnded({ organizationId: acme, userId: "user-1", endedAt: DECEMBER });
       await repository.recordEnded({ organizationId: acme, userId: "user-2", endedAt: JANUARY });
 
-      await expect(repository.isEnded({ organizationId: acme })).resolves.toBe(true);
-      await expect(repository.isEnded({ organizationId: globex })).resolves.toBe(false);
+      await expect(repository.getTerms({ organizationId: acme })).resolves.toEqual({
+        ended: true,
+        keptFree: false,
+      });
+      await expect(repository.getTerms({ organizationId: globex })).resolves.toEqual({
+        ended: false,
+        keptFree: false,
+      });
+    });
+  });
+
+  describe("when staff keep an organization free, then stop", () => {
+    it("changes that mark alone, with a record before or not", async () => {
+      const repository = backend.repository();
+      const [acme, globex] = [backend.organization("acme"), backend.organization("globex")];
+      await repository.recordEnded({ organizationId: acme, userId: "user-1", endedAt: DECEMBER });
+
+      await repository.setKeptFree({ organizationId: acme, keptFree: true });
+      await repository.setKeptFree({ organizationId: globex, keptFree: true });
+      await repository.setKeptFree({ organizationId: globex, keptFree: false });
+
+      await expect(repository.getTerms({ organizationId: acme })).resolves.toEqual({
+        ended: true,
+        keptFree: true,
+      });
+      await expect(repository.getTerms({ organizationId: globex })).resolves.toEqual({
+        ended: false,
+        keptFree: false,
+      });
     });
   });
 }
@@ -82,19 +110,22 @@ describe("given the memory PII model financing records", () => {
 });
 
 describe.skipIf(!DB_URL)("given the Postgres PII model financing records", () => {
-  const prisma = PrismaConnectionService.create({
+  const connection = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createLogger("pii-model-financing-contract"),
-  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }))
-    .client as PrismaClient;
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const prisma = connection.client as PrismaClient;
   const organizations: string[] = [];
 
   afterAll(async () => {
-    await cleanupTestRows(
-      prisma,
-      organizations.map((organizationId) => ["piiModelFinancing", { organizationId }]),
-    );
-    await prisma.$disconnect();
+    try {
+      await cleanupTestRows(
+        prisma,
+        organizations.map((organizationId) => ["piiModelFinancing", { organizationId }]),
+      );
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   contractCases({

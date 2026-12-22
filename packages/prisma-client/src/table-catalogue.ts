@@ -4176,6 +4176,7 @@ export const prismaModelFieldCatalogue = {
     "organizationId",
     "endedAt",
     "endedByUserId",
+    "keptFree",
     "capNoticedMonth",
     "updatedAt"
   ]

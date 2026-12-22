@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:87`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:88`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -74,6 +74,14 @@ Writes the level into the project's own rule, keeping every other field it sets.
 setPiiRedactionLevel(input: { projectId: string; level: DataPrivacyPiiRedactionLevel; }): Promise<void>;
 ```
 
+#### `assertPiiRedactionLevelSettable`
+
+Throws as `setPiiRedactionLevel` would for a change LangWatch pays for, writing nothing, so a caller that saves more beside the level refuses the whole request first.
+
+```typescript
+assertPiiRedactionLevelSettable(input: { projectId: string; level: DataPrivacyPiiRedactionLevel; }): Promise<void>;
+```
+
 #### `getPiiModelScope`
 
 The project's resolved model scope, for a staff session of its organization (ADR-202).
@@ -88,6 +96,14 @@ Sets the model fields and skipped categories on one existing Strict or Custom ru
 
 ```typescript
 setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
+```
+
+#### `setPiiModelKeptFree`
+
+Staff only (ADR-202): keeps LangWatch paying the PII model for the organization whatever its admins change, up to the monthly cap, or stops that.
+
+```typescript
+setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 ```
 
 #### `getSnapshot`
@@ -419,10 +435,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:173`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:175`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:176`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:177`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:175`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:177`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:178`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:179`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

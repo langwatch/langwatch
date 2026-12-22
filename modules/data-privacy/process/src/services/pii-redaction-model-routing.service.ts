@@ -7,6 +7,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 
+import { financedRouteOf } from "../rules/pii-model-financing.rules.ts";
 import { failureName, PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
@@ -149,10 +150,14 @@ export class PiiRedactionModelRoutingService {
     organizationId: string;
   }): Promise<PiiRedactionModelRouting> {
     const financing = await this.deps.financing.stateOf({ organizationId });
-    if (financing.state === "financed") return { kind: "model", organizationId, priced: false };
-    if (financing.state === "capped") {
-      const { firstInAMinute } = financing;
-      return { kind: "financing_capped", organizationId, firstInAMinute };
+    const financed = financedRouteOf({ state: financing.state, use: "traces" });
+    if (financed === "model") return { kind: "model", organizationId, priced: false };
+    if (financed === "rule_based") {
+      return {
+        kind: "financing_capped",
+        organizationId,
+        firstInAMinute: financing.firstInAMinute,
+      };
     }
 
     let firstInAMinute = false;
@@ -183,9 +188,8 @@ export class PiiRedactionModelRoutingService {
           : { kind: "plan_required", organizationId };
       }
       const { state } = await this.deps.financing.stateOf({ organizationId });
-      if (state === "financed" || state === "capped") {
-        return { kind: "model", organizationId, priced: false };
-      }
+      const financed: "model" | "not_financed" = financedRouteOf({ state, use: "evaluations" });
+      if (financed === "model") return { kind: "model", organizationId, priced: false };
       const paid = await this.#paid.get(organizationId, async () => {
         const plan = await this.deps.entitlements.getActivePlan({ organizationId });
         return !plan.free;

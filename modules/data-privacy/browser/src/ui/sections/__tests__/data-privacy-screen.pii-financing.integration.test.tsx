@@ -40,8 +40,10 @@ function pageOf({
   financing,
   canWriteOrganization = true,
   query = {},
+  billingCurrency,
 }: {
   financing: Financing;
+  billingCurrency?: Parameters<typeof renderScreen>[0]["billingCurrency"];
   canWriteOrganization?: boolean;
   query?: Record<string, string>;
 }) {
@@ -57,7 +59,13 @@ function pageOf({
     canWriteOrganization,
     financing,
   });
-  return renderScreen({ screenElement: <DataPrivacyScreen />, flagOn: true, free: true, query });
+  return renderScreen({
+    screenElement: <DataPrivacyScreen />,
+    flagOn: true,
+    free: true,
+    query,
+    billingCurrency,
+  });
 }
 
 const user = userEvent.setup();
@@ -144,6 +152,59 @@ describe("given the Data Privacy page of an organization LangWatch pays the PII 
           }),
         ),
       );
+    });
+  });
+
+  describe("when the organization pays in euros", () => {
+    /** @scenario "The page asks in the currency the organization pays in" */
+    it("shows the estimate and the published price in euros", async () => {
+      pageOf({ financing: FINANCED, billingCurrency: "EUR" });
+
+      await user.click(levelRadio("Essential"));
+
+      const estimate = within(await question()).getByTestId("pii-financing-estimate").textContent;
+      expect(estimate).toContain("About €10.54 a month");
+      expect(estimate).toContain("€0.425 per 1M characters");
+      expect(estimate).not.toContain("$");
+    });
+
+    /** @scenario "No price is shown before the subscription's currency is known" */
+    it("shows no price until the plan is read, then asks in euros", async () => {
+      const { host, answerPlan } = pageOf({ financing: FINANCED, billingCurrency: "unknown" });
+
+      await user.click(levelRadio("Essential"));
+      expect((await question()).textContent).not.toMatch(/[$€]/);
+      await answer("Try again");
+      expect(host.refreshes).toBe(1);
+      expect(api.setForScope).not.toHaveBeenCalled();
+      answerPlan("EUR");
+
+      await waitFor(async () =>
+        expect((await question()).textContent).toContain("About €10.54 a month"),
+      );
+      await answer("Accept and save");
+      await waitFor(() =>
+        expect(api.setForScope).toHaveBeenCalledWith(
+          expect.objectContaining({ acceptPaidPii: true }),
+        ),
+      );
+    });
+  });
+
+  describe("when the financing ends while the question is open", () => {
+    /** @scenario "The question closes when the financing ends meanwhile" */
+    it("closes it, writes nothing, and saves the next change unasked", async () => {
+      const { rerender } = pageOf({ financing: FINANCED, query: EDIT_PROJECT_RULE });
+      await saveDrawerAtEssential();
+      await question();
+
+      api.snapshot = { ...api.snapshot!, piiModelFinancing: { kind: "ended" } };
+      rerender();
+      await questionGone();
+      expect(api.setForScope).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
     });
   });
 

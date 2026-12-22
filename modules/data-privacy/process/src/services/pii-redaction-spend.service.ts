@@ -190,6 +190,23 @@ export class PiiRedactionSpendService {
   }
 
   /**
+   * An unpriced call whose answer could not be used: it bills nothing and its text goes to
+   * Presidio, but it cost LangWatch, so its cost counts towards the monthly cap.
+   */
+  countUnusedAnswer(call: PiiRedactionAnsweredCall): void {
+    const key = this.deps.requestIdKey;
+    if (call.priced || key === void 0) return;
+    const { organizationId } = call;
+    const { costNanoUsd } = piiRedactionSpendFact({
+      ...call,
+      key,
+      free: true,
+      occurredAt: this.deps.now(),
+    });
+    this.deps.recordFreeCall?.({ organizationId, characters: 0, costNanoUsd });
+  }
+
+  /**
    * Writes the fact; a priced one is written again after a short wait under the same request id,
    * so a write that did land is still one fact. A free one, and a shutdown's closed staging,
    * are written once. Each write has a deadline, so the whole wait is bounded.

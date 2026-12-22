@@ -22,6 +22,7 @@ type World = ReturnType<typeof staffAccessWorld>;
 const ACME_PROJECT = `${ACME.id}_project`;
 const SET = "privacy.set_pii_model_scope";
 const READ = "privacy.pii_model_scope";
+const KEEP_FREE = "privacy.set_pii_model_kept_free";
 
 function world(): World {
   return staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
@@ -34,7 +35,7 @@ async function caller({
 }: {
   w: World;
   scopes: Parameters<typeof requestBody>[0]["scopes"];
-  name: typeof SET | typeof READ;
+  name: typeof SET | typeof READ | typeof KEEP_FREE;
 }) {
   const session = await redeemedSession({
     world: w,
@@ -196,6 +197,41 @@ describe("the PII model scope ops functions", () => {
 
       await expect(codeOf(call(SCOPE_INPUT))).resolves.toBe("staff_access_audit_unavailable");
       expect(w.state.privacy.writes).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed org:support session on ACME naming privacy.set_pii_model_kept_free", () => {
+    /** @scenario "privacy.set_pii_model_kept_free marks the approved organization after the audit row" */
+    it("marks ACME after the audit row and answers the mark", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: KEEP_FREE });
+
+      const answered = await call({ keptFree: true });
+
+      expect(answered.output).toEqual({ keptFree: true, onFreeList: true });
+      const [asked] = w.state.privacy.keptFree;
+      expect(w.state.privacy.keptFree).toEqual([
+        { organizationId: ACME.id, keptFree: true, auditRowsBefore: asked?.auditRowsBefore },
+      ]);
+      const [write] = writesOf(w);
+      expect(write).toMatchObject({
+        userId: OLIVIA,
+        metadata: { functionName: KEEP_FREE, reason: expect.any(String) },
+      });
+      expect(w.state.audit.indexOf(write!)).toBeLessThan(asked?.auditRowsBefore ?? 0);
+    });
+
+    /** @scenario "privacy.set_pii_model_kept_free takes no organization of its own" */
+    it("refuses an input that names an organization or no mark", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: KEEP_FREE });
+
+      for (const input of [{}, { keptFree: true, organizationId: GLOBEX.id }]) {
+        await expect(codeOf(call(input)), JSON.stringify(input)).resolves.toBe(
+          "staff_function_bad_input",
+        );
+      }
+      expect(w.state.privacy.keptFree).toEqual([]);
     });
   });
 

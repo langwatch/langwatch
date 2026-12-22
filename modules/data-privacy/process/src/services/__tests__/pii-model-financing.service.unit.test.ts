@@ -4,8 +4,9 @@
  */
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { MemoryPiiModelFinancingRepository } from "../../repositories/memory/memory.pii-model-financing.repository.ts";
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
 import { PII_REDACTION_MODEL_FREE_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { financingOverMemory, freeCalls } from "./pii-model-financing.fixture.ts";
@@ -25,10 +26,12 @@ async function financedOrganization({
   days,
   now,
   sendNotice,
+  repository,
 }: {
   days: { day: number; characters?: number; costUsd?: number }[];
   now: number;
   sendNotice?: () => Promise<boolean>;
+  repository?: MemoryPiiModelFinancingRepository;
 }) {
   const clock = { now };
   const usage = MemoryPiiRedactionOutcomeRepository.create();
@@ -41,6 +44,7 @@ async function financedOrganization({
     featureFlags: freeListed,
     usage,
     sendNotice,
+    ...(repository ? { repository } : {}),
     now: () => clock.now,
   });
   const stateIn = async (ms: number) => {
@@ -75,6 +79,31 @@ describe("given a financed organization past the cap", () => {
     });
   });
 
+  describe("when an unsent notice cannot be given back at first", () => {
+    /** @scenario "A notice that could not be given back is given back later" */
+    it("gives it back at the next read and sends it", async () => {
+      const repository = MemoryPiiModelFinancingRepository.create();
+      const release = vi
+        .spyOn(repository, "releaseCapNotice")
+        .mockRejectedValueOnce(new Error("database unreachable"));
+      const answers = [false, true];
+      const { notices, stateIn } = await financedOrganization({
+        days: [{ day: DECEMBER_30, costUsd: 31 }],
+        now: DECEMBER_30 + DAY_MS / 2,
+        sendNotice: async () => answers.shift() ?? true,
+        repository,
+      });
+
+      await stateIn(MINUTE_MS);
+      expect(notices).toHaveLength(1);
+      await stateIn(MINUTE_MS);
+      await stateIn(MINUTE_MS);
+
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(notices).toHaveLength(2);
+    });
+  });
+
   describe("when the next month starts", () => {
     /** @scenario "The cap starts again each month" */
     it("pays again from the first of the month", async () => {
@@ -95,6 +124,39 @@ describe("given a financed organization past the cap", () => {
     });
 
     await expect(stateIn(0)).resolves.toBe("financed");
+  });
+});
+
+describe("given an accepted change that was stored while its record failed", () => {
+  /** @scenario "An acceptance whose record failed is finished by saving again" */
+  it("ends the financing once the same rule is saved again with the acceptance", async () => {
+    const repository = MemoryPiiModelFinancingRepository.create();
+    vi.spyOn(repository, "recordEnded").mockRejectedValueOnce(new Error("database unreachable"));
+    const { financing, stateIn } = await financedOrganization({
+      days: [],
+      now: DECEMBER_30,
+      repository,
+    });
+    const strict = { level: "strict" as const };
+    const save = (piiAfter: typeof strict | undefined) =>
+      financing.writeRule({
+        target: {
+          organizationId: ACME,
+          scope: { scopeType: "ORGANIZATION", scopeId: ACME },
+          personalOnly: false,
+        },
+        piiAfter: () => piiAfter,
+        userId: "user-admin",
+        acceptPaidPii: true,
+        write: async () => "stored",
+      });
+
+    await expect(save(strict)).rejects.toThrow("database unreachable");
+    await expect(stateIn(MINUTE_MS)).resolves.toBe("financed");
+    // The fixture stores no rule, so undefined is the PII it holds: nothing changes this time.
+    await expect(save(undefined)).resolves.toBe("stored");
+
+    await expect(stateIn(0)).resolves.toBe("ended");
   });
 });
 

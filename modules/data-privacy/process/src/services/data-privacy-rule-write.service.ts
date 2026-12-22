@@ -31,7 +31,7 @@ type RuleWriteDependencies = {
   scopeAuthorization: DataPrivacyScopeAuthorizationService;
   permissions: DataPrivacyPermissionsService;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
-  financing: Pick<PiiModelFinancingService, "writeRule">;
+  financing: Pick<PiiModelFinancingService, "writeRule" | "assertWritableUnasked">;
 };
 
 /** What a write or removal names, whichever page or key it came from. */
@@ -115,16 +115,20 @@ export class DataPrivacyRuleWriteService {
   }): Promise<void> {
     const { organizationId } = await this.scopes.getScopeFacts({ projectId: input.projectId });
     await this.financing.writeRule({
-      target: {
-        organizationId,
-        scope: { scopeType: "PROJECT", scopeId: input.projectId },
-        personalOnly: false,
-      },
-      piiAfter: (config) => withPiiRedactionLevel({ config, level: input.level }).pii,
+      ...levelChangeOf({ ...input, organizationId }),
       userId: null,
       acceptPaidPii: false,
       write: () => this.rules.setPiiRedactionLevel(input),
     });
+  }
+
+  /** Whether `setPiiRedactionLevel` would be refused, for a caller with more to save beside it. */
+  async assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    const { organizationId } = await this.scopes.getScopeFacts({ projectId: input.projectId });
+    await this.financing.assertWritableUnasked(levelChangeOf({ ...input, organizationId }));
   }
 
   private write({
@@ -181,4 +185,25 @@ export class DataPrivacyRuleWriteService {
 
     return organizationId;
   }
+}
+
+/** The project's own rule at the level, as the financing reads a change. */
+function levelChangeOf({
+  organizationId,
+  projectId,
+  level,
+}: {
+  organizationId: string;
+  projectId: string;
+  level: DataPrivacyPiiRedactionLevel;
+}) {
+  return {
+    target: {
+      organizationId,
+      scope: { scopeType: "PROJECT" as const, scopeId: projectId },
+      personalOnly: false,
+    },
+    piiAfter: (config: DataPrivacyConfig | undefined) =>
+      withPiiRedactionLevel({ config, level }).pii,
+  };
 }

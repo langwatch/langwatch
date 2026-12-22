@@ -14,6 +14,9 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
   Evaluator checks and API calls stay on the model at no price: they have no
   rule-based check to fall back on. Operators hear of it once that month.
 
+  Staff can keep an organization free for good (PiiModelFinancing.keptFree), by
+  ops function only: its admins are never asked, and the cap still applies.
+
   Rule: A PII change ends the financing, once an admin accepts the price
 
     @integration
@@ -60,11 +63,26 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Then the save is refused as an invalid rule
       And the organization is still financed
 
+    @unit
+    Scenario: An acceptance whose record failed is finished by saving again
+      Given an admin's accepted PII change that was stored while recording the acceptance failed
+      When the admin saves the same rule with the acceptance again
+      Then the financing has ended
+
+    # Essential costs nothing, and the evaluator editor has no way to ask.
+    @integration
+    Scenario: Turning redaction on from off in the evaluator editor is not asked
+      Given a financed organization's project whose PII redaction is off
+      When a project admin turns it on at Essential
+      Then the level is Essential
+      And the organization is still financed
+
     @integration
     Scenario: An API key cannot change a financed organization's PII settings
       Given a financed organization
       When an organization key writes a PII change, or sets a project's PII level
       Then each is refused with pii_financing_acceptance_required
+      And asking whether the level can be set is refused the same, writing nothing
 
     @integration
     Scenario: Staff change a financed organization's PII settings without the acceptance
@@ -78,6 +96,30 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Given an organization that is not on the free list, and a self-hosted install that is
       When an admin of each saves a PII change
       Then each rule is stored
+
+  Rule: Staff can keep an organization free whatever its admins change
+
+    @integration
+    Scenario: An organization kept free changes PII without being asked
+      Given a financed organization that staff keep free
+      When an admin saves a PII change without the acceptance
+      Then the rule is stored
+      And its next Strict trace goes to the model, unpriced
+      And the Data privacy page is told there is nothing to ask
+
+    @integration
+    Scenario: The monthly cap still applies to an organization kept free
+      Given an organization kept free whose model calls cost over 30 USD this month
+      When a Strict trace is redacted
+      Then Presidio redacts it and the model is not called
+      And operators are told once
+
+    @integration
+    Scenario: Keeping an organization free undoes an acceptance, and stopping brings it back
+      Given an organization whose admin accepted the price
+      When staff keep it free, then stop
+      Then its traces are unpriced while kept free
+      And they are priced again after
 
   Rule: The settings page asks with a monthly estimate
 
@@ -100,6 +142,26 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When the admin changes PII in the rule drawer, by the level picker or by deleting a rule
       Then a dialog shows the estimated monthly cost and the published price
       And accepting it writes the change with the acceptance
+
+    @integration
+    Scenario: The page asks in the currency the organization pays in
+      Given a financed organization on a euro Growth subscription
+      When its admin changes PII on the Data privacy page
+      Then the estimated monthly cost and the published price are in euros
+
+    @integration
+    Scenario: No price is shown before the subscription's currency is known
+      Given a financed organization whose plan could not be read
+      When its admin changes PII on the Data privacy page
+      Then the dialog shows no price and offers to read it again
+      And once the plan is read as a euro one it asks in euros
+
+    @integration
+    Scenario: The question closes when the financing ends meanwhile
+      Given a question about paying that is open
+      When the page reads that the financing has ended
+      Then the question closes and nothing is written
+      And the next change is saved unasked
 
     @integration
     Scenario: Cancelling the question leaves the settings as they were
@@ -166,6 +228,19 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When its traces keep being routed
       Then each goes to the rule-based check
       And the notice is asked for again until it is sent
+
+    @unit
+    Scenario: A notice that could not be given back is given back later
+      Given a notice that failed to send while the database could not be written
+      When the organization's state is read again
+      Then the notice is given back and sent
+
+    @unit
+    Scenario: A model answer that could not be used still counts towards the cap
+      Given a financed organization's text whose model answer cannot be placed back
+      When it is redacted by the rule-based check instead
+      Then the model call's cost counts towards the month's cap
+      And nothing is priced
 
     @unit
     Scenario: The cap starts again each month

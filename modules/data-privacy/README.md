@@ -11,7 +11,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:258` (30 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:273` (32 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
@@ -22,7 +22,7 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
 | Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
 | Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:173`                                        |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:175`                                        |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
@@ -63,11 +63,12 @@ organization.
   LangWatch pays the model until one of its admins changes a PII setting. That change is refused
   with `pii_financing_acceptance_required` until an organization admin accepts the price, which
   ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
-  `setForScope`) do not ask. Once its unpriced calls cost LangWatch over 30 USD in a UTC month
+  `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`). Once its unpriced calls cost LangWatch over 30 USD in a UTC month
   (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict traces go to Presidio until the 1st, counted as
   `financing_capped`, and billing posts one notice to the plan-limit Slack channel. No text is
   stored unredacted because of the cap. Evaluator checks and `/v1/pii` calls have no rule-based
-  check to fall back on, so they stay on the model at no price (`specs/pii-model-financing.feature`).
+  check to fall back on, so they stay on the model at no price. `PAST_THE_CAP` in
+  `pii-model-financing.rules.ts` decides both (`specs/pii-model-financing.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed

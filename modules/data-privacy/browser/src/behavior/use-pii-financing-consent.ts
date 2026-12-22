@@ -4,7 +4,7 @@
  */
 
 import type { DataPrivacySnapshot } from "@langwatch/data-privacy-contract";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { DataPrivacyHostApi } from "../model/data-privacy-host.ts";
 import {
@@ -41,6 +41,13 @@ export function usePiiFinancingConsent({
   };
 
   const financing = snapshot?.piiModelFinancing;
+  const financed = financing?.kind === "financed";
+  // Another reader's acceptance closes the question, so the write waiting on it is given up.
+  const giveUp = useEffectEvent(() => settle("cancelled"));
+  useEffect(() => {
+    if (asking && !financed) giveUp();
+  }, [asking, financed]);
+
   const question =
     asking && financing?.kind === "financed"
       ? piiFinancingQuestion({
@@ -64,7 +71,11 @@ export function usePiiFinancingConsent({
         answer.current = resolve;
       });
     },
-    confirm: () => settle(question?.kind === "accept" ? "accepted" : "cancelled"),
+    confirm: () => {
+      // The question stays, and asks with the price once the plan answers.
+      if (question?.kind === "read-price") return void host.refreshBillingCurrency();
+      settle(question?.kind === "accept" ? "accepted" : "cancelled");
+    },
     cancel: () => settle("cancelled"),
   };
 }

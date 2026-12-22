@@ -9185,11 +9185,13 @@ model PiiRedactionDailyUsage {
 }
 
 /// An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one
-/// of its admins accepted paying instead, and the last month operators heard its cap was reached.
+/// of its admins accepted paying instead, whether staff keep it free whatever its admins change,
+/// and the last month operators heard its cap was reached.
 model PiiModelFinancing {
   organizationId  String    @id
   endedAt         DateTime?
   endedByUserId   String?
+  keptFree        Boolean   @default(false)
   capNoticedMonth DateTime? @db.Date
   updatedAt       DateTime  @updatedAt
 }

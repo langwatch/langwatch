@@ -20,6 +20,8 @@ import {
   isGoogleDlpDisabled,
   type PiiCallInput,
   type PiiModelScope,
+  type PiiModelKeptFree,
+  type PiiModelKeptFreeWrite,
   type PiiModelScopeWrite,
   type PiiDetection,
   type PiiRedaction,
@@ -180,6 +182,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #privacy: DataPrivacyService;
   #redaction: OtlpSpanPiiRedactionService;
   #snapshots: DataPrivacySnapshotService;
+  #financing: PiiModelFinancingService;
   #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
@@ -194,6 +197,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     privacy: DataPrivacyService;
     redaction: OtlpSpanPiiRedactionService;
     snapshots: DataPrivacySnapshotService;
+    financing: PiiModelFinancingService;
     ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
@@ -207,6 +211,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
     this.#snapshots = services.snapshots;
+    this.#financing = services.financing;
     this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
@@ -349,6 +354,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         acceptance,
         financing,
       }),
+      financing,
       ruleWrites: DataPrivacyRuleWriteService.create({
         rules: privacy,
         scopeAuthorization: DataPrivacyScopeAuthorizationService.create({
@@ -439,12 +445,23 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#ruleWrites.setPiiRedactionLevel(input);
   }
 
+  assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    return this.#ruleWrites.assertPiiRedactionLevelSettable(input);
+  }
+
   getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope> {
     return this.#privacy.getPiiModelScope(input);
   }
 
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
     return this.#privacy.setPiiModelScope(input);
+  }
+
+  setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree> {
+    return this.#financing.setKeptFree(input);
   }
 
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {

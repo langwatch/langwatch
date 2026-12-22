@@ -10,6 +10,8 @@ import {
   PII_FINANCING_MONTHLY_CAP_NANO_USD,
   PiiFinancingAcceptanceRequiredError,
   type PiiModelFinancing,
+  type PiiModelKeptFree,
+  type PiiModelKeptFreeWrite,
 } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -21,6 +23,7 @@ import type { PiiRedactionOutcomeRepository } from "../repositories/pii-redactio
 import {
   absorbedCostNanoUsd,
   estimatedMonthlyPriceNanoUsd,
+  type FinancingState,
   monthNameOf,
   utcMonthStartOf,
 } from "../rules/pii-model-financing.rules.ts";
@@ -36,12 +39,6 @@ const logger = createLogger("langwatch:data-privacy:pii-model-financing");
 const STATE_TTL_MS = 60_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-/**
- * `none`: never on the free list, or self-hosted. `financed`: LangWatch pays. `capped`: it stopped
- * paying for this month. `ended`: an admin accepted paying, so the organization is priced.
- */
-type FinancingState = "none" | "financed" | "capped" | "ended";
 
 type RuleTarget = Readonly<{
   organizationId: string;
@@ -76,6 +73,8 @@ export class PiiModelFinancingService {
   }
 
   readonly #states: ProjectLookupCacheService<FinancingState>;
+  /** Organizations whose unsent notice could not be given back yet, by the month it was for. */
+  readonly #unreleased = new Map<string, number>();
 
   private constructor(private readonly deps: FinancingDependencies) {
     this.#states = ProjectLookupCacheService.create({ ttlMs: STATE_TTL_MS, now: deps.now });
@@ -97,7 +96,7 @@ export class PiiModelFinancingService {
 
   async #readState({ organizationId }: { organizationId: string }): Promise<FinancingState> {
     const listed = await this.#listedState({ organizationId });
-    if (listed !== "financed") return listed;
+    if (listed !== "financed" && listed !== "kept_free") return listed;
     const now = this.deps.now();
     const monthStart = utcMonthStartOf(now);
     const days = await this.deps.usage.findModelDays({
@@ -111,19 +110,37 @@ export class PiiModelFinancingService {
     return "capped";
   }
 
+  /**
+   * Staff keep the organization free, or stop: its admins change PII without being asked to pay,
+   * under the same monthly cap. It says whether the free list, which it needs, has it too.
+   */
+  async setKeptFree({
+    organizationId,
+    keptFree,
+  }: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree> {
+    await this.deps.repository.setKeptFree({ organizationId, keptFree });
+    this.#states.clear();
+    return { keptFree, onFreeList: await this.#isOnFreeList({ organizationId }) };
+  }
+
+  async #isOnFreeList({ organizationId }: { organizationId: string }): Promise<boolean> {
+    if (this.deps.selfHosted) return false;
+    return this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
+  }
+
   /** Whether LangWatch pays at all, before the month's cost is looked at. */
   async #listedState({
     organizationId,
   }: {
     organizationId: string;
-  }): Promise<"none" | "financed" | "ended"> {
-    if (this.deps.selfHosted) return "none";
-    const listed = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-      kind: "organization",
-      organizationId,
-    });
-    if (!listed) return "none";
-    return (await this.deps.repository.isEnded({ organizationId })) ? "ended" : "financed";
+  }): Promise<"none" | "financed" | "kept_free" | "ended"> {
+    if (!(await this.#isOnFreeList({ organizationId }))) return "none";
+    const { ended, keptFree } = await this.deps.repository.getTerms({ organizationId });
+    if (keptFree) return "kept_free";
+    return ended ? "ended" : "financed";
   }
 
   /** Operators hear once a month; a notice that did not go out is given back and tried again. */
@@ -137,13 +154,23 @@ export class PiiModelFinancingService {
     spentNanoUsd: number;
   }): Promise<void> {
     try {
+      await this.#releaseUnsent({ organizationId });
       const claimed = await this.deps.repository.claimCapNotice({ organizationId, monthStart });
       if (!claimed) return;
       const sent = await this.#sendNotice({ organizationId, monthStart, spentNanoUsd });
-      if (!sent) await this.deps.repository.releaseCapNotice({ organizationId, monthStart });
+      if (sent) return;
+      this.#unreleased.set(organizationId, monthStart);
+      await this.#releaseUnsent({ organizationId });
     } catch (error) {
       logger.error({ organizationId, error }, "could not record the PII financing cap notice");
     }
+  }
+
+  async #releaseUnsent({ organizationId }: { organizationId: string }): Promise<void> {
+    const monthStart = this.#unreleased.get(organizationId);
+    if (monthStart === undefined) return;
+    await this.deps.repository.releaseCapNotice({ organizationId, monthStart });
+    this.#unreleased.delete(organizationId);
   }
 
   async #sendNotice({
@@ -177,6 +204,7 @@ export class PiiModelFinancingService {
     canAccept: boolean;
   }): Promise<PiiModelFinancing> {
     const kind = await this.#listedState({ organizationId });
+    if (kind === "kept_free") return { kind: "none" };
     if (kind !== "financed") return { kind };
     const now = this.deps.now();
     const days = await this.deps.usage.findModelDays({
@@ -194,8 +222,8 @@ export class PiiModelFinancingService {
 
   /**
    * Writes one rule, whose PII settings after are `piiAfter` its stored config. A PII change on a
-   * financed organization is refused unless an organization admin accepts paying; that is kept
-   * once the write went through, so a refused write changes nothing.
+   * financed organization needs an organization admin's acceptance, kept once the write went
+   * through; saving again with it finishes one whose record failed.
    */
   async writeRule<Written>({
     target,
@@ -213,18 +241,36 @@ export class PiiModelFinancingService {
   }): Promise<Written> {
     const { organizationId } = target;
     if ((await this.#listedState({ organizationId })) !== "financed") return write();
-    if (!(await this.#changesPii({ target, piiAfter }))) return write();
+    const changes = await this.#changesPii({ target, piiAfter });
     const accepted =
       acceptPaidPii === true &&
       userId !== null &&
       (await this.deps.permissions.canManageOrganization({ userId, organizationId }));
-    if (!accepted) throw new PiiFinancingAcceptanceRequiredError();
+    if (!accepted) {
+      if (changes) throw new PiiFinancingAcceptanceRequiredError();
+      return write();
+    }
 
     const written = await write();
     await this.deps.acceptance.accept({ organizationId, userId });
     await this.deps.repository.recordEnded({ organizationId, userId, endedAt: this.deps.now() });
     this.#states.clear();
     return written;
+  }
+
+  /** Refuses what `writeRule` would refuse without an acceptance, before anything is saved. */
+  async assertWritableUnasked({
+    target,
+    piiAfter,
+  }: {
+    target: RuleTarget;
+    piiAfter: PiiAfter;
+  }): Promise<void> {
+    const { organizationId } = target;
+    if ((await this.#listedState({ organizationId })) !== "financed") return;
+    if (await this.#changesPii({ target, piiAfter })) {
+      throw new PiiFinancingAcceptanceRequiredError();
+    }
   }
 
   async #changesPii({

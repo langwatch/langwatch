@@ -14,8 +14,8 @@ export const PII_FINANCING_MONTHLY_CAP_NANO_USD = 30_000_000_000;
 export const PII_FINANCING_ESTIMATE_DAYS = 30;
 
 /**
- * Whether LangWatch pays for the organization's model: `financed` until an admin accepts paying,
- * `ended` after that, `none` when it never did.
+ * Whether a PII change asks an admin to pay: `financed` until one accepts, `ended` after that,
+ * `none` when LangWatch never paid or staff keep the organization free.
  */
 const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("none") }).strict(),
@@ -33,6 +33,10 @@ const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
 export interface PiiModelFinancingSchema extends Named<typeof piiModelFinancingSchemaDefinition> {}
 export const piiModelFinancingSchema: PiiModelFinancingSchema = piiModelFinancingSchemaDefinition;
 export type PiiModelFinancing = z.infer<typeof piiModelFinancingSchema>;
+
+export type PiiModelKeptFreeWrite = Readonly<{ organizationId: string; keptFree: boolean }>;
+/** `onFreeList`: the organization has the free flag too, without which the mark changes nothing. */
+export type PiiModelKeptFree = Readonly<{ keptFree: boolean; onFreeList: boolean }>;
 
 type PiiSettings = DataPrivacyConfig["pii"];
 

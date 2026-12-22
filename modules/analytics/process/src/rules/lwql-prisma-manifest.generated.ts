@@ -3589,6 +3589,7 @@ export interface LwqlPrismaRows {
     readonly organizationId: "String";
     readonly endedAt: "DateTime?";
     readonly endedByUserId: "String?";
+    readonly keptFree: "Boolean";
     readonly capNoticedMonth: "DateTime?";
     readonly updatedAt: "DateTime";
   };

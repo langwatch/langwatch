@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS "PiiModelFinancing" (
     "organizationId" TEXT NOT NULL,
     "endedAt" TIMESTAMP(3),
     "endedByUserId" TEXT,
+    "keptFree" BOOLEAN NOT NULL DEFAULT false,
     "capNoticedMonth" DATE,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
