@@ -78,6 +78,8 @@ export type ApiSurfaceComposition = Readonly<{
   trustCloudflare: boolean;
   /** Whether `/api/internal/*` refuses proxied or public peers (ADR-224). */
   internalRoutesPrivateNetworkOnly: boolean;
+  /** INTERNAL_ROUTES_NETWORKS: when set, the only ranges besides loopback that reach them. */
+  internalRoutesNetworks: readonly string[];
   internalRoutesExtraNetworks: readonly string[];
   /** LangWatch Cloud's connect host, served only its connect routes; undefined scopes no host. */
   connectHost: string | undefined;
@@ -262,6 +264,7 @@ class ApiSurface {
       .use(
         InternalNetworkGate.create({
           enabled: composition.internalRoutesPrivateNetworkOnly,
+          networks: composition.internalRoutesNetworks,
           extraNetworks: composition.internalRoutesExtraNetworks,
           logger: createLogger("langwatch:internal-network"),
         }),

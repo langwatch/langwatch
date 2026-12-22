@@ -858,7 +858,7 @@ describe("given a new online evaluation", () => {
     await pickEngine("llm_judge");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({
-        engine: { kind: "llm_judge", model: "openai/gpt-5-mini" },
+        engine: { kind: "llm_judge", model: "openai/gpt-6-luna" },
       }),
     );
     expect((store.estimated.at(-1) as { engine: { prompt: string } }).engine.prompt).toContain(
@@ -947,7 +947,7 @@ describe("given Test it", () => {
         level: "trace",
         query: START,
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(
@@ -1222,7 +1222,7 @@ describe("given Save on a new evaluation", () => {
       type: "evaluator",
       config: {
         evaluatorType: "langevals/llm_boolean",
-        settings: { model: "openai/gpt-5-mini" },
+        settings: { model: "openai/gpt-6-luna" },
       },
     });
     expect(wrote("monitors.create")[0]).toMatchObject({

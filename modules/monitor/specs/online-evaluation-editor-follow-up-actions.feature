@@ -31,6 +31,26 @@ Feature: Follow-up actions in the online evaluation editor
       And its rule is value under 0.9 over 60 minutes
 
     @unit
+    Scenario: The average score control writes a value statement and its rule
+      Given the evaluation "monitor_1"
+      When the alert is set to average score under 0.7 over 24 hours
+      Then its statement selects the average score AS value and the count AS n over the dashboard period
+      And its rule is value under 0.7 over 1440 minutes, with the default minimum results and cooldown
+
+    @unit
+    Scenario: A saved average score alert reads back into its controls
+      Given a trigger whose average score statement and rule the block wrote
+      When the block reads it back
+      Then it is drawn as average score under its line over its window
+
+    @integration
+    Scenario: The alert offers the average score beside the pass rate
+      Given a trace-level evaluation with follow-up actions open
+      When the alert's When picker is opened
+      Then it offers every fail, the pass rate and the average score
+      And picking the average score shows its line and window
+
+    @unit
     Scenario: A saved trigger the block printed reads back into its controls
       Given a trigger whose statement and rule the block wrote
       When the block reads it back

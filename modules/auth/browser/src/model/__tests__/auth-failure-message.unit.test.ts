@@ -187,4 +187,13 @@ describe("ssoHandOffFailureMessage", () => {
       );
     });
   });
+
+  describe("when a Claude start is refused because Claude is held back", () => {
+    /** @scenario "With the flag off, a Claude sign-in or link started directly is refused" */
+    it("says Claude is not available and points at another way in", () => {
+      expect(ssoHandOffFailureMessage({ code: "CLAUDE_SIGN_IN_UNAVAILABLE", status: 403 })).toBe(
+        "Sign in with Claude isn't available here. Sign in another way.",
+      );
+    });
+  });
 });

@@ -1,5 +1,10 @@
 import type { PreconditionTraceData } from "@langwatch/analytics-contract";
-import type { CheckPreconditions, Span, Trace } from "@langwatch/trace-contract";
+import {
+  customMetadataOfTraceMetadata,
+  type CheckPreconditions,
+  type Span,
+  type Trace,
+} from "@langwatch/trace-contract";
 
 import {
   checkEvaluatorRequiredFields,
@@ -24,10 +29,7 @@ function buildPreconditionTraceDataFromTrace({
   trace: PreconditionTrace;
   spans: readonly Span[];
 }): PreconditionTraceData {
-  const customMetadata: Record<string, string | null> = {};
-  for (const [key, val] of Object.entries(trace.metadata?.custom ?? {})) {
-    customMetadata[key] = val != null ? String(val) : null;
-  }
+  const customMetadata = customMetadataOfTraceMetadata(trace.metadata ?? {});
 
   return {
     input: trace.input?.value ?? null,

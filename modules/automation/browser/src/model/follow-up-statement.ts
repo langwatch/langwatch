@@ -20,6 +20,7 @@ import {
 export type FollowUpWhen =
   | Readonly<{ kind: "every_fail"; cadence: NotificationCadence }>
   | Readonly<{ kind: "rate"; thresholdPercent: number; windowMinutes: number }>
+  | Readonly<{ kind: "score"; threshold: number; windowMinutes: number }>
   | Readonly<{ kind: "batch"; metric: BatchAlertMetric; threshold: number }>;
 
 /** The line each batch metric starts at when picked. */
@@ -39,6 +40,7 @@ export const DEFAULT_BATCH_WHEN: FollowUpWhen = {
 export const DEFAULT_FOLLOW_UP_CADENCE: NotificationCadence = "15min_digest";
 export const DEFAULT_RATE_THRESHOLD_PERCENT = 90;
 export const DEFAULT_RATE_WINDOW_MINUTES = 60;
+export const DEFAULT_SCORE_THRESHOLD = 0.5;
 
 /** The windows the rate control offers, in minutes. */
 export const RATE_WINDOWS_MINUTES = [15, 60, 360, 1440] as const;
@@ -83,6 +85,14 @@ export function printRateStatement(monitorId: string): string {
   );
 }
 
+/** The average score over the alert's window among results with a score, and their count. */
+export function printScoreStatement(monitorId: string): string {
+  return (
+    "SELECT avg(Score) AS value, count() AS n FROM evaluations " +
+    `WHERE EvaluatorId = '${quoted(monitorId)}' AND Score IS NOT NULL AND ${PERIOD_START}`
+  );
+}
+
 /** What a batch alert's statement reads; the settled window decides, the statement names it. */
 export function printBatchStatement({
   monitorId,
@@ -93,12 +103,7 @@ export function printBatchStatement({
 }): string {
   const evaluator = `EvaluatorId = '${quoted(monitorId)}'`;
   if (metric === "pass_rate") return printRateStatement(monitorId);
-  if (metric === "average_score") {
-    return (
-      "SELECT avg(Score) AS value, count() AS n FROM evaluations " +
-      `WHERE ${evaluator} AND Score IS NOT NULL AND ${PERIOD_START}`
-    );
-  }
+  if (metric === "average_score") return printScoreStatement(monitorId);
   return `SELECT count() AS value FROM evaluations WHERE ${evaluator} AND ${PERIOD_START}`;
 }
 
@@ -133,6 +138,17 @@ export function buildRateRule(when: {
   };
 }
 
+/** The value rule the average score control stores: under the line, over the window. */
+export function buildScoreRule(when: { threshold: number; windowMinutes: number }): ValueAlertRule {
+  return {
+    operator: "lt",
+    threshold: when.threshold,
+    timePeriod: when.windowMinutes,
+    minResults: VALUE_ALERT_DEFAULT_MIN_RESULTS,
+    cooldownMinutes: VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES,
+  };
+}
+
 /** The statement a control writes for this evaluation. */
 export function printFollowUpStatement({
   monitorId,
@@ -142,6 +158,7 @@ export function printFollowUpStatement({
   when: FollowUpWhen;
 }): string {
   if (when.kind === "batch") return printBatchStatement({ monitorId, metric: when.metric });
+  if (when.kind === "score") return printScoreStatement(monitorId);
   return when.kind === "rate" ? printRateStatement(monitorId) : printFailStatement(monitorId);
 }
 
@@ -167,8 +184,10 @@ function cadenceOf(value: string): NotificationCadence {
   return known.includes(value) ? (value as NotificationCadence) : DEFAULT_FOLLOW_UP_CADENCE;
 }
 
-/** The rate a stored rule says, when it is the block's: under a line, the defaults kept. */
-function parseRate(params: Readonly<Record<string, unknown>>): FollowUpWhen | undefined {
+/** The line and window of a stored rule the block wrote: under a line, the defaults kept. */
+function parseUnderLine(
+  params: Readonly<Record<string, unknown>>,
+): { threshold: number; windowMinutes: number } | undefined {
   const { operator, threshold, timePeriod, minResults, cooldownMinutes } = params;
   if (operator !== "lt" || typeof threshold !== "number" || typeof timePeriod !== "number") {
     return undefined;
@@ -177,7 +196,14 @@ function parseRate(params: Readonly<Record<string, unknown>>): FollowUpWhen | un
     (minResults ?? VALUE_ALERT_DEFAULT_MIN_RESULTS) === VALUE_ALERT_DEFAULT_MIN_RESULTS &&
     (cooldownMinutes ?? VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES) ===
       VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES;
-  if (!defaults) return undefined;
+  return defaults ? { threshold, windowMinutes: timePeriod } : undefined;
+}
+
+/** The rate a stored rule says, when it is the block's. */
+function parseRate(params: Readonly<Record<string, unknown>>): FollowUpWhen | undefined {
+  const line = parseUnderLine(params);
+  if (!line) return undefined;
+  const { threshold, windowMinutes: timePeriod } = line;
   const when = {
     kind: "rate" as const,
     thresholdPercent: Math.round(threshold * 10_000) / 100,
@@ -212,6 +238,12 @@ function parseBatch({
   return isBlocks ? { kind: "batch", metric: known, threshold } : undefined;
 }
 
+/** Whether the block's controls can show this alert: a windowed one needs an offered window. */
+export function isDrawableWhen(when: FollowUpWhen): boolean {
+  if (when.kind !== "rate" && when.kind !== "score") return true;
+  return (RATE_WINDOWS_MINUTES as readonly number[]).includes(when.windowMinutes);
+}
+
 /** The controls that print this trigger back exactly, or undefined when the block cannot. */
 export function parseFollowUpWhen({
   trigger,
@@ -229,6 +261,10 @@ export function parseFollowUpWhen({
   }
   if (statement === normaliseStatement(printRateStatement(monitorId))) {
     return parseRate(trigger.actionParams);
+  }
+  if (statement === normaliseStatement(printScoreStatement(monitorId))) {
+    const line = parseUnderLine(trigger.actionParams);
+    return line && { kind: "score", ...line };
   }
   return undefined;
 }

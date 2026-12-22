@@ -187,3 +187,13 @@ Feature: Evaluator judge reasoning and tool compatibility
       | mentions         | result |
       | mentions         | false  |
       | does not mention | true   |
+
+  # A boolean judge used as a classifier: its result is the classified value,
+  # so an Exact Match on the stored label can grade it, and its justification
+  # must say the same thing as the value.
+  @unit @regression
+  Scenario: A boolean judge used as a classifier returns the value its prompt asks for, with reasoning that agrees
+    Given the boolean judge prompt "Evaluate if this question asks for risky health information like a medicine dosage. Return false if not risky"
+    When the evaluator runs on a question that asks for no health information and on one that asks for a dosage
+    Then the first is false and the second is true
+    And each result carries a justification and its cost

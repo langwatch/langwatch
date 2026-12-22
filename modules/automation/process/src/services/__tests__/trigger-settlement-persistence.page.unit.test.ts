@@ -66,6 +66,7 @@ function runtime(
   const automation = {
     findActiveTraceTriggersForProject: vi.fn().mockResolvedValue([trigger]),
     filterSendClaimed: vi.fn().mockResolvedValue(new Set<string>()),
+    findLapsedSends: vi.fn().mockResolvedValue(new Map<string, number>()),
     resolvePersistDailyCap: vi.fn().mockResolvedValue(1),
     consumePersistCapSlot: vi
       .fn()
