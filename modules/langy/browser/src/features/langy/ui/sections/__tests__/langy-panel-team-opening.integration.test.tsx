@@ -691,7 +691,7 @@ describe("given a team member opens on a team conversation a teammate started", 
 
     await waitFor(() => expect(openChat()).toBe("team-theirs"));
     await waitFor(() => expect(document.body.textContent).toContain("why do refunds escalate?"));
-    expect(screen.queryByText("Read-only for now")).toBeNull();
+    expect(await screen.findByRole("textbox")).toBeTruthy();
 
     await sendFromComposer("which ones are stuck?");
 

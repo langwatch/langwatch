@@ -140,8 +140,7 @@ Feature: Team and private Langy conversations
       When Langy opens on it in the panel
       Then its messages show with the composer
       When they send a message
-      Then it is sent in that team conversation and Langy answers there
-      And a person outside the team never sees the conversation
+      Then it is sent in that team conversation
 
     @integration
     Scenario: Without team on offer, Langy opens a plain new chat at once

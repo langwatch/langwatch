@@ -1,7 +1,7 @@
 import { showErrorToast } from "@langwatch/browser-host/errors";
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { isSendUnanswered, LangyTeamCheckTimedOutError } from "@langwatch/langy-contract";
+import { isSendUnanswered, LANGY_TEAM_CHECK_TIMED_OUT_CODE } from "@langwatch/langy-contract";
 import { useCallback, useEffect } from "react";
 
 import { api } from "../../../../behavior/langy-api.ts";
@@ -10,14 +10,11 @@ import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import { resolveLangyStopTarget } from "../../../../model/langy-stop-target.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
-/** Stop's membership check stalled server-side; nothing was stopped. */
-const TEAM_CHECK_TIMED_OUT = new LangyTeamCheckTimedOutError().code;
-
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
 
 /** The turn kept running: say why, so the presser knows Stop is worth pressing again. */
 function toastIfTeamCheckTimedOut({ error }: { error: unknown }): void {
-  if (readHandledError(error)?.code === TEAM_CHECK_TIMED_OUT) showErrorToast({ error });
+  if (readHandledError(error)?.code === LANGY_TEAM_CHECK_TIMED_OUT_CODE) showErrorToast({ error });
 }
 
 /** Nothing was sent and nothing is running: a stale click. */

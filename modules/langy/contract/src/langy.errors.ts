@@ -307,21 +307,24 @@ export class LangyTurnNotStoppableError extends HandledError {
   }
 }
 
+/** The code {@link LangyTeamCheckTimedOutError} carries, for callers that only read the code. */
+export const LANGY_TEAM_CHECK_TIMED_OUT_CODE = "langy_team_check_timed_out";
+
 /**
  * Stop's team membership check did not answer within its cap (HTTP 503, retryable). Only Stop
  * raises it: nothing is marked stopped and the turn keeps running, so pressing Stop again is safe.
  */
 export class LangyTeamCheckTimedOutError extends HandledError {
-  declare readonly code: "langy_team_check_timed_out";
+  declare readonly code: typeof LANGY_TEAM_CHECK_TIMED_OUT_CODE;
   constructor() {
     super(
-      "langy_team_check_timed_out",
+      LANGY_TEAM_CHECK_TIMED_OUT_CODE,
       "Couldn't confirm your team membership in time. Try Stop again.",
       {
         httpStatus: 503,
         fault: "platform",
         retryable: true,
-        ...remediation("langy_team_check_timed_out"),
+        ...remediation(LANGY_TEAM_CHECK_TIMED_OUT_CODE),
       },
     );
     this.name = "LangyTeamCheckTimedOutError";

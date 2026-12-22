@@ -141,7 +141,10 @@ Each decision carries one label, or none:
      time. Try Stop again."), nothing is stopped, the turn keeps running and Stop stays
      pressable. A stuck membership service must not hang Stop. The 3-second cap is kept as the
      default; it was not separately ruled.
-   - **Accepted limit:** While the membership check is stalled, Stop on a team conversation answers the timed-out error where a missing conversation answers not found, so a project member who already has a conversation's id could tell it is a team conversation. This is accepted: it needs an outage the caller cannot cause, and the caller must already be in the project.
+   - **Accepted limit:** While the membership check is stalled, Stop on a team conversation answers
+     the timed-out error where a missing conversation answers not found, so a project member who
+     already has a conversation's id could tell it is a team conversation. This is accepted: it
+     needs an outage the caller cannot cause, and the caller must already be in the project.
    - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
      posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
    - **Decided:** in a team conversation, a turn's web push goes to the member who sent that turn,
