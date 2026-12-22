@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * The api's stores over the reader and the writer credentials alone (ADR-202 Decided 3, 12, 14):
+ * The api's stores over the reader and the writer credentials alone (ADR-272 Decided 3, 12, 14):
  * its eventing checks no aggregate index, so it sends no statement that skips the tenant check,
  * and its inserts leave on the writer.
  * @see specs/clickhouse/app-reader-identity.feature · specs/clickhouse/app-writer-identity.feature

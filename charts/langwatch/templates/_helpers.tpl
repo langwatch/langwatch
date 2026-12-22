@@ -960,7 +960,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.clickhouse.external.cluster | quote }}
 {{- end }}
 {{- end }}
-{{- /* The app reader (ADR-202 slice 4): its URLs come from the hook Secret, or the operator's. */}}
+{{- /* The app reader (ADR-272 slice 4): its URLs come from the hook Secret, or the operator's. */}}
 {{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appReader.enabled }}
 {{- $readerSecret := include "langwatch.clickhouse.appReaderSecret" . }}
 - name: CLICKHOUSE_READER_URL
@@ -978,7 +978,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.clickhouse.appReader.shadowSampleRate | quote }}
 {{- end }}
 {{- end }}
-{{- /* The app writer (ADR-202 Decided 12): its URL comes from the hook Secret, or the operator's. */}}
+{{- /* The app writer (ADR-272 Decided 12): its URL comes from the hook Secret, or the operator's. */}}
 {{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appWriter.enabled }}
 - name: CLICKHOUSE_WRITER_URL
   valueFrom:

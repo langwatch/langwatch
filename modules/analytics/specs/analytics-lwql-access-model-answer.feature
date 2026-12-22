@@ -2,11 +2,11 @@ Feature: The worker answers whether LangWatchQL's access model is provisioned; t
 
   Whether the LangWatchQL server holds an access model is read from system.users,
   system.settings_profiles and system.row_policies, which only the system credential reads.
-  With the app reader on, the api holds no system credential (ADR-202 Decided 3 and 14), so
+  With the app reader on, the api holds no system credential (ADR-272 Decided 3 and 14), so
   the worker probes on its own identity at every reconvergence check and stores the answer per
   LangWatchQL server. A placement gate reads that answer first; it probes only where it holds
   the system credential, as every process does while the reader is off.
-  ADR: dev/docs/adr/202-clickhouse-row-policies-enforce-tenancy-for-every-read.md
+  ADR: dev/docs/adr/272-clickhouse-row-policies-enforce-tenancy-for-every-read.md
 
   @unit
   Scenario: Each reconvergence check stores the access model's answer for its server

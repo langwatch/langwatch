@@ -1,5 +1,5 @@
 /**
- * ADR-202 Decided 12 on a throwaway ClickHouse 26.8: the api's insert-only writer holds INSERT on
+ * ADR-272 Decided 12 on a throwaway ClickHouse 26.8: the api's insert-only writer holds INSERT on
  * its three tables alone and may not read anything or insert anywhere else. The views its tables
  * feed run as their definer (Decided 16, migrations 00150 and 00151), so its inserts fill them.
  * @see specs/clickhouse/app-writer-identity.feature

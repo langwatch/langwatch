@@ -58,7 +58,7 @@ export interface ClickHouseConfig {
   /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared, by label. */
   readonly retiredRoutes?: readonly ClickHouseRetiredRoute[];
   /**
-   * `CLICKHOUSE_READER_URL` — the shared server as the app reader (ADR-202). With any reader
+   * `CLICKHOUSE_READER_URL` — the shared server as the app reader (ADR-272). With any reader
    * credential set, tenant reads go as the reader and a target lacking one refuses them by name.
    */
   readonly readerUrl?: string;
@@ -67,7 +67,7 @@ export interface ClickHouseConfig {
   /** Reader route variables that did not parse: refused, never shared. */
   readonly malformedReaderRoutes?: readonly MalformedPrivateVariable[];
   /**
-   * `CLICKHOUSE_WRITER_URL` — the shared server as the insert-only writer (ADR-202 Decided 12).
+   * `CLICKHOUSE_WRITER_URL` — the shared server as the insert-only writer (ADR-272 Decided 12).
    * Connected only where the system identity is absent: the api's inserts go as the writer.
    */
   readonly writerUrl?: string;
@@ -232,7 +232,7 @@ export interface ProcessConfig {
   readonly processName: string;
   /**
    * Which role this process boots as, as `ProcessServer.boot` states it. Only the api warns
-   * about the system ClickHouse credential beside the reader and the writer (ADR-202 Decided 14).
+   * about the system ClickHouse credential beside the reader and the writer (ADR-272 Decided 14).
    */
   readonly role?: "api" | "worker" | "tasks";
   /** The 32-byte key stored values are encrypted under, hex-encoded. */

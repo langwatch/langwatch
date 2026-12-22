@@ -3,7 +3,7 @@ export type LangWatchQLAccessModelAnswer = "provisioned" | "not_provisioned";
 
 /**
  * How long a stored answer stands: three 5-minute reconvergence checks, each of which stores it
- * anew, so it lapses only once two checks in a row failed to answer (ADR-202 Decided 3).
+ * anew, so it lapses only once two checks in a row failed to answer (ADR-272 Decided 3).
  */
 export const LWQL_ACCESS_MODEL_ANSWER_TTL_MS = 15 * 60_000;
 

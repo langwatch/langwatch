@@ -1,9 +1,9 @@
 Feature: The api process holds no ClickHouse credential that reads every tenant
   The api reads as the app reader and inserts as the insert-only writer; only the worker and
-  the tasks hold the system credential (ADR-202 Decided 3, 12 and 14). Self-hosted installs run
+  the tasks hold the system credential (ADR-272 Decided 3, 12 and 14). Self-hosted installs run
   one release in shadow (Decided 4), so an api still given the system credential beside the
   reader and the writer boots and warns by variable name rather than refusing to start.
-  ADR: dev/docs/adr/202-clickhouse-row-policies-enforce-tenancy-for-every-read.md
+  ADR: dev/docs/adr/272-clickhouse-row-policies-enforce-tenancy-for-every-read.md
 
   @unit
   Scenario: An api on the reader and the writer alone serves both route families

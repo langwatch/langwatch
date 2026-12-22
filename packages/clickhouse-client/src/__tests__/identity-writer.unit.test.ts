@@ -1,5 +1,5 @@
 /**
- * The insert-only writer (ADR-202 Decided 12): which identity an insert leaves on, and that the
+ * The insert-only writer (ADR-272 Decided 12): which identity an insert leaves on, and that the
  * writer is never sent a read, a command or a skip-check statement.
  * @see specs/clickhouse/app-writer-identity.feature
  */

@@ -20,7 +20,7 @@ import type {
 
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
-/** `CLICKHOUSE_READER_URL__<label>__<orgId>`: each private server as the app reader (ADR-202). */
+/** `CLICKHOUSE_READER_URL__<label>__<orgId>`: each private server as the app reader (ADR-272). */
 export const READER_ROUTE_ENV_PREFIX = "CLICKHOUSE_READER_URL__";
 
 /** `CLICKHOUSE_WRITER_URL__<label>__<orgId>`: each private server as the insert-only writer. */

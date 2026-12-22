@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Renders the chart and pins the app writer's wiring (ADR-202 Decided 12). The writer
+# Renders the chart and pins the app writer's wiring (ADR-272 Decided 12). The writer
 # is off by default this release, so an install that sets no writer value renders
 # exactly as before. Turned on beside the reader, a hook Secret holds its password and
 # URL before the access-render Job runs, and the app, the workers and that Job read the

@@ -1,5 +1,5 @@
 /**
- * Which ClickHouse identity sends a statement (ADR-202 Decided 2, 8, 12): a tenant read as the
+ * Which ClickHouse identity sends a statement (ADR-272 Decided 2, 8, 12): a tenant read as the
  * app reader; commands and skip-check statements as the system; an insert as the system, or as
  * the writer where no system is held. Spec: specs/clickhouse/app-{reader,writer}-identity.feature
  */
@@ -23,7 +23,7 @@ export function identityOf({
 
 /**
  * The identity an insert leaves on: the system where the process holds it, else the writer
- * (ADR-202 Decided 12). The writer is never chosen for a read or a command.
+ * (ADR-272 Decided 12). The writer is never chosen for a read or a command.
  */
 export function insertIdentityOf({
   holdsSystem,

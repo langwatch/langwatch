@@ -5,7 +5,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
   So that the reader's row policies bound every application read, and only a process holding the
   system credential can write, mutate or skip the tenant check
 
-  ADR-202 slice 2 (Decided 1, 2, 3, 6, 8, 12). The reader's users, profile and row policies are
+  ADR-272 slice 2 (Decided 1, 2, 3, 6, 8, 12). The reader's users, profile and row policies are
   slice 1 (specs/clickhouse/app-reader-row-policies.feature). A process that holds no reader
   credential sends every statement on its one credential, as before, and sends no tenant setting;
   the cutover of the api to reader-only follows the move of its inserts to the worker (Decided 12).
@@ -138,7 +138,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then the reader receives it routed to that organisation, with no tenant setting
 
   # ---------------------------------------------------------------------------
-  # Shadow sampling (ADR-202 rollout step 3)
+  # Shadow sampling (ADR-272 rollout step 3)
   # ---------------------------------------------------------------------------
 
   @unit
@@ -237,7 +237,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then it sends no statement that skips the tenant check
     And a draining role over the same client checks the index, which the api no longer sends
 
-  # Distribution (ADR-202 slice 4, Decided 4 and 6): the upgrade walks every server the router knows.
+  # Distribution (ADR-272 slice 4, Decided 4 and 6): the upgrade walks every server the router knows.
 
   @unit
   Scenario: An install that sets no reader credential provisions no reader and upgrades as before
@@ -283,7 +283,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then no reader statement runs on that server and the other servers are still provisioned
     And the run fails naming the organisation
 
-  # The enforce switch (ADR-202 Rollout 4, Decided 4): off by default, read per server.
+  # The enforce switch (ADR-272 Rollout 4, Decided 4): off by default, read per server.
 
   @unit
   Scenario: The upgrade enforces the reader's tenant set where its server's switch is on
@@ -313,7 +313,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     When "lwql-render-access-config" runs
     Then it fails naming "CLICKHOUSE_TENANCY_ENFORCE" and writes no file
 
-  # The chart (ADR-202 Decided 4): the reader stays off until the clickhouse-serverless image declares SQL_.
+  # The chart (ADR-272 Decided 4): the reader stays off until the clickhouse-serverless image declares SQL_.
 
   @integration
   Scenario: A chart install that sets no reader value renders as before
@@ -338,7 +338,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then each answers
     And system.query_log, system.processes and system.mutations are refused as access denied
 
-  # The readers without LangWatchQL (ADR-202 Decided 6): the render Job delivers them on their own.
+  # The readers without LangWatchQL (ADR-272 Decided 6): the render Job delivers them on their own.
 
   @unit
   Scenario: The rendered access config carries the app reader while LangWatchQL is off
@@ -347,7 +347,7 @@ Feature: The ClickHouse client sends reads as the app reader and everything else
     Then users.d carries "langwatch_app_reader" and no LangWatchQL user
     And config.d is an empty document
 
-  # The cross-tenant ops credential (ADR-202 Decided 14): Ops reads run in the worker, so only it holds the URL.
+  # The cross-tenant ops credential (ADR-272 Decided 14): Ops reads run in the worker, so only it holds the URL.
 
   @integration
   Scenario: The chart gives CLICKHOUSE_OPS_URL to the worker and never to the api

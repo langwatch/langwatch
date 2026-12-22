@@ -1,6 +1,6 @@
 /**
  * The app reader's row policies on a throwaway ClickHouse (26.8), provisioned from the rendered
- * DDL (ADR-202). Never a shared server: the policies, users and log reads are server-wide.
+ * DDL (ADR-272). Never a shared server: the policies, users and log reads are server-wide.
  * @see specs/clickhouse/app-reader-row-policies.feature
  */
 import { createHash, randomBytes } from "node:crypto";

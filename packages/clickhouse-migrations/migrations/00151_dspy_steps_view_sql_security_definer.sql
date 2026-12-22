@@ -2,7 +2,7 @@
 -- +goose ENVSUB ON
 
 -- ============================================================================
--- ADR-202 Decided 16: the id-index view `dspy_steps` feeds runs as its definer,
+-- ADR-272 Decided 16: the id-index view `dspy_steps` feeds runs as its definer,
 -- so the api's insert-only `langwatch_app_writer` fills it from
 -- `POST /api/dspy/log_steps`. A view with no SQL SECURITY checks the inserter's
 -- SELECT on dspy_steps and refuses the push with 497 after the step is stored.

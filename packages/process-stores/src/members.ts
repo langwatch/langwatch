@@ -156,7 +156,7 @@ export type ClickHouseAdmin =
       target: Readonly<{ url: string; database: string }>;
       statements: ClickHouseAdminStatements;
     }>
-  /** No `CLICKHOUSE_URL`: the target from the reader's URL, nothing to send (ADR-202 Decided 3). */
+  /** No `CLICKHOUSE_URL`: the target from the reader's URL, nothing to send (ADR-272 Decided 3). */
   | Readonly<{
       configured: true;
       target: Readonly<{ url: string; database: string }>;

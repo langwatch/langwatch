@@ -223,7 +223,7 @@ export class UnavailableRefusal extends ClickHouseUnavailableErrorFactory {
   }
 }
 
-/** A reader-only process asked for a statement only the system identity sends (ADR-202). */
+/** A reader-only process asked for a statement only the system identity sends (ADR-272). */
 class ClickHouseSystemIdentityAbsentError extends HandledError {
   declare readonly code: "clickhouse_system_identity_absent";
 
@@ -253,7 +253,7 @@ export class SystemIdentityAbsentRefusal extends SystemIdentityAbsentErrorFactor
 }
 
 /**
- * ADR-202 Rollout 3: sampled reader reads re-run on the enforcing identity, counted by table when
+ * ADR-272 Rollout 3: sampled reader reads re-run on the enforcing identity, counted by table when
  * the policy would hide rows. A private organisation is never sampled: its refusal is no failure.
  */
 function shadowSamplerOf({
@@ -381,7 +381,7 @@ function warnOfPrivateRoutesOnTheSharedServer({
   }
 }
 
-/** Shadow posture (ADR-202 Decided 4): the api still boots, and says which variables to unset. */
+/** Shadow posture (ADR-272 Decided 4): the api still boots, and says which variables to unset. */
 function warnOfSystemCredential({
   config,
   role,
@@ -394,11 +394,11 @@ function warnOfSystemCredential({
   if (variables.length === 0) return;
   createLogger("langwatch:clickhouse:identities").warn(
     { variables },
-    "the api holds the system ClickHouse credential beside the reader and the writer; ADR-202 gives it to the worker and the tasks only",
+    "the api holds the system ClickHouse credential beside the reader and the writer; ADR-272 gives it to the worker and the tasks only",
   );
 }
 
-/** One connection per identity this process holds (ADR-202); the system's comes first. */
+/** One connection per identity this process holds (ADR-272); the system's comes first. */
 function connectIdentities({
   config,
   directory,

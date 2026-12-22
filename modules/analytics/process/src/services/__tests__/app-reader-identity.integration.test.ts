@@ -1,5 +1,5 @@
 /**
- * ADR-202 slice 3 on a throwaway ClickHouse 26.8: materialised views fire for system-identity
+ * ADR-272 slice 3 on a throwaway ClickHouse 26.8: materialised views fire for system-identity
  * inserts once the readers' policies exist, neither reader may insert, and the query condition
  * cache keeps tenants apart under the setting-keyed policy (Decided 10).
  * @see specs/clickhouse/app-reader-row-policies.feature

@@ -1,7 +1,7 @@
 /**
  * One ClickHouse identity (its user, settings profile, grants and row policies) and its two
  * emitters: SQL DDL for a SQL access store, a users.d document for a config-store server. Every
- * identity the upgrade provisions renders through these, so the two cannot disagree (ADR-202).
+ * identity the upgrade provisions renders through these, so the two cannot disagree (ADR-272).
  */
 
 /** A database, table, user, profile or setting name: never caller text in a statement. */

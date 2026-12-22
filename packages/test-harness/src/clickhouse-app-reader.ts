@@ -1,7 +1,7 @@
 /**
- * A test ClickHouse holding the app reader as the upgrade provisions it (ADR-202): the statements
+ * A test ClickHouse holding the app reader as the upgrade provisions it (ADR-272): the statements
  * `@langwatch/clickhouse-migrations` renders, enforcing, and a client per identity over them. The
- * reader's names are server-wide (ADR-202 open question 1), so the shared native server is refused.
+ * reader's names are server-wide (ADR-272 open question 1), so the shared native server is refused.
  */
 import { createHash, randomBytes } from "node:crypto";
 

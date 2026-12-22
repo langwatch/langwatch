@@ -1,5 +1,5 @@
 /**
- * The stores wire the shadow sampler (ADR-202 Rollout 3): off by default, on only with a rate
+ * The stores wire the shadow sampler (ADR-272 Rollout 3): off by default, on only with a rate
  * and the enforcing reader's credential, the shared server only, counted by table.
  * @see specs/clickhouse/app-reader-identity.feature
  */

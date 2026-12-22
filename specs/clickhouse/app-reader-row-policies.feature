@@ -4,7 +4,7 @@ Feature: ClickHouse row policies bound the application's reads to the request's 
   I want a restricted reader identity whose row policies admit only the tenants a request names
   So that a missing or wrong tenant predicate in any read returns no foreign rows
 
-  ADR-202, slice 1 (dev/docs/plans/clickhouse-row-policies-scope.md). The reader joins the
+  ADR-272, slice 1 (dev/docs/plans/clickhouse-row-policies-scope.md). The reader joins the
   LangWatchQL access model (ADR-159) and is delivered by its two emitters. The client does not
   send the tenant setting yet; that is slice 2. Until a target enforces, the profile pins the
   enforce switch to 0 and every row stays visible (shadow).
@@ -155,7 +155,7 @@ Feature: ClickHouse row policies bound the application's reads to the request's 
     Then the primary key selects fewer granules than the table holds
 
   # ---------------------------------------------------------------------------
-  # Slice 3 on ClickHouse 26.8 (ADR-202 Decided 8, 10)
+  # Slice 3 on ClickHouse 26.8 (ADR-272 Decided 8, 10)
   # ---------------------------------------------------------------------------
 
   @integration

@@ -103,7 +103,7 @@ export function lwqlAccessModelDefinitionFromSource(
 
 /**
  * The shared server's readers once `CLICKHOUSE_READER_URL` is set, and the writer beside them,
- * read as the upgrade walk reads them (ADR-202 slice 4, Decided 12). One it cannot render is
+ * read as the upgrade walk reads them (ADR-272 slice 4, Decided 12). One it cannot render is
  * refused by name.
  */
 export function appReaderFromSource(source: Record<string, string | undefined>): {
@@ -126,7 +126,7 @@ function findSharedAppReaders(source: Record<string, string | undefined>): AppRe
 
 /**
  * The two files a config store merges. While LangWatchQL is off they hold the readers alone and an
- * empty config.d, so a reader never waits on LangWatchQL's passwords (ADR-202 Decided 6).
+ * empty config.d, so a reader never waits on LangWatchQL's passwords (ADR-272 Decided 6).
  */
 export function lwqlAccessConfigFilesFromSource(source: Record<string, string | undefined>): {
   files: RenderedConfigFile[];

@@ -1,5 +1,5 @@
 /**
- * ClickHouse schema migrations, storage maintenance and the app's access model (ADR-202), split
+ * ClickHouse schema migrations, storage maintenance and the app's access model (ADR-272), split
  * from `@langwatch/clickhouse-client` so querying processes carry neither the goose child process
  * and SQL files nor the identities' DDL. Imports the client, never the reverse.
  */

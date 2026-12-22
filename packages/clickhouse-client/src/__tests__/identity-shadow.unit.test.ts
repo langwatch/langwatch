@@ -1,5 +1,5 @@
 /**
- * The shadow sampler (ADR-202 rollout step 3): a sampled reader read re-run as a count under the
+ * The shadow sampler (ADR-272 rollout step 3): a sampled reader read re-run as a count under the
  * enforcing identity, reported by table when the counts differ, and never felt by the caller.
  * @see specs/clickhouse/app-reader-identity.feature
  */

@@ -1,5 +1,5 @@
 /**
- * The insert-only writer's credentials (ADR-202 Decided 12): parsed from their own variables,
+ * The insert-only writer's credentials (ADR-272 Decided 12): parsed from their own variables,
  * connected only where the system is absent, and a route the writer lacks refused by name.
  * @see specs/clickhouse/app-writer-identity.feature
  */

@@ -116,7 +116,7 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then each is refused
 
   # ClickHouse 26.8 grants every user its own system.user_query_log, and REVOKE cannot take it
-  # back; every tenant shares the restricted user, so a policy admitting no row hides it (ADR-202).
+  # back; every tenant shares the restricted user, so a policy admitting no row hides it (ADR-272).
   @unit
   Scenario: Both emitters hide the restricted user's query log under a policy of its own
     Given the access model rendered as DDL and as users.d, with and without the app reader

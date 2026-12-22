@@ -1,5 +1,5 @@
 /**
- * The api's insert-only writer in the access model and the upgrade's walk (ADR-202 Decided 12):
+ * The api's insert-only writer in the access model and the upgrade's walk (ADR-272 Decided 12):
  * INSERT on three tables, no SELECT, rendered by both emitters, provisioned beside each reader.
  * @see specs/clickhouse/app-writer-identity.feature
  */

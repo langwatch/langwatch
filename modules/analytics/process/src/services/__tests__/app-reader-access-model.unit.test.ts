@@ -3,7 +3,7 @@ import {
   APP_READER_TENANT_TABLES,
   renderAppReaderUsersD,
 } from "@langwatch/clickhouse-migrations";
-/** The app reader inside the one access-model definition, through both emitters (ADR-202). */
+/** The app reader inside the one access-model definition, through both emitters (ADR-272). */
 import { load } from "js-yaml";
 import { describe, expect, it } from "vitest";
 
@@ -59,7 +59,7 @@ interface UsersD {
   >;
 }
 
-/** The server-metadata reads the reader is granted, and no other system table (ADR-202). */
+/** The server-metadata reads the reader is granted, and no other system table (ADR-272). */
 const SERVER_METADATA_GRANTS = [
   { database: "system", table: "columns" },
   { database: "system", table: "replicas" },

@@ -1,5 +1,5 @@
 /**
- * LangWatchQL's access model (ADR-159) beside the app's identities (ADR-202), which with both
+ * LangWatchQL's access model (ADR-159) beside the app's identities (ADR-272), which with both
  * emitters come from `@langwatch/clickhouse-migrations`: SQL DDL for a SQL access store,
  * users.d/config.d YAML for a config-store ClickHouse.
  * @see specs/lwql/access-model.feature · specs/clickhouse/app-reader-row-policies.feature
@@ -63,11 +63,11 @@ export interface LwqlAccessModelDefinition extends AccessIdentity {
   readonly namedCollection: PostgresNamedCollection;
   /** Further names config.d delivers with the same connection, for tables bound to them. */
   readonly namedCollectionAliases: readonly string[];
-  /** The application's restricted reader (ADR-202), once its credential is supplied. */
+  /** The application's restricted reader (ADR-272), once its credential is supplied. */
   readonly appReader?: AccessIdentity;
   /** The shadow sampler's reader: the app reader's policies with enforce pinned on. */
   readonly appReaderEnforcing?: AccessIdentity;
-  /** The api's insert-only writer (ADR-202 Decided 12), once its credential is supplied. */
+  /** The api's insert-only writer (ADR-272 Decided 12), once its credential is supplied. */
   readonly appWriter?: AccessIdentity;
 }
 
@@ -148,7 +148,7 @@ export class LangWatchQLAccessModelDefinitionService {
     limits?: LangWatchQLResourceLimits;
     views?: readonly LangWatchQLViewDefinition[];
     /**
-     * The app reader's credential hash; `enforce` defaults to shadow (ADR-202 Rollout). With
+     * The app reader's credential hash; `enforce` defaults to shadow (ADR-272 Rollout). With
      * `enforcing`, the shadow sampler's reader too, its profile pinning enforce on.
      */
     appReader?: {
@@ -156,7 +156,7 @@ export class LangWatchQLAccessModelDefinitionService {
       enforce?: boolean;
       enforcing?: { passwordSha256Hex: string };
     };
-    /** The api's insert-only writer's credential hash (ADR-202 Decided 12). */
+    /** The api's insert-only writer's credential hash (ADR-272 Decided 12). */
     appWriter?: AppWriterInput;
   }): LwqlAccessModelDefinition {
     return {

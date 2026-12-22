@@ -1,6 +1,6 @@
 # ClickHouse row policies and typed builder: scope
 
-ADR: `dev/docs/adr/202-clickhouse-row-policies-enforce-tenancy-for-every-read.md`. Drafted 2026-11-13 on `feat/clickhouse-row-policies`, off main after #8946.
+ADR: `dev/docs/adr/272-clickhouse-row-policies-enforce-tenancy-for-every-read.md`. Drafted 2026-11-13 on `feat/clickhouse-row-policies`, off main after #8946.
 
 ## Inventory
 
@@ -75,7 +75,7 @@ Not yet checked: Distributed tables (none found in migrations), `FINAL` sites pe
 
 | #   | Slice                                                                                                                                                                                                                                                                                                   | Size                          |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| 0   | ADR-202 accepted, remaining open questions answered                                                                                                                                                                                                                                                     | doc                           |
+| 0   | ADR-272 accepted, remaining open questions answered                                                                                                                                                                                                                                                     | doc                           |
 | 1   | Access-model definition grows a reader user, profile and one row policy per tenant table, shadow predicate; both emitters (rendered, SQL); guard tests: every tenant table has a policy, tenant column leads the sort key; integration test proving a missing predicate returns no foreign rows on 26.8 | M, about 600 lines plus tests |
 | 2   | Client sets `SQL_langwatch_tenant_ids` on every read from proof / `tenantIds` / `tenantId`, refuses the prefix in statement text, routes `SKIP_TENANT_CHECK` to the system identity; config for the second credential; shadow sampler and metric                                                        | M                             |
 | 3   | MV and insert proof: integration test of every MV under the reader with and without the setting; decide insert identity                                                                                                                                                                                 | S                             |

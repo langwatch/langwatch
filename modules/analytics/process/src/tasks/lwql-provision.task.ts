@@ -1079,7 +1079,7 @@ export async function findLwqlAppOwnedDrift({
 const SYSTEM_ROUTE_PREFIX = "CLICKHOUSE_URL__";
 const READER_ROUTE_PREFIX = "CLICKHOUSE_READER_URL__";
 const WRITER_ROUTE_PREFIX = "CLICKHOUSE_WRITER_URL__";
-/** The enforce switch (ADR-202 Rollout 4): the shared server's, and each route's by its suffix. */
+/** The enforce switch (ADR-272 Rollout 4): the shared server's, and each route's by its suffix. */
 const TENANCY_ENFORCE_VARIABLE = "CLICKHOUSE_TENANCY_ENFORCE";
 const TENANCY_ENFORCE_ROUTE_PREFIX = `${TENANCY_ENFORCE_VARIABLE}__`;
 export const SHARED_APP_READER_TARGET = "shared";
@@ -1091,7 +1091,7 @@ const APP_READER_IDENTITY_NAMES = [
   APP_WRITER_NAMES,
 ].map((names) => ({ restrictedUser: names.user, settingsProfile: names.settingsProfile }));
 
-/** One server the app reader is provisioned on (ADR-202 Decided 6). */
+/** One server the app reader is provisioned on (ADR-272 Decided 6). */
 export interface AppReaderTarget {
   /** `shared`, or the organization a private route serves. */
   readonly target: string;
@@ -1099,9 +1099,9 @@ export interface AppReaderTarget {
   readonly readerPassword: string;
   /** The shadow sampler's reader: the shared server only. */
   readonly enforcingPassword?: string;
-  /** The api's insert-only writer (ADR-202 Decided 12), provisioned beside the reader. */
+  /** The api's insert-only writer (ADR-272 Decided 12), provisioned beside the reader. */
   readonly writerPassword?: string;
-  /** Its enforce switch; off keeps the reader in shadow (ADR-202 Decided 4). */
+  /** Its enforce switch; off keeps the reader in shadow (ADR-272 Decided 4). */
   readonly enforce: boolean;
   /** The shared server follows `LWQL_ACCESS_MODEL_MODE`; a private route is always `sql`. */
   readonly mode: LwqlAccessModelMode;
@@ -1219,7 +1219,7 @@ function sharedReader({ source }: { source: Readonly<Record<string, string | und
   unprovisioned: UnprovisionedAppReader[];
 } {
   if (!source.CLICKHOUSE_READER_URL) {
-    // The writer is provisioned beside the reader, never alone (ADR-202 Decided 12, 14).
+    // The writer is provisioned beside the reader, never alone (ADR-272 Decided 12, 14).
     const unprovisioned = source.CLICKHOUSE_WRITER_URL
       ? [{ target: SHARED_APP_READER_TARGET, variable: "CLICKHOUSE_READER_URL" }]
       : [];
@@ -1387,7 +1387,7 @@ export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWrit
     : {};
 }
 
-/** The reader's DDL on one server, in shadow unless its switch is on (ADR-202 Decided 4). */
+/** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
 async function convergeAppReaderTarget({
   target,
   source,

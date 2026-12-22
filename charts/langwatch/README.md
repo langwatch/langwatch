@@ -337,7 +337,7 @@ Argo CD keeps the completed Job in sync and a changed spec gets a new Job.
 | `access_control_improvements.settings_constraints_replace_previous` is `true`                        | The settings profile marks `custom_api_key_hash` `CHANGEABLE_IN_READONLY`; without this server-level setting, ClickHouse rejects that constraint on the profile.                                                                                                                               | Rendered by `renderAccessControl` into `config.d/access-control.yaml` in `infra/clickhouse-serverless/internal/render/access.go`.                                                                                                                                                                  |
 | `query_masking_rules` hide the `custom_api_key_hash` value and sha256 hex values                     | Each LangWatchQL statement carries its tenant capability as `SETTINGS custom_api_key_hash = '…'`. ClickHouse also logs it as a bare sha256 hex value. Without the rules the server log file, `system.text_log` and `system.query_log` keep it. The rules are in the self-hosting docs.         | Rendered from `CLICKHOUSE_MASKED_SETTINGS` (default `custom_api_key_hash`) into `config.d/query-masking.yaml`.                                                                                                                                                                                     |
 
-**App reader prerequisites (ADR-202).** With `CLICKHOUSE_READER_URL` set, the app
+**App reader prerequisites (ADR-272).** With `CLICKHOUSE_READER_URL` set, the app
 sends tenant reads as a restricted user whose row policies bound each read to its
 tenants. This release provisions it in shadow: the policies admit every row, and
 the switch the profile pins (`SQL_langwatch_tenancy_enforce`) stays `0`. An install
@@ -367,7 +367,7 @@ the render Job. With `secrets.existingSecret`, or autogen off, that Secret carri
 gets no `CLICKHOUSE_URL`, `CLICKHOUSE_PASSWORD` or `CLICKHOUSE_PASSWORD_FILE`, and
 `app.extraEnvs` cannot add them or a `CLICKHOUSE_URL__*` route back; the workers, the
 worker sidecar and the Jobs keep them. A Secret in `app.extraEnvFrom` that carries one
-still reaches the api, which then logs a warning naming the variable (ADR-202 Decided 14).
+still reaches the api, which then logs a warning naming the variable (ADR-272 Decided 14).
 LangWatchQL's server is then read from the reader's URL, and the worker answers whether its
 access model is provisioned.
 
@@ -378,7 +378,7 @@ render read it when they write each reader's profile. A value that is neither is
 by name, and the reader is not provisioned on that server.
 
 `CLICKHOUSE_OPS_URL`, the staff-only credential Ops EXPLAIN reads every tenant with, is
-the worker's alone (ADR-202 Decided 14). Set it under `workers.extraEnvs`. Set under
+the worker's alone (ADR-272 Decided 14). Set it under `workers.extraEnvs`. Set under
 `app.extraEnvs`, it still reaches the worker container, and the chart drops it from the
 api container. A Secret in `app.extraEnvFrom` reaches both, so do not put it there.
 
@@ -388,7 +388,7 @@ api container. A Secret in `app.extraEnvFrom` reaches both, so do not put it the
 | The app reader `langwatch_app_reader`, when `CLICKHOUSE_READER_URL` is set                                                       | One row policy per tenant table and a `USING 0` policy on `system.user_query_log`; `SELECT` only. An organisation with a system route and no reader route has its reader reads refused, naming `CLICKHOUSE_READER_URL__<label>__<orgId>`; they never fall back to another identity.                                                                                         |
 | The enforcing reader `langwatch_app_reader_enforcing`, when `CLICKHOUSE_ENFORCING_READER_URL` is set                             | The shadow sampler re-runs a share of reads (`CLICKHOUSE_SHADOW_SAMPLE_RATE`, default `0`) as this user, whose profile pins enforcement on, and counts the rows the policy would hide. Shared server only.                                                                                                                                                                  |
 | The app writer `langwatch_app_writer`, when `CLICKHOUSE_WRITER_URL` is set                                                       | `INSERT` on `gateway_budget_ledger_events`, `dspy_steps` and `instant_eval_runs` only, no `SELECT`, and a `USING 0` policy on `system.user_query_log`. Provisioned beside the reader, on the shared server and on every routed one; an organisation routed for the reader but not the writer has its api inserts refused, naming `CLICKHOUSE_WRITER_URL__<label>__<orgId>`. |
-| Keep the user `pnpm task upgrade` runs as on every target                                                                        | Migrations 00150 and 00151 make the three views those tables feed run as that user (`SQL SECURITY DEFINER`, ADR-202 Decided 16). ClickHouse refuses to drop it (`HAVE_DEPENDENT_OBJECTS`, 630). Renamed, every insert into those tables fails with `UNKNOWN_USER` (192) and stores nothing; a user removed from a users file leaves the same missing name.                  |
+| Keep the user `pnpm task upgrade` runs as on every target                                                                        | Migrations 00150 and 00151 make the three views those tables feed run as that user (`SQL SECURITY DEFINER`, ADR-272 Decided 16). ClickHouse refuses to drop it (`HAVE_DEPENDENT_OBJECTS`, 630). Renamed, every insert into those tables fails with `UNKNOWN_USER` (192) and stores nothing; a user removed from a users file leaves the same missing name.                  |
 | The administrative user of every target holds `access_management: 1` globally and `SELECT` with grant option on the app database | The upgrade creates both readers, their profiles and policies, and grants `SELECT` on each tenant table, on the shared server and on each routed one. Where it cannot, the upgrade fails naming the organisation, and that organisation's reader reads fail closed.                                                                                                         |
 
 **AC9 — `sql` mode is fail-closed on clusters.** In `sql` mode the app reads

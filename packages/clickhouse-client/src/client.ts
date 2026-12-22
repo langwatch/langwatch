@@ -70,14 +70,14 @@ import type { QueryTracer } from "./tracing.ts";
 
 export interface ClickHouseQueryClientOptions {
   /**
-   * The system identity (ADR-202): inserts, commands and `SKIP_TENANT_CHECK` statements, and
+   * The system identity (ADR-272): inserts, commands and `SKIP_TENANT_CHECK` statements, and
    * every read while no reader is given. A reader-only process omits it and refuses those by name.
    */
   driver?: QueryDriver | undefined;
   /** The app reader: every other read, carrying its tenant set as `SQL_langwatch_tenant_ids`. */
   readerDriver?: QueryDriver | undefined;
   /**
-   * The insert-only writer (ADR-202 Decided 12): inserts in a process given no system driver.
+   * The insert-only writer (ADR-272 Decided 12): inserts in a process given no system driver.
    * Never sent a read, a command or a skip-check statement; ignored beside a system driver.
    */
   writerDriver?: QueryDriver | undefined;
@@ -112,7 +112,7 @@ export interface ClickHouseQueryClientOptions {
   overloadErrorFactory?: ClickHouseOverloadErrorFactory | undefined;
   /** Builds the handled refusal for a system statement in a reader-only process; raw by default. */
   systemIdentityAbsentErrorFactory?: SystemIdentityAbsentErrorFactory | undefined;
-  /** Re-runs a share of reader reads under the enforcing identity (ADR-202); none by default. */
+  /** Re-runs a share of reader reads under the enforcing identity (ADR-272); none by default. */
   shadowSampler?: ShadowSampler | undefined;
   /**
    * Rows one coalesced async insert carries at most (ADR-187); 0 sends every insert alone.
@@ -185,7 +185,7 @@ interface StatementSlots {
   coalescer: InsertCoalescer<InsertRequest>;
 }
 
-/** Raw SQL, a statement the typed builder built, or its server-metadata read (ADR-202). */
+/** Raw SQL, a statement the typed builder built, or its server-metadata read (ADR-272). */
 type StatementOrigin = "raw" | "built" | "metadata";
 
 /** A request on its way to the driver; a built one carries its tables' tenant columns. */
@@ -846,7 +846,7 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * The identity a statement leaves on (ADR-202). A raw tenant read goes as the reader with the
+   * The identity a statement leaves on (ADR-272). A raw tenant read goes as the reader with the
    * tenant set computed here; a built one keeps its own. With no reader, a raw read keeps the one
    * credential and sends no setting, as before the reader.
    */

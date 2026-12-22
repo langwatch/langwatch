@@ -1,5 +1,5 @@
 /**
- * The app reader's credentials beside the system's (ADR-202): parsed from their own variables,
+ * The app reader's credentials beside the system's (ADR-272): parsed from their own variables,
  * one connection each, and a private route the reader lacks refused for its reads by name.
  * @see specs/clickhouse/app-reader-identity.feature
  */

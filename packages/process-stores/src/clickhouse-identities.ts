@@ -1,5 +1,5 @@
 /**
- * The ClickHouse identities a process may hold (ADR-202 Decided 2, 6, 12). A private route one
+ * The ClickHouse identities a process may hold (ADR-272 Decided 2, 6, 12). A private route one
  * identity has and another lacks is refused for that other by the variable to set, never shared.
  * Spec: specs/clickhouse/app-reader-identity.feature · specs/clickhouse/app-writer-identity.feature
  */
@@ -77,7 +77,7 @@ export function clickhouseIdentitiesOf({
 const ENFORCING_READER_POOL = { override: 1 };
 
 /**
- * The shadow sampler's enforcing reader (ADR-202 Rollout 3): the shared server only, and only
+ * The shadow sampler's enforcing reader (ADR-272 Rollout 3): the shared server only, and only
  * when sampling is on. Every private organisation is refused, never re-run on the shared server.
  */
 export function enforcingReaderIdentityOf({
@@ -107,7 +107,7 @@ export function enforcingReaderIdentityOf({
 
 /**
  * The system credential's variables a process holds beside both the reader and the writer, by
- * name only (ADR-202 Decided 14: the api must hold none). Empty unless reader and writer are set.
+ * name only (ADR-272 Decided 14: the api must hold none). Empty unless reader and writer are set.
  */
 export function systemVariablesBesideReaderAndWriter({
   config,

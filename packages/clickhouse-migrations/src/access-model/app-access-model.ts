@@ -1,5 +1,5 @@
 /**
- * The application's ClickHouse identities (ADR-202): the restricted reader its row policies bind,
+ * The application's ClickHouse identities (ADR-272): the restricted reader its row policies bind,
  * the shadow sampler's enforcing reader, and the api's insert-only writer. Their names, settings,
  * every tenant table the policies bound, and the statements that provision them on a server.
  * @see specs/clickhouse/app-reader-row-policies.feature
@@ -29,13 +29,13 @@ export const APP_READER_NAMES = {
 /** The `custom_settings_prefixes` entry the server must declare for the reader's settings. */
 export const APP_READER_SETTINGS_PREFIX = "SQL_";
 
-/** The shadow sampler's identity (ADR-202 Rollout 3), named after the app reader it checks. */
+/** The shadow sampler's identity (ADR-272 Rollout 3), named after the app reader it checks. */
 export const APP_READER_ENFORCING_NAMES = {
   user: `${APP_READER_NAMES.user}_enforcing`,
   settingsProfile: `${APP_READER_NAMES.user}_enforcing_profile`,
 } as const;
 
-/** The api's insert-only writer (ADR-202 Decided 12), named beside the app reader. */
+/** The api's insert-only writer (ADR-272 Decided 12), named beside the app reader. */
 export const APP_WRITER_NAMES = {
   user: "langwatch_app_writer",
   settingsProfile: "langwatch_app_writer_profile",
@@ -44,7 +44,7 @@ export const APP_WRITER_NAMES = {
 /**
  * The tables the api's three inserts write, and nothing else: the governance OTLP spend debit,
  * `POST /api/dspy/log_steps` and the instant-eval run create. Two feed views, which on 26.8 run
- * as their definer so the writer needs no SELECT (ADR-202 Decided 16).
+ * as their definer so the writer needs no SELECT (ADR-272 Decided 16).
  */
 export const APP_WRITER_TABLES: readonly string[] = [
   "gateway_budget_ledger_events",
@@ -60,7 +60,7 @@ export interface AppReaderTenantTable {
 
 /**
  * Tenant tables keyed on `TenantId`, as the ClickHouse migrations leave them, eventing's log and
- * its id index included (ADR-202 Decided 31). The LangWatchQL key map is never granted to the
+ * its id index included (ADR-272 Decided 31). The LangWatchQL key map is never granted to the
  * reader; the guard test names it with why.
  */
 const TENANT_ID_TABLES = [
@@ -147,14 +147,14 @@ export const APP_READER_TENANT_TABLES: readonly AppReaderTenantTable[] = [
 /**
  * System tables 26.8 grants every user implicitly, which `REVOKE` does not remove. Every tenant
  * shares the app reader and the LangWatchQL user, so a policy admitting no row hides each one
- * from both (ADR-202).
+ * from both (ADR-272).
  */
 export const HIDDEN_SYSTEM_TABLES: readonly { database: string; table: string }[] = [
   { database: "system", table: "user_query_log" },
 ];
 
 /**
- * The server-metadata tables a reader may read with no tenant setting (ADR-202 Decided 3): the
+ * The server-metadata tables a reader may read with no tenant setting (ADR-272 Decided 3): the
  * builder's `SERVER_METADATA_TABLES`, and nothing else. query_log, processes and mutations stay
  * refused (app-reader-identity.integration.test.ts proves both on 26.8).
  */
@@ -192,7 +192,7 @@ function policyNameOf({ suffix }: { suffix: string }): (table: string) => string
 }
 
 /**
- * A policy admitting no row on each system table every user is granted implicitly (ADR-202), for
+ * A policy admitting no row on each system table every user is granted implicitly (ADR-272), for
  * each identity a tenant shares: the app's and LangWatchQL's, through this one path (Decided 5).
  */
 export function hiddenSystemTablePolicies({
@@ -210,7 +210,7 @@ export function hiddenSystemTablePolicies({
 
 /**
  * The reader's tenant set starts empty and stays the client's to set; the enforce switch, the
- * query cache and introspection are `CONST`. The condition cache stays on (ADR-202 Decided 10):
+ * query cache and introspection are `CONST`. The condition cache stays on (ADR-272 Decided 10):
  * app-reader-identity.integration.test.ts proves it keeps tenants apart on 26.8.
  */
 function appReaderProfileSettings({ enforce }: { enforce: boolean }): AccessProfileSetting[] {
@@ -348,7 +348,7 @@ export function appWriterIdentity({
 /** The app's identities on one server: the reader's hashes and switch, the writer's when held. */
 export interface AppAccessModelInput {
   sourceDatabase: string;
-  /** `enforce` defaults to shadow (ADR-202 Rollout); `enforcing` adds the sampler's reader. */
+  /** `enforce` defaults to shadow (ADR-272 Rollout); `enforcing` adds the sampler's reader. */
   appReader: {
     passwordSha256Hex: string;
     enforce?: boolean;
@@ -374,14 +374,14 @@ function appAccessIdentities({
 
 /**
  * The app's identities as DDL for a SQL access store: what every target needs, LangWatchQL
- * provisioned there or not (ADR-202 Decided 6, 12).
+ * provisioned there or not (ADR-272 Decided 6, 12).
  */
 export function renderAppReaderDdl(input: AppAccessModelInput): string[] {
   assertAccessIdentifier({ value: input.sourceDatabase, role: "database" });
   return appAccessIdentities(input).flatMap((identity) => renderIdentityDdl({ identity }));
 }
 
-/** The app's identities as users.d, for a config store without LangWatchQL (ADR-202 Decided 6). */
+/** The app's identities as users.d, for a config store without LangWatchQL (ADR-272 Decided 6). */
 export function renderAppReaderUsersD(input: AppAccessModelInput): string {
   assertAccessIdentifier({ value: input.sourceDatabase, role: "database" });
   return renderIdentitiesUsersD({

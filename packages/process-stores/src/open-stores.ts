@@ -109,13 +109,13 @@ function objectStorageConfig(options: {
   }
 }
 
-/** The app reader's credentials (ADR-202), beside the system's; all absent keeps one identity. */
+/** The app reader's credentials (ADR-272), beside the system's; all absent keeps one identity. */
 interface ClickHouseReaderSecrets {
   readonly url: string | undefined;
   readonly routes: ReturnType<typeof clickhouseRouteFamilyOf>;
   /** The shadow sampler's enforcing reader on the shared server. */
   readonly enforcingUrl: string | undefined;
-  /** The insert-only writer (ADR-202 Decided 12), shared and per route. */
+  /** The insert-only writer (ADR-272 Decided 12), shared and per route. */
   readonly writerUrl: string | undefined;
   readonly writerRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
 }

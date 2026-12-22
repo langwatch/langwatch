@@ -1,5 +1,5 @@
 /**
- * ADR-202 Decided 16: every materialised view a writer table feeds runs as SQL SECURITY DEFINER,
+ * ADR-272 Decided 16: every materialised view a writer table feeds runs as SQL SECURITY DEFINER,
  * read from the shipped goose migrations replayed in order, so a view created again without it
  * fails.
  * @see specs/clickhouse/app-writer-identity.feature

@@ -2,7 +2,7 @@
 -- +goose ENVSUB ON
 
 -- ============================================================================
--- ADR-202 Decided 16: the two views the gateway ledger feeds run as their
+-- ADR-272 Decided 16: the two views the gateway ledger feeds run as their
 -- definer, so the api's insert-only `langwatch_app_writer` fills them. A view
 -- with no SQL SECURITY checks the inserter's SELECT on the ledger and refuses
 -- the push with 497 after the source row is stored.

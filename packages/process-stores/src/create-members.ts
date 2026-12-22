@@ -261,7 +261,7 @@ function eventingMember({
 /**
  * The event log a role reads, and for a draining role its aggregate index's readiness from the
  * marker row. The producer (the api) checks none: the check skips the tenant check, which the api
- * never sends (ADR-202 Decided 3), so its few event reads stay unbounded.
+ * never sends (ADR-272 Decided 3), so its few event reads stay unbounded.
  */
 function eventLogMembers({
   clickhouse,

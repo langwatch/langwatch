@@ -1,5 +1,5 @@
 /**
- * ADR-202, D-SO: a built statement is checked against its own tables' tenant column, so a table
+ * ADR-272, D-SO: a built statement is checked against its own tables' tenant column, so a table
  * keyed on `project_id` passes the client's guard; a raw statement is still checked on TenantId.
  * @see specs/clickhouse/typed-query-builder.feature
  */

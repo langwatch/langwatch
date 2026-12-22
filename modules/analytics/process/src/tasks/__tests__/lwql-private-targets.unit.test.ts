@@ -856,7 +856,7 @@ describe("given the plan for a private ClickHouse", () => {
       statement.startsWith("CREATE ROW POLICY"),
     );
     const guarded = policies.map((policy) => /ON (\S+)/.exec(policy)?.[1]);
-    // ADR-202: a policy admitting no row hides the reader's own query log.
+    // ADR-272: a policy admitting no row hides the reader's own query log.
     expect(guarded).toContain("system.user_query_log");
     const sourceGuarded = guarded.filter((table) => !table?.startsWith("system."));
     const expected = [

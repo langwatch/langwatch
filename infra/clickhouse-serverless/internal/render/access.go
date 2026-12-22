@@ -13,7 +13,7 @@ type customSettingsPrefixesConfig struct {
 }
 
 // customSettingsPrefixes: `custom_` carries LangWatchQL's tenant capability,
-// `SQL_` the app reader's tenant set and enforce switch (ADR-202).
+// `SQL_` the app reader's tenant set and enforce switch (ADR-272).
 var customSettingsPrefixes = []string{"SQL_", "custom_"}
 
 // renderCustomSettingsPrefixes declares them; undeclared, the server refuses

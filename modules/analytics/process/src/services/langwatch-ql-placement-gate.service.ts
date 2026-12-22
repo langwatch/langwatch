@@ -232,7 +232,7 @@ export class LangWatchQLPlacementGateService {
       read: () => this.deps.answers.findAnswer({ origin }),
     });
     if (held !== null) return held;
-    // With no system credential (ADR-202) the shared answer is the worker's alone to store.
+    // With no system credential (ADR-272) the shared answer is the worker's alone to store.
     const probe = this.#probeOf({ projectIds, placedOn });
     if (probe === null) return null;
     const answer = await this.#decide({ projectIds, read: probe });

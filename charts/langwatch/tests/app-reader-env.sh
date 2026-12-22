@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# Renders the chart and pins the app reader's wiring (ADR-202 slice 4). The reader
+# Renders the chart and pins the app reader's wiring (ADR-272 slice 4). The reader
 # is off by default this release, so an install that sets no reader value renders
 # exactly as before. Turned on, a hook Secret holds its password and URL before the
 # access-render Job runs, and the app, the workers and that Job read the URL from it.
-# The cross-tenant CLICKHOUSE_OPS_URL reaches the worker only (ADR-202 Decided 14).
+# The cross-tenant CLICKHOUSE_OPS_URL reaches the worker only (ADR-272 Decided 14).
 #
 # Usage (from charts/langwatch):
 #   helm dependency build .

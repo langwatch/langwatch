@@ -1,4 +1,4 @@
-# ADR-202: ClickHouse row policies enforce tenancy for every read, then a typed builder replaces raw SQL
+# ADR-272: ClickHouse row policies enforce tenancy for every read, then a typed builder replaces raw SQL
 
 **Date:** 2026-11-13
 

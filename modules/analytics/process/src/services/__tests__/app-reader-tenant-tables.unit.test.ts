@@ -1,5 +1,5 @@
 import { APP_READER_TENANT_TABLES } from "@langwatch/clickhouse-migrations";
-/** Guards the app reader's tenant-table list against the schema the migrations build (ADR-202). */
+/** Guards the app reader's tenant-table list against the schema the migrations build (ADR-272). */
 import { describe, expect, it } from "vitest";
 
 import type { PostgresNamedCollection } from "../../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";

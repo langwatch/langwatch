@@ -1,5 +1,5 @@
 /**
- * ADR-202 rollout step 3: re-runs a sampled reader read as `SELECT count()` on an identity whose
+ * ADR-272 rollout step 3: re-runs a sampled reader read as `SELECT count()` on an identity whose
  * profile pins enforcement on, reporting by table when the policy would hide rows. Detached: it
  * never delays, fails or alters the read. Spec: specs/clickhouse/app-reader-identity.feature
  */

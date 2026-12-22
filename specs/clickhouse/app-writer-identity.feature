@@ -5,7 +5,7 @@ Feature: The api sends its three ClickHouse inserts as an insert-only writer
   So that the api boots with the reader and the writer credentials and never holds one that can
   read every tenant, write any other table or skip the tenant check
 
-  ADR-202 Decided 12 (rewritten 2026-11-14) and 14. The api keeps three inserts: the governance OTLP
+  ADR-272 Decided 12 (rewritten 2026-11-14) and 14. The api keeps three inserts: the governance OTLP
   spend debit (gateway_budget_ledger_events), `POST /api/dspy/log_steps` (dspy_steps) and the
   instant-eval run create (instant_eval_runs). A process holding the system credential (the worker,
   the tasks app) keeps inserting as the system; the writer is used only where the system is absent.
@@ -121,7 +121,7 @@ Feature: The api sends its three ClickHouse inserts as an insert-only writer
     When the writer inserts one row into "instant_eval_runs", as one statement and as an async insert
     Then each row is stored
 
-  # ADR-202 Decided 16: a view with no SQL SECURITY checks the inserter's SELECT on the columns it
+  # ADR-272 Decided 16: a view with no SQL SECURITY checks the inserter's SELECT on the columns it
   # reads, and refuses the push with ACCESS_DENIED after the source row is stored. Migrations 00150
   # and 00151 set the three views the writer's tables feed to SQL SECURITY DEFINER, the definer being
   # the user the migration ran as.
