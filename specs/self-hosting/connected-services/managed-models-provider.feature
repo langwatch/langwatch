@@ -123,3 +123,50 @@ Feature: LangWatch as an upstream provider for a self-hosted gateway
     When the managed key's configuration is materialised
     Then it carries the platform's shared providers
     And the configuration of a key whose license lacks the entitlement carries none
+
+  # ============================================================================
+  # LangWatch's own models through the licence (ADR-271)
+  # ============================================================================
+
+  @unit
+  Scenario: An entitled licence key serves Instant, Evals and Judge
+    When the managed key's configuration is materialised
+    Then it lists Instant, Evals and Judge as the LangWatch models it serves
+    And it lists no PII Redaction model
+    And the configuration of a key whose licence lacks the entitlement lists no LangWatch model
+
+  @unit
+  Scenario: A licence key's System One call reaches the models door
+    When a System One call for "langwatch/instant-preview" arrives with the license token
+    Then it is answered by LangWatch's hosted models, not by a provider
+
+  @unit
+  Scenario: A licence key's chat call for a LangWatch model reaches the models door
+    When a chat completion for "langwatch/judge-preview" arrives with the license token
+    Then it is answered by LangWatch's hosted models, not by a provider
+    But a chat completion for "langwatch/gpt-5-mini" is dispatched to the platform's shared providers as before
+
+  @unit
+  Scenario: A licence key never calls PII Redaction through the licence
+    When a PII call arrives with the license token
+    Then it is refused with code "model_not_allowed"
+
+  @unit
+  Scenario: A licence call is paid by the contract, never by credits or the free allowance
+    Given credits are released for the customer organization
+    When a licence key's System One call reaches the models door
+    Then billing is not asked who pays
+    And the judge bills the call as a LangWatch models call, never from the free allowance
+
+  @unit
+  Scenario: A licence call does not wait for the LangWatch models API release
+    Given the LangWatch models API is not released for the customer organization
+    When a licence key's System One call reaches the models door
+    Then the call is judged
+
+  @unit
+  Scenario: A licence call is recorded as hosted Instant Evals spend on the contract
+    When the judge's spend for a licence key's call is written to the ledger
+    Then the row's request type is "instant_eval", as a hosted Instant Evals call's is
+    And it names the managed key, so the contract budget is charged
+    But a call from an ordinary key paid as a model call is recorded as "langwatch_models"

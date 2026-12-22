@@ -188,7 +188,13 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
-    return [...parts, ...langwatchModelsVersionParts({ vk, traceProject })].join(".");
+    const licensed = await this.licensedOf(vk);
+    return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
+  }
+
+  /** A licence's managed key entitled to managed models serves LangWatch models (ADR-271). */
+  private async licensedOf(vk: VirtualKeyWithScopes): Promise<boolean> {
+    return (await this.scopeResolution.licenceStandingOf({ vk })) === "entitled";
   }
 
   /** The key's trace project as materialise resolves it; versionToken reads the same one. */
@@ -311,7 +317,12 @@ export class GatewayConfigMaterialiserService {
       expires_at: toExpiresAtWire(vk.expiresAt),
       ...privateEndpointsField(await this.bindingsOf(vk.organizationId)),
     };
-    return confineToLangwatchModels({ vk, traceProject, payload });
+    return confineToLangwatchModels({
+      vk,
+      traceProject,
+      licensed: await this.licensedOf(vk),
+      payload,
+    });
   }
 
   /** Routing over the key's scope graph: the providers it reaches, then the hosted upstream. */

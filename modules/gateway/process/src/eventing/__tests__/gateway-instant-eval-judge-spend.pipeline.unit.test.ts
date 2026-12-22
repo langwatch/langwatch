@@ -94,9 +94,12 @@ function harness({
       recorded.push(input);
       return result;
     },
-    principalOfKey: async (key) => {
+    keyOf: async (key) => {
       keysAsked.push(key);
-      return key.virtualKeyId === "vk-personal" ? "user-owner" : null;
+      return {
+        principalUserId: key.virtualKeyId === "vk-personal" ? "user-owner" : null,
+        purpose: key.virtualKeyId === "vk-connect-licence-1" ? "CONNECT" : "USER",
+      };
     },
     logger,
   });
@@ -308,5 +311,25 @@ describe("given a priced fact the gateway cannot place", () => {
         /spend pipeline/,
       );
     });
+  });
+});
+
+describe("given a paid model call made with a licence's managed key (ADR-271)", () => {
+  /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+  it("writes the row as instant_eval naming the key, so the contract budget is charged and credits never pay it", async () => {
+    const { eventing, append, recorded } = harness();
+
+    await append(
+      { ...pricedFact(), billedAs: "model_call", virtualKeyId: "vk-connect-licence-1" },
+      "evt-licence-1",
+    );
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+    expect(recorded[0]).toMatchObject({
+      requestType: INSTANT_EVAL_REQUEST_TYPE,
+      virtualKeyId: "vk-connect-licence-1",
+      costNanoUsd: 100_000_000,
+    });
+    await eventing.close();
   });
 });

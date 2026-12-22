@@ -20,6 +20,9 @@ export type GatewayPlatformProviders = Pick<ModelProviderApi, "platformProviderC
 /**
  * Which model providers a virtual key reaches, and in which dispatch order.
  */
+/** Whether a key is a licence's managed key, and whether its licence names managed models. */
+export type LicenceStanding = "none" | "entitled" | "not_entitled";
+
 export class GatewayScopeResolutionService {
   private constructor(
     private readonly repository: GatewayScopeResolutionRepository,
@@ -99,6 +102,23 @@ export class GatewayScopeResolutionService {
     return candidates.toSorted(deterministicMpOrder);
   }
 
+  /** A key's licence standing for LangWatch models: not a licence, entitled or not (ADR-271). */
+  async licenceStandingOf({
+    vk,
+    transaction,
+  }: {
+    vk: Pick<VirtualKeyWithScopes, "id" | "organizationId" | "purpose"> | null;
+    transaction?: GatewayPersistenceTransaction;
+  }): Promise<LicenceStanding> {
+    if (vk?.purpose !== "CONNECT") return "none";
+    const services = await this.repository.findManagedKeyConnectServices({
+      virtualKeyId: vk.id,
+      organizationId: vk.organizationId,
+      transaction,
+    });
+    return services.includes(MANAGED_MODELS) ? "entitled" : "not_entitled";
+  }
+
   /**
    * A license's managed key never reaches the customer's own credentials (ADR-156 section 8):
    * it dispatches on the platform chain when its stored services name managed models, else nowhere.
@@ -107,12 +127,7 @@ export class GatewayScopeResolutionService {
     vk: VirtualKeyWithScopes,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<EligibleModelProvider[]> {
-    const services = await this.repository.findManagedKeyConnectServices({
-      virtualKeyId: vk.id,
-      organizationId: vk.organizationId,
-      transaction,
-    });
-    if (!services.includes(MANAGED_MODELS)) {
+    if ((await this.licenceStandingOf({ vk, transaction })) !== "entitled") {
       return [];
     }
 

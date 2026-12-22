@@ -1458,6 +1458,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           kind: "organization",
           organizationId,
         }),
+      licenceOf: async ({ virtualKeyId, organizationId }) =>
+        controlPlane.internalScopeResolution.licenceStandingOf({
+          vk: await repositories.virtualKeys.findById({ id: virtualKeyId, organizationId }),
+        }),
     });
 
     return new GatewayModule({
@@ -1709,8 +1713,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       spend: GatewayInstantEvalJudgeSpendService.create({
         projects: this.#dependencies.projects,
         recordPricedSpend: (input) => this.#internalProtocol.recordPricedSpend(input),
-        principalOfKey: async ({ virtualKeyId, organizationId }) =>
-          (await this.findVirtualKeyById(virtualKeyId, organizationId))?.principalUserId ?? null,
+        keyOf: async ({ virtualKeyId, organizationId }) => {
+          const key = await this.findVirtualKeyById(virtualKeyId, organizationId);
+          return key ? { principalUserId: key.principalUserId, purpose: key.purpose } : null;
+        },
       }),
     });
   }

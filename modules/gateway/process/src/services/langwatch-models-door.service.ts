@@ -49,6 +49,7 @@ import {
   routeHeaderOf,
   verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
+import type { LicenceStanding } from "./gateway-scope-resolution.service.ts";
 import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
 import type {
   LangwatchModelsPayerService,
@@ -76,6 +77,8 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
   /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
   isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
+  /** A licence's managed key: its contract pays when entitled, else refused (ADR-271). */
+  licenceOf: (input: { virtualKeyId: string; organizationId: string }) => Promise<LicenceStanding>;
 }>;
 
 /** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
@@ -298,6 +301,16 @@ export class LangwatchModelsDoorService {
     | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
     | Readonly<{ outcome: "paid"; billedAs?: InstantEvalBilledAs }>
   > {
+    const licence = await beforeDeadline({
+      promise: this.collaborators.licenceOf({
+        virtualKeyId: envelope.virtual_key_id,
+        organizationId: envelope.organization_id,
+      }),
+      signal,
+    }).catch(() => undefined);
+    if (licence === undefined) return { outcome: "refused", answer: unreleasedAnswer(undefined) };
+    if (licence === "not_entitled") return { outcome: "refused", answer: NOT_ENTITLED };
+    if (licence === "entitled") return { outcome: "paid", billedAs: "model_call" };
     const released = await beforeDeadline({
       promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
       signal,
@@ -485,6 +498,13 @@ async function beforeDeadline<T>({
     signal.removeEventListener("abort", onAbort);
   }
 }
+
+/** A licence without managed models reaches no LangWatch model (ADR-156 section 4, ADR-271). */
+const NOT_ENTITLED = refusal(
+  403,
+  "connect_service_not_entitled",
+  "this license does not include managed models",
+);
 
 /** Release off: refused by name. Unread (late or failed): a retry, never a free call. */
 function unreleasedAnswer(released: false | undefined): LangwatchModelsDoorAnswer {
