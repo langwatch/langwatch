@@ -22,15 +22,16 @@ In stdio mode the API key is required for observability and prompt tools, and do
 
 ## Configuration
 
-| Env Var                         | CLI Arg           | Description                                                |
-| ------------------------------- | ----------------- | ---------------------------------------------------------- |
-| `LANGWATCH_API_KEY`             | `--apiKey`        | API key for authentication                                 |
-| `LANGWATCH_ENDPOINT`            | `--endpoint`      | API endpoint (default: `https://app.langwatch.ai`)         |
-|                                 | `--http`          | Serve over HTTP and SSE instead of stdio                   |
-|                                 | `--port`          | HTTP port (default: `3000`)                                |
-| `LANGWATCH_MCP_HTTP_HOST`       | `--host`          | HTTP listen address (default: `127.0.0.1`)                 |
-| `LANGWATCH_MCP_ALLOWED_ORIGINS` | `--allowedOrigin` | Browser origins allowed to call the HTTP server            |
-| `LANGWATCH_MCP_TRUST_PROXY`     |                   | Use `X-Forwarded-For` as the rate limit key (default: off) |
+| Env Var                         | CLI Arg           | Description                                                                                                                                                       |
+| ------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LANGWATCH_API_KEY`             | `--apiKey`        | API key for authentication                                                                                                                                        |
+| `LANGWATCH_ENDPOINT`            | `--endpoint`      | API endpoint (default: `https://app.langwatch.ai`)                                                                                                                |
+| `LANGWATCH_GATEWAY_URL`         | `--gatewayUrl`    | Gateway for LangWatch models (default: the Cloud gateway for the Cloud endpoint, the local one for `localhost` or `127.0.0.1`; required on a self-hosted install) |
+|                                 | `--http`          | Serve over HTTP and SSE instead of stdio                                                                                                                          |
+|                                 | `--port`          | HTTP port (default: `3000`)                                                                                                                                       |
+| `LANGWATCH_MCP_HTTP_HOST`       | `--host`          | HTTP listen address (default: `127.0.0.1`)                                                                                                                        |
+| `LANGWATCH_MCP_ALLOWED_ORIGINS` | `--allowedOrigin` | Browser origins allowed to call the HTTP server                                                                                                                   |
+| `LANGWATCH_MCP_TRUST_PROXY`     |                   | Use `X-Forwarded-For` as the rate limit key (default: off)                                                                                                        |
 
 ### HTTP mode
 
