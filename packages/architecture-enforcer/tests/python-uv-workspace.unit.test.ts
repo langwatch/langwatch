@@ -111,7 +111,7 @@ describe("python uv workspace", () => {
 
   describe("when the release configuration is read", () => {
     /** @scenario "A member's release bumps its version in the root lock" */
-    it("bumps each member's own root uv.lock entry, which matches its pyproject", () => {
+    it("registers each member's root uv.lock entry as a release extra-file, and the entry matches its pyproject", () => {
       const config = JSON.parse(
         readFileSync(join(root, ".github", "release-please-config.json"), "utf8"),
       ) as { packages: Record<string, { "extra-files"?: unknown[] }> };
