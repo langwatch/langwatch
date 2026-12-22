@@ -214,3 +214,4 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     When the worker collects the installed migration steps
     Then monitor:move-to-queries is a background tenant step on the organization axis
     And it runs automatically on self-hosted and is enrolled by an operator on Cloud
+    And it waits until no process of an older release is running

@@ -165,6 +165,15 @@ every row the move writes, and so does this release with the editor flag turned 
    - Self-hosted (`isSaas` false): every install moves on upgrade, whatever the flag says. The flag
      is off by default there (`defaultValue: false`, no self-hosted default), so moved rows run on
      their preconditions and the legacy fields (decisions 4 and 9).
+   - The monitor step declares `needsOldWritersGone`, so it starts once every live process ships
+     it. A release too old to announce itself counts as running for 30 minutes after the upgrade.
+     Beside a moved row, an older process would do three things wrong. With the editor flag on it
+     judges after a match without checking the kept conditions. With the flag off there and on
+     here, it judges a conversation end on the thread path without claiming it, so the micro-batch
+     judges that end again. And an edit of the level or idle timeout made on it leaves the moved
+     query in place (decision 7), which no later pass repairs once the organization is finalized.
+   - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
+     fields, and a version it saves afterwards runs the same way here (decision 4).
    - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
      Cloud organizations without the flag are held instead: no evaluator moves and no query is

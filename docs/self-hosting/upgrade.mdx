@@ -347,7 +347,7 @@ With the flag off, each online evaluation the upgrade moved runs on its "Only wh
 
 An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
 
-For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Tenant migrations** that it has finished.
+For evaluations saved with their own query before this upgrade, the `monitor:move-to-queries` step does the same when they have no "Only when" conditions. Before you roll back, check in **Ops > Upgrades > Tenant migrations** that it has finished. It starts only once no older version is running, so it can begin an hour or more after the upgrade.
 
 An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
 
