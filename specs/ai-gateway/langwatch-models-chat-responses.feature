@@ -112,7 +112,7 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
 
   @unit
   Scenario: A json_schema that refers to itself or outside itself is refused by name
-    Given a json_schema with a $ref to itself, to another document or to an anchor
+    Given a json_schema with a $ref to itself, to another document, to an anchor, to nothing, or written as anything but a plain pointer
     When the client calls chat completions on "langwatch/evals-preview"
     Then the call is refused with code "json_schema_unsupported"
     And the payer and the judge are not asked, and nothing is charged

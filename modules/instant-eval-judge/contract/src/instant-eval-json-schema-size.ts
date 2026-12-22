@@ -188,39 +188,36 @@ function keywordChildren({
   if (key !== "$ref" || typeof value !== "string") return read([{ node: value, mode: "schema" }]);
   const target = targetOf({ reference: value, root });
   if (target.outcome === "unsupported") {
-    return unsupported("a $ref must point inside the json_schema (#/...)");
+    return unsupported("a $ref must be a plain pointer to a part of the json_schema (#/$defs/...)");
   }
-  const reference: Child = { node: value, mode: "data" };
-  if (target.outcome === "missing") return read([reference]);
-  return read([reference, { node: target.node, mode: "schema" }]);
+  return read([
+    { node: value, mode: "data" },
+    { node: target.node, mode: "schema" },
+  ]);
 }
 
-type Target =
-  | Readonly<{ outcome: "found"; node: unknown }>
-  | Readonly<{ outcome: "missing" }>
-  | Readonly<{ outcome: "unsupported" }>;
+/**
+ * A plain JSON Pointer: `#` or `#/name/name`, each name free of `/`, `#` and `%`, never `.` or
+ * `..`. Anything else Ajv may read differently (it strips a trailing `#` and decodes `%`).
+ */
+const PLAIN_POINTER = /^#(\/[^/#%]+)*$/;
 
-/** A local JSON Pointer's target (RFC 6901); a missing one is left for the compiler to refuse. */
+type Target = Readonly<{ outcome: "found"; node: unknown }> | Readonly<{ outcome: "unsupported" }>;
+
+/** A plain pointer's target (RFC 6901); one that is not plain, or points to nothing, is refused. */
 function targetOf({ reference, root }: { reference: string; root: object }): Target {
-  if (reference !== "#" && !reference.startsWith("#/")) return { outcome: "unsupported" };
+  if (!PLAIN_POINTER.test(reference)) return { outcome: "unsupported" };
   const segments = reference === "#" ? [] : reference.slice(2).split("/");
   let node: unknown = root;
   for (const segment of segments) {
-    const name = decodeSegment(segment).replaceAll("~1", "/").replaceAll("~0", "~");
+    if (segment === "." || segment === "..") return { outcome: "unsupported" };
+    const name = segment.replaceAll("~1", "/").replaceAll("~0", "~");
     if (typeof node !== "object" || node === null || !Object.hasOwn(node, name)) {
-      return { outcome: "missing" };
+      return { outcome: "unsupported" };
     }
     node = (node as Record<string, unknown>)[name];
   }
   return { outcome: "found", node };
-}
-
-function decodeSegment(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
 }
 
 function read(children: Child[]): Children {

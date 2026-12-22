@@ -132,9 +132,43 @@ function compile(schema: unknown): Validate {
 }
 
 function classFor(declared: string): Ajv {
+  const ajv = draftFor(declared);
+  // Ajv compares non-scalar items pair by pair, so the answer's length would square the cost.
+  ajv.removeKeyword("uniqueItems");
+  ajv.addKeyword({
+    keyword: "uniqueItems",
+    type: "array",
+    schemaType: "boolean",
+    validate: (isUnique: boolean, items: unknown[]) => !isUnique || hasDistinctItems(items),
+  });
+  return ajv;
+}
+
+function draftFor(declared: string): Ajv {
   if (declared.includes("2020-12")) return new Ajv2020(options);
   if (declared.includes("2019-09")) return new Ajv2019(options);
   return new Ajv(options);
+}
+
+/** One pass over the items, each read as canonical JSON: equal values read the same. */
+function hasDistinctItems(items: readonly unknown[]): boolean {
+  const seen = new Set<string>();
+  try {
+    for (const item of items) {
+      const key = JSON.stringify(item, sortedKeys);
+      if (seen.has(key)) return false;
+      seen.add(key);
+    }
+  } catch {
+    return false; // An item too deep to write is not one we can call distinct.
+  }
+  return true;
+}
+
+/** A `JSON.stringify` replacer writing every object's keys in sorted order. */
+function sortedKeys(_key: string, part: unknown): unknown {
+  if (typeof part !== "object" || part === null || Array.isArray(part)) return part;
+  return Object.fromEntries(Object.entries(part).toSorted(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /** Maps whose keys are names the caller chose, not keywords. */

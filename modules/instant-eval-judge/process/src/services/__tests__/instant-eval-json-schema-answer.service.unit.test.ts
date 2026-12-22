@@ -115,6 +115,49 @@ describe("the caller's schema on the shared api", () => {
     expect(performance.now() - started).toBeLessThan(BUDGET_MS);
   });
 
+  /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
+  it("checks uniqueItems over 8,000 non-scalar items in one pass, not pair by pair", () => {
+    const answers = InstantEvalJsonSchemaAnswerService.create();
+    const schema = { type: "object", properties: { a: { type: "array", uniqueItems: true } } };
+    const input = { a: range(8_000).map((index) => [index]) };
+
+    const started = performance.now();
+    const checked = answers.checkAnswerInput({ schema, input });
+
+    expect(checked.outcome).toBe("valid");
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
+  it.each([
+    [
+      "equal objects whose keys are in another order",
+      [
+        { a: 1, b: [2] },
+        { b: [2], a: 1 },
+      ],
+    ],
+    ["equal numbers written differently", [1, 1.0]],
+    ["equal nested arrays", [[[1]], [[1]]]],
+  ])("still refuses an answer whose items repeat: %s", (_name, items) => {
+    const answers = InstantEvalJsonSchemaAnswerService.create();
+    const schema = { type: "object", properties: { a: { type: "array", uniqueItems: true } } };
+
+    expect(answers.checkAnswerInput({ schema, input: { a: items } })).toEqual({
+      outcome: "failed",
+      failure: "does_not_match_schema",
+    });
+  });
+
+  it("takes items that differ only in type as distinct", () => {
+    const answers = InstantEvalJsonSchemaAnswerService.create();
+    const schema = { type: "object", properties: { a: { type: "array", uniqueItems: true } } };
+
+    expect(
+      answers.checkAnswerInput({ schema, input: { a: [1, "1", [1], { 1: 1 }] } }).outcome,
+    ).toBe("valid");
+  });
+
   /** @scenario "A schema nested deeper than the size limits allow is refused, not a crash" */
   it("checks an answer nested 10,000 levels deep under a free-form field without throwing", () => {
     const answers = InstantEvalJsonSchemaAnswerService.create();

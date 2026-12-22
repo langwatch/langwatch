@@ -173,10 +173,39 @@ describe("checkInstantEvalJsonSchemaSize", () => {
       expect(checkInstantEvalJsonSchemaSize(schema)).toEqual({ outcome: "within" });
     });
 
-    it("leaves a $ref to nothing for the schema check to refuse", () => {
+    it("refuses a $ref to nothing, so no decoy can stand in for the real target", () => {
       const schema = { type: "object", properties: { a: { $ref: "#/$defs/missing" } } };
 
-      expect(checkInstantEvalJsonSchemaSize(schema)).toEqual({ outcome: "within" });
+      expect(checkInstantEvalJsonSchemaSize(schema)).toMatchObject({ limit: "references" });
+    });
+
+    /** Ajv strips a trailing `#` or `#/` and decodes `%`: these point elsewhere than they read. */
+    it.each([
+      ["a second #", "#/$defs/n#"],
+      ["a trailing #/", "#/$defs/n#/"],
+      ["the bare #/", "#/"],
+      ["a percent escape", "#/$defs/n%31"],
+      ["an empty segment", "#/$defs//n"],
+      ["a dot segment", "#/$defs/../$defs/n"],
+    ])("refuses a $ref with %s", (_name, reference) => {
+      const schema = {
+        type: "object",
+        $defs: { n: { type: "string" }, "n#": { type: "string" }, "": { type: "string" } },
+        properties: { a: { $ref: reference } },
+      };
+
+      expect(checkInstantEvalJsonSchemaSize(schema)).toMatchObject({ limit: "references" });
+    });
+
+    it("refuses the doubling schema written with trailing-# references", () => {
+      const defs: Record<string, unknown> = { n0: { type: "string" } };
+      for (let level = 1; level <= 26; level++) {
+        const below = { $ref: `#/$defs/n${level - 1}#` };
+        defs[`n${level}`] = { allOf: [below, below] };
+      }
+      const schema = { type: "object", $defs: defs, properties: { a: { $ref: "#/$defs/n26#" } } };
+
+      expect(checkInstantEvalJsonSchemaSize(schema)).toMatchObject({ outcome: "too_large" });
     });
   });
 });
