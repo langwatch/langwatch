@@ -39,6 +39,7 @@ export function BoardProjectChip({
           borderRadius="lg"
           textStyle="bodySm"
           fontWeight="normal"
+          _icon={{ flexShrink: 0 }}
           aria-label={`${PROJECT_CHIP.name}: ${current.name}`}
         >
           <Text color="fg.muted">{PROJECT_CHIP.name}</Text>

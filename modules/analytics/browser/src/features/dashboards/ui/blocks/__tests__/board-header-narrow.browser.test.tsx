@@ -199,7 +199,7 @@ async function renderHeader({
   const controls = [
     ...screen
       .getByTestId("board")
-      .querySelectorAll("button, label, [data-scope], [aria-label^='Data from']"),
+      .querySelectorAll("button, label, [data-scope-locked], [aria-label^='Data from']"),
   ].filter((element) => element !== title);
   return { title, titleText, controls, content: screen.getByRole("region", { name: "Widgets" }) };
 }
@@ -209,10 +209,11 @@ const rect = (element: Element) => element.getBoundingClientRect();
 const isShortened = (element: Element) => element.scrollHeight > element.clientHeight;
 const labelOf = (element: Element) => element.getAttribute("aria-label") ?? element.textContent;
 
-/** Every pair of elements that share pixels, by name; half a pixel is rounding. */
+/** Every pair of separate elements that share pixels, by name; half a pixel is rounding. */
 function overlaps(elements: readonly Element[]) {
   return elements.flatMap((first, index) =>
     elements.slice(index + 1).flatMap((second) => {
+      if (first.contains(second) || second.contains(first)) return [];
       const [a, b] = [rect(first), rect(second)];
       const isApart =
         a.right <= b.left + 0.5 ||
@@ -235,11 +236,24 @@ function outside({ elements, content }: { elements: readonly Element[]; content:
     .map(labelOf);
 }
 
+/** Every element with an icon drawn smaller than the size it asks for, by name. */
+function squeezedIcons(elements: readonly Element[]) {
+  return elements
+    .filter((element) =>
+      [...element.querySelectorAll("svg")].some(
+        (icon) => rect(icon).width < Number(icon.getAttribute("width")) - 0.5,
+      ),
+    )
+    .map(labelOf);
+}
+
+/** Soft checks, so one run names every way a header breaks. */
 function expectUsable({ title, controls, content }: Awaited<ReturnType<typeof renderHeader>>) {
-  expect(rect(title).width).toBeGreaterThanOrEqual(READABLE_TITLE_PX);
-  expect(rect(title).height).toBeLessThanOrEqual(TWO_LINES_PX);
-  expect(overlaps([title, ...controls])).toEqual([]);
-  expect(outside({ elements: [title, ...controls], content })).toEqual([]);
+  expect.soft(rect(title).width).toBeGreaterThanOrEqual(READABLE_TITLE_PX);
+  expect.soft(rect(title).height).toBeLessThanOrEqual(TWO_LINES_PX);
+  expect.soft(overlaps([title, ...controls])).toEqual([]);
+  expect.soft(outside({ elements: [title, ...controls], content })).toEqual([]);
+  expect.soft(squeezedIcons(controls)).toEqual([]);
 }
 
 describe("given a board about 250px wide in a 1280px window", () => {

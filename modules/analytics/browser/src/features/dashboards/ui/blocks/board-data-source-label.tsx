@@ -188,6 +188,7 @@ export function BoardDataFromPicker({
           borderRadius="md"
           textStyle="bodySm"
           fontWeight="normal"
+          _icon={{ flexShrink: 0 }}
           loading={isSaving}
           aria-label={`Data from ${label}`}
         >

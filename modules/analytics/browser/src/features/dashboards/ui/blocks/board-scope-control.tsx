@@ -99,6 +99,7 @@ export function BoardScopeControl({
         textStyle="caption"
         fontWeight="medium"
         cursor="help"
+        _icon={{ flexShrink: 0 }}
         title={scopeLockedTip({ scope, lock, names })}
         data-scope={scope}
         data-scope-locked={lock}
